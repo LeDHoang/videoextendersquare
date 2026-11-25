@@ -332,6 +332,52 @@ Memory: "measured" values come from `runpod-abc-2026-11-24/ltx25/resources.md`; 
 | **c comp, fast** | **c, same graph** | **~3 min** | **~35–40 s** | **~9–10 min** | **~$0.40–0.45** | **~3 min** | **~73 GB (80 GB)** | **~105–118 GB (128–160 GB)** |
 | c comp, fast+ | c if fp8 holds | 1.5–2 min | 18–24 s | 4.5–6 min | $0.20–0.27 | 1.5–2 min | ~50–55 GB (64 GB) | ~85–95 GB (128 GB) |
 
+These estimates were too optimistic for the fast and refine-details rows. See the measured numbers below.
+
+### Fast, fp8 and refine-details measured on an 80 GB H100 (2026-11-24)
+
+Same 5 s tron clip (121 frames, 5.04 s), one H100 80 GB on runai. Scripts, logs and outputs are in `runpod-abc-runai-2026-11-24/` (not committed). Every quality number is against the original c (`b25_s2comp_00001.mp4` from the RTX PRO 6000 run).
+
+Differences from the plan:
+- **Encode:** the H100 has no NVENC, so "fast" encodes with libx264 `-preset veryfast` at crf 17.
+- **fp8:** there is no fp8 LTX-2.5 file, so fp8 means casting bf16 to `fp8_e4m3fn_fast` at load.
+- **refine-details at 2176²:** runs d's full 8-step schedule from an empty latent.
+- **Models** load from NFS.
+- **Cold vs warm:** a cold run starts a fresh ComfyUI. A warm run is the same graph on the same worker, with models and text encode cached.
+
+| run | cold: boot + wall | warm wall | wall per input s (warm / cold) | GPU busy | VRAM peak (cold / warm) | RAM peak (RSS) |
+|---|---|---|---|---|---|---|
+| c, current graph (H100 rerun) | 81 + 597 s | not run | — / 134 s | 187 s | 74.1 GB | 108 GB |
+| c fast | 35 + 444 s | 325 s | 64 / 95 s | 190 s | 76.3 / 59.3 GB | 136 GB |
+| **c fast+ (fp8)** | **17 + 422 s** | **311 s** | **62 / 87 s** | 174 s | **78.1** / 54.2 GB | 134 GB |
+| refine-details 2176², fast | 17 + 823 s | 720 s | 143 / 167 s | 603 s | 76.3 / 66.0 GB | 135 GB |
+| d fast (3840²) | 33 + 2315 s | not run | — / 466 s; 600 s incl. c | — | 75.3 GB | 138 GB |
+
+- **Everything fits in 80 GB.** c fast+ cold is the tightest, at 78.1 GB.
+- **"fast" cut c by 26–46 %, not to ~3 min.** Removing the CPU composite and three of the four encodes took GPU-idle time from ~410 s down to ~135 s. But GPU work at 2176² is ~190 s on the H100, not the ~150 s assumed above. A warm c fast+ chunk takes 5.2 min, and a 15 s reel takes ~16 min on one GPU.
+- **fp8 buys VRAM more than time:** −5 GB at peak in the warm run, but only 4–5 % faster.
+- **refine-details at 2176² takes 57 s per step × 8 steps**, which is the top of the "1–4 min" estimate above.
+
+| run | outpaint detail | outpaint flicker | headset sharpness | warp error | seam ΔE | PSNR / SSIM vs c |
+|---|---|---|---|---|---|---|
+| c (RTX PRO 6000, reference) | 0.484 | 0.388 | 408 | 3.04 | 1.67 | — |
+| c rerun on H100, same seed | 0.440 | 0.332 | 374 | 3.17 | 2.09 | 21.1 dB / 0.835 |
+| c fast | 0.396 | 0.331 | 387 | 3.08 | 2.14 | 21.2 dB / 0.850 |
+| c fast+ (fp8) | 0.431 | 0.365 | 370 | 3.04 | 1.98 | 21.6 dB / 0.850 |
+| refine-details 2176², fast | 0.517 | 0.491 | 696 | 3.29 | 2.44 | 20.8 dB / 0.726 |
+| d fast (3840²) | 0.704 | 0.460 | 725 | 3.16 | 2.01 | 28.8 dB / 0.880 |
+
+How the columns were measured:
+- **Detail and flicker:** method of `ltx25/compare_quality.py`, at 3840². The outpaint area is everything outside a geometric footage mask, because the b25L0 control was not rerun.
+- **Headset sharpness, warp error and seam ΔE:** mean over the five 90° views, method of `abc/qa/metrics_geo15.py`.
+- **PSNR / SSIM:** at 2176² against the reference.
+
+Findings:
+- **The same graph and seed give a different video on another GPU** (21 dB, SSIM 0.835). So PSNR against c measures drift, not quality. d scores highest only because it refines that exact file.
+- **c fast and c fast+ match c.** Every metric is inside the reference-vs-rerun spread. fp8 shows no loss.
+- **refine-details at 2176² is 1.7× sharper but the least stable result.** Outpaint flicker is +27–48 % over the c runs, and warp error and seam ΔE are the worst measured. It also adds small rainbow flare dots in the front, up and down views. It does not reach the expected "≥ c" in the headset; it trades stability for sharpness.
+- **d fast is the sharpest** (1.8× c, native 3840²), with flicker +19 % over c. Brightened full-resolution crops show no tile seams.
+
 ## 360° estimates
 
 | Case | Canvas, frames | Tokens | VRAM | System RAM |
@@ -406,4 +452,4 @@ input 16:9      output 1:1 flat        input 16:9      output 1:1 equirect
 4. Pick the option from that review. B led at 5 s, but its 15 s single pass came out broken (see "15 s runs"). Rerun B15 with another seed before ruling it out. A15 works; C is the in-distribution fallback.
 5. Decide on 15 s handling. A in one pass runs on a 48 GB card with a 128 GB RAM host. B in one pass needs a 192 GB RAM host and failed once. The other route is 3 × 5 s chunks with our own handover.
 6. Scope the player work: equirect hemisphere rendering in the WebXR reel player, and a flag on the reel record for the projection type.
-7. For 4K, run d-lite and refine-details at 2176² on the same 5 s clip and judge them against d and c in the Quest (see "Options between c and d").
+7. For 4K, run d-lite and refine-details at 2176² on the same 5 s clip and judge them against d and c in the Quest (see "Options between c and d"). Done 2026-11-24 for refine-details at 2176², c fast, c fast+ and d fast (see "Fast, fp8 and refine-details measured on an 80 GB H100"). Use c fast+ as the default. d-lite and the Quest review are still open.
