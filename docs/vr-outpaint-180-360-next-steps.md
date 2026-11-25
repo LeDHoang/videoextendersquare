@@ -355,7 +355,11 @@ Differences from the plan:
 
 - **Everything fits in 80 GB.** c fast+ cold is the tightest, at 78.1 GB.
 - **"fast" cut c by 26–46 %, not to ~3 min.** Removing the CPU composite and three of the four encodes took GPU-idle time from ~410 s down to ~135 s. But GPU work at 2176² is ~190 s on the H100, not the ~150 s assumed above. A warm c fast+ chunk takes 5.2 min, and a 15 s reel takes ~16 min on one GPU.
-- **fp8 buys VRAM more than time:** −5 GB at peak in the warm run, but only 4–5 % faster.
+- **fp8 changes little over c fast.**
+  - **Wall time:** 5 % faster cold (422 vs 444 s) and 4 % faster warm (311 vs 325 s). GPU busy time is 174 vs 190 s.
+  - **VRAM peak:** 5 GB lower warm (54.2 vs 59.3 GB) but 1.8 GB higher cold (78.1 vs 76.3 GB). The cold peak is likely the 1024 px VAE tiles, which fast+ also changed.
+  - **RAM peak:** about the same (105 / 134 GB vs 107 / 136 GB). The bf16 file is loaded and then cast, and Gemma stays bf16.
+  - **Minimum card size: not measured.** These peaks are not minimums, because ComfyUI's dynamic VRAM loading keeps as much as fits. Finding the smallest card needs a run with `--reserve-vram`.
 - **refine-details at 2176² takes 57 s per step × 8 steps**, which is the top of the "1–4 min" estimate above.
 
 | run | outpaint detail | outpaint flicker | headset sharpness | warp error | seam ΔE | PSNR / SSIM vs c |
@@ -376,7 +380,8 @@ Findings:
 - **The same graph and seed give a different video on another GPU** (21 dB, SSIM 0.835). So PSNR against c measures drift, not quality. d scores highest only because it refines that exact file.
 - **c fast and c fast+ match c.** Every metric is inside the reference-vs-rerun spread. fp8 shows no loss.
 - **refine-details at 2176² is 1.7× sharper but the least stable result.** Outpaint flicker is +27–48 % over the c runs, and warp error and seam ΔE are the worst measured. It also adds small rainbow flare dots in the front, up and down views. It does not reach the expected "≥ c" in the headset; it trades stability for sharpness.
-- **d fast is the sharpest** (1.8× c, native 3840²), with flicker +19 % over c. Brightened full-resolution crops show no tile seams.
+- **d fast is the sharpest** (1.8× c, native 3840²), with flicker +19 % over c.
+- **d fast and refine-details fast both show a faint grid.** It is visible in playback in dark, flat areas such as the sky, and it is static across frames. A single brightened frame hides it; the 121-frame average of the high-pass image (`compare/grid_*.jpg`) shows it clearly. The column-step profile has a peak at a 448 px stride: 6.2 for d and 5.0 for refine-details, against 3.6–4.1 at other strides. c fast and c fast+ have no such peak (3.0–4.0 at every stride). 448 px is the stride of the guide's tiled VAE encode (`LTXAddVideoICLoRAGuide`: `use_tiled_encode`, 512 px tiles, 64 px overlap). Both refine-details graphs encode their reference video this way and c does not, so the likely cause is tile seams in the reference latent that the IC-LoRA copies into the output. This is not confirmed. Next test: rerun refine-details with `use_tiled_encode` off, or with larger tiles and more overlap.
 
 ## 360° estimates
 
