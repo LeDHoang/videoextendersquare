@@ -1,6 +1,6 @@
 # VR outpaint (180° / 360°): next steps for the outpainting pipeline
 
-Date: 2026-11-24. Status: research note. One test run on 2026-11-24 measured the example workflow and options A, B and C (see "Measured on a 96 GB card" and "Quality comparison"). A second run the same day made full 15 s clips with A and B (see "15 s runs"). The other memory and time figures are still estimates from model file sizes and token counts.
+Date: 2026-11-24, updated 2026-11-25. Status: research note. Current candidates: cfastp2s (cheap) and rdt512o256 (quality); see "Round 2". One test run on 2026-11-24 measured the example workflow and options A, B and C (see "Measured on a 96 GB card" and "Quality comparison"). A second run the same day made full 15 s clips with A and B (see "15 s runs"). The other memory and time figures are still estimates from model file sizes and token counts.
 
 ## Repos reviewed
 
@@ -383,6 +383,89 @@ Findings:
 - **d fast is the sharpest** (1.8× c, native 3840²), with flicker +19 % over c.
 - **d fast and refine-details fast both show a faint grid.** It is visible in playback in dark, flat areas such as the sky, and it is static across frames. A single brightened frame hides it; the 121-frame average of the high-pass image (`compare/grid_*.jpg`) shows it clearly. The column-step profile has a peak at a 448 px stride: 6.2 for d and 5.0 for refine-details, against 3.6–4.1 at other strides. c fast and c fast+ have no such peak (3.0–4.0 at every stride). 448 px is the stride of the guide's tiled VAE encode (`LTXAddVideoICLoRAGuide`: `use_tiled_encode`, 512 px tiles, 64 px overlap). Both refine-details graphs encode their reference video this way and c does not, so the likely cause is tile seams in the reference latent that the IC-LoRA copies into the output. This is not confirmed. Next test: rerun refine-details with `use_tiled_encode` off, or with larger tiles and more overlap.
 
+### Round 2: GPU upscale, VRAM floors, grid fix, rdlite and dlite (H100 80 GB, 2026-11-25)
+
+Same clip, card and method as the round above. New runs (graphs in `scripts/vr-outpaint/runai/build_runai.py`; `job_candidates.sh` reruns the picks below):
+- **cfast2 / cfastp2:** cfast / c fast+ with the 2176² upscale on the GPU (bicubic instead of CPU lanczos).
+- **cfastp2s:** cfastp2 with cfast's 512 px VAE tiles instead of 1024.
+- **rdnt / rdt512o256:** refine-details at 2176² with the guide encoded untiled, or tiled at 512 px with 256 px overlap (the node's maximum).
+- **rdlite:** c's own stage 2 (encode the 2176² composite, re-noise to σ 0.725, 2 steps), sampled with the refine-details LoRA and an untiled guide instead of the outpaint LoRA.
+- **dlite:** d started from the VAE-encoded c instead of an empty latent, re-noised to σ 0.725, 2 steps, untiled guide.
+- **VRAM caps:** `VROP_VRAM_CAP_GB=N` limits the process to N GB to stand in for a smaller card. nvidia-smi reads ~2 GB over the cap (CUDA context).
+
+| run | cold: boot + wall | warm wall | wall per input s (warm / cold) | VRAM peak (cold / warm) |
+|---|---|---|---|---|
+| cfast2 | 44 + 426 s | 331 s | 66 / 93 s | 76.3 / 59.3 GB |
+| cfastp2 | 19 + 421 s | 312 s | 62 / 87 s | 78.1 / 54.2 GB |
+| **cfastp2s** | **18 + 420 s** | not run | — / 87 s | 26.4 GB at a 24 GB cap |
+| rdnt | 52 + 838 s | not run | — / 177 s | 76.3 GB |
+| rdt512o256 | 18 + 810 s | not run | — / 164 s | 76.3 GB |
+| rdlite | 62 + 812 s | 524 s | 104 / 173 s | 76.4 / 66.0 GB |
+| dlite (3840²) | 60 + 1056 s | not run | — / 221 s; ~310 s incl. a cold c fast+ | 75.3 GB (RSS 137 GB) |
+
+Minimum card size (cold, one run each):
+
+| graph | cap | wall | result |
+|---|---|---|---|
+| cfast2 (bf16) | 48 GB | 440 s | ok |
+| cfastp2 (fp8, 1024 tiles) | 48 GB | 547 s | ok, +30 % |
+| cfastp2 | 32 / 24 GB | — | out of memory in the stage-1 VAE decode (1024 tiles) |
+| cfastp2s (fp8, 512 tiles) | 32 GB | 450 s | ok |
+| **cfastp2s** | **24 GB** | **420 s** | **ok, full speed** |
+| cfastp2s | 16 GB | 1021 s | ok; the GPU composite runs out of VRAM and falls back to the CPU composite |
+| cfastp2s | 12 GB | 1376 s | ok, CPU composite |
+
+Every capped run is the same video within run-to-run noise. PSNR over 5 frames:
+
+| pair | PSNR |
+|---|---|
+| cfast2 at 48 GB vs uncapped | 27.7 dB |
+| cfastp2 at 48 GB vs uncapped | 29.3 dB |
+| cfastp2s at 32 / 16 / 12 GB vs at 24 GB | 26.4 / 26.2 / 26.1 dB |
+| cfastp2s vs cfastp2 (tile size only) | 27.4 dB |
+| cfast2 vs cfast (GPU vs CPU upscale) | 25.9 dB |
+| noise floor: cfast vs the H100 c rerun (same graph) | 25.8 dB |
+
+Quality, same columns as the round above (`compare/metrics.json`; round 1 kept in `metrics_round1.json`). The grid column is the column-step peak at the 448 px stride, against a random-stride baseline of ~2.0–2.2:
+
+| run | outpaint detail | outpaint flicker | headset sharpness | warp error | seam ΔE | grid @448 |
+|---|---|---|---|---|---|---|
+| c (reference) | 0.484 | 0.388 | 408 | 3.04 | 1.67 | — |
+| c fast (round 1) | 0.396 | 0.331 | 387 | 3.08 | 2.14 | 3.2 |
+| cfast2 | 0.388 | 0.343 | 379 | 3.21 | 2.22 | — |
+| cfastp2 | 0.391 | 0.432 | 334 | 3.11 | 1.95 | — |
+| **cfastp2s** | 0.412 | 0.370 | 348 | 3.13 | 1.98 | 3.4 (flat, no peak) |
+| refine-details fast (round 1) | 0.517 | 0.491 | 696 | 3.29 | 2.44 | 5.0 |
+| rdnt (untiled guide) | 0.505 | 0.484 | 731 | 3.32 | 2.17 | 2.8 |
+| **rdt512o256** | 0.520 | 0.388 | **782** | 3.14 | 2.26 | 2.8 |
+| rdlite | 0.489 | 0.348 | 593 | 3.23 | 2.40 | 2.6 |
+| d fast (round 1) | 0.704 | 0.460 | 725 | 3.16 | 2.01 | 6.2 |
+| dlite | 0.685 | 0.488 | 606 | 3.43 | 2.56 | 3.2 |
+
+Findings:
+- **The GPU upscale saves nothing.** cfast2 vs cfast: 426 vs 444 s cold, 331 vs 325 s warm. The lanczos upscale was not the bottleneck.
+- **c fast+ fits a 24 GB card at full speed once the VAE tiles stay at 512.** The 1024 px tiles from round 1 caused the cold 78 GB peak and the OOM below 48 GB, and they bring no speed gain. Below 24 GB it still runs, but the composite falls back to the CPU (2.4× slower at 16 GB, 3.3× at 12 GB). RAM is unchanged (~105–135 GB RSS), so a small card still needs a 128–160 GB host.
+- **The grid is the tiled guide encode, confirmed.** Untiled and 512/256 both drop the 448 px peak to the baseline (5.0 → 2.8). With dlite's untiled guide, d's peak falls from 6.2 to 3.2. In the round above, d and refine-details were the only runs with a grid.
+- **rdt512o256 is the sharpest 2176² result, and as steady as c in this run** (flicker 0.388, warp error 3.14). rdnt has the same graph with an untiled guide, but flickers like round-1 refine-details (0.484). Each is a single run, so the flicker gap may be seed noise. Like every refine-details-at-2176² run, it regenerates the outpaint from an empty latent: the scene layout differs from c (e.g. a tower appears in the right view of rdnt and rdlite), and blue flare dots remain in the front view.
+- **rdlite costs 1.7× c fast+ warm (524 vs 312 s)**, with ~1.5× c's sharpness (593 vs 370–408) and c-level flicker. It sits between c and full refine-details.
+- **dlite is 2.2× faster than d fast (1056 vs 2315 s) and keeps d's resolution**, but loses some of d's gain: headset sharpness 606 vs 725, with the worst warp error (3.43) and seam ΔE (2.56) of all runs. It keeps c's layout, because it refines c rather than regenerating it.
+- **Two kinds of hang, both now handled.** One cluster node ran ~8× slower on the CPU (slow boot, `grid_sample` stuck). On another node, the CPU tile blend in the VAE decode (`comfy/utils.py` `tiled_scale_multidim`) stalled at 0 % GPU for over 20 min. The container reports 256 CPUs and has no CPU quota file, so torch likely oversubscribed its threads. With `OMP_NUM_THREADS=16 MKL_NUM_THREADS=16` every decode passed. The runner now times out a hung prompt (`VROP_TIMEOUT_S`) and dumps its stacks.
+
+**Two candidates** (flat-screen metrics; not yet checked in the Quest):
+- **cfastp2s: the cheap pick.** c quality, ~18 min per 15 s reel on one GPU, runs on a 24 GB card.
+- **rdt512o256: the quality pick.** Sharpest 2176² result, no grid, ~38 min per 15 s reel on an 80 GB card. d fast is sharper still at 3840², but at ~130 min per reel it is not a candidate.
+
+15 s reel = 3 × 5 s chunks on one worker (one cold, two warm). The warm times for cfastp2s and rdt512o256 are taken from cfastp2 and rdfast, the same graphs with other tile settings.
+
+Verdict:
+
+| pick | run | cold wall | min card | why |
+|---|---|---|---|---|
+| default | **cfastp2s** (c fast+, 512 tiles) | ~440 s | 24 GB | c quality, 24 GB card at full speed |
+| sharper at 2176² | **rdt512o256** | ~830 s | 80 GB (not capped) | sharpest 2176², no grid, c-level flicker in this run; regenerates the outpaint |
+| cheaper 2176² sharpening | rdlite | ~875 s cold, 524 s warm | 80 GB (not capped) | 1.5× c's sharpness at 1.7× c's warm cost |
+| 4K | d fast, or dlite for half the time | 2350 / 1115 s on top of c | 80 GB | d is still the sharpest; dlite trades sharpness and stability for time |
+
 ## 360° estimates
 
 | Case | Canvas, frames | Tokens | VRAM | System RAM |
@@ -457,4 +540,4 @@ input 16:9      output 1:1 flat        input 16:9      output 1:1 equirect
 4. Pick the option from that review. B led at 5 s, but its 15 s single pass came out broken (see "15 s runs"). Rerun B15 with another seed before ruling it out. A15 works; C is the in-distribution fallback.
 5. Decide on 15 s handling. A in one pass runs on a 48 GB card with a 128 GB RAM host. B in one pass needs a 192 GB RAM host and failed once. The other route is 3 × 5 s chunks with our own handover.
 6. Scope the player work: equirect hemisphere rendering in the WebXR reel player, and a flag on the reel record for the projection type.
-7. For 4K, run d-lite and refine-details at 2176² on the same 5 s clip and judge them against d and c in the Quest (see "Options between c and d"). Done 2026-11-24 for refine-details at 2176², c fast, c fast+ and d fast (see "Fast, fp8 and refine-details measured on an 80 GB H100"). Use c fast+ as the default. d-lite and the Quest review are still open.
+7. For 4K, run d-lite and refine-details at 2176² on the same 5 s clip and judge them against d and c in the Quest (see "Options between c and d"). Done 2026-11-24 for refine-details at 2176², c fast, c fast+ and d fast (see "Fast, fp8 and refine-details measured on an 80 GB H100"). Use c fast+ as the default. Done 2026-11-25 for d-lite, rdlite, the grid fix and the VRAM floors (see "Round 2"). The default is now c fast+ with 512 VAE tiles (cfastp2s, 24 GB card). Still open: the Quest review of cfastp2s, rdt512o256, rdlite, dlite and d fast, and a second seed for rdt512o256's flicker.
