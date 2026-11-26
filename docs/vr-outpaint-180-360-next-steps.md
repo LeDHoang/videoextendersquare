@@ -466,6 +466,108 @@ Verdict:
 | cheaper 2176² sharpening | rdlite | ~875 s cold, 524 s warm | 80 GB (not capped) | 1.5× c's sharpness at 1.7× c's warm cost |
 | 4K | d fast, or dlite for half the time | 2350 / 1115 s on top of c | 80 GB | d is still the sharpest; dlite trades sharpness and stability for time |
 
+### Round 3: fast stack, 3840² detail paste and seam colour match (H100 80 GB, 2026-11-25 to 26)
+
+Same clip, card and method as round 2, starting from cfastp2s. The nodes are in `scripts/vr-outpaint/runai/vrop_fast.py`, the graphs in `build_runai.py`. `job_baselines.sh` runs the two baselines below. Changes, in order:
+- **GPU glue (`_g`).** The projection and the VAE tile blend run on the GPU (`RectilinearToEquirectGPU`, `VAEDecodeTiledGPU`, `VAEEncodeTiledGPU`). The tiled encode's memory estimate is now per tile. The stock estimate covers the whole video (~92 GB at 121 × 2176²), which evicted the sampler model before stage 2 and cost ~46 s to re-stage.
+- **Triton backend** (`--enable-triton-backend`). torch 2.8 cu128 makes ComfyUI v0.44 switch off comfy-kitchen's CUDA backend, so the VAE decoder's attention ran the eager fallback. The triton `rms_rope_` is called on 65535-token slices, its grid limit.
+- **cuDNN-first SDPA** (`--use-pytorch-cross-attention`, `VROP_SDPA_CUDNN=1`). It is 1.6× faster than flash and sage1 at the stage-2 shapes on the H100.
+- **`SourcePasteSave` as the final save (`_gq`).** It upscales the 2176² composite to 3840² on the GPU and adds the source detail the composite lacks at that size: `up(C) + up(m)·(S₃₈₄₀ − up(S₂₁₇₆))`, where m is the composite's feathered source weight. This is the composite's own blend with the source at 3840², so the seam does not move. Frames go to libx264 in chunks: one encode, and no float video on the CPU.
+- **Seam colour match (`seam_match`, `_gqs`).** See below.
+- **Tried and dropped:**
+  - source-anchored stage 2 (`_ga`): worse warp error and seam;
+  - the stock composite at 3840² (`c4k`) and the 3840² source pasted over the upscaled composite (`_gp`): both blend twice and make the seam worse;
+  - a 3-step stage 2 (`_g3p`, `_g3q`): see the findings.
+
+The stock `EquirectSourceComposite` matches the surround to the source with one gain and offset per channel for the whole clip. Over the clip, the generated surround still drifts against the source by −0.16 to +0.26 in log gain (−15 % to +30 %). This shows as a darker or lighter box around the footage in some frames, and cfastp2s has it too.
+
+`seam_match` corrects that drift per frame, at 480² (all distances below are px at 3840²):
+1. It measures a per-channel log gain, `log((S_in + 0.03) / (C_out + 0.03))`. S_in is the source's colour in a 40 px band just inside the footage border, and C_out is the composite's colour in a 40 px band just outside it. Both use a normalized gaussian blur (σ 48 px), and the gain is spread along the border.
+2. It splits the gain in two:
+   - **the shared drift**, its mean along the border: averaged over 25 frames, clamped to ±0.5, and applied with a 1200 px falloff into the outpaint;
+   - **the local rest**: clamped to ±0.7, averaged over 9 frames, and applied with a 320 px falloff.
+3. It applies both to the outpaint only, as a multiplier, `out · exp(…·(1 − m))`.
+
+Three design notes:
+- An additive offset tinted near-black content (+10/255 red on the legs at f120), so the correction is a gain.
+- The shared part is smoothed before it is split off. Otherwise the local part inherits the unsmoothed drift, and warp error rose 4 %.
+- The parameters were tuned offline with a prototype that re-encoded the output, and re-encoding alone adds flicker. The node runs inside the save, so it has no second encode.
+
+Timing. GPU busy is the seconds at ≥ 50 % GPU use in `vram.csv`. Compare GPU-busy time rather than wall time: wall time swings with the host's CPU and storage.
+
+| run | cold: boot + wall | warm wall | GPU busy (cold / warm) | VRAM peak (cold / warm) | RAM peak, RSS (cold / warm) |
+|---|---|---|---|---|---|
+| cfastp2s (rerun) | 33 + 457 s | 319 s | 182 / 182 s | 64.2 / 39.9 GB | 104 / 133 GB |
+| + GPU glue | — | 290 s | — / 186 s | 41.5 GB | 213 GB |
+| + per-tile encode estimate | 43 + 375 s | 248 s | 188 / 190 s | 65.9 GB | 120 / 159 GB |
+| + triton backend | 49 + 363 s | 184 s | 131 / 137 s | 64.8 GB | 117 / 158 GB |
+| + cuDNN SDPA + 3840² detail paste = cfastp2s_gq | 49 + 344 s | 190 s | 114 / 114 s | 64.7 / 66.4 GB | 121 / 162 GB |
+| **cfastp2s_gqs** (gq + seam_match) | 38 + 488 s | 325 s | 121 / 116 s | 64.7 / 66.4 GB | 118 / 158 GB |
+| cfastp2s_gqs at a 24 GB cap | 38 + 296 s | — | 119 s | 26.2 GB | 94 GB |
+| cfastp2s_gq at a 24 GB cap | 17 + 359 s | — | 115 s | 26.2 GB | 97 GB |
+| cfastp2s_gq at a 32 GB cap | 234 + 1030 s | — | 112 s | 34.2 GB | 121 GB |
+| cfastp2s_gq at a 16 GB cap | out of memory in the stage-2 decode | | | | |
+
+- **The gqs uncapped wall time is the host, not seam_match.**
+  - **Paste step:** it took 196 s cold and 148 s warm, with the GPU at 0 % for 184 of the last 200 s. The same code took 17 s at the 24 GB cap, and gq's paste took 23 s.
+  - **Other nodes:** every GPU node ran at its usual speed on that host (stage-2 decode 46 s).
+  - **The capped job:** its warm prompt also ran 2–3.5× slower on every CPU-side node. On the same host, the 2K cfastp2s (no seam_match) took 144 + 840 s for 188 s of GPU work, against 18 + 420 s for the same 188 s in round 2.
+  - **Same-host A/B:** `SourcePasteSave` alone on one host, on a 2176² composite, alternating off / on / off / on: 19.7 / 19.1 / 18.1 / 17.8 s. The x264 CPU time was ~37 s each time. `seam_match`'s own measurement takes 1.6 s warm, and its peak GPU memory is +1.7 GB. It adds no measurable time.
+- **The 32 GB cap result is slow storage.** The first run in a fresh pod read the weights for ~400 s. Its GPU-busy time is the same as the other gq runs.
+
+Quality, same columns as round 2. Source detail is mean |Laplacian| in the footage at 3840²; the 2176² runs are upscaled for it.
+
+| run | source detail | outpaint detail | outpaint flicker | headset sharpness | warp error | seam ΔE |
+|---|---|---|---|---|---|---|
+| c (reference) | 2.74 | 0.484 | 0.388 | 408 | 3.04 | 1.67 |
+| cfastp2s (rerun) | 2.70 | 0.380 | 0.388 | 290 | 2.97 | 1.78 |
+| + triton backend (2176²) | 2.68 | 0.379 | 0.331 | 331 | 3.07 | 2.19 |
+| anchored stage 2 (`_ga`) | 2.70 | 0.414 | 0.394 | 429 | 3.43 | 2.27 |
+| stock composite at 3840² (`c4k`) | 3.15 | 0.571 | 0.497 | 387 | 3.35 | 2.79 |
+| 3840² source pasted over (`_gp`) | 3.14 | 0.459 | 0.338 | 351 | 3.18 | 3.08 |
+| 3-step stage 2, detail paste (`_g3q`) | 3.11 | 0.442 | 0.328 | 295 | 2.39 | 2.15 |
+| cfastp2s_gq | 3.10 | 0.459 | 0.338 | 351 | 3.18 | 2.10 |
+| cfastp2s_gq + offline prototype (second encode) | 3.13 | 0.482 | 0.396 | 349 | 3.18 | 1.66 |
+| **cfastp2s_gqs** | 3.10 | 0.457 | 0.373 | 339 | 3.14 | **1.61** |
+
+The node against the prototype. Both run offline on the same 2176² composite, an earlier fast-stack run with the triton backend switched on for the VAE only:
+
+| run | outpaint flicker | warp error | seam ΔE | border step ΔE |
+|---|---|---|---|---|
+| seam_match off | 0.358 | 3.12 | 1.95 | 9.68 |
+| prototype (second encode) | 0.458 | 3.16 | 1.74 | 7.75 |
+| **seam_match on** | 0.420 | 3.12 | **1.71** | **7.64** |
+
+- **The node matches the prototype.** PSNR between their frames is 44–46 dB. The prototype also shifts every frame by about −1/255 through its second encode, and the node does not.
+- **The outpaint flicker rise is slow drift, not flicker.** The flicker column is one frame pair (f60/f61), and that pair hardly moves (mean difference 0.35, against 3.2 for the clip). Over all 120 pairs, the outpaint frame difference rises 0.1 % (3.233 → 3.236). The second difference, which measures frame-to-frame jitter, is unchanged (2.772 → 2.774). The gain follows the source's drift.
+
+Findings:
+- **The fast stack cuts GPU time by 37 %.**
+  - **gq:** 190 s warm and 344 s cold, against 319 s and 457 s for cfastp2s.
+  - **GPU busy:** 114 s against 182 s. The triton backend and cuDNN SDPA save the most.
+  - **Output:** 3840², where the source keeps its detail (+15 % over the upscaled 2176²).
+  - **Other metrics:** outpaint, warp error and flicker stay within rerun noise.
+  - **15 s reel:** about 12 min on one GPU (1 cold and 2 warm chunks), against ~18 min.
+- **seam_match gives the best seam measured.** On runai, seam ΔE is 1.61, against 2.10 for gq, 1.78–1.98 for cfastp2s and 1.67 for c. Warp error is 3.14, against 3.18 for gq. It adds no GPU time.
+  - **What is left:** a faint box edge at the bottom in the brightest frames, where the gain reaches its clamp.
+  - **Deeper fix:** a per-frame `tone_match` in the composite itself, not tried yet.
+- **The 3-step stage 2 (`_g3q`) is rejected on review**, despite its warp error. It re-noises from σ 0.909, which regenerates source content: the Tron-suit figure becomes a man in a plain jacket by f120. It also shows a darker box around the source.
+- **Minimum card for gq / gqs: 24 GB, at full speed** (26.2 GB peak including the CUDA context).
+  - **At 16 GB** it runs out of memory in `VAEDecodeTiledGPU`, which keeps the whole stage-2 output on the GPU. cfastp2s survives 16 GB through the slow CPU composite.
+  - **RAM:** 94–121 GB cold and ~160 GB for a warm second chunk in the same process. Plan 128 GB per worker, or 160+ GB to keep ComfyUI warm across chunks.
+- **Still blocked:**
+  - a cu130 torch, for comfy-kitchen's CUDA backend: the driver is 575 and it needs ≥ 580;
+  - SageAttention 2.2, which needs a prebuilt binary and has not been approved.
+
+**Baselines:**
+
+| baseline | run | output | cold / warm wall | GPU busy | min card | RAM |
+|---|---|---|---|---|---|---|
+| **4K and general** | **cfastp2s_gqs**: the fast stack + `SourcePasteSave` with `seam_match` | 3840² | ~300–345 s / ~190 s | ~115–120 s | 24 GB | 128 GB |
+| **2K** | **cfastp2s** (round 2) | 2176² | ~420–457 s / ~319 s | ~182–194 s | 24 GB, or 16 GB with the CPU composite fallback | 128 GB |
+
+The gqs wall times above are from the hosts without the slow paste step; on the slow host it was 488 s cold and 325 s warm. Neither baseline has been checked in the Quest yet.
+
 ## 360° estimates
 
 | Case | Canvas, frames | Tokens | VRAM | System RAM |
@@ -540,4 +642,4 @@ input 16:9      output 1:1 flat        input 16:9      output 1:1 equirect
 4. Pick the option from that review. B led at 5 s, but its 15 s single pass came out broken (see "15 s runs"). Rerun B15 with another seed before ruling it out. A15 works; C is the in-distribution fallback.
 5. Decide on 15 s handling. A in one pass runs on a 48 GB card with a 128 GB RAM host. B in one pass needs a 192 GB RAM host and failed once. The other route is 3 × 5 s chunks with our own handover.
 6. Scope the player work: equirect hemisphere rendering in the WebXR reel player, and a flag on the reel record for the projection type.
-7. For 4K, run d-lite and refine-details at 2176² on the same 5 s clip and judge them against d and c in the Quest (see "Options between c and d"). Done 2026-11-24 for refine-details at 2176², c fast, c fast+ and d fast (see "Fast, fp8 and refine-details measured on an 80 GB H100"). Use c fast+ as the default. Done 2026-11-25 for d-lite, rdlite, the grid fix and the VRAM floors (see "Round 2"). The default is now c fast+ with 512 VAE tiles (cfastp2s, 24 GB card). Still open: the Quest review of cfastp2s, rdt512o256, rdlite, dlite and d fast, and a second seed for rdt512o256's flicker.
+7. For 4K, run d-lite and refine-details at 2176² on the same 5 s clip and judge them against d and c in the Quest (see "Options between c and d"). Done 2026-11-24 for refine-details at 2176², c fast, c fast+ and d fast (see "Fast, fp8 and refine-details measured on an 80 GB H100"). Use c fast+ as the default. Done 2026-11-25 for d-lite, rdlite, the grid fix and the VRAM floors (see "Round 2"). The default is now c fast+ with 512 VAE tiles (cfastp2s, 24 GB card). Done 2026-11-26 for the fast stack and the seam colour match (see "Round 3"). The baselines are now cfastp2s_gqs for 4K and in general (3840², ~190 s warm, 24 GB card) and cfastp2s for 2K. Still open: the Quest review of cfastp2s_gqs, cfastp2s, rdt512o256, rdlite, dlite and d fast, a second seed for rdt512o256's flicker, and a per-frame tone_match in the composite for the faint box edge left in the brightest frames.

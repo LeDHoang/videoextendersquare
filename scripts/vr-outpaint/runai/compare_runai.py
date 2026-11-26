@@ -8,9 +8,9 @@ Same methods as the doc, on the composite outputs (5 s, 121 frames):
      flow-warped temporal error, seam ΔE across the footage border.
   3. New: PSNR / SSIM against the reference, at 2176², every 4th frame, whole frame and outpaint only.
 Writes compare/metrics.json, crops_f060.jpg, full_f060.jpg, views_f060.jpg.
-Usage: venv/bin/python compare_runai.py
+Usage: venv/bin/python compare_runai.py [LABEL...]  (labels: only those runs, merged into metrics.json, jpgs as *_sel.jpg)
 """
-import json, os, subprocess
+import json, os, subprocess, sys
 import cv2, numpy as np
 
 B = os.path.dirname(os.path.abspath(__file__))
@@ -32,8 +32,41 @@ RUNS = [
     ("rd 512-256 guide", f"{B}/out/D2b/rdt512o256_s2comp_00001.mp4"),
     ("rdlite", f"{B}/out/D3/rdlite_s2comp_00001.mp4"),
     ("dlite 3840", f"{B}/out/D4/dlite_comp_00001.mp4"),
+    # round 3 (cold runs only; the _w runs start at frame 1 and are for timing)
+    ("cfastp2s rerun", f"{B}/out/T1a/cfastp2s_s2comp_00001.mp4"),
+    ("cfastp2s GPU glue", f"{B}/out/T1a/cfastp2s_g_s2comp_00001.mp4"),
+    ("cfastp2s anchored", f"{B}/out/T1a/cfastp2s_ga_s2comp_00001.mp4"),
+    ("cfastp2s 3840 paste", f"{B}/out/T1a4k/c4k_comp_00001.mp4"),
+    ("cfastp2s triton", f"{B}/out/T1b/cfastp2s_s2comp_00001.mp4"),
+    ("g encode fix", f"{B}/out/T1c/cfastp2s_g_s2comp_00001.mp4"),
+    ("g triton+enc fix", f"{B}/out/T1d/cfastp2s_g_s2comp_00001.mp4"),
+    ("g VAE triton", f"{B}/out/T1e/cfastp2s_g_s2comp_00001.mp4"),
+    ("fast stack 3840 paste", f"{B}/out/T1f/cfastp2s_gp_comp_00001.mp4"),
+    ("fast stack 3-step 3840", f"{B}/out/T1f/cfastp2s_g3p_comp_00001.mp4"),
+    # SourcePasteSave run offline on "g VAE triton" (paste_feather_px 12, and 21 = 12 x 3840/2176)
+    ("g VAE triton paste f12", f"{B}/out/P1/pf12_comp_00001.mp4"),
+    ("g VAE triton paste f21", f"{B}/out/P1/pf21_comp_00001.mp4"),
+    ("g VAE triton detail paste", f"{B}/out/P2/pf12_comp_00001.mp4"),  # SourcePasteSave as a detail transfer
+    ("g VAE triton detail paste seam fix", f"{B}/out/P3/p2seam_comp_00001.mp4"),  # + border colour harmonization
+    ("g VAE triton detail paste seam fix t9", f"{B}/out/P3/p2seamt_comp_00001.mp4"),  # offsets averaged over 9 frames
+    ("g VAE triton detail paste seam gain", f"{B}/out/P3/p2seamg_comp_00001.mp4"),  # log gain instead of an offset (it tints dark content)
+    ("g VAE triton detail paste re-encode", f"{B}/out/P3/p2reenc_comp_00001.mp4"),  # control: seamfix.py with no correction
+    ("fast stack detail paste", f"{B}/out/T1g/cfastp2s_gq_comp_00001.mp4"),
+    ("fast stack detail paste seam fix t9", f"{B}/out/P3/gqseamt_comp_00001.mp4"),
+    ("fast stack detail paste seam gain", f"{B}/out/P3/gqseamg_comp_00001.mp4"),  # multiplicative, no tint on dark content
+    ("fast stack seam gain 0.7 f320", f"{B}/out/P3/gqg07f320_comp_00001.mp4"),
+    ("fast stack seam gain2", f"{B}/out/P3/gqg2_comp_00001.mp4"),  # + per-frame shared gain, 1200 px falloff
+    ("fast stack seam gain2 s9", f"{B}/out/P3/gqg2s9_comp_00001.mp4"),  # shared part smoothed over 9 frames
+    ("fast stack seam gain2 s25", f"{B}/out/P3/gqg2s25_comp_00001.mp4"),  # ... over 25 frames
+    ("fast stack 3-step detail paste", f"{B}/out/T1h/cfastp2s_g3q_comp_00001.mp4"),
+    # SourcePasteSave with seam_match (the two-scale gain in the node, one encode), offline on "g VAE triton"
+    ("g VAE triton detail paste node off", f"{B}/out/P3/nodeoff_comp_00001.mp4"),  # seam_match off (= P2, rerun)
+    ("g VAE triton detail paste gain2 s25", f"{B}/out/P3/p2g2s25_comp_00001.mp4"),  # seamfix.py, second encode
+    ("g VAE triton detail paste seam node", f"{B}/out/P3/nodeseam_comp_00001.mp4"),
+    ("4K baseline (fast stack detail paste seam_match)", f"{B}/out/T1j4k/cfastp2s_gqs_comp_00001.mp4"),  # cfastp2s_gqs, runai
 ]
-RUNS = [(l, p) for l, p in RUNS if os.path.exists(p)]
+RUNS = [(l, p) for l, p in RUNS if os.path.exists(p) and (len(sys.argv) < 2 or l in sys.argv[1:])]
+SFX = "_sel" if len(sys.argv) > 1 else ""
 TW, TH = 432 / 960, 243 / 960  # footage half-tan extents (GeoCalib fit, as in metrics_geo*.py / mkref.py)
 FRAMES = [0, 30, 60, 90, 120]
 REGIONS = [("outpaint: stadium", 0.03, 0.27, 0.16), ("source: figures", 0.42, 0.44, 0.12), ("outpaint: floor", 0.30, 0.66, 0.16)]
@@ -96,7 +129,8 @@ src2, out2 = masks(2176, 15, 33)
 ref = read(REF, set(range(0, 121, 4)))
 vm = {vn: view_mask(1088, np.full((1088, 1088), 255, np.uint8), *yp) for vn, yp in VIEWS.items()}
 fm = {vn: view_mask(1088, foot(1088).astype(np.uint8) * 255, *yp) for vn, yp in VIEWS.items()}
-res, crops, fulls, vtiles = {}, [], [], []
+res = json.load(open(f"{CMP}/metrics.json")) if SFX else {}
+crops, fulls, vtiles = [], [], []
 for lbl, path in RUNS:
     m = {"file": os.path.relpath(path, B), "native_px": int(cv2.VideoCapture(path).get(cv2.CAP_PROP_FRAME_WIDTH)),
          "mb": round(os.path.getsize(path) / 1e6, 2)}
@@ -167,9 +201,9 @@ def label(img, text):
     return img
 
 
-cv2.imwrite(f"{CMP}/crops_f060.jpg", np.vstack([np.hstack([label(c[r], f"{l} | {REGIONS[r][0]}") for l, c in crops])
+cv2.imwrite(f"{CMP}/crops_f060{SFX}.jpg", np.vstack([np.hstack([label(c[r], f"{l} | {REGIONS[r][0]}") for l, c in crops])
                                                  for r in range(len(REGIONS))]), [cv2.IMWRITE_JPEG_QUALITY, 92])
-cv2.imwrite(f"{CMP}/full_f060.jpg", np.hstack([label(f, l) for l, f in fulls]), [cv2.IMWRITE_JPEG_QUALITY, 90])
+cv2.imwrite(f"{CMP}/full_f060{SFX}.jpg", np.hstack([label(f, l) for l, f in fulls]), [cv2.IMWRITE_JPEG_QUALITY, 90])
 rows = [np.hstack([t for l2, t in vtiles if l2 == l]) for l, _ in RUNS]
-cv2.imwrite(f"{CMP}/views_f060.jpg", np.vstack(rows), [cv2.IMWRITE_JPEG_QUALITY, 92])
+cv2.imwrite(f"{CMP}/views_f060{SFX}.jpg", np.vstack(rows), [cv2.IMWRITE_JPEG_QUALITY, 92])
 json.dump(res, open(f"{CMP}/metrics.json", "w"), indent=1)

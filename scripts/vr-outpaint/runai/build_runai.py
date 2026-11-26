@@ -43,7 +43,7 @@ def warm(p, prefix):
     p = copy.deepcopy(p)
     p["load"]["inputs"]["skip_first_frames"] = 1
     for n in p.values():
-        if n["class_type"] == "VHS_VideoCombine":
+        if n["class_type"] in ("VHS_VideoCombine", "SourcePasteSave"):
             n["inputs"]["filename_prefix"] = prefix
     return p
 
@@ -154,6 +154,53 @@ def d_lite(p):
     return p
 
 
+def gpu_glue(p):
+    """RectilinearToEquirect and the tiled VAE nodes -> their vrop_fast GPU versions (same math)."""
+    p = copy.deepcopy(p)
+    for n in p.values():
+        if n["class_type"] in ("RectilinearToEquirect", "VAEDecodeTiled", "VAEEncodeTiled"):
+            n["class_type"] += "GPU"
+    return p
+
+
+def anchor(p):
+    """Stage 2 with the latent cells inside the source held at the encoded composite (timestep 0)."""
+    p = copy.deepcopy(p)
+    p["anchor2"] = {"class_type": "LatentSourceAnchor", "inputs": {"samples": ["enc2", 0], "outpaint_mask": ["r2e2", 1]}}
+    p["cat2"]["inputs"]["video_latent"] = ["anchor2", 0]
+    return p
+
+
+def paste_4k(p, video):
+    """No sampling: a 2176² composite upscaled to 3840² with the source pasted at 3840², where the source keeps
+    about its native resolution (it is downscaled at 2176²)."""
+    p = gpu_glue(gpu_up(p))
+    for k in ("unet", "te", "vvae", "lora", "pos", "neg", "cond", "empty", "guide", "samp", "sig", "tf", "dec"):
+        del p[k]
+    p["src"]["inputs"]["video"] = video
+    p["comp"]["inputs"]["generated"] = ["up", 0]
+    return p
+
+
+def paste(p, keep, prefix, size=3840, seam_match=False):
+    """The final save -> SourcePasteSave: the composite upscaled to size² with the source re-projected and pasted at size².
+    seam_match: the node's per-frame seam colour match (its default; off in the round-3 runs, as measured)."""
+    p = copy.deepcopy(p)
+    r2e = next(k for k, n in p.items() if n["class_type"].startswith("RectilinearToEquirect")
+               and n["inputs"]["equirect_width"] == p["up"]["inputs"]["width"])
+    p[keep] = {"class_type": "SourcePasteSave", "inputs": {
+        **p[r2e]["inputs"], "equirect_width": size, "equirect_height": size, "composited": p[keep]["inputs"]["images"],
+        "paste_feather_px": 12, "filename_prefix": prefix, "crf": 17, "seam_match": seam_match}}
+    return p
+
+
+def s2_steps3(p):
+    """Stage 2 on the last 3 steps of stage 1's distilled schedule (from 0.909375) instead of the last 2."""
+    p = copy.deepcopy(p)
+    p["sig2"]["inputs"]["sigmas"] = "0.909375, 0.725, 0.421875, 0.0"
+    return p
+
+
 runs = {}
 runs["cfast"] = fast(b25, "out_comp2", "cfast_s2comp", 8)
 runs["cfast_w"] = warm(runs["cfast"], "cfast_w_s2comp")
@@ -182,6 +229,31 @@ encode_fast(runs["cfastp2s"]["out_comp2"], "cfastp2s_s2comp", 8)
 runs["rdlite"] = fast(gpu_up(refine_lite(b25)), "out_comp2", "rdlite_s2comp", 8)
 runs["rdlite_w"] = warm(runs["rdlite"], "rdlite_w_s2comp")
 runs["dlite"] = guide_encode(fast(gpu_up(d_lite(d)), "out_comp", "dlite_comp", 25), "guide", False)
+# round 3: GPU glue (projection, VAE tile blend), source-anchored stage 2, 3840² source paste on cfastp2s
+runs["cfastp2s_w"] = warm(runs["cfastp2s"], "cfastp2s_w_s2comp")
+runs["cfastp2s_g"] = gpu_glue(runs["cfastp2s"])
+encode_fast(runs["cfastp2s_g"]["out_comp2"], "cfastp2s_g_s2comp", 8)
+runs["cfastp2s_g_w"] = warm(runs["cfastp2s_g"], "cfastp2s_g_w_s2comp")
+runs["cfastp2s_ga"] = anchor(runs["cfastp2s_g"])
+encode_fast(runs["cfastp2s_ga"]["out_comp2"], "cfastp2s_ga_s2comp", 8)
+runs["c4k"] = paste_4k(runs["dfast"], "cfastp2s_s2comp_00001.mp4")
+encode_fast(runs["c4k"]["out_comp"], "c4k_comp", 25)
+# round 3b: the fused 3840² source paste, and a 3-step stage 2, on cfastp2s_g
+runs["cfastp2s_gp"] = paste(runs["cfastp2s_g"], "out_comp2", "cfastp2s_gp_comp")
+runs["cfastp2s_gp_w"] = warm(runs["cfastp2s_gp"], "cfastp2s_gp_w_comp")
+runs["cfastp2s_g3"] = s2_steps3(runs["cfastp2s_g"])
+encode_fast(runs["cfastp2s_g3"]["out_comp2"], "cfastp2s_g3_s2comp", 8)
+runs["cfastp2s_g3p"] = paste(runs["cfastp2s_g3"], "out_comp2", "cfastp2s_g3p_comp")
+runs["cfastp2s_g3p_w"] = warm(runs["cfastp2s_g3p"], "cfastp2s_g3p_w_comp")
+# round 3c: the same graphs with SourcePasteSave as a detail transfer (job f's pasted the 3840² source over the
+# upscaled composite, which already holds the 2176² blend: a second, steeper blend and a stronger seam)
+runs["cfastp2s_gq"] = paste(runs["cfastp2s_g"], "out_comp2", "cfastp2s_gq_comp")
+runs["cfastp2s_gq_w"] = warm(runs["cfastp2s_gq"], "cfastp2s_gq_w_comp")
+runs["cfastp2s_g3q"] = paste(runs["cfastp2s_g3"], "out_comp2", "cfastp2s_g3q_comp")
+runs["cfastp2s_g3q_w"] = warm(runs["cfastp2s_g3q"], "cfastp2s_g3q_w_comp")
+# round 3d: cfastp2s_gq + SourcePasteSave's seam colour match = the 3840² baseline (cfastp2s stays the 2176² one)
+runs["cfastp2s_gqs"] = paste(runs["cfastp2s_g"], "out_comp2", "cfastp2s_gqs_comp", seam_match=True)
+runs["cfastp2s_gqs_w"] = warm(runs["cfastp2s_gqs"], "cfastp2s_gqs_w_comp")
 for k, v in runs.items():
     json.dump(v, open(f"{P}/{k}.json", "w"), indent=1)
 print("built b25", list(runs))

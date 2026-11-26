@@ -4,6 +4,8 @@ Usage: runner_runai.py JOB [--warm] NAME...
   default  fresh ComfyUI per prompt (cold, as on the pod)
   --warm   one ComfyUI for all prompts, so later prompts reuse the loaded models
 Logs per prompt: <NAME>.comfy.log (cold) or JOB.comfy.log (warm), .vram.csv, .ram.csv, .summary.json in logs/JOB/.
+VROP_COMFY_ARGS: extra ComfyUI flags (e.g. --enable-triton-backend).
+VROP_ATTN: the attention flag (default --use-sage-attention; empty: ComfyUI's SDPA).
 """
 import json, os, signal, subprocess, sys, time, urllib.request as u
 
@@ -49,9 +51,10 @@ def start(logname):
         reserve = ["--reserve-vram", f"{max(0.0, total_gb - float(CAP)):.1f}"]
     os.makedirs(f"/tmp/comfy-{job}-user", exist_ok=True)
     log = open(f"{RES}/{logname}.comfy.log", "w")
-    proc = subprocess.Popen([PY, "main.py", "--listen", "127.0.0.1", "--port", "8189", "--use-sage-attention",
+    proc = subprocess.Popen([PY, "main.py", "--listen", "127.0.0.1", "--port", "8189", *os.environ.get("VROP_ATTN", "--use-sage-attention").split(),
                              "--input-directory", f"{B}/input", "--output-directory", OUTDIR,
-                             "--temp-directory", f"/tmp/comfy-{job}", "--user-directory", f"/tmp/comfy-{job}-user"] + reserve,
+                             "--temp-directory", f"/tmp/comfy-{job}", "--user-directory", f"/tmp/comfy-{job}-user"] + reserve
+                            + os.environ.get("VROP_COMFY_ARGS", "").split(),
                             cwd=ROOT, stdout=log, stderr=subprocess.STDOUT)
     t = time.time()
     for _ in range(600):
