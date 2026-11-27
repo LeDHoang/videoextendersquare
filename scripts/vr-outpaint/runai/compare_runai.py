@@ -63,6 +63,7 @@ RUNS = [
     ("g VAE triton detail paste node off", f"{B}/out/P3/nodeoff_comp_00001.mp4"),  # seam_match off (= P2, rerun)
     ("g VAE triton detail paste gain2 s25", f"{B}/out/P3/p2g2s25_comp_00001.mp4"),  # seamfix.py, second encode
     ("g VAE triton detail paste seam node", f"{B}/out/P3/nodeseam_comp_00001.mp4"),
+    ("2K baseline (cfastp2s, same host as the 4K baseline)", f"{B}/out/T1j2k/cfastp2s_s2comp_00001.mp4"),
     ("4K baseline (fast stack detail paste seam_match)", f"{B}/out/T1j4k/cfastp2s_gqs_comp_00001.mp4"),  # cfastp2s_gqs, runai
 ]
 RUNS = [(l, p) for l, p in RUNS if os.path.exists(p) and (len(sys.argv) < 2 or l in sys.argv[1:])]
