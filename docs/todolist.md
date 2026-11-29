@@ -1,6 +1,6 @@
 # To-do List
 
-Last verified: 2026-11-07 (domain `echomultiverse.com` live through the Tunnel; `media.echomultiverse.com` on R2; edge rules curl-checked — see `docs/to-beta.md`). Earlier, 2026-11-01 (open items re-ranked; VPS checks: restart read-back from R2, ffmpeg overlap latency, Sentry review, restore drill onto the Mac from the real R2 backup — see "Latest recorded automated verification" in `docs/to-beta.md`). Earlier the same day (registration anti-abuse items: kill switches, device signup limit, trust tiers, daily credit cap and starter credits, per-account alerts: 759 backend pytest, 480 vitest, live API 31/31 — see "Latest recorded automated verification" in `docs/to-beta.md`). Earlier, 2026-10-22 (staff console on `/moderation`: 605 backend pytest, 461 vitest, staging UI pass 48/48; before that, ops metrics, load runs, moderation drill and follow-ups: 590 backend pytest, 446 vitest — see "Latest recorded automated verification" in `docs/to-beta.md`). Earlier, 2026-10-16 (DB pool deadlock fix: 289 backend pytest, 341 vitest — see "Latest recorded automated verification" in `docs/to-beta.md`). Earlier record, 2026-09-14 on the collection-pipeline working tree (billing-fix batch in `532205e`, Reel Packs in `a093a26`) — collection pipeline pass: 11/11 focused pytest, 77/77 full application pytest, 44/44 Node tests, 13/13 Vitest tests, `vite build` clean, pack/WebXR script syntax clean. Scope: save-to-collection (2D player + XR collect card), mixed-creator public-reel membership with per-viewer blocked-member tombstones, publish 3–30 from PackPage and XR cards, curated-by display rule, generic-DM draft share guard. The earlier billing live-smoke record remains in the deep-test notes below.
+Last verified: 2026-11-29 (stale-entry pass: the 2026-11-23 feedback items ticked with their commits, all deployed 2026-11-29 in `024716f`; high-priority list trimmed; 180°/360° projection noted under Phase 1). Earlier, 2026-11-07 (domain `echomultiverse.com` live through the Tunnel; `media.echomultiverse.com` on R2; edge rules curl-checked — see `docs/to-beta.md`). Earlier, 2026-11-01 (open items re-ranked; VPS checks: restart read-back from R2, ffmpeg overlap latency, Sentry review, restore drill onto the Mac from the real R2 backup — see "Latest recorded automated verification" in `docs/to-beta.md`). Earlier the same day (registration anti-abuse items: kill switches, device signup limit, trust tiers, daily credit cap and starter credits, per-account alerts: 759 backend pytest, 480 vitest, live API 31/31 — see "Latest recorded automated verification" in `docs/to-beta.md`). Earlier, 2026-10-22 (staff console on `/moderation`: 605 backend pytest, 461 vitest, staging UI pass 48/48; before that, ops metrics, load runs, moderation drill and follow-ups: 590 backend pytest, 446 vitest — see "Latest recorded automated verification" in `docs/to-beta.md`). Earlier, 2026-10-16 (DB pool deadlock fix: 289 backend pytest, 341 vitest — see "Latest recorded automated verification" in `docs/to-beta.md`). Earlier record, 2026-09-14 on the collection-pipeline working tree (billing-fix batch in `532205e`, Reel Packs in `a093a26`) — collection pipeline pass: 11/11 focused pytest, 77/77 full application pytest, 44/44 Node tests, 13/13 Vitest tests, `vite build` clean, pack/WebXR script syntax clean. Scope: save-to-collection (2D player + XR collect card), mixed-creator public-reel membership with per-viewer blocked-member tombstones, publish 3–30 from PackPage and XR cards, curated-by display rule, generic-DM draft share guard. The earlier billing live-smoke record remains in the deep-test notes below.
 
 VR Reels strategy review: [Funding in Vietnam 2 investigation](funding-in-vietnam-2-vr-reels-investigation.md). Reel Packs implementation record: [Reel Packs implementation investigation](reel-packs-implementation-investigation.md).
 
@@ -54,7 +54,7 @@ Ranked by priority (2026-11-16). Registration has been open to everyone since 20
 
 **High priority:**
 
-- Exposed now on the public site, tracked in `docs/to-beta.md` → "Open items by priority" group 1: age gate, legal placeholders, staff and support env values, and the takedown path on production.
+- Exposed now on the public site, tracked in `docs/to-beta.md` → "Open items by priority" group 1: age gate, legal placeholders and the support address (`SX_SUPPORT_EMAIL`). The takedown path was run on production 2026-11-17, and the staff role lists are deferred by the owner (2026-11-18).
 
 **Verification on production:**
 
@@ -71,20 +71,20 @@ Ranked by priority (2026-11-16). Registration has been open to everyone since 20
 
 **Feedback to triage (2026-11-23):**
 
-Ordered by estimated time, shortest first. The estimates exclude on-Quest checks.
+Ordered by estimated time, shortest first. The estimates exclude on-Quest checks. **Status 2026-11-29:** ten are done on `main` and deployed 2026-11-29 in `024716f`; none of the VR items is checked on a Quest yet. Still open: the dock scale-down decision and the condensed comment panels.
 
-- [ ] (~5 min) SEND IN ECHO: search can't find the echo archive account. Cause found: `ReelShareDialog.jsx` keeps only `account_type === 'real'` users, and `echo_archive` is a `system` account (`server/social/services.py`). Decide whether it should be a recipient.
-- [ ] (~15 min) SEND IN ECHO: check that the dialog resets when SHARE is clicked on a different reel. Code read: on a new target, recipients, status and delivery reset, but the search query, its results and the note carry over.
-- [ ] (~30 min) VR: move the controller guide panel 15% further right, for more symmetry with the comment panel. Verify in the immersive preview.
-- [ ] (~30–45 min) Explore page: load more reels on its own when the user scrolls near the bottom (infinite scroll), instead of needing a click on the load-more button.
-- [ ] (~30–60 min) VR: the pop-up comment in a reel is too big. Reduce the font size and remove the top and bottom padding.
-- [ ] (~45–60 min) VR: scale up the main VR panel by 15%.
-- [ ] (~1 h) VR: buy time for loading. Play the loop twice before auto-next.
+- [x] (~5 min) SEND IN ECHO: search can't find the echo archive account. Cause found: `ReelShareDialog.jsx` keeps only `account_type === 'real'` users, and `echo_archive` is a `system` account (`server/social/services.py`). Decide whether it should be a recipient. **Done 2026-11-23 (`7509f13`):** system and demo accounts are searchable and reachable in SEND IN ECHO. Deployed 2026-11-29 in `024716f`.
+- [x] (~15 min) SEND IN ECHO: check that the dialog resets when SHARE is clicked on a different reel. Code read: on a new target, recipients, status and delivery reset, but the search query, its results and the note carry over. **Done 2026-11-23 (`dff9648`):** the search, its results and the note reset too. Deployed 2026-11-29 in `024716f`.
+- [x] (~30 min) VR: move the controller guide panel 15% further right, for more symmetry with the comment panel. Verify in the immersive preview. **Done 2026-11-23 (`e08c210`).** Deployed 2026-11-29 in `024716f`. Not checked on a Quest yet.
+- [x] (~30–45 min) Explore page: load more reels on its own when the user scrolls near the bottom (infinite scroll), instead of needing a click on the load-more button. **Done 2026-11-23 (`29c1b80`):** the next page of reels and packs loads on scroll. Deployed 2026-11-29 in `024716f`.
+- [x] (~30–60 min) VR: the pop-up comment in a reel is too big. Reduce the font size and remove the top and bottom padding. **Done 2026-11-23 (`c24d348`).** Deployed 2026-11-29 in `024716f`. Not checked on a Quest yet.
+- [x] (~45–60 min) VR: scale up the main VR panel by 15%. **Done 2026-11-23 as the reel control dock (`15e482b`):** its default width goes from 0.82 to 0.943 of the screen width. If "main VR panel" meant the video screen, that is still open. Deployed 2026-11-29 in `024716f`. Not checked on a Quest yet.
+- [x] (~1 h) VR: buy time for loading. Play the loop twice before auto-next. **Done 2026-11-23 (`5adee2d`).** Deployed 2026-11-29 in `024716f`. Not checked on a Quest yet.
 - [ ] (~1 h, after a decision) VR: reconsider the automatic scale-down of the reel control panel's dock.
-- [ ] (~1–2 h) Earth mode, full Earth view: drag-to-rotate should rotate in only one direction at a time (vertical or horizontal). A single-axis lock per drag already shipped (`227c919`), so this is likely a bug where the lock doesn't apply in this view.
-- [ ] (~1–2 h) VR Explore: clicking EXPLORE from Earth view doesn't switch to reel mode. Today you have to go to reel mode, then EXPLORE, then click.
+- [x] (~1–2 h) Earth mode, full Earth view: drag-to-rotate should rotate in only one direction at a time (vertical or horizontal). A single-axis lock per drag already shipped (`227c919`), so this is likely a bug where the lock doesn't apply in this view. **Done 2026-11-23 (`7570ac5`):** the full-globe grab path turned yaw and pitch together; it now picks one axis per drag. Deployed 2026-11-29 in `024716f`. Not checked on a Quest yet.
+- [x] (~1–2 h) VR Explore: clicking EXPLORE from Earth view doesn't switch to reel mode. Today you have to go to reel mode, then EXPLORE, then click. **Done 2026-11-23 (`f388254`):** an Explore tile picked in Earth leaves Earth and plays the reel. Deployed 2026-11-29 in `024716f`. Not checked on a Quest yet.
 - [ ] (~half day) VR: maybe condense the comment panels and put them to the left of the reel control panel?
-- [ ] (~half day or more) VR dome mode: curve more, following the curvature of the eye? Needs comfort testing on the Quest.
+- [x] (~half day or more) VR dome mode: curve more, following the curvature of the eye? Needs comfort testing on the Quest. **Done 2026-11-23 (`079eeef`):** the dome curves on an eye-centred sphere. Deployed 2026-11-29 in `024716f`. The comfort test on a Quest is still open.
 
 **Before paid features:**
 
@@ -125,7 +125,7 @@ Follow the phases in order unless measured results change a dependency.
 
 ### Phase 1 — Immersive-media contract
 
-- [ ] Store explicit projection, stereo-layout, presentation-mode, orientation, and comfort metadata. *(Partial, 2026-10-16: `posts.stereo_layout` (`mono` / `sbs` / `tb`) shipped with 3D Reels. See `docs/stereo-3d-reels.md`. Projection, presentation mode, orientation and comfort are still open.)*
+- [ ] Store explicit projection, stereo-layout, presentation-mode, orientation, and comfort metadata. *(Partial, 2026-10-16: `posts.stereo_layout` (`mono` / `sbs` / `tb`) shipped with 3D Reels. See `docs/stereo-3d-reels.md`. Projection, presentation mode, orientation and comfort are still open. 2026-11-24: a post projection for 180° and 360° video is stored and served to the player (`b821d19`, schema `20261124_0028`), deployed 2026-11-29 in `024716f`. Presentation mode, orientation and comfort are still open.)*
 - [ ] Store codec, dimensions, bitrate, frame rate, device target, and fallback for every rendition.
 - [ ] Add caption, translation, audio-description, generated-asset, and provenance metadata.
 - [x] Replace filename/folder SBS detection with metadata, retaining legacy inference only during migration. *(3D Reels: migration `20261015_0013` backfills `testpipeline-3d/` 2:1 rows. The player regex is gone.)*
