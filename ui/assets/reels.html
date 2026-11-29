@@ -3037,12 +3037,48 @@
       return !!entry.vr2k_url && !(item && item.vr2kFailed) && linkIsSlow() && canPlayHevc();
     }
 
+    // Viewer screen override (SCREEN in the VR dock): a video post whose
+    // uploader set the wrong projection or stereo layout can be shown as
+    // another one. Kept per post in memory for this visit, never sent to the
+    // server: {projection, stereo} by post id. Only applies in VR or the
+    // desktop VR preview, where the screen type is drawn.
+    const screenOverrides = {};
+    function screenKey(item) {
+      return item.post_id || item.path;
+    }
+    function vrViewLive() {
+      try {
+        if (typeof WebXRVR === 'undefined') return false;
+        if (WebXRVR.isPresenting && WebXRVR.isPresenting()) return true;
+        const preview = WebXRVR.getPreviewState && WebXRVR.getPreviewState();
+        return !!(preview && preview.running);
+      } catch (e) { return false; }
+    }
+    // The override in force for a post, or null. A 3D post plays its full
+    // stereo file under any override, so one whose stereo file failed (or
+    // has none) keeps its own type.
+    function screenOverrideFor(item) {
+      if (!item || item.media_type === 'static' || isImageItem(item) || !vrViewLive()) return null;
+      const override = screenOverrides[screenKey(item)];
+      if (!override) return null;
+      if (entryStereoLayout(item) !== 'mono' && (item.stereoFailed || !item.stereo_url)) return null;
+      return override;
+    }
+
     // What to load for a post or slide right now: {url, layout, crop}.
     // `layout` is the stereo layout of that file; `crop` names the layout to
     // crop to the left eye in 2D when no rendition exists yet.
     function playbackFor(entry, item) {
       const layout = entryStereoLayout(entry);
       const failed = !!(item && item.stereoFailed);
+      // An override shows the whole frame: a 3D post's stereo file (its
+      // `url` is one eye), a 2D post's own file; never the spatial sibling.
+      // `projection` is set only here.
+      const override = screenOverrideFor(item);
+      if (override) {
+        const url = wantsVr2k(entry) ? entry.vr2k_url : (layout !== 'mono' ? entry.stereo_url : entry.url);
+        return { url: url, layout: override.stereo, crop: '', projection: override.projection };
+      }
       // A 2D post with a spatial sibling (colour | depth) plays it in VR
       // while spatial viewing is on.
       if (layout === 'mono' && entry.depth_url && spatialEnabled && !failed && wantsStereoSource()) {
@@ -3093,12 +3129,14 @@
       if (typeof WebXRVR !== 'undefined' && WebXRVR.setSourceStereo) {
         WebXRVR.setSourceStereo(activeVisualLayout);
       }
+      // Under a screen override the post's aspect no longer holds: the
+      // engine measures the frame for the overridden layout instead.
       if (typeof WebXRVR !== 'undefined' && WebXRVR.setSourceAspect) {
-        WebXRVR.setSourceAspect(item && item.aspect);
+        WebXRVR.setSourceAspect(playback.projection ? 0 : item && item.aspect);
       }
       // Every entry sets it, so a 180/360 post never leaves a flat one on the sphere.
       if (typeof WebXRVR !== 'undefined' && WebXRVR.setSourceProjection) {
-        WebXRVR.setSourceProjection((item && item.projection) || 'flat');
+        WebXRVR.setSourceProjection(playback.projection || (item && item.projection) || 'flat');
       }
     }
     // </reels-stereo>
@@ -3705,7 +3743,11 @@
     // stays on 2D until the user leaves the post. Returns true when handled.
     const STEREO_RETRY_MS = 5000;
     function handleStereoFailure(failedItem) {
-      if (activeVisualLayout === 'mono' || !failedItem || failedItem.stereoFailed || !wantsStereoSource()) return false;
+      if (!failedItem || failedItem.stereoFailed) return false;
+      // Under a screen override a 3D post plays its stereo file whatever the
+      // layout; a 2D post plays its own file, whose failure is no 3D one.
+      const override = screenOverrideFor(failedItem);
+      if (override ? entryStereoLayout(failedItem) === 'mono' : (activeVisualLayout === 'mono' || !wantsStereoSource())) return false;
       failedItem.stereoFailed = true;
       failedItem.stereoFailures = (failedItem.stereoFailures || 0) + 1;
       syncStereoSource(video.currentTime || stereoSwapResumeAt);
@@ -3743,7 +3785,45 @@
     function spatialState() {
       const item = videoData[idx];
       const entry = isImageItem(item) ? imagePostSlides[imageSlideIndex] : item;
-      return { on: spatialEnabled, available: !!(entry && entry.depth_url) };
+      // A screen override never plays the spatial version.
+      return { on: spatialEnabled, available: !!(entry && entry.depth_url) && !screenOverrideFor(item) };
+    }
+
+    // SCREEN in the VR dock: the type the current video post is shown as
+    // ({projection, stereo, overridden}), or null when it has none to pick.
+    function screenState() {
+      const item = videoData[idx];
+      if (!item || item.available === false || item.media_type === 'static' || isImageItem(item)) return null;
+      const override = screenOverrideFor(item);
+      if (override) return { projection: override.projection, stereo: override.stereo, overridden: true };
+      return { projection: item.projection || 'flat', stereo: entryStereoLayout(item), overridden: false };
+    }
+
+    // Pick a projection and/or stereo layout for the current post; picking
+    // its own type again drops the override.
+    function setScreen(pick) {
+      const item = videoData[idx];
+      const current = screenState();
+      if (!current) return;
+      const next = {
+        projection: (pick && pick.projection) || current.projection,
+        stereo: (pick && pick.stereo) || current.stereo,
+      };
+      if (next.projection === (item.projection || 'flat') && next.stereo === entryStereoLayout(item)) {
+        delete screenOverrides[screenKey(item)];
+      } else {
+        screenOverrides[screenKey(item)] = next;
+      }
+      // A new pick tries the stereo file again.
+      clearStereoFailure(item);
+      syncStereoSource();
+    }
+
+    function resetScreen() {
+      const item = videoData[idx];
+      if (!item || !screenOverrides[screenKey(item)]) return;
+      delete screenOverrides[screenKey(item)];
+      syncStereoSource();
     }
 
     function toggleSpatial() {
@@ -7781,6 +7861,9 @@
         // 2D posts with a spatial version: the dock's 3D button.
         onToggleSpatial: toggleSpatial,
         getSpatialState: spatialState,
+        getScreenState: screenState,
+        onSetScreen: setScreen,
+        onResetScreen: resetScreen,
         onShellHandoff: function(path) { dispatchNavigation(path); },
         onShellPlayFeed: playVrShellFeed,
         shellRequest: function(path) {

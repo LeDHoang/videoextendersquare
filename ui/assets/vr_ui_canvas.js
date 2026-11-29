@@ -125,12 +125,31 @@
 
     // Progress scrub track under the transport (times sit either side)
     { label: 'TRACK', action: 'seek',  x: 84,  y: 148, w: 632, h: 28 },
+
+    // Viewer screen override (video posts): the header slot of the 3D/360°
+    // chip opens a picker over the transport. Feed and pack slots differ
+    // because the pack index pill shifts the chip 152px left.
+    { label: 'SCREEN', action: 'screen',      x: 552, y: 8, w: 64, h: 32 },
+    { label: 'SCREEN', action: 'screen_pack', x: 400, y: 8, w: 64, h: 32 },
+    { label: 'FLAT',   action: 'screen_flat', x: 236, y: 56,  w: 72, h: 36 },
+    { label: '180°',   action: 'screen_180',  x: 316, y: 56,  w: 72, h: 36 },
+    { label: '360°',   action: 'screen_360',  x: 396, y: 56,  w: 72, h: 36 },
+    { label: '2D',     action: 'screen_2d',   x: 236, y: 100, w: 72, h: 36 },
+    { label: 'SBS',    action: 'screen_sbs',  x: 316, y: 100, w: 72, h: 36 },
+    { label: 'TB',     action: 'screen_tb',   x: 396, y: 100, w: 72, h: 36 },
+    { label: 'DEFAULT', action: 'screen_reset', x: 476, y: 56, w: 88, h: 80 },
   ];
 
   // Dock header chip shown while a stereo reel is drawn per eye.
   const STEREO_CHIP = { x: 552, y: 8, w: 64, h: 32 };
   // The chip text for a reel wrapped around the viewer (post projection).
   const PROJECTION_CHIP_LABELS = { equirect180: '180°', equirect360: '360°' };
+  // Screen picker cells: projection row and stereo layout row.
+  const SCREEN_PICK_PROJECTION = { screen_flat: 'flat', screen_180: 'equirect180', screen_360: 'equirect360' };
+  const SCREEN_PICK_STEREO = { screen_2d: 'mono', screen_sbs: 'sbs', screen_tb: 'tb' };
+  function isScreenPickerAction(action) {
+    return action === 'screen_reset' || !!SCREEN_PICK_PROJECTION[action] || !!SCREEN_PICK_STEREO[action];
+  }
 
   function formatTime(s) {
     if (!s || isNaN(s)) return '0:00';
@@ -529,6 +548,10 @@
     if (isPackAction(action)) return !!isPackExp;
     if (action === 'collect') return !isPackExp && sceneMode !== 'earth';
     if (action === 'spatial') return source.kind !== 'static-card' && sceneMode !== 'earth';
+    if (action === 'screen') return !isPackExp && source.kind === 'video' && sceneMode !== 'earth';
+    if (action === 'screen_pack') return !!isPackExp && source.kind === 'video' && sceneMode !== 'earth';
+    // Picker cells are drawn and hit only while the picker is open (isDockControlLive).
+    if (isScreenPickerAction(action)) return false;
     if (isReelAction(action)) return source.kind !== 'static-card' && (!itemState || itemState.available !== false);
     if (source.kind === 'static-card' &&
         (action === 'rew' || action === 'prev' || action === 'play' ||
@@ -540,9 +563,17 @@
   // Earth mode hit-allowlist: the mode toggle, exit, and the zoom-map
   // actions (Z1). Everything else stays decorative behind the globe.
   function isDockControlLive(action, options) {
-    const { source = {}, itemState = {}, sceneMode = 'reels', packMode = false } = options;
+    const { source = {}, itemState = {}, sceneMode = 'reels', packMode = false, screenPicker = null } = options;
     if (sceneMode === 'earth' && action !== 'earth' && action !== 'exit' && !isEarthAction(action)) return false;
+    if (isScreenPickerAction(action)) return !!screenPicker;
+    // The open screen picker covers the transport and the seek track.
+    if (screenPicker && isPickerCovered(action)) return false;
     return isControlVisible(action, source, itemState, packMode, sceneMode);
+  }
+
+  function isPickerCovered(action) {
+    return action === 'rew' || action === 'prev' || action === 'play' ||
+      action === 'next' || action === 'fwd' || action === 'seek';
   }
 
   // Dock canvas size fitted to the live controls plus a margin, so the panel
@@ -774,6 +805,7 @@
       projection = 'flat',
       spatial = null,
       guideVisible = false,
+      screenPicker = null,
       callbacks = {},
     } = options;
 
@@ -847,18 +879,36 @@
     const perEye = stereo === 'sbs' || stereo === 'tb';
     const sphere = PROJECTION_CHIP_LABELS[projection] || '';
     const chipText = sphere ? (perEye ? sphere + ' 3D' : sphere) : (perEye ? (stereo === 'tb' ? '3D TB' : '3D SBS') : '');
-    if (chipText) {
+    // On a video post the chip slot is the SCREEN button that opens the picker.
+    const screenBtnIdx = CTRL_BUTTONS.findIndex((b) => b.action === (packMode ? 'screen_pack' : 'screen'));
+    const screenBtn = CTRL_BUTTONS[screenBtnIdx];
+    const screenLive = isControlVisible(screenBtn.action, source, itemState, packMode, sceneMode);
+    const screenHover = screenLive && (hoveredButton === screenBtnIdx || pressedButton === screenBtnIdx);
+    if (chipText && !screenPicker) {
       ctx.font = `600 12.1px ${TOKENS.font.mono}`;
       // Grows leftward for a longer label so it stays flush against the comment pill.
       const chipW = Math.max(STEREO_CHIP.w, Math.ceil(ctx.measureText(chipText).width) + 16);
       // Sits flush against the comment pill; packs step left of the index pill.
       const chipX = (packMode ? STEREO_CHIP.x - 152 : STEREO_CHIP.x) + STEREO_CHIP.w - chipW;
-      ctx.fillStyle = T.accent;
+      ctx.fillStyle = screenHover ? T.accentHi : T.accent;
       roundRectPath(ctx, chipX, STEREO_CHIP.y, chipW, STEREO_CHIP.h, TOKENS.radiusPx);
       ctx.fill();
       ctx.fillStyle = T.onAccent;
       ctx.textAlign = 'center';
       ctx.fillText(chipText, chipX + chipW / 2, 24);
+      ctx.textAlign = 'left';
+    } else if (screenLive) {
+      // Flat 2D (no chip), or the picker is open: a plain pill, accent edge while open.
+      headerPill(screenBtn, screenHover);
+      if (screenPicker) {
+        ctx.strokeStyle = T.accent;
+        roundRectPath(ctx, screenBtn.x, screenBtn.y, screenBtn.w, screenBtn.h, TOKENS.radiusPx);
+        ctx.stroke();
+      }
+      ctx.fillStyle = (screenHover || screenPicker) ? T.ink : T.ink2;
+      ctx.font = `600 12.1px ${TOKENS.font.mono}`;
+      ctx.textAlign = 'center';
+      ctx.fillText(screenBtn.label, screenBtn.x + screenBtn.w / 2, 24);
       ctx.textAlign = 'left';
     }
 
@@ -940,6 +990,8 @@
     for (let i = 0; i < CTRL_BUTTONS.length; i++) {
       const btn = CTRL_BUTTONS[i];
       if (btn.action === 'comments' || btn.action === 'guide' || btn.action === 'earth' || btn.action === 'exit' || btn.action === 'seek' || btn.action === 'spatial') continue;
+      if (btn.action === 'screen' || btn.action === 'screen_pack') continue;
+      if (screenPicker && isPickerCovered(btn.action)) continue;
       if (!isControlVisible(btn.action, source, itemState, packMode, sceneMode)) continue;
 
       const isHover = (hoveredButton === i);
@@ -1025,6 +1077,25 @@
       ctx.fillText(btn.label, btn.x + btn.w / 2, btn.y + 38);
     }
 
+    // Screen picker over the transport: projection row, stereo row, and a
+    // DEFAULT tile that is muted while the post shows its own setting.
+    if (screenPicker) {
+      for (let i = 0; i < CTRL_BUTTONS.length; i++) {
+        const btn = CTRL_BUTTONS[i];
+        if (!isScreenPickerAction(btn.action)) continue;
+        const reset = btn.action === 'screen_reset';
+        const idle = reset && !screenPicker.overridden;
+        const lit = SCREEN_PICK_PROJECTION[btn.action] === screenPicker.projection ||
+          SCREEN_PICK_STEREO[btn.action] === screenPicker.stereo;
+        const bodyInk = bodyButton(btn, hoveredButton === i && !idle, pressedButton === i && !idle, lit);
+        ctx.fillStyle = idle ? T.inkMuted : bodyInk;
+        ctx.font = `600 13px ${TOKENS.font.mono}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(PROJECTION_CHIP_LABELS[SCREEN_PICK_PROJECTION[btn.action]] || btn.label, btn.x + btn.w / 2, btn.y + btn.h / 2);
+      }
+    }
+
     // Reel | pack divider on the action row
     if (isControlVisible('save_pack', source, itemState, packMode, sceneMode) &&
         isControlVisible('like', source, itemState, packMode, sceneMode)) {
@@ -1034,7 +1105,7 @@
 
     // Scrubber track with the times either side
     const trackBtn = CTRL_BUTTONS.find((b) => b.action === 'seek');
-    if (trackBtn && isControlVisible('seek', source, itemState, packMode, sceneMode)) {
+    if (trackBtn && !screenPicker && isControlVisible('seek', source, itemState, packMode, sceneMode)) {
       const ty = trackBtn.y + trackBtn.h / 2;
       ctx.fillStyle = T.surface3;
       ctx.fillRect(trackBtn.x, ty - 3, trackBtn.w, 6);
@@ -2696,6 +2767,8 @@
     EARTH_PREVIEW_W,
     EARTH_PREVIEW_H,
     CTRL_BUTTONS,
+    SCREEN_PICK_PROJECTION,
+    SCREEN_PICK_STEREO,
     formatTime,
     getInitials,
     wrapTextLines,

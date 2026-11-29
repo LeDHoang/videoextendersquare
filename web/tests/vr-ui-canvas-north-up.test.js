@@ -116,8 +116,9 @@ test('reels and pack playback preserve reel actions, transport, and their origin
       if (reelActions.includes(action)) assert.ok(labels.some(({ text }) => text === button.label));
     }
     // The earth slot is the pack QUEUE toggle; Earth itself lives on the shell nav.
+    // In the feed the same header slot is the video SCREEN button.
     const queue = api.CTRL_BUTTONS.find((entry) => entry.action === 'earth');
-    assert.equal(hitAction(api, ...center(queue), options), packMode ? 'earth' : null);
+    assert.equal(hitAction(api, ...center(queue), options), packMode ? 'earth' : 'screen');
     assert.equal(api.isControlVisible('earth', options.source, options.itemState, packMode, 'reels'), packMode);
     assert.equal(labels.some(({ text }) => text === 'QUEUE'), packMode);
     // COLLECT spans both pack slots on the action row.

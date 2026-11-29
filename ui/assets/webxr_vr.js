@@ -486,6 +486,9 @@ window.WebXRVR = window.WebXRVR || (function () {
   let commentsPanelVisible = false;
   // Controller guide panel: hidden until the dock's help pill opens it.
   let guidePanelVisible = false;
+  // Dock screen picker (viewer screen override) and the post it opened on.
+  let screenPickerOpen = false;
+  let screenPickerIdx = -1;
   // XR gamepad edge-trigger bookkeeping (upstream processInput state)
   let prevBtnState = { rightA: false, rightB: false };
   let flickedX = false;
@@ -7846,7 +7849,7 @@ window.WebXRVR = window.WebXRVR || (function () {
   // Record the layout of the frame now in `base` and rebind the screen.
   // With a source, the screen also takes that source's aspect.
   function commitTextureStereo(base, layout, source) {
-    if (source) applyScreenAspect(source, pendingScreenAspect(source, layout));
+    if (source) applyScreenAspect(source, pendingScreenAspect(source, layout), layout);
     textureStereo = layout;
     if (layout !== 'mono') ensureEyeTextures(base, layout);
     bindScreenMap(monoScreenMap(base));
@@ -8001,14 +8004,15 @@ window.WebXRVR = window.WebXRVR || (function () {
   }
 
   // The aspect a commit of this source will show: the applied one while the
-  // same source keeps playing, a fresh resolve for a new one.
+  // same source keeps playing in the same layout, a fresh resolve for a new
+  // one (a viewer screen override can change the layout of the same file).
   function pendingScreenAspect(source, layout) {
-    if (aspectAppliedFor === visualSourceSignature(source)) return screenAspect;
+    if (aspectAppliedFor === visualSourceSignature(source) + '|' + layout) return screenAspect;
     return resolveScreenAspect(source, layout);
   }
 
-  function applyScreenAspect(source, aspect) {
-    aspectAppliedFor = visualSourceSignature(source);
+  function applyScreenAspect(source, aspect, layout) {
+    aspectAppliedFor = visualSourceSignature(source) + '|' + layout;
     if (aspect !== screenAspect) rebuildScreenGeometries(curvatureMode, aspect);
   }
 
@@ -8560,8 +8564,9 @@ window.WebXRVR = window.WebXRVR || (function () {
       const idx = callbacks.getCurrentIndex ? callbacks.getCurrentIndex() : 0;
       const packMode = isPackExperience();
       const packContext = getPackContext();
+      const screenPicker = screenDockState();
       const size = ui.controlsCanvasSize({
-        source, itemState, sceneMode, packMode,
+        source, itemState, sceneMode, packMode, screenPicker,
       });
       const comments = callbacks.getComments ? callbacks.getComments() : [];
       const earth = sceneMode === 'earth' ? earthDockStatus() : null;
@@ -8587,6 +8592,7 @@ window.WebXRVR = window.WebXRVR || (function () {
         packContext ? (packContext.title || '') + '/' + !!packContext.queueOpen : '',
         stereo, projection, earth ? JSON.stringify(earth) : '',
         spatial ? spatial.on + '/' + spatial.available : '',
+        screenPicker ? screenPicker.projection + '/' + screenPicker.stereo + '/' + !!screenPicker.overridden : '',
         notificationText && notificationUntil > nowMs() ? notificationText : '',
       ].join('|');
       // Playback moves the thumb by the wall time since the last paint;
@@ -8626,6 +8632,7 @@ window.WebXRVR = window.WebXRVR || (function () {
           projection,
           spatial,
           guideVisible: guidePanelVisible,
+          screenPicker,
           callbacks,
         });
         if (controlsTexture) {
@@ -9584,6 +9591,7 @@ window.WebXRVR = window.WebXRVR || (function () {
         itemState,
         sceneMode,
         packMode: isPackExperience(),
+        screenPicker: screenDockState(),
       });
     } catch (e) {
       return -1;
@@ -9859,6 +9867,7 @@ window.WebXRVR = window.WebXRVR || (function () {
 
   function hideControls() {
     controlsVisible = false;
+    screenPickerOpen = false;
     applySceneVisibility();
     clearAutoHideTimer();
   }
@@ -10446,6 +10455,7 @@ window.WebXRVR = window.WebXRVR || (function () {
     controlsVisible = true;
     commentsPanelVisible = false;
     guidePanelVisible = false;
+    screenPickerOpen = false;
     previewCameraMode = 'headset';
     stereoMode = false;
     previewYaw = 0;
@@ -12317,6 +12327,7 @@ window.WebXRVR = window.WebXRVR || (function () {
     controlsVisible = false;
     commentsPanelVisible = false;
     guidePanelVisible = false;
+    screenPickerOpen = false;
     cPanelScrollY = 0;
     cPanelMaxScroll = 0;
     cPanelTab = 'all';
@@ -12923,6 +12934,22 @@ window.WebXRVR = window.WebXRVR || (function () {
     try { return callbacks.getSpatialState() || null; } catch (e) { return null; }
   }
 
+  // {projection, stereo, overridden} of the current video post for the
+  // dock's screen picker; null when the post has no screen to override.
+  function hostScreenState() {
+    if (!callbacks.getScreenState) return null;
+    try { return callbacks.getScreenState() || null; } catch (e) { return null; }
+  }
+
+  // The open picker's state; it closes itself when the post changes.
+  function screenDockState() {
+    if (!screenPickerOpen) return null;
+    const state = hostScreenState();
+    const idx = callbacks.getCurrentIndex ? callbacks.getCurrentIndex() : 0;
+    if (!state || idx !== screenPickerIdx) screenPickerOpen = false;
+    return screenPickerOpen ? state : null;
+  }
+
   // Screen-local hit (meters, upstream overlayCommentAtHit convention) →
   // normalized UV. Divided by the live screenScale so grip-scaled screens
   // keep mapping the full canvas.
@@ -12988,6 +13015,21 @@ window.WebXRVR = window.WebXRVR || (function () {
         applySceneVisibility();
         break;
       case 'spatial': if (callbacks.onToggleSpatial) callbacks.onToggleSpatial(); break;
+      case 'screen':
+      case 'screen_pack':
+        if (screenPickerOpen) screenPickerOpen = false;
+        else if (hostScreenState()) {
+          screenPickerOpen = true;
+          screenPickerIdx = callbacks.getCurrentIndex ? callbacks.getCurrentIndex() : 0;
+        }
+        break;
+      case 'screen_flat': case 'screen_180': case 'screen_360':
+        if (callbacks.onSetScreen) callbacks.onSetScreen({ projection: ui.SCREEN_PICK_PROJECTION[action] });
+        break;
+      case 'screen_2d': case 'screen_sbs': case 'screen_tb':
+        if (callbacks.onSetScreen) callbacks.onSetScreen({ stereo: ui.SCREEN_PICK_STEREO[action] });
+        break;
+      case 'screen_reset': if (callbacks.onResetScreen) callbacks.onResetScreen(); break;
       case 'earth':
         if (isPackExperience() && callbacks.onTogglePackQueue) callbacks.onTogglePackQueue();
         else if (sceneMode !== 'earth' && locationFeedActive()) restoreAllLocations();
