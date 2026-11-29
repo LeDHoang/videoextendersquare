@@ -51,12 +51,16 @@ function loadStereo(items, { presenting = false, hevc = false } = {}) {
   const engine = {
     presenting,
     previewSplit: false,
+    // The desktop VR preview with one view (no split): a VR view, no stereo.
+    previewMono: false,
     layouts: [],
     projections: [],
+    aspects: [],
     isPresenting() { return this.presenting; },
-    getPreviewState() { return { running: this.previewSplit, stereo: this.previewSplit }; },
+    getPreviewState() { return { running: this.previewSplit || this.previewMono, stereo: this.previewSplit }; },
     setSourceStereo(layout) { this.layouts.push(layout); },
     setSourceProjection(projection) { this.projections.push(projection); },
+    setSourceAspect(aspect) { this.aspects.push(aspect); },
   };
   const calls = { preload: 0, notify: 0, slides: [], viewTracking: 0, flashes: [], timers: [] };
   const context = {
@@ -94,6 +98,7 @@ function loadStereo(items, { presenting = false, hevc = false } = {}) {
     this.api = {
       playbackFor, playbackUrlFor, itemPlaybackUrl, blobFor, applyEntryStereo, syncStereoSource,
       handleStereoFailure, handleVr2kFailure, clearStereoFailure, noteDownload,
+      screenState, setScreen, resetScreen, spatialState,
       layout: () => activeVisualLayout,
       crop: () => activeCropLayout,
     };`, context);
@@ -496,6 +501,119 @@ test('entering VR keeps a paused reel paused', () => {
   const entry = xr.slice(xr.indexOf("if (sceneMode === 'reels') {", xr.indexOf('Entered immersive session')), xr.indexOf('callbacks.onEnterVR()'));
   assert.ok(entry.includes('videoElement.muted = false'));
   assert.ok(!/videoElement\.play\(/.test(entry), 'no play() on entry');
+});
+
+// Viewer screen override (SCREEN in the VR dock).
+const flatPost = { post_id: 'p-flat', media_type: 'video', url: '/media/uploads/flat.mp4', stereo_layout: 'mono', aspect: 0.5625 };
+
+test('the screen picker starts at the post type, and only video posts have one', () => {
+  const sphere = { ...sbsPost, post_id: 'p-sphere', projection: 'equirect180', aspect: 1 };
+  const image = { post_id: 'p-img', media_type: 'image', url: '/media/uploads/a.webp' };
+  const { screenState, context } = loadStereo([flatPost, sphere, image], { presenting: true });
+  assert.deepEqual({ ...screenState() }, { projection: 'flat', stereo: 'mono', overridden: false });
+  vm.runInContext('idx = 1;', context);
+  assert.deepEqual({ ...screenState() }, { projection: 'equirect180', stereo: 'sbs', overridden: false });
+  vm.runInContext('idx = 2;', context);
+  assert.equal(screenState(), null);
+});
+
+test('a screen override sets projection, stereo and a measured aspect on the same file', () => {
+  const post = { ...flatPost };
+  const { screenState, setScreen, playbackFor, context, engine, layout } = loadStereo([post]);
+  engine.previewMono = true;
+  context.video.src = post.url;
+  setScreen({ projection: 'equirect360' });
+  assert.equal(engine.projections.at(-1), 'equirect360');
+  // The post's aspect no longer holds: 0 lets the engine measure the frame.
+  assert.equal(engine.aspects.at(-1), 0);
+  setScreen({ stereo: 'sbs' });
+  assert.equal(layout(), 'sbs');
+  assert.equal(engine.layouts.at(-1), 'sbs');
+  assert.equal(engine.projections.at(-1), 'equirect360', 'the other half of the pick is kept');
+  assert.equal(context.video.getAttribute('src'), post.url, 'a 2D post keeps its full-frame file');
+  setScreen({ stereo: 'tb' });
+  assert.deepEqual({ ...playbackFor(post, post) }, { url: post.url, layout: 'tb', crop: '', projection: 'equirect360' });
+  assert.deepEqual({ ...screenState() }, { projection: 'equirect360', stereo: 'tb', overridden: true });
+});
+
+test('a screen override on a 3D post plays its full stereo file, even as 2D', () => {
+  const post = { ...sbsPost, post_id: 'p-3d', aspect: 0.5625 };
+  const { setScreen, playbackFor, context, engine, layout } = loadStereo([post]);
+  // A one-view preview shows a 3D post's left-eye file by default ...
+  engine.previewMono = true;
+  assert.equal(playbackFor(post, post).url, post.url);
+  context.video.src = post.url;
+  // ... an override never does: 2D shows the whole side-by-side frame.
+  setScreen({ stereo: 'mono' });
+  assert.equal(context.video.getAttribute('src'), post.stereo_url);
+  assert.equal(layout(), 'mono');
+  assert.equal(engine.aspects.at(-1), 0);
+  // Same in the headset.
+  engine.previewMono = false;
+  engine.presenting = true;
+  assert.deepEqual({ ...playbackFor(post, post) }, { url: post.stereo_url, layout: 'mono', crop: '', projection: 'flat' });
+  setScreen({ stereo: 'tb' });
+  assert.equal(playbackFor(post, post).url, post.stereo_url);
+});
+
+test('a screen override skips the spatial version', () => {
+  const post = { ...flatPost, depth_url: '/media/uploads/flat-sbsd.mp4' };
+  const { setScreen, spatialState, playbackFor, engine } = loadStereo([post], { presenting: true });
+  assert.equal(playbackFor(post, post).layout, 'sbsd');
+  assert.equal(spatialState().available, true);
+  setScreen({ projection: 'equirect180' });
+  assert.deepEqual({ ...playbackFor(post, post) }, { url: post.url, layout: 'mono', crop: '', projection: 'equirect180' });
+  assert.equal(spatialState().available, false, 'the dock 3D button is off while overridden');
+  assert.equal(engine.layouts.at(-1), 'mono');
+});
+
+test('DEFAULT, or picking the post type again, restores the post screen', () => {
+  const post = { ...sbsPost, post_id: 'p-3d', projection: 'equirect180', aspect: 1 };
+  const { setScreen, resetScreen, screenState, context, engine, layout } = loadStereo([post], { presenting: true });
+  context.video.src = post.stereo_url;
+  setScreen({ projection: 'flat', stereo: 'tb' });
+  assert.equal(screenState().overridden, true);
+  resetScreen();
+  assert.deepEqual({ ...screenState() }, { projection: 'equirect180', stereo: 'sbs', overridden: false });
+  assert.equal(layout(), 'sbs');
+  assert.equal(engine.projections.at(-1), 'equirect180');
+  assert.equal(engine.aspects.at(-1), 1, 'the post aspect applies again');
+  assert.equal(context.video.getAttribute('src'), post.stereo_url);
+
+  setScreen({ stereo: 'mono' });
+  assert.equal(screenState().overridden, true);
+  setScreen({ stereo: 'sbs' });
+  assert.equal(screenState().overridden, false, 'the post own type drops the override');
+});
+
+test('each post keeps its own screen override, and none applies outside VR', () => {
+  const a = { ...flatPost };
+  const b = { ...flatPost, post_id: 'p-other', url: '/media/uploads/other.mp4' };
+  const { setScreen, screenState, playbackFor, context, engine } = loadStereo([a, b], { presenting: true });
+  setScreen({ projection: 'equirect360', stereo: 'sbs' });
+  vm.runInContext('idx = 1;', context);
+  assert.deepEqual({ ...screenState() }, { projection: 'flat', stereo: 'mono', overridden: false });
+  vm.runInContext('idx = 0;', context);
+  assert.deepEqual({ ...screenState() }, { projection: 'equirect360', stereo: 'sbs', overridden: true });
+  // The 2D player shows the post as uploaded.
+  engine.presenting = false;
+  assert.deepEqual({ ...playbackFor(a, a) }, { url: a.url, layout: 'mono', crop: '' });
+});
+
+test('a failing stereo file under a screen override falls back to the post type', () => {
+  const post = { ...sbsPost, post_id: 'p-3d' };
+  const { setScreen, handleStereoFailure, screenState, context, layout } = loadStereo([post], { presenting: true });
+  setScreen({ stereo: 'mono' });
+  assert.equal(context.video.getAttribute('src'), post.stereo_url);
+  assert.equal(handleStereoFailure(post), true, 'handled though the layout is 2D');
+  assert.equal(context.video.getAttribute('src'), post.url);
+  assert.equal(layout(), 'mono');
+  assert.equal(screenState().overridden, false);
+  // A 2D post under an override plays its own file: a failure is a real error.
+  const flat = { ...flatPost };
+  const other = loadStereo([flat], { presenting: true });
+  other.setScreen({ stereo: 'sbs' });
+  assert.equal(other.handleStereoFailure(flat), false);
 });
 
 test('reels page 3D testing filter sends media=stereo to the list and the player', () => {

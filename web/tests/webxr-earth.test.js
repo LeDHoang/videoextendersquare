@@ -6547,6 +6547,79 @@ test('the host aspect hint shapes the screen and the mono proxy for the whole po
   renderer.stopPreview();
 });
 
+test('a screen override that changes the layout of the same file re-measures the screen', () => {
+  const source = stereoVideo('override-1', 'mono', 3840, 2160);
+  const { renderer, frame } = stereoHarness(source);
+  frame();
+  assert.equal(renderer.getScreenAspect(), 16 / 9);
+  // The viewer picks SBS: same file, half-width eyes; no host hint applies.
+  renderer.setSourceAspect(0);
+  source.stereo = 'sbs';
+  renderer.setSourceStereo('sbs');
+  frame();
+  closeTo(renderer.getScreenAspect(), 1920 / 2160);
+  source.stereo = 'tb';
+  renderer.setSourceStereo('tb');
+  frame();
+  closeTo(renderer.getScreenAspect(), 3840 / 1080);
+  renderer.stopPreview();
+});
+
+test('SCREEN opens the dock screen picker; its picks and DEFAULT go to the host', () => {
+  const gl = makeMockGl({ deleted: 0 });
+  let drawnPicker;
+  const renderer = loadRenderer({
+    gl,
+    beforeRenderer(window) {
+      const render = window.VRUICanvas.renderControlsCanvas;
+      window.VRUICanvas.renderControlsCanvas = (ctx, options) => {
+        drawnPicker = options && options.screenPicker;
+        return render(ctx, options);
+      };
+    },
+  });
+  const calls = [];
+  let state = { projection: 'flat', stereo: 'mono', overridden: false };
+  let index = 0;
+  renderer.init(makeVideoMock(), {
+    getScreenState: () => state,
+    getCurrentIndex: () => index,
+    onSetScreen: (pick) => calls.push(pick),
+    onResetScreen: () => calls.push('reset'),
+  });
+  renderer.startPreview(makePreviewCanvas(gl));
+  const api = renderer.__test;
+  const buttons = loadUICanvasStandalone().CTRL_BUTTONS;
+  const press = (action) => api.executeControlButton(buttons.findIndex((b) => b.action === action));
+  let frame = 0;
+  const draw = () => renderer.__runScheduledFrame(frame += 200);
+  draw();
+  assert.equal(drawnPicker, null, 'the picker starts closed');
+
+  press('screen');
+  draw();
+  assert.equal(drawnPicker, state, 'SCREEN opens the picker on the post state');
+  press('screen_360');
+  press('screen_sbs');
+  press('screen_2d');
+  press('screen_reset');
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [{ projection: 'equirect360' }, { stereo: 'sbs' }, { stereo: 'mono' }, 'reset']);
+  press('screen');
+  draw();
+  assert.equal(drawnPicker, null, 'SCREEN again closes it');
+
+  // A new post closes the picker; one with no screen state never opens it.
+  press('screen');
+  index = 1;
+  draw();
+  assert.equal(drawnPicker, null, 'a new post closes the picker');
+  state = null;
+  press('screen');
+  draw();
+  assert.equal(drawnPicker, null, 'no picker without a host screen state');
+  renderer.stopPreview();
+});
+
 test('proxy sizes keep the short side at the cap and the long side at 4096', () => {
   const api = loadRenderer().__test;
   assert.equal(api.proxySizeFor(1, 2048).join(','), '2048,2048');
