@@ -200,21 +200,42 @@ def test_metadata_wins_for_matching_candidate(monkeypatch):
 
 
 @pytest.mark.parametrize("payload", [
+    # A 2:1 360 panorama with no declared layout is one picture, not two eyes.
     {"streams": [{"side_data_list": [{"side_data_type": "Spherical Mapping", "projection": "equirectangular"}]}]},
-    # VR180: stereo side data plus a spherical mapping still is not flat 3D.
+    # A declared layout that does not fit the frame does not make it stereo.
     {"streams": [{"side_data_list": [
-        {"side_data_type": "Stereo 3D", "type": "side by side", "inverted": 0},
+        {"side_data_type": "Stereo 3D", "type": "top and bottom", "inverted": 0},
         {"side_data_type": "Spherical Mapping", "projection": "equirectangular"},
     ]}]},
     {"streams": [{"tags": {"projection": "equirectangular"}}]},
     {"streams": [{}], "format": {"tags": {"spherical-video": "true"}}},
 ])
-def test_spherical_metadata_is_never_stereo(monkeypatch, payload):
+def test_spherical_metadata_without_the_layout_is_not_stereo(monkeypatch, payload):
     fake_ffprobe(monkeypatch, payload)
     assert sd.probe_metadata("x.mp4")["spherical"] is True
     monkeypatch.setattr(sd, "_video_frames", lambda *a, **k: pytest.fail("content pass ran"))
     result = sd.detect_stereo("x.mp4", 200, 100, kind="video", duration=1.0)
     assert result == {"candidate": "sbs", "detected": False, "method": "spherical", "score": None}
+
+
+@pytest.mark.parametrize("payload, width, height, layout", [
+    # VR180 3D: stereo side data plus a spherical mapping.
+    ({"streams": [{"side_data_list": [
+        {"side_data_type": "Stereo 3D", "type": "side by side", "inverted": 0},
+        {"side_data_type": "Spherical Mapping", "projection": "equirectangular"},
+    ]}]}, 200, 100, "sbs"),
+    ({"streams": [{"side_data_list": [
+        {"side_data_type": "Stereo 3D", "type": "top and bottom", "inverted": 0},
+        {"side_data_type": "Spherical Mapping", "projection": "equirectangular"},
+    ]}]}, 100, 200, "tb"),
+    ({"streams": [{"tags": {"stereo_mode": "left_right", "projection": "equirectangular"}}]}, 200, 100, "sbs"),
+])
+def test_spherical_metadata_with_the_layout_is_stereo(monkeypatch, payload, width, height, layout):
+    fake_ffprobe(monkeypatch, payload)
+    assert sd.probe_metadata("x.mp4")["spherical"] is True
+    monkeypatch.setattr(sd, "_video_frames", lambda *a, **k: pytest.fail("content pass ran"))
+    result = sd.detect_stereo("x.mp4", width, height, kind="video", duration=1.0)
+    assert result == {"candidate": layout, "detected": True, "method": "metadata", "score": None}
 
 
 def test_flat_projection_tag_is_not_spherical(monkeypatch):
@@ -333,3 +354,6 @@ def test_real_spherical_metadata(tmp_path, bounds, st3d, expected):
     assert sd.detect_projection(str(path)) == {"projection": expected, "method": "metadata"}
     if st3d is not None:
         assert sd.probe_metadata(str(path))["layout"] == "sbs"
+    detected = sd.detect_stereo(str(path), 256, 128, kind="video", duration=0.5)
+    assert detected["detected"] is (st3d is not None)
+    assert detected["method"] == ("metadata" if st3d is not None else "spherical")
