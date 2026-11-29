@@ -420,6 +420,8 @@ class PostUpdateRequest(BaseModel):
     tags: list[str] | None = None
     location: dict | None = None
     visibility: Literal["public", "private"] | None = None
+    projection: Literal["flat", "equirect180", "equirect360"] | None = None
+    stereo_layout: Literal["mono", "sbs", "tb"] | None = None
 
 
 class CommentRequest(BaseModel):
@@ -1172,9 +1174,25 @@ def update_post(
     visibility_changed = req.visibility is not None and req.visibility != post.visibility
     if visibility_changed:
         post.visibility = req.visibility
+    projection = req.projection or post.projection
+    layout = req.stereo_layout or post.stereo_layout
+    view_changed = (projection, layout) != (post.projection, post.stereo_layout)
+    if view_changed:
+        from server.routers import uploads
+
+        # The same rules as publish, checked against the stored frame sizes.
+        uploads.check_projection_kind(projection, post.media_type)
+        for width, height in [(post.width, post.height), *((slide.width, slide.height) for slide in post.slides)]:
+            uploads.check_stereo_frame(layout, projection, width, height)
+        layout_changed = layout != post.stereo_layout
+        post.projection, post.stereo_layout = projection, layout
     db.commit()
-    if visibility_changed:
+    if visibility_changed or view_changed:
         invalidate_reel_records()
+    if view_changed and layout_changed and post.media_type == "video":
+        # A new layout needs its own encodes (the left-eye rendition, or the
+        # 2D poster and previews); until they land 2D crops the full frame.
+        uploads.queue_missing_derived(post.media_path, post.stereo_layout, post.media_files)
     db.refresh(post)
     return {"post": media_card(post, db, context.user.id)}
 

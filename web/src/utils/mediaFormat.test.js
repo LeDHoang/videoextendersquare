@@ -6,6 +6,7 @@ import {
   formatResolution,
   imagePostLabel,
   packRuntime,
+  sphereStereoFrame,
   stereoCandidate,
   stereoCropClass,
   stereoEyeSize,
@@ -127,6 +128,13 @@ describe('stereo helpers', () => {
     expect(stereoFrame(2160, 7680)).toEqual({ layout: 'tb', manual: false, shape: '9:32' });
     expect(stereoFrame(1000, 1000)).toBeNull();
     expect(stereoFrame(0, 10)).toBeNull();
+  });
+
+  it('finds the 360° eye pairs: a square top-bottom or a 4:1 side-by-side frame', () => {
+    expect(sphereStereoFrame(4096, 4096)).toEqual({ layout: 'tb', shape: '1:1' });
+    expect(sphereStereoFrame(8192, 2048)).toEqual({ layout: 'sbs', shape: '4:1' });
+    expect(sphereStereoFrame(3840, 1920)).toBeNull();
+    expect(sphereStereoFrame(0, 10)).toBeNull();
   });
 
   it('sizes one eye and labels stereo resolutions per eye', () => {

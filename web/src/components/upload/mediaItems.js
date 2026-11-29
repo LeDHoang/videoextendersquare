@@ -1,4 +1,4 @@
-import { stereoCandidate } from '../../utils/mediaFormat.js';
+import { sphereStereoFrame, stereoCandidate } from '../../utils/mediaFormat.js';
 import { matchesTarget } from '../../utils/cloudBilling.js';
 
 // The Upload page's media list. One item is one file the person added, with the
@@ -64,10 +64,11 @@ export function stagedItem(file, meta, kind, now) {
 }
 
 // The 3D layout an as-is upload is published with, or null: the person's SBS/TB
-// pick for a 9:8 / 8:9 frame, else the detected one. A made result is always flat.
+// pick for a 9:8 / 8:9 frame, else the detected one, else the 360° eye pair
+// its frame holds. A made result is always flat.
 export function stereoOf(item) {
   if (!item.stereoOn || !item.live || item.render?.status === 'ready') return null;
-  return item.stereoPick || metaStereoCandidate(item.meta) || null;
+  return item.stereoPick || metaStereoCandidate(item.meta) || sphereStereoOf(item)?.layout || null;
 }
 
 export const PROJECTIONS = ['flat', 'equirect180', 'equirect360'];
@@ -77,6 +78,10 @@ export function projectionOf(item) {
   if (item.kind !== 'video' || item.convert?.status === 'ready') return 'flat';
   return item.projectionPick || item.meta?.projection?.projection || 'flat';
 }
+
+// A 360° video in a square (top-bottom) or 4:1 (side-by-side) frame can hold
+// one 2:1 panorama per eye: { layout, shape }, else null.
+export const sphereStereoOf = (item) => (projectionOf(item) === 'equirect360' ? sphereStereoFrame(item.meta?.width, item.meta?.height) : null);
 
 // A 180° or 360° video keeps its panorama only in its own shape: it posts as it
 // is, or upscaled under Original. Extend, a depth version or MAKE 3D would break it.

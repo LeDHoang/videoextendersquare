@@ -109,6 +109,16 @@ export function stereoCandidate(width, height) {
   return frame && !frame.manual ? frame.layout : null;
 }
 
+/** { layout, shape } of a 360° stereo frame, one 2:1 panorama per eye: square TB or 4:1 SBS; else null. */
+export function sphereStereoFrame(width, height) {
+  const w = Math.trunc(Number(width));
+  const h = Math.trunc(Number(height));
+  if (!(w > 0 && h > 0)) return null;
+  if (w === h) return { layout: 'tb', shape: '1:1' };
+  if (w === 4 * h) return { layout: 'sbs', shape: '4:1' };
+  return null;
+}
+
 /** One eye of a stereo frame: half the width (SBS) or half the height (TB). */
 export function stereoEyeSize(layout, width, height) {
   const w = Math.trunc(Number(width)) || 0;

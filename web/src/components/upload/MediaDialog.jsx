@@ -12,7 +12,7 @@ import StudioStage from './StudioStage.jsx';
 import { ModeChoice, QualityChoice, Step } from './OptionsPanel.jsx';
 import { MODES } from './useExtendConfig.js';
 import PostForm from './PostForm.jsx';
-import { PROJECTIONS, asIsTargetOf, isSpherical, metaStereoCandidate, postSource, projectionOf, shelfOf, spatialOf, stereoOf } from './mediaItems.js';
+import { PROJECTIONS, asIsTargetOf, isSpherical, metaStereoCandidate, postSource, projectionOf, shelfOf, spatialOf, sphereStereoOf, stereoOf } from './mediaItems.js';
 import { onRovingKeyDown } from '../ui/roving.js';
 
 // A result made elsewhere has no upload here; its stage is the square master.
@@ -22,8 +22,9 @@ const even = (n) => n + (n % 2);
 
 // Detection result + 3D switch for an upload in a stereo frame shape. A 9:8 /
 // 8:9 frame is never detected: the person turns 3D on and picks SBS or TB.
+// A 360° video in a 1:1 or 4:1 frame is offered its one possible layout.
 function StereoChoice({ item, onChange }) {
-  const frame = stereoFrame(item.meta?.width, item.meta?.height);
+  const frame = stereoFrame(item.meta?.width, item.meta?.height) || sphereStereoOf(item);
   const manual = !metaStereoCandidate(item.meta) && !!frame?.manual;
   const candidate = item.stereoPick || metaStereoCandidate(item.meta) || frame?.layout;
   const label = STEREO_LABELS[candidate];
@@ -178,7 +179,7 @@ export default function MediaDialog({
   };
   const posted = cover.posted;
   const stereoChoice = !group && !posted && cover.live && !render
-    && (metaStereoCandidate(cover.meta) || stereoFrame(cover.meta?.width, cover.meta?.height)?.manual);
+    && (metaStereoCandidate(cover.meta) || stereoFrame(cover.meta?.width, cover.meta?.height)?.manual || sphereStereoOf(cover));
   const title = group ? `${items.length} images, one post` : cover.name;
   // An upload that already has its shape can be posted as it is, or extended / upscaled first.
   const asIsChoice = !group && !posted && !render && !stereo && !!cover.meta && !!postSource(cover, asIsTargetOf(cover, cfg)) && (onRedo || onRedoBack);

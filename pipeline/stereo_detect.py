@@ -15,8 +15,10 @@ Detection runs in two passes:
    or the Matroska/WebM ``stereo_mode`` tag. Inverted layouts (right eye
    first) are not supported: they never count as detected and skip the
    content pass. Spherical files (360 / VR180: "Spherical Mapping" side
-   data, a projection tag, or GPano XMP on stills) are rejected outright,
-   since their 2:1 frames are panoramas, not a pair of flat eyes.
+   data, a projection tag, or GPano XMP on stills) count as stereo only when
+   their metadata declares the layout (a VR180 3D video); otherwise they are
+   rejected without the content pass, since a 2:1 panorama is one picture,
+   not a pair of eyes.
 2. Content: the two eye halves of a stereo pair show the same scene with a
    small horizontal disparity, while the halves of an ordinary 2:1 / 1:2 frame
    show different parts of it. Each half is reduced to a small high-passed
@@ -387,8 +389,9 @@ def detect_stereo(
 
     * candidate — "sbs" for a 2:1 / 32:9 frame, "tb" for 1:2 / 9:32, else None.
     * detected  — True when metadata or content says the file is stereo.
-    * method    — "metadata" / "content" when detected; "spherical" or
-      "inverted" when metadata rules stereo out (no content pass);
+    * method    — "metadata" / "content" when detected; "spherical" (no
+      declared layout) or "inverted" when metadata rules stereo out (no
+      content pass);
       "no_parallax" when the halves match but never with a horizontal
       offset (one picture twice); else None.
     * score     — content similarity (median over frames), or None.
@@ -403,7 +406,11 @@ def detect_stereo(
     if kind == "video":
         meta = probe_metadata(src)
         if meta["spherical"]:
-            result["method"] = "spherical"
+            # A spherical file is stereo only when its metadata says so.
+            if meta["layout"] == candidate:
+                result.update(detected=True, method="metadata")
+            else:
+                result["method"] = "spherical"
             return result
         if meta["inverted"]:
             result["method"] = "inverted"

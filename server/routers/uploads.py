@@ -195,30 +195,41 @@ def _check_stereo_pointer(req: "PublishRequest", context: AuthContext) -> None:
         )
 
 
+def check_projection_kind(projection: str, kind: str) -> None:
+    """Only videos are shown as 180° or 360°."""
+    if projection != "flat" and kind != "video":
+        raise HTTPException(status_code=422, detail="Only videos can be published as 180° or 360°.")
+
+
+def check_stereo_frame(layout: str, projection: str, width: int | None, height: int | None) -> None:
+    """A width x height frame must hold *layout*: one 1:1, 16:9 or 9:16 image per eye."""
+    if layout == "mono":
+        return
+    # A 360 stereo frame holds one 2:1 panorama per eye: square top-bottom
+    # or 4:1 side-by-side.
+    sphere_pair = projection == "equirect360" and width and height and (
+        (layout == "tb" and width == height) or (layout == "sbs" and width == 4 * height))
+    if not layout_matches(layout, width, height) and not sphere_pair:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"3D {_STEREO_NAMES[layout]} needs a "
+                f"{'2:1, 32:9 or 9:8' if layout == 'sbs' else '1:2, 9:32 or 8:9'} frame "
+                f"(one 1:1, 16:9 or 9:16 image per eye); got {width or '?'}x{height or '?'}."
+            ),
+        )
+    eye_w, eye_h = eye_size(layout, width, height)
+    if eye_w < 64 or eye_h < 64:
+        raise HTTPException(status_code=422, detail="3D stereo frames need at least 64x64 per eye.")
+
+
 def _check_stereo_sources(req: "PublishRequest", sources: list[str]) -> None:
     """Every file of a stereo post must hold the layout: one 1:1, 16:9 or 9:16 image per eye."""
-    layout = req.stereo_layout
-    if layout == "mono":
+    if req.stereo_layout == "mono":
         return
     for source in sources:
         info = SM.probe_media_info(source) or {}
-        width, height = info.get("width"), info.get("height")
-        # A 360 stereo frame holds one 2:1 panorama per eye: square top-bottom
-        # or 4:1 side-by-side.
-        sphere_pair = req.projection == "equirect360" and width and height and (
-            (layout == "tb" and width == height) or (layout == "sbs" and width == 4 * height))
-        if not layout_matches(layout, width, height) and not sphere_pair:
-            raise HTTPException(
-                status_code=422,
-                detail=(
-                    f"3D {_STEREO_NAMES[layout]} needs a "
-                    f"{'2:1, 32:9 or 9:8' if layout == 'sbs' else '1:2, 9:32 or 8:9'} frame "
-                    f"(one 1:1, 16:9 or 9:16 image per eye); got {width or '?'}x{height or '?'}."
-                ),
-            )
-        eye_w, eye_h = eye_size(layout, width, height)
-        if eye_w < 64 or eye_h < 64:
-            raise HTTPException(status_code=422, detail="3D stereo frames need at least 64x64 per eye.")
+        check_stereo_frame(req.stereo_layout, req.projection, info.get("width"), info.get("height"))
 
 
 def _resolve_spatial_sources(
@@ -341,7 +352,6 @@ def requeue_missing_derived(limit: int = REQUEUE_MAX_PER_BOOT) -> int:
     from server.social.database import SessionLocal
     from server.social.models import Post
 
-    root = UPLOAD_DIR.resolve()
     queued = 0
     with SessionLocal() as db:
         rows = (
@@ -353,30 +363,40 @@ def requeue_missing_derived(limit: int = REQUEUE_MAX_PER_BOOT) -> int:
     for rel, layout, files in rows:
         if queued >= limit:
             break
-        dest = OUTPUT_DIR / rel
-        try:
-            # A recorded original may live only in R2; the job fetches it.
-            if dest.resolve().parent != root or (files is None and not dest.is_file()):
-                continue
-        except OSError:
-            continue
-        if SM.derived_pending(dest):
-            continue
-        stereo = layout if layout in ("sbs", "tb") else None
-        try:
-            if not SM.missing_derived_assets(dest, stereo, files):
-                continue
-        except Exception:
-            logger.exception("Could not check the derived assets of %s", dest.name)
-            continue
-        if stereo:
-            build = (lambda d, s: lambda: _build_stereo_video_assets(d, s, vr2k=False))(dest, stereo)
-        else:
-            build = (lambda d: lambda: _build_video_assets(d, vr2k=False))(dest)
-        if not _queue_derived_assets(dest, rel, build):
+        outcome = queue_missing_derived(rel, layout, files)
+        if outcome == "refused":
             break
-        queued += 1
+        queued += outcome == "queued"
     return queued
+
+
+def queue_missing_derived(rel: str, layout: str | None, files: dict | None) -> str:
+    """Queue the derived encodes a live video post in output/uploads lacks for *layout*.
+
+    Returns "queued", "skipped" (nothing missing, already queued, or not an
+    upload) or "refused" (shutting down).
+    """
+    dest = OUTPUT_DIR / rel
+    try:
+        # A recorded original may live only in R2; the job fetches it.
+        if dest.resolve().parent != UPLOAD_DIR.resolve() or (files is None and not dest.is_file()):
+            return "skipped"
+    except OSError:
+        return "skipped"
+    if SM.derived_pending(dest):
+        return "skipped"
+    stereo = layout if layout in ("sbs", "tb") else None
+    try:
+        if not SM.missing_derived_assets(dest, stereo, files):
+            return "skipped"
+    except Exception:
+        logger.exception("Could not check the derived assets of %s", dest.name)
+        return "skipped"
+    if stereo:
+        build = lambda: _build_stereo_video_assets(dest, stereo, vr2k=False)
+    else:
+        build = lambda: _build_video_assets(dest, vr2k=False)
+    return "queued" if _queue_derived_assets(dest, rel, build) else "refused"
 
 
 def backfill_captions(limit: int | None = None) -> int:
@@ -782,8 +802,7 @@ def _publish_upload(
     quotas.check_identity(db, request, context, "publish-hour", hourly_cap, 60 * 60)
     quotas.check_identity(db, request, context, "publish-day", daily_cap, 24 * 60 * 60)
     _check_stereo_pointer(req, context)
-    if req.projection != "flat" and req.kind != "video":
-        raise HTTPException(status_code=422, detail="Only videos can be published as 180° or 360°.")
+    check_projection_kind(req.projection, req.kind)
     src_path, _orig = _resolve_source(req.kind, req.stage_id, req.job_id, request, context)
     extra_sources = _resolve_extra_images(req, request, context)
     _check_stereo_sources(req, [src_path, *extra_sources])

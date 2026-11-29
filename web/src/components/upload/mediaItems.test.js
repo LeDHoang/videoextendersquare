@@ -107,6 +107,17 @@ describe('publishBody', () => {
     expect(restoredItem(storedItem(made)).projectionPick).toBe('equirect180');
   });
 
+  it('sends the eye layout of a 360° pair only while the video is shown as 360°', () => {
+    const square = { ...item('pano.mp4', 4096, 4096), stereoOn: true, projectionPick: 'equirect360' };
+    expect(stereoOf(square)).toBe('tb');
+    expect(publishBody([square], draft, null)).toMatchObject({ stage_id: 'st-pano.mp4', stereo_layout: 'tb', projection: 'equirect360' });
+    expect(stereoOf({ ...item('wide.mp4', 8192, 2048), stereoOn: true, projectionPick: 'equirect360' })).toBe('sbs');
+    for (const projectionPick of ['equirect180', 'flat']) {
+      expect(stereoOf({ ...square, projectionPick })).toBeNull();
+      expect(publishBody([{ ...square, projectionPick }], draft, null).stereo_layout).toBeUndefined();
+    }
+  });
+
   it('sends the visibility, public unless the draft is private', () => {
     const a = item('a.png', 400, 400);
     expect(publishBody([a], draft, null).visibility).toBe('public');

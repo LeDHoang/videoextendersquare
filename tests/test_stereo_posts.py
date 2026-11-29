@@ -629,3 +629,109 @@ def test_360_stereo_takes_one_2_1_panorama_per_eye(client, tmp_path, layout, siz
     assert response.status_code == 200, response.text
     meta = response.json()["meta"]
     assert (meta["stereo_layout"], meta["projection"]) == (layout, "equirect360")
+
+
+# ─── Owner edits of the VR view and 3D layout ───────────────────────────
+
+def _patch_post(client, post_id, body):
+    return client.patch(f"/api/posts/{post_id}", json=body, headers={"x-csrf-token": client.cookies.get("echo_csrf")})
+
+
+def _feed_item(title):
+    payload = reels._build_payload(list(media.scan_output_media("output")), "h264")
+    return next(item for item in payload if item["title"] == title)
+
+
+@needs_ffmpeg
+def test_owner_switches_a_video_to_3d_and_back(client, tmp_path, monkeypatch):
+    queued = []
+    monkeypatch.setattr(uploads, "_submit_derived_assets", queued.append)
+    user = _register(client, "view_owner")
+    source = tmp_path / "wide.mp4"
+    _stereo_video(source, "sbs")
+    video_router.STAGED_UPLOADS["wide"] = (str(source), time.time(), f"user:{user['id']}")
+    meta = _publish(client, {"kind": "video", "title": "Wide", "stage_id": "wide"}).json()["meta"]
+    for job in queued:
+        job()
+    queued.clear()
+    with client.testing_session() as db:
+        post_id = db.query(Post).one().id
+    before = _feed_item("Wide")
+    assert (before["projection"], before["stereo_layout"], before["aspect"]) == ("flat", "mono", 2.0)
+
+    response = _patch_post(client, post_id, {"projection": "equirect180", "stereo_layout": "sbs"})
+    assert response.status_code == 200, response.text
+    card = response.json()["post"]
+    assert (card["projection"], card["stereo_layout"]) == ("equirect180", "sbs")
+    # No left-eye rendition yet: 2D crops the full frame until the job lands.
+    assert card["stereo_crop"] is True
+    item = _feed_item("Wide")
+    assert (item["projection"], item["stereo_layout"], item["aspect"]) == ("equirect180", "sbs", 1.0)
+    assert item["stereo_crop"] is True
+    assert item["stereo_url"] == f"/media/{meta['path']}"
+    assert item["depth_url"] is None
+    assert len(queued) == 1
+
+    queued.pop()()
+    item = _feed_item("Wide")
+    assert item["stereo_crop"] is False
+    assert item["url"].endswith("-mono.mp4")
+    assert item["stereo_url"] == f"/media/{meta['path']}"
+
+    response = _patch_post(client, post_id, {"stereo_layout": "mono"})
+    assert response.status_code == 200, response.text
+    item = _feed_item("Wide")
+    assert (item["projection"], item["stereo_layout"], item["aspect"]) == ("equirect180", "mono", 2.0)
+    assert item["stereo_url"] is None
+    assert not item["url"].endswith("-mono.mp4")
+    with client.testing_session() as db:
+        post = db.query(Post).one()
+        assert (post.projection, post.stereo_layout) == ("equirect180", "mono")
+
+
+@needs_ffmpeg
+def test_view_edits_follow_the_publish_rules(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(uploads, "_submit_derived_assets", lambda fn: None)
+    user = _register(client, "view_rules")
+    square = tmp_path / "square.mp4"
+    _plain_video(square, "256x256")
+    video_router.STAGED_UPLOADS["square"] = (str(square), time.time(), f"user:{user['id']}")
+    _publish(client, {"kind": "video", "title": "Square", "stage_id": "square"})
+    with client.testing_session() as db:
+        post_id = db.query(Post).one().id
+
+    # A square frame is no side-by-side pair, and a top-bottom pair only on a 360 sphere.
+    assert _patch_post(client, post_id, {"stereo_layout": "sbs"}).status_code == 422
+    assert _patch_post(client, post_id, {"stereo_layout": "tb"}).status_code == 422
+    response = _patch_post(client, post_id, {"projection": "equirect360", "stereo_layout": "tb"})
+    assert response.status_code == 200, response.text
+    # Leaving 360 would strand the 1:1 pair; the layout has to go too.
+    assert _patch_post(client, post_id, {"projection": "equirect180"}).status_code == 422
+    # Unrelated edits do not re-check the view.
+    assert _patch_post(client, post_id, {"title": "Sphere"}).status_code == 200
+    response = _patch_post(client, post_id, {"projection": "flat", "stereo_layout": "mono"})
+    assert response.status_code == 200, response.text
+    with client.testing_session() as db:
+        post = db.query(Post).one()
+        assert (post.title, post.projection, post.stereo_layout) == ("Sphere", "flat", "mono")
+
+
+def test_view_edits_of_images_and_by_others(client, tmp_path):
+    owner = _register(client, "view_img")
+    stage = _stage_image(tmp_path, owner, "wide-still", _stereo_still("sbs"))
+    _publish(client, {"kind": "image", "title": "Still", "stage_id": stage})
+    with client.testing_session() as db:
+        post_id = db.query(Post).one().id
+
+    response = _patch_post(client, post_id, {"projection": "equirect180"})
+    assert response.status_code == 422
+    assert "videos" in response.text
+    response = _patch_post(client, post_id, {"stereo_layout": "sbs"})
+    assert response.status_code == 200, response.text
+    assert response.json()["post"]["stereo_layout"] == "sbs"
+
+    _register(client, "view_intruder")
+    response = _patch_post(client, post_id, {"stereo_layout": "mono"})
+    assert response.status_code == 403
+    with client.testing_session() as db:
+        assert db.query(Post).one().stereo_layout == "sbs"
