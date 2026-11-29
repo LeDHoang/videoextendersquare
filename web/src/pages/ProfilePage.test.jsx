@@ -159,3 +159,83 @@ describe('ProfilePage private posts', () => {
     expect(within(dialog).getByText('Only you and anyone with the link can see it.')).toBeInTheDocument();
   });
 });
+
+describe('ProfilePage VR view and 3D edits', () => {
+  const reel = {
+    id: 'post-1', path: 'a.mp4', url: '/media/a.mp4', media_type: 'video', title: 'Reel A', caption: '', tags: [],
+    visibility: 'public', width: 3840, height: 1920, projection: 'flat', stereo_layout: 'mono', viewer_state: { can_edit: true },
+  };
+  const radio = (dialog, name) => within(within(dialog).getByRole('radiogroup', { name: 'VR view' })).getByRole('radio', { name });
+
+  function openEditor(items) {
+    mocks.api.get.mockImplementation(async (url) => {
+      if (url === '/api/users/maker') return { user: { ...profile, is_me: true, post_count: items.length } };
+      if (url === '/api/users/maker/posts') return { items, next_cursor: null };
+      return { items: [], next_cursor: null };
+    });
+    renderPage();
+  }
+  const editDialog = async (title) => {
+    fireEvent.click(await screen.findByRole('button', { name: `Edit ${title}` }));
+    return screen.getByRole('dialog', { name: 'Edit post' });
+  };
+
+  beforeEach(() => {
+    Object.values(mocks.api).forEach((fn) => fn.mockReset());
+    mocks.auth.user = { id: 'user-9', username: 'maker' };
+    vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('switches a 2:1 video to 180° side-by-side 3D and sends the view only when it changed', async () => {
+    openEditor([reel]);
+    mocks.api.patch.mockResolvedValue({ post: { ...reel, projection: 'equirect180', stereo_layout: 'sbs' } });
+    let dialog = await editDialog('Reel A');
+    expect(radio(dialog, 'FLAT')).toHaveAttribute('aria-checked', 'true');
+    const toggle = () => within(dialog).getByLabelText('STEREOSCOPIC 3D · SIDE-BY-SIDE');
+    expect(toggle().checked).toBe(false);
+    fireEvent.click(radio(dialog, '180°'));
+    fireEvent.click(toggle());
+    fireEvent.click(within(dialog).getByRole('button', { name: 'SAVE POST' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(mocks.api.patch).toHaveBeenLastCalledWith('/api/posts/post-1', expect.objectContaining({ projection: 'equirect180', stereo_layout: 'sbs' }));
+
+    // Reopened, it shows the saved view; saving again leaves the view alone.
+    dialog = await editDialog('Reel A');
+    expect(radio(dialog, '180°')).toHaveAttribute('aria-checked', 'true');
+    expect(toggle().checked).toBe(true);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'SAVE POST' }));
+    await waitFor(() => expect(mocks.api.patch).toHaveBeenCalledTimes(2));
+    expect(mocks.api.patch.mock.calls[1][1]).not.toHaveProperty('projection');
+    expect(mocks.api.patch.mock.calls[1][1]).not.toHaveProperty('stereo_layout');
+  });
+
+  it('offers a square video its top-bottom pair only while it is shown as 360°', async () => {
+    openEditor([{ ...reel, width: 4096, height: 4096, projection: 'equirect360', stereo_layout: 'tb' }]);
+    mocks.api.patch.mockResolvedValue({ post: { ...reel, width: 4096, height: 4096 } });
+    const dialog = await editDialog('Reel A');
+    expect(within(dialog).getByLabelText('STEREOSCOPIC 3D · TOP-BOTTOM').checked).toBe(true);
+    fireEvent.click(radio(dialog, 'FLAT'));
+    expect(within(dialog).queryByLabelText(/STEREOSCOPIC 3D/)).toBeNull();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'SAVE POST' }));
+    await waitFor(() => expect(mocks.api.patch).toHaveBeenCalledTimes(1));
+    expect(mocks.api.patch.mock.calls[0][1]).toMatchObject({ projection: 'flat', stereo_layout: 'mono' });
+  });
+
+  it('gives images the 3D switch but no VR view, and ordinary frames neither', async () => {
+    openEditor([
+      { ...reel, id: 'post-2', media_type: 'image', title: 'Pair', url: '/media/p.png', path: 'p.png' },
+      { ...reel, id: 'post-3', title: 'Plain', width: 1920, height: 1080 },
+    ]);
+    let dialog = await editDialog('Pair');
+    expect(within(dialog).queryByRole('radiogroup', { name: 'VR view' })).toBeNull();
+    expect(within(dialog).getByLabelText('STEREOSCOPIC 3D · SIDE-BY-SIDE')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'CANCEL' }));
+    dialog = await editDialog('Plain');
+    expect(within(dialog).getByRole('radiogroup', { name: 'VR view' })).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText(/STEREOSCOPIC 3D/)).toBeNull();
+  });
+});

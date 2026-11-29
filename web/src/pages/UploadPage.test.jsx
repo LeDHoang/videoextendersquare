@@ -136,6 +136,7 @@ const META = {
     stereo: { candidate: 'sbs', detected: false, method: null, score: 0.1 },
     projection: { projection: 'equirect360', method: 'metadata' },
   }),
+  'pano-tb.mp4': meta('pano-tb.mp4', 4096, 4096, { duration: 4, projection: { projection: 'equirect360', method: 'metadata' } }),
 };
 
 const fileOf = (name) => new File(['x'], name, { type: name.endsWith('.mp4') ? 'video/mp4' : 'image/png' });
@@ -1205,6 +1206,24 @@ describe('UploadPage — 180°/360° video', () => {
     fireEvent.click(renderButton());
     await waitFor(() => expect(mocks.form).toHaveBeenCalledTimes(1));
     expect(formObject(mocks.form.mock.calls[0][1])).toMatchObject({ stage_id: 'st-pano.mp4', upscale_engine: 'fast', upscale_only: 'true' });
+  });
+
+  it('offers a square 360 file as a top-bottom eye pair and posts it in 3D', async () => {
+    mocks.post.mockResolvedValue({ meta: { title: 'pano-tb' }, rel_path: 'uploads/p.mp4', media_url: '/m' });
+    renderPage();
+    await pick(['pano-tb.mp4']);
+    expect(await screen.findByText('1:1 FRAME — IS THIS 3D TOP-BOTTOM?')).toBeInTheDocument();
+    const toggle = () => screen.getByLabelText(/STEREOSCOPIC 3D · TOP-BOTTOM/);
+    expect(toggle()).not.toBeChecked();
+    // Shown flat, a square frame holds no eye pair.
+    fireEvent.click(radio('VR view', 'FLAT'));
+    expect(screen.queryByLabelText(/STEREOSCOPIC 3D/)).toBeNull();
+    fireEvent.click(radio('VR view', '360°'));
+    fireEvent.click(toggle());
+    expect(toggle()).toBeChecked();
+    fireEvent.click(postButton());
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(1));
+    expect(mocks.post.mock.calls[0][1]).toMatchObject({ stage_id: 'st-pano-tb.mp4', stereo_layout: 'tb', projection: 'equirect360' });
   });
 });
 
