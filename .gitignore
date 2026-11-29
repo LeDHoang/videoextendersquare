@@ -71,3 +71,6 @@ ComfyUI
 # VR outpaint 180/360 experiment runs (A/B/C pod runs, fal runs, metrics, logs): local only for now
 /runpod-abc-*/
 /docs/outpaint-fal-*/
+
+# Marketing assets live only on the marketing branch
+marketing/
