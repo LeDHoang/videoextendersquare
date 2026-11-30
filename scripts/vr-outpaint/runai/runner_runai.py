@@ -4,6 +4,7 @@ Usage: runner_runai.py JOB [--warm] NAME...
   default  fresh ComfyUI per prompt (cold, as on the pod)
   --warm   one ComfyUI for all prompts, so later prompts reuse the loaded models
 Logs per prompt: <NAME>.comfy.log (cold) or JOB.comfy.log (warm), .vram.csv, .ram.csv, .summary.json in logs/JOB/.
+.ram.csv: seconds, VmRSS kB, cgroup memory.current, cgroup CPU and memory pressure (some avg10 %), 1-min load average.
 VROP_COMFY_ARGS: extra ComfyUI flags (e.g. --enable-triton-backend).
 VROP_ATTN: the attention flag (default --use-sage-attention; empty: ComfyUI's SDPA).
 """
@@ -30,6 +31,14 @@ def get(path):
 def cg(name):
     try:
         return int(open(f"/sys/fs/cgroup/{name}").read().split()[0])
+    except Exception:
+        return None
+
+
+def psi(name):
+    """The cgroup's "some avg10" pressure (% of the last 10 s that a task waited for CPU / memory)."""
+    try:
+        return float(open(f"/sys/fs/cgroup/{name}.pressure").read().split()[1].split("=")[1])
     except Exception:
         return None
 
@@ -103,7 +112,8 @@ for name in names:
         pid = None
     hist = None
     while pid and time.time() - t0 < TIMEOUT:
-        rss_log.write(f"{time.time()-t0:.1f},{status_kb(proc.pid,'VmRSS:')},{cg('memory.current')}\n"); rss_log.flush()
+        rss_log.write(f"{time.time()-t0:.1f},{status_kb(proc.pid,'VmRSS:')},{cg('memory.current')},{psi('cpu')},"
+                      f"{psi('memory')},{os.getloadavg()[0]:.0f}\n"); rss_log.flush()
         try:
             h = get(f"/history/{pid}")
             if pid in h and h[pid].get("status", {}).get("completed") is not None and \

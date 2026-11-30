@@ -1,6 +1,6 @@
 # VR outpaint (180° / 360°): next steps for the outpainting pipeline
 
-Date: 2026-11-24, updated 2026-11-25. Status: research note. Current candidates: cfastp2s (cheap) and rdt512o256 (quality); see "Round 2". One test run on 2026-11-24 measured the example workflow and options A, B and C (see "Measured on a 96 GB card" and "Quality comparison"). A second run the same day made full 15 s clips with A and B (see "15 s runs"). The other memory and time figures are still estimates from model file sizes and token counts.
+Date: 2026-11-24, updated 2026-11-30. Status: research note. Current baselines: gqf8ms2 (4K) and its 2176² output gqf8ms2_2k_w (2K) on an 80 GB H100; see "Round 16". One test run on 2026-11-24 measured the example workflow and options A, B and C (see "Measured on a 96 GB card" and "Quality comparison"). A second run the same day made full 15 s clips with A and B (see "15 s runs"). The other memory and time figures are still estimates from model file sizes and token counts.
 
 ## Repos reviewed
 
@@ -385,7 +385,7 @@ Findings:
 
 ### Round 2: GPU upscale, VRAM floors, grid fix, rdlite and dlite (H100 80 GB, 2026-11-25)
 
-Same clip, card and method as the round above. New runs (graphs in `scripts/vr-outpaint/runai/build_runai.py`; `job_candidates.sh` reruns the picks below):
+Same clip, card and method as the round above. New runs (graphs in `scripts/vr-outpaint/runai/build_runai.py`; `job_candidates.sh` reruns the picks below; both as of commit 614819e):
 - **cfast2 / cfastp2:** cfast / c fast+ with the 2176² upscale on the GPU (bicubic instead of CPU lanczos).
 - **cfastp2s:** cfastp2 with cfast's 512 px VAE tiles instead of 1024.
 - **rdnt / rdt512o256:** refine-details at 2176² with the guide encoded untiled, or tiled at 512 px with 256 px overlap (the node's maximum).
@@ -468,7 +468,7 @@ Verdict:
 
 ### Round 3: fast stack, 3840² detail paste and seam colour match (H100 80 GB, 2026-11-25 to 26)
 
-Same clip, card and method as round 2, starting from cfastp2s. The nodes are in `scripts/vr-outpaint/runai/vrop_fast.py`, the graphs in `build_runai.py`. `job_baselines.sh` runs the two baselines below. Changes, in order:
+Same clip, card and method as round 2, starting from cfastp2s. The nodes are in `scripts/vr-outpaint/runai/vrop_fast.py`, the graphs in `build_runai.py`, and `job_baselines.sh` runs the two baselines below, all as of commit 614819e (the current scripts run the round-16 baselines). Changes, in order:
 - **GPU glue (`_g`).** The projection and the VAE tile blend run on the GPU (`RectilinearToEquirectGPU`, `VAEDecodeTiledGPU`, `VAEEncodeTiledGPU`). The tiled encode's memory estimate is now per tile. The stock estimate covers the whole video (~92 GB at 121 × 2176²), which evicted the sampler model before stage 2 and cost ~46 s to re-stage.
 - **Triton backend** (`--enable-triton-backend`). torch 2.8 cu128 makes ComfyUI v0.44 switch off comfy-kitchen's CUDA backend, so the VAE decoder's attention ran the eager fallback. The triton `rms_rope_` is called on 65535-token slices, its grid limit.
 - **cuDNN-first SDPA** (`--use-pytorch-cross-attention`, `VROP_SDPA_CUDNN=1`). It is 1.6× faster than flash and sage1 at the stage-2 shapes on the H100.
@@ -568,6 +568,172 @@ Findings:
 
 The gqs wall times above are from the hosts without the slow paste step; on the slow host it was 488 s cold and 325 s warm. Neither baseline has been checked in the Quest yet.
 
+### Correction: the 24 GB card claims (2026-11-30)
+
+The "24 GB card" results in rounds 2 and 3 were measured with `VROP_VRAM_CAP_GB=24` on the 80 GB H100, not on a 24 GB card.
+- **What the cap limits:** PyTorch's own allocations only. The CUDA context, library kernels and allocator slack sit on top of it: +2.2 to +3.2 GiB over the cap across all capped runs.
+- **What it measured:** a whole-GPU peak (nvidia-smi) of 26.0–26.4 GiB for cfastp2s, gq, gqs and gqf, and 27.1 GiB for gqf8 / gqf8me (rounds 10–15). A real 24 GB card leaves about 23.5 GiB, so none of these graphs is shown to fit one.
+- **32 GB:** likely (~4.7 GiB headroom), but only emulated.
+- **Units:** the runner's "GB" values are GiB.
+- **To claim an N GB card:** run at a cap of about N − 3.5, or on the card, and check that the whole-GPU peak stays under N − 0.5.
+
+### Rounds 4–8: a second clip, the fused stage-2 glue, encode fixes (H100 80 GB, 2026-11-26 to 27)
+
+Starting from cfastp2s_gqs, with a second clip: `igreel.mp4`, cockpit footage framed by the dark cockpit, with a halo arch across its top edge. Each profile renders two samples per clip: cold (frames 0..120, fresh ComfyUI) and warm `_w` (frames 1..121, the same ComfyUI). Outputs are in `runpod-abc-runai-2026-11-24/out/<run>/` and `out/<run>_ig/` (not committed).
+
+Scoring (scripts in the run folder, not committed):
+- **Views:** five flat 90° views per run (front, ±50° yaw and pitch), with warp error, jitter, flicker, sharpness, detail, halo and seam on each.
+- **Per metric:** 100·ln(base/x) where lower is better, or 100·ln(x/base) where higher is better. The base is cfastp2s_gqs on the same clip and frames. Each metric is clipped to ±50.
+- **Q:** weights warp 1, jitter 1, seam 1 (igreel 0.5), the rest 0.5; the mean over the two clips.
+- **Noise:** generation is not bit-reproducible (repeats are ~30 dB PSNR apart). One run's Q has an sd of 2.5 (16 repeat pairs), so Q gaps under ~5 are a tie.
+- **A scoring bug, fixed in round 14:** the view cache was keyed on a label prefix, so two runs whose labels shared it got the first run's view metrics. Rounds 5–13 were rescored.
+
+Kept, in order:
+- **gqs2** = gqs + `pin_geo` (GeoCalib on the clip's frame 0 for every chunk, so all chunks share one geometry) + `drop_pre` (the bypassed image-to-video branch removed; the guide takes the empty latent). Q +3.3, 191 s warm / 490 s cold.
+- **gqf** = gqs2 with the stage-2 glue fused into two nodes:
+  - `Stage2Bridge`: decode → bicubic upscale → composite → encode;
+  - `DecodePasteSave`: decode → composite → `SourcePasteSave`.
+
+  The 2176² videos stay on the GPU instead of being cached on the CPU between nodes, and the yuv420 conversion runs on the GPU. Q +8.6, 131.6 s warm / 251 s cold (r8, with the colour-biased encode of rounds 6–13).
+- **x264 `-threads 16`.** x264's auto threads (~128 frame threads on the 256-CPU pods) buffered most of the clip and left a 41–50 s GPU-idle tail. Warm gqf went from ~160 to 130–138 s.
+- **Seam gain "ec".** `seam_match` now keeps the raw render's own step across the footage border, so a real content edge there is not matched away. On igreel, the old gain clipped that edge to a white rim. Checked offline on both clips.
+- **The LTX VAE encode estimate capped at 8 GB.** The stock estimate is 21 GB for the 121 × 1088² guide, and the measured peak is 4.7 GB. Under the 24 GB cap, the stock estimate unloaded the transformer, a ~75 s re-init per new clip.
+
+Tried and dropped:
+- **The sparse guide, sg2 / sg4** (r5): the guide's latent cells more than 2 / 4 cells from the footage dropped. 160 / 162 s warm against gqs2's 191 s, and Q +4.2 / +3.0, but igreel −0.6 / −2.1, with −21 / −24 % on its motion metrics and more halo. **Overturned on 2026-11-30:** the motion deficit was the scorer rewarding black, and sg2 matches the igreel source better than the dense guide (see "Review" below).
+- **1120 px VAE tiles** (gqfb): solid green output, i.e. all-zero or NaN frames. Cause not found.
+- **`--fast autotune`:** no gain, and an illegal memory access in `Stage2Bridge`.
+- **comfy-kitchen on cu130:** the LTX VAE does not use its kernels.
+- **refine-details at 3840²** (r4): 2 steps (rdA) Q +1.7 at ~270 s warm; the last step only (rdC) +0.8 at 237 s. Both lose on igreel (−1.8 / −2.0).
+- **A 5-step stage 1** (gqs2s5): a dark frame, excluded.
+
+### Rounds 9–15: the merged fp8 transformer, 768 px tiles, a tiled na3d kernel (H100 80 GB, 2026-11-27 to 29)
+
+Kept, in order:
+- **gqf8** = gqf on the transformer with the IC-LoRA merged in (`fp8merge.py`, `job_merge.sh`). The merged weights are stored in the dtypes `fp8_e4m3fn_fast` holds them in: a 21 GB read instead of 42 GB, and no LoRA patch per weight. The rounding is stochastic and its random bits depend on the GPU model, so merge on the GPU model that runs the graph.
+- **gqf8m** = gqf8 with 768 px VAE tiles (512 before) on `Stage2Bridge` and the output decode. **gqf8me** has them on `Stage2Bridge` only: the variant for the 24 GB cap.
+- **The colour fix (r14c).** The GPU yuv420 frames went to ffmpeg untagged, so it read them as BT.601 and re-matrixed them to BT.709. The gqf* encodes of rounds 6–13 are colour-shifted ("biased" below). The frames are now tagged BT.709, TV range.
+- **A tiled Triton na3d in the VAE decoder** (`VROP_NA3D_TILE=1`, r15): one program per 4×4×4 box of queries, against the union of their windows. The stock kernel runs 16 queries along a row per program, each re-reading its window. It is 6.7–7× faster at the decoder's last stage. Same host, warm: 119.4 → 93.3 s; `Stage2Bridge` 14.3 → 9.1 s; the 4K output 42.4 → 21.3 s.
+- **fp64 tone_match sums** (r15): 0.87 → 0.08 s per node.
+
+Invalid: r12c, r12d and cap24r12c ran a damaged merged checkpoint. A full `$HOME` quota left zero-filled blocks instead of an error, and 1117 modules differed from a clean merge. `job_merge.sh` now checks the free space first, and `fp8merge.py` checks at the end that the file is fully written.
+
+Ranking (2026-11-29): Q against cfastp2s_gqs; s per 5 s chunk. "~" marks an estimate: cold minus ~110 s of boot, or for the 2K outputs the 4K run minus the 21.3 s 4K output plus the 18.7 s 2K output. "Biased" marks the colour-shifted encode of rounds 6–13.
+
+| class | profile | Q | tron / igreel | warm / cold s |
+|---|---|---|---|---|
+| 4K | gqf8me, 24 GB cap, r12a–13 (biased) | +11.1 | +11.2 / +11.0 | 129.6 / 211 |
+| 4K | gqf8, r10b–11 (biased) | +10.7 | +10.8 / +10.6 | 128.6 / 213 |
+| 4K | gqf8m after the colour fix, r14c + r15b | +9.5 | +6.6 / +12.4 | 121.0 / 199 |
+| 4K | gqf8m + a cached text encode, r13d (biased) | +9.3 | +6.3 / +12.2 | ~121.5 / 168 |
+| 4K | gqf8me + na3d kernel, 24 GB cap, r15c | +9.0 | +7.1 / +10.9 | 97.9 / 172 |
+| 4K | gqf8m, r12a–13 (biased) | +8.9 | +9.5 / +8.4 | 121.5 / 217 |
+| 4K | gqf, r8 (biased) | +8.6 | +6.1 / +11.1 | 131.6 / 251 |
+| 4K | **gqf8m + na3d kernel, r15a** | +7.8 | +8.1 / +7.5 | **93.3 / 168** |
+| 4K | sg2, r5 | +4.2 | +9.1 / −0.6 | 160 / – |
+| 4K | gqs2, r4–5 | +3.3 | +4.2 / +2.5 | 191 / 490 |
+| 4K | sg4, r5 | +3.0 | +8.1 / −2.1 | 162 / – |
+| 4K | rdA, r4 | +1.7 | +5.2 / −1.8 | ~270 / – |
+| 4K | d fast, round 1 | +1.5 | +1.5 / – | ~2205 / 2315 |
+| 4K | rdC, r4 | +0.8 | +3.6 / −2.0 | 237 / – |
+| 4K | **cfastp2s_gqs** (round-3 4K baseline) | 0 | 0 / 0 | 190 / 345 |
+| 4K | dlite, round 2 | −1.8 | −1.8 / – | ~946 / 1056 |
+| 2K | **gqf8m 2K output + na3d kernel, r15a** | +7.1 | +8.2 / +5.9 | ~91 / – |
+| 2K | gqf8m 2K output, r12a (biased) | +6.5 | +9.5 / +3.5 | ~119 / – |
+| 2K | gqf8me 2K output + na3d kernel, 24 GB cap, r15c | +6.1 | +7.1 / +5.1 | ~94 / – |
+| 2K | **cfastp2s** (round-3 2K baseline) | +3.7 | −4.4 / +11.7 | 180.3 / 300 |
+| 2K | c, round 1 (RTX PRO 6000) | +1.7 | +1.7 / – | ~487 / 597 |
+| 2K | rdlite, round 2 | −0.3 | −0.3 / – | 524.1 / 812 |
+| 2K | c fast, round 1 | −0.7 | −0.7 / – | 324.5 / 444 |
+| 2K | rdt512o256, round 2 | −1.5 | −1.5 / – | ~700 / 810 |
+| 2K | c fast+, round 1 | −1.8 | −1.8 / – | 310.5 / 422 |
+| 2K | rdfast, round 1 | −5.3 | −5.3 / – | 720.2 / 823 |
+
+The 2K rows use the same scale, so each pays a detail penalty against the 4K reference: compare them with each other. The round 1–2 rows are tron only, one run each.
+
+Findings:
+- **The whole gqf family is one tie** (+7.8 to +11.1).
+  - **Gains:** steadier motion (+10 to +18 on tron's temporal metrics), and the seam and bright-rim fixes on igreel.
+  - **Losses, on igreel only:** ~20 % less fine detail and up to ~25 % more halo.
+  - **So speed decided:** the round-15 pick was r15a, at 93.3 s warm / 168 s cold against the old 4K baseline's 190 / 345. Its 2K output took ~91 s against 180 s.
+- **Where r15a's 93 s goes:** stage-1 sampling 33 s, stage-2 sampling 22 s, the 4K decode + paste + encode 21 s, `Stage2Bridge` 9 s, the rest 7 s.
+- **4K keeps the source at 21.3 px/°**, against 12.1 px/° at 2K.
+- **r15a was withdrawn on review** (below).
+
+### Review: the igreel black band and the scoring blind spots (2026-11-30)
+
+On review, every r15 pick, gqs2 and both old baselines put a black band left of and above the igreel source. The scores had missed it.
+- **Cause:** the black is in the raw render, not the paste. It is the IC-LoRA guide's black fill (the projection's fill value 0) continued by the model next to the footage. igreel's left edge is dark: L* 22 in the source, 0.2–0.4 just outside it in the render. The band shrinks with a sparser guide: 256+ px dense, ~100 px with sg4, mostly gone with sg2. Tron shows no band.
+- **Per-side seam ΔE**, left / top: r15a 58 / 69, the old 4K baseline 58 / 66, sg2 33 / 51. The source's own change over the same distance is 17 / 79.
+- **Why the scores missed it:**
+  - the seam metric is a mean over the whole ring around the source, so one black side is diluted by three good ones, and igreel's seam weight was 0.5;
+  - warp, jitter and flicker are means over the generated area, where pure black scores ~0, so a black band reads as steadier. With pixels below 8 excluded, sg2 is 8 % (warp) and 11 % (jitter) better than the dense guide on igreel, not 21 % worse;
+  - Q is relative to the old baseline, which has the same band, so a flaw every profile shares scores 0;
+  - round 16 showed that Q and the border ΔE also reward smear.
+- **Checks used from round 16 on:**
+  - the per-side seam band: ΔE and L* on the source's extended tangent plane, out to 300 px past each edge, against the source's own change at the same spacing;
+  - the black share of the scored views, and warp / jitter with black excluded;
+  - the generated-area sharpness against the old 4K baseline (= 100);
+  - stills of all 4 sides and of the full frame, for every clip.
+
+  Q now only ranks profiles that pass the stills.
+
+### Round 16: guide fill and sparse margin, the new baselines (H100 80 GB, 2026-11-30)
+
+All on the r15a stack (gqf8m + the na3d kernel), with 2 samples per profile where possible. Variants:
+- **sparse margin 0 / 1 / 2** (`ICLoRAGuideSparsify`): drops the guide's latent cells (32 px at stage 1) more than `margin` cells from the footage, so stage 1 attends over fewer tokens;
+- **edge fill** (+ sparse 0 or 2): the guide's outpaint area filled with the footage's edge colours instead of black;
+- **a negative prompt** against black borders, on the dense guide.
+
+Columns:
+- c = the cold sample (frames 0..120), w = the warm one (frames 1..121).
+- Border ΔE: per side (left / top / right / bottom), from the seam band above.
+- Black share: of the scored views.
+- Sharpness: of the generated area, with the old 4K baseline at 100.
+- Q: the round-15 score, rebuilt with warm runs against the round-3 warm baseline. It rewards black and smear.
+
+Runs are in `runpod-abc-runai-2026-11-24/out/` (not committed), with an `_ig` folder for igreel.
+
+| # | profile | real content next to the source? (stills, 4 sides) | igreel border ΔE | tron border ΔE | black share ig / tron | sharpness ig / tron | Q tron / ig → mean | warm · cold s, tron / ig | VRAM peak cold / warm | RAM peak | runs |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | **sparse 2** (gqf8ms2, the 4K baseline) | tron: yes, 2 of 2. igreel: **w yes** (the cockpit side, mirror and halo continue), with a sawtooth edge along the halo arch; **c no: a black band left of the source**, though above and below are real | c 58/65/24/2 · w 18/54/15/2 | c 10/10/12/14 · w 9/11/11/13 | c 23 · w 21 % / c 3 · w 2 % | 101 / 96 | +4.8 / +1.0 → +2.9 | 71.2 / 76.3 · 174.8 / 156.7 | 69.8–71.5 / 61.0–61.2 GiB | 60 GiB (96 GB host) | r16a |
+| 2 | **sparse 2, 2K output** (gqf8ms2_2k_w, the 2K baseline) | #1's w sample at 2176²: tron yes, igreel yes (the same halo edge) | 18/54/15/2 | 9/10/11/13 | 21 % / 2 % | 91 / 94 | +9.4 / −2.6 → +3.4 | ~68.6 / 73.7 · ~172.2 / 154.1 | ~70 / ~61 GiB | 60 GiB | r16a |
+| 3 | sparse 2, old stack (sg2) | tron: yes. igreel: yes, but darker at the left seam (L* 12 at 0–32 px out, against the source's 22) and the same sawtooth on the halo; 1 sample per clip | 33/51/15/2 | 9/8/13/11 | 16 % / 2 % | 106 / 92 | +9.1 / −0.6 → +4.2 | 160.4 / 343.1 (igreel on a slow host) · – | 64.7 GiB warm | 117 GiB (192 GB host) | r5 |
+| 4 | dense guide (gqf8m, the withdrawn r15 pick) | tron: yes, 3 of 3. igreel: **no: a black band left of and above the source, 3 of 3** | c 58/68/13/2 · w 58/69/15/2 · w 59/69/15/2 | c 11/11/12/14 · w 10/10/13/13 · w 9/9/13/13 | c 39 · w 40 · w 39 % / c 5 · w 1 · w 6 % | 73 / 97 | +7.9 / +5.7 → +6.8 | 93.3 / 93.3 · 168.1 / 157.6; on #1's host 96.4 / 95.3 | 69.7–69.8 / 61.0–61.7 GiB | 60 GiB | r15a, r16a |
+| 5 | dense + negative prompt (gqf8mn_w) | as #4: tron yes, igreel **no (black band)**; the prompt changed nothing | 59/69/15/2 | 11/10/13/13 | 40 % / 1 % | 71 / 83 | +10.0 / +5.1 → +7.5 | 96.2 / 122.7 (busy host; re-encodes the text each run) · – | 72.1–72.2 GiB warm | 61 GiB | r16b |
+| 6 | old 4K baseline (cfastp2s_gqs) | tron: yes. igreel: **no: the same black band, 2 of 2** | c 58/64/17/3 · w 58/66/23/3 | c 11/8/13/12 · w 9/9/14/11 | c 36 · w 39 % / c 1 · w 20 % | 100 / 100 | 0 / 0 → 0 (reference) | 190 · 345 | 66.4 GiB | 192 GB host | T1j4k, IG4k |
+| 7 | old 2K baseline (cfastp2s) | tron: yes. igreel: **no: the same black band** | 58/67/21/4 | 11/11/14/14 | 40 % / 0 % | 76 / 104 | −1.5 / +11.7 → +5.1 | 180.3 · 300 | 64.2 GiB | 128–192 GB host | T1j2k, IG2k |
+| 8 | sparse 1 (gqf8ms1_w) | tron: **no: a black ring right around the source**, real content only beyond it. igreel: partly (content left and top, darker, sawtooth; a dark seam on the right) | 40/54/24/2 | 29/42/27/16 | 20 % / 14 % | 103 / 58 | +1.7 / −1.1 → +0.3 | 72.5 / 76.7 · – | 61.0–61.2 GiB warm | 60 GiB | r16a |
+| 9 | edge fill + sparse 0 (gqf8mf0) | **no: the whole generated area is a smooth smear of the edge colours**, both clips, both samples | c 17/40/14/3 · w 18/41/15/3 | c 10/7/11/11 · w 10/7/11/11 | 0 % / 0 % | 38 / 6 | +5.5 / +9.8 → +7.7 | 80.3 / 90.2 · 204.2 / 174.4 (busy host) | 69.7–73.8 / 61.0–61.1 GiB | 61 GiB | r16b |
+| 10 | edge fill + sparse 2 (gqf8mf2_w) | **no: the same smear**, and on tron ghost copies of the source at the far left and right | 17/40/15/3 | 10/7/11/11 | 0 % / 0 % | 34 / 50 | −2.0 / −19.7 → −10.9 | 74.2 / 96.2 (busy host) · – | 61.0–61.1 GiB warm | 61 GiB | r16b |
+| 11 | sparse 0 (gqf8ms0_w) | **no: black next to the source on both clips** (left, above and right; on tron below too) | 59/85/48/3 | 29/46/30/25 | 48 % / 43 % | 90 / 39 | +10.4 / +7.2 → +8.8 | 71.5 / 75.3 · – | 61.0–61.2 GiB warm | 60 GiB | r16a |
+
+#2's times are estimates: #1 minus the 21.3 s 4K output plus the 18.7 s 2K output.
+
+Findings:
+- **The LoRA continues whatever fills the guide's outpaint area.** A black fill gives the black band on dark-edged footage (igreel), and an edge-colour fill gives smear.
+- **Sparse 2 matches the source best, and is 20–26 % faster than dense** on the same host (71.2 / 76.3 s warm against 96.4 / 95.3 s), because stage 1 attends over fewer tokens.
+  - Tron is real in 2 of 2 samples.
+  - On igreel, w is real, with a sawtooth edge along the generated halo arch where the kept guide cells end. c has the black band left of the source again, though its top and bottom are real.
+  - So the outcome flips between two samples 1 frame apart.
+- **Fewer guide cells give black even on tron:** sparse 1 leaves a black ring right around the tron source, and sparse 0 leaves black next to the source on both clips. Sparse 0 still gets the best Q (+8.8).
+- **Edge fill is a smear:** no structure in the whole generated area on both clips (sharpness 6–50 against ~100), plus ghost copies of the source on tron with sparse 2. Its border ΔE and Q look good, which is why the stills decide.
+- **The negative prompt changes nothing**, and it re-encodes the text each run.
+- **Dense r15a and both old baselines have the igreel band in every sample**, so r15a inherited it rather than introduced it.
+
+**Baselines (set on 2026-11-30):** 4K = gqf8ms2 (r16a), 2K = gqf8ms2_2k_w (its 2176² output). On review, gqf8ms2_w looks good but a bit unstable.
+- **Scripts:** `scripts/vr-outpaint/runai/` builds and runs only these two (see its README).
+- **Not committed:** the experimental nodes of rounds 4–16 that the baselines do not use (the GPU IC-LoRA guide node, edge fill, the cached text encode), the profiler, the experimental builder and the scoring scripts. The round 1–3 nodes and builders are in commit 614819e.
+- **Known flaws:** the igreel black band in 1 of 2 samples, the halo sawtooth and the instability.
+
+Ideas for round 17:
+- a seed sweep, for sparse 2's black-band rate;
+- a black detector with a reseed after stage 1;
+- lifting the footage's dark edges in the guide only (the source is pasted back anyway);
+- a lower guide strength;
+- a feathered sparse margin against the sawtooth;
+- a run on a real 32 GB or 24 GB card.
+
 ## 360° estimates
 
 | Case | Canvas, frames | Tokens | VRAM | System RAM |
@@ -642,4 +808,4 @@ input 16:9      output 1:1 flat        input 16:9      output 1:1 equirect
 4. Pick the option from that review. B led at 5 s, but its 15 s single pass came out broken (see "15 s runs"). Rerun B15 with another seed before ruling it out. A15 works; C is the in-distribution fallback.
 5. Decide on 15 s handling. A in one pass runs on a 48 GB card with a 128 GB RAM host. B in one pass needs a 192 GB RAM host and failed once. The other route is 3 × 5 s chunks with our own handover.
 6. Scope the player work: equirect hemisphere rendering in the WebXR reel player, and a flag on the reel record for the projection type.
-7. For 4K, run d-lite and refine-details at 2176² on the same 5 s clip and judge them against d and c in the Quest (see "Options between c and d"). Done 2026-11-24 for refine-details at 2176², c fast, c fast+ and d fast (see "Fast, fp8 and refine-details measured on an 80 GB H100"). Use c fast+ as the default. Done 2026-11-25 for d-lite, rdlite, the grid fix and the VRAM floors (see "Round 2"). The default is now c fast+ with 512 VAE tiles (cfastp2s, 24 GB card). Done 2026-11-26 for the fast stack and the seam colour match (see "Round 3"). The baselines are now cfastp2s_gqs for 4K and in general (3840², ~190 s warm, 24 GB card) and cfastp2s for 2K. Still open: the Quest review of cfastp2s_gqs, cfastp2s, rdt512o256, rdlite, dlite and d fast, a second seed for rdt512o256's flicker, and a per-frame tone_match in the composite for the faint box edge left in the brightest frames.
+7. For 4K, run d-lite and refine-details at 2176² on the same 5 s clip and judge them against d and c in the Quest (see "Options between c and d"). Done 2026-11-24 for refine-details at 2176², c fast, c fast+ and d fast (see "Fast, fp8 and refine-details measured on an 80 GB H100"). Use c fast+ as the default. Done 2026-11-25 for d-lite, rdlite, the grid fix and the VRAM floors (see "Round 2"). The default is now c fast+ with 512 VAE tiles (cfastp2s, 24 GB card). Done 2026-11-26 for the fast stack and the seam colour match (see "Round 3"). The baselines are now cfastp2s_gqs for 4K and in general (3840², ~190 s warm, 24 GB card) and cfastp2s for 2K. Still open: the Quest review of cfastp2s_gqs, cfastp2s, rdt512o256, rdlite, dlite and d fast, a second seed for rdt512o256's flicker, and a per-frame tone_match in the composite for the faint box edge left in the brightest frames. Done 2026-11-26 to 30 for rounds 4–16 (see "Rounds 4–8" to "Round 16"): the baselines are now gqf8ms2 for 4K (3840², ~71–76 s warm, 80 GB card) and its 2176² output gqf8ms2_2k_w for 2K, and the 24 GB claims above are emulated only (see "Correction: the 24 GB card claims"). Still open: the igreel black band in 1 of 2 sparse-2 samples, the halo sawtooth and the instability (round 17), the Quest review, and a run on a real 32 or 24 GB card.

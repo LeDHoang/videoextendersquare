@@ -22,8 +22,7 @@ for r in Burgstall-labs/ComfyUI-VR-Outpaint-Tools Burgstall-labs/ComfyUI-Seamles
   echo "NODE $d $(git -C $d log -1 --format=%h)"
   [ -f $d/requirements.txt ] && $UV pip install -p $PY -r $d/requirements.txt
 done
-cp $B/vrop_fast.py $C/custom_nodes/  # GPU composite / upscale nodes, VRAM cap
-cp $B/h264veryfast-mp4.json $C/custom_nodes/ComfyUI-VideoHelperSuite/video_formats/  # "fast" encode (no NVENC on H100)
+cp $B/vrop_fast.py $C/custom_nodes/  # the baseline's GPU glue nodes and patches, VRAM cap
 $UV pip install -p $PY 'geocalib @ git+https://github.com/cvg/GeoCalib'
 # pin torch back in case a node requirement moved it
 $UV pip install -p $PY torch==2.8.0 torchvision==0.23.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cu128

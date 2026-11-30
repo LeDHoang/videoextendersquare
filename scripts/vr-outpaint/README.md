@@ -12,7 +12,7 @@ Run outputs (mp4s, logs) are not committed: they stay in `runpod-abc-<date>/` an
 | `abc/` | LTX-2.3 options A, B, C (5 s and 15 s). `setup.sh`, `build_prompts.py`, saved `prompts/`, `qa/` headset-view metrics |
 | `ltx25/` | LTX-2.5 method-A runs a23, b25, b25L0, c (= b25 stage 2) and the 4K pass d. Setup, graph builders, reports |
 | `fal/` | Local composite and metrics for the fal hosted endpoint comparison |
-| `runai/` | Fast, fp8, refine-details and reduced-VRAM variants on runai H100s (see "Fast variants on runai") |
+| `runai/` | The current baseline on runai H100s: setup, the merged fp8 transformer, prompt builder and job (see "The runai baseline") |
 
 ## Variants
 
@@ -102,74 +102,6 @@ bash scripts/vr-outpaint/abc/qa/views15.sh runpod-abc-2026-11-24/15s runpod-abc-
 
 `views.sh` / `metrics.py` / `metrics_geo.py` are the 5 s versions.
 
-## Fast variants on runai (H100 80 GB)
-
-The fast, fp8, refine-details and reduced-VRAM runs ran on runai, not on a pod. Their scripts are in `runai/`. They
-run from a run folder at the repo root (`runpod-abc-runai-<date>/`, gitignored), next to a local ComfyUI v0.44.0
-install (`comfy/`) and its `venv/`.
-
-Baselines since round 3 (see the doc's "Round 3"):
-- **cfastp2s_gqs** is the 4K and general baseline. It outputs 3840², needs a 24 GB card and has the best seam measured.
-  It is the fast stack, with `SourcePasteSave` as the final save and its seam colour match on.
-- **cfastp2s** is the 2K baseline (2176², 24 GB card).
-
-rdt512o256 (round 2) stays the sharper 2176² option.
-
-| id | graph | built by |
-|---|---|---|
-| cfast | b25 + GPU composite (`EquirectSourceCompositeGPU`), only the stage-2 comp saved, x264 veryfast (H100 has no NVENC) | `build_runai.py` |
-| cfastp | cfast + fp8 weights (`fp8_e4m3fn_fast`) + 1024 VAE tiles | `build_runai.py` |
-| rdfast | cfast stage 1, stage 2 = refine-details IC-LoRA at 2176² | `build_runai.py` |
-| dfast | d with the GPU composite and fast encode | `build_runai.py` |
-| cfast2, cfastp2 | cfast / cfastp with the 2176² upscale on the GPU (`ImageScaleGPU`, bicubic) | `build_runai.py` |
-| cfastp2s | cfastp2 with cfast's VAE tiles (the 1024 tiles OOM below 48 GB) | `build_runai.py` |
-| rdnt, rdt512o256 | rdfast with an untiled / 512+256 guide encode (the 512+64 tiled encode imprints a grid; 512 / 256 is the node max) | `build_runai.py` |
-| rdlite | c's 2-step stage 2 sampled with the refine-details LoRA and guide | `build_runai.py` |
-| dlite | d from the encoded c, re-noised to 0.725, 2 steps | `build_runai.py` |
-| cfastp2s_g | cfastp2s with the projection and the VAE tile blend on the GPU (`RectilinearToEquirectGPU`, `VAEDecodeTiledGPU`, `VAEEncodeTiledGPU`, per-tile encode memory estimate) | `build_runai.py` |
-| cfastp2s_gq | cfastp2s_g saved by `SourcePasteSave`: the composite upscaled to 3840² plus the source detail it lacks there, one encode; `seam_match` off | `build_runai.py` |
-| **cfastp2s_gqs** | cfastp2s_gq with `seam_match` on (the outpaint's colour matched to the source along the footage border, per frame) | `build_runai.py` |
-| cfastp2s_ga, c4k, cfastp2s_gp, cfastp2s_g3, cfastp2s_g3p, cfastp2s_g3q | dropped in round 3: source-anchored stage 2, the stock composite at 3840², the 3840² source pasted over the composite, a 3-step stage 2 | `build_runai.py` |
-| `*_w` | the same graph on frames 1..121, queued second on a warm ComfyUI (warm timing) | `build_runai.py` |
-
-The GPU nodes are in `runai/vrop_fast.py` (installed to `comfy/custom_nodes/`). `VROP_VRAM_CAP_GB=N` caps the process at N GB
-(`torch.cuda.set_per_process_memory_fraction`), and the runner passes `--reserve-vram` to ComfyUI so it plans for N GB.
-At 16 GB and below the GPU composite runs out of VRAM and falls back to the stock CPU composite (slower, same output).
-`VROP_TIMEOUT_S` (default 7200) ends a hung prompt; the runner then sends SIGUSR1, which dumps all Python stacks to `.comfy.log`.
-Set `OMP_NUM_THREADS=16 MKL_NUM_THREADS=16` in the job: the container reports 256 CPUs, and without the cap the CPU
-tile-blend in the VAE decode stalled for over 20 min.
-The fast stack (cfastp2s_g and later) also needs these job settings; `job_baselines.sh` sets them:
-- `VROP_COMFY_ARGS=--enable-triton-backend`: comfy-kitchen's triton kernels, with `rms_rope_` chunked to the grid limit.
-- `VROP_ATTN=--use-pytorch-cross-attention VROP_SDPA_CUDNN=1`: SDPA with cuDNN first.
-
-Its stage-2 decode keeps the whole decoded output on the GPU, so it runs out of memory at 16 GB. cfastp2s falls back
-to the CPU there instead.
-
-| file | what |
-|---|---|
-| `setup_env.sh` | One-time setup in the run folder: uv venv, ComfyUI, custom nodes, models (HF token read from the repo `.env`) |
-| `build_runai.py` | Writes every variant above to `prompts/*.json` |
-| `runner_runai.py` | `runner.py` for runai: `runner_runai.py JOB [--warm] NAME...`, logs to `logs/JOB/`, videos to `out/JOB/` |
-| `vrop_fast.py`, `h264veryfast-mp4.json` | GPU nodes, `SourcePasteSave` (3840² save with the seam colour match) and the x264 veryfast encode preset (installed by `setup_env.sh`) |
-| `submit.sh` | Submits a 1-GPU runai job. Set `NFS_ARGS` (the `--nfs` mounts for the run folder and `$HOME`) and `NODE_POOL` |
-| `job_baselines.sh` | Runs the two baselines on one node: cfastp2s_gqs cold + warm, then cfastp2s cold (`CAP=N`: at an N GB VRAM cap) |
-| `job_candidates.sh` | Round 2: the two candidates (cfastp2s at a 24 GB cap, rdt512o256) and rdlite cold + warm |
-| `compare_runai.py` | Comparison against c (`b25_s2comp_00001.mp4` at the repo root): sheets and `metrics.json` in `compare/` |
-
-From the repo root (`tron15s.mp4` is the clip from "Run (on the pod)"):
-
-```bash
-mkdir -p runpod-abc-runai-2026-11-25/input && cd runpod-abc-runai-2026-11-25
-cp ../scripts/vr-outpaint/runai/* . && cp ../tron15s.mp4 input/
-sh setup_env.sh > logs_setup.txt 2>&1
-venv/bin/python build_runai.py                 # writes prompts/*.json
-EXTRA=--run-as-user bash submit.sh model-test-a IMAGE sh -c "sh $PWD/job_baselines.sh > $PWD/logs/job_baselines.txt 2>&1"
-venv/bin/python compare_runai.py               # after JOB_BASELINES_DONE
-```
-
-`--warm` keeps one ComfyUI for all prompts of a job. Run at most 2 jobs at a time and delete finished ones
-(`runai training delete NAME`). dfast and dlite also need `b25_s2comp_00001.mp4` (c) in `input/`.
-
 ### fal comparison
 
 1. `fal/mkref.py SRC OUT NFRAMES`: project the source clip onto the 1088² half-equirect canvas (the reference video).
@@ -177,3 +109,72 @@ venv/bin/python compare_runai.py               # after JOB_BASELINES_DONE
 3. `fal/feather.py RAW REF MASK OUT`: paste the source back with a 12 px feather (same composite for every raw).
 4. `fal/cmp.py FAL A_RAW REF MASK OUT`: side-by-side sheet against A.
 5. `fal/metrics_geo_fal.py COMPARE_DIR`: headset-view metrics.
+
+## The runai baseline (H100 80 GB)
+
+`runai/` holds only what runs the current baseline. It runs from a run folder at the repo root
+(`runpod-abc-runai-<date>/`, gitignored), next to a local ComfyUI v0.44.0 install (`comfy/`) and its `venv/`. What was
+tried on the way, and the numbers below, are in the doc (rounds 2–16). The scripts of the earlier variants (cfast,
+refine-details, d fast, the round-3 nodes, `job_candidates.sh`, `compare_runai.py`) are in commit 614819e.
+
+Baselines, set on 2026-11-30 (the doc's "Round 16"):
+
+| baseline | prompt | output | graph |
+|---|---|---|---|
+| **4K** | `gqf8ms2` (frames 0..120), `gqf8ms2_w` (frames 1..121) | 3840²: `gqf8ms2_comp_00001.mp4`, `gqf8ms2_w_comp_00001.mp4` | b25's two stages on the IC-LoRA-merged fp8 transformer, the GPU nodes in `vrop_fast.py`, 768 px VAE tiles, the sparse guide (margin 2) and the seam colour match |
+| **2K** | `gqf8ms2_2k_w` (frames 1..121) | 2176²: `gqf8ms2_2k_w_comp_00001.mp4` | the 2176² output of `gqf8ms2_w`, from its latents |
+
+Each `*_comp` video is the final output: the full equirect, the generated area with the source pasted back and its seam
+colour matched. Known flaws:
+- igreel: a black band left of the source in 1 of 2 samples;
+- igreel: a sawtooth edge along the generated halo arch, where the kept guide cells end;
+- the 4K output looks good but a bit unstable.
+
+| file | what |
+|---|---|
+| `setup_env.sh` | One-time setup in the run folder: uv venv, ComfyUI, custom nodes, the LTX-2.5 models and the LoRA (HF token read from the repo `.env`). Installs `vrop_fast.py` |
+| `job_merge.sh`, `fp8merge.py` | A 1-GPU job, once: the transformer with the IC-LoRA merged in, in fp8 (21 GB). Run it on the GPU model the baseline runs on. Never publish the file: the LoRA's licence is non-commercial |
+| `build_runai.py` | Writes the three prompts to `prompts/`, from b25 (`ltx25/build_prompts25.py`). `build_runai.py VIDEO SUFFIX` for another clip in `input/` |
+| `job_baselines.sh` | The job: `gqf8ms2` cold, then `gqf8ms2_w` and `gqf8ms2_2k_w` in the same ComfyUI. `V=` picks a clip's prompts, `JOB=` the folder name (default `base`) |
+| `runner_runai.py` | `runner_runai.py JOB [--warm] NAME...`: logs to `logs/JOB/` (per-node seconds, VRAM, RAM), videos to `out/JOB/` |
+| `vrop_fast.py` | The baseline's nodes (`RectilinearToEquirectGPU`, `ICLoRAGuideSparsify`, `Stage2Bridge`, `DecodePasteSave`) and patches (the tiled Triton na3d, the VAE encode estimate, the VRAM cap) |
+| `submit.sh` | Submits a 1-GPU runai job. Set `NFS_ARGS` (the `--nfs` mounts for the run folder and `$HOME`) and `NODE_POOL` |
+
+From the repo root (`tron15s.mp4` is the clip from "Run (on the pod)"):
+
+```bash
+mkdir -p runpod-abc-runai-2026-11-30/input && cd runpod-abc-runai-2026-11-30
+cp ../scripts/vr-outpaint/runai/* . && cp ../tron15s.mp4 input/
+sh setup_env.sh > logs_setup.txt 2>&1
+EXTRA=--run-as-user bash submit.sh model-test-a IMAGE sh -c "sh $PWD/job_merge.sh > $PWD/logs/job_merge.txt 2>&1"
+venv/bin/python build_runai.py                 # writes prompts/gqf8ms2*.json
+# after JOB_MERGE_DONE in logs/job_merge.txt:
+EXTRA=--run-as-user bash submit.sh model-test-b IMAGE sh -c "sh $PWD/job_baselines.sh > $PWD/logs/job_baselines.txt 2>&1"
+```
+
+The videos land in `out/base/` once `logs/job_baselines.txt` ends in `JOB_BASELINES_DONE`. For another clip, copy it to
+`input/`, run `venv/bin/python build_runai.py igreel.mp4 _ig` and submit `sh -c "V=ig sh $PWD/job_baselines.sh > ..."`;
+its videos land in `out/base_ig/`.
+
+Measured on the 5 s chunk (121 frames), tron / igreel, H100 80 GB on a 96 GB host:
+
+| prompt | warm | cold (fresh ComfyUI, weights read from storage) | VRAM peak, whole GPU (cold / warm) | RAM peak |
+|---|---|---|---|---|
+| `gqf8ms2` (4K) | 71.2 / 76.3 s, ~14–15 s per input second | 174.8 / 156.7 s | 69.8–71.5 / 61 GiB | 60 GiB |
+
+`gqf8ms2_2k_w` only runs the 2176² output (~19 s), because it reuses `gqf8ms2_w`'s latents; a 2K-only chunk would take
+~69 / 74 s warm. Smaller cards are not validated. `CAP=N` caps PyTorch at N GB, but the whole-GPU peak runs 2.2–3.2 GiB
+above the cap, so an N GB card needs a run at a cap of about N − 3.5 (see the doc's correction of the 24 GB claims).
+
+The job's settings (`job_baselines.sh`):
+- `OMP_NUM_THREADS=16 MKL_NUM_THREADS=16`: the container reports 256 CPUs, and without the cap the CPU tile blend in the
+  VAE decode stalled for over 20 min.
+- `VROP_COMFY_ARGS="--enable-triton-backend --cache-ram 10 100000"`: comfy-kitchen's triton kernels, and ComfyUI's
+  RAM-pressure cache set to drop every cached output the running prompt does not use (the 60 GiB RAM peak is with it).
+- `VROP_NA3D_TILE=1`: `vrop_fast.py`'s tiled Triton na3d in the VAE decoder (needs the triton backend).
+- `VROP_ATTN=--use-pytorch-cross-attention VROP_SDPA_CUDNN=1`: SDPA with cuDNN first.
+- `VROP_TIMEOUT_S=2400` (runner default 7200) ends a hung prompt; the runner then sends SIGUSR1, which dumps all Python
+  stacks to `.comfy.log`. `VROP_NODE_TIMES=1` logs each node's seconds.
+
+`--warm` keeps one ComfyUI for all prompts of a job. Run at most 2 jobs at a time and delete finished ones
+(`runai training delete NAME`).
