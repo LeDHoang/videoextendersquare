@@ -734,6 +734,61 @@ Ideas for round 17:
 - a feathered sparse margin against the sawtooth;
 - a run on a real 32 GB or 24 GB card.
 
+### Rounds 17–21: the igreel band, a 360° stage 1, the new baselines (H100 80 GB, 2026-11-30 to 12-01)
+
+Round 17: the baseline, repeated.
+- **The committed scripts reproduce it.** Tron s668: 8 runs on frames 0..120, 3 `_w` and 3 `_2k_w`, all clean. Seam ΔE (left / right / top / bottom) is ≈ 10/12/10/14, against the source's own 6/9/12/8.
+- **The same seed can still flip between runs.**
+- **The igreel band is pure black guide tokens copied through:** luma 0.0–0.3, ending on a latent-cell line.
+- **On igreel frames 0..120 the band shows in 9 of 9 seeds,** so reseeding or best-of-N cannot fix it. On igreel frames 1..121 it shows in 1 of 3. Tron is clean in 16 of 19.
+- **"A bit unstable"** is the sparse-2 halo stopping at the ring-2 guide edge: a crawling sawtooth (strip |dI| 6.1, dense 2.1).
+- **Rejected** (black share 0.44–0.79, baseline 0.02–0.07):
+  - lifting the guide's footage edge toward white: a pale rim inside a black box;
+  - feathered guide rings at partial strength: big black boxes.
+
+Round 18:
+- **Rejected:**
+  - a guide snapped to whole footage cells (no mixed token), sparse margin 0 or 2: igreel dark rim in 8 of 8;
+  - igreel guide frame 0 replaced by frame 1: black left in 2 of 2.
+- **The official example's layout** (360 × 180° 2560 × 1280 canvas, circular VAE, wrapped noise, per-step roll, stage 1 only):
+  - the only layout without the band (igreel 2 of 2);
+  - but 356–420 s, 78.8 GiB, and only 1280² for the front.
+- **CachedTextEncode** (the text conditioning cached on disk; a hit never loads the text encoder) does not change the speed:
+  - RAM 55–62 → 31–35 GiB;
+  - VRAM 61–74 → 50.5 GiB;
+  - a 32 GB cap fits (37.3 GiB whole GPU);
+  - a 24 GB cap runs out of memory in the output decode.
+
+Round 19: the hybrid, which fixes the band.
+- **The layout:** stage 1 runs on a 360 × 180° W × W/2 canvas, then `LatentCropW` keeps the middle half of the latent columns (the front 180°). The baseline's Stage2Bridge / DecodePasteSave then run unchanged, with their own 180° projection. No roll, wrapped noise or circular VAE is needed: the wrap seam is cropped away. The front half of the 360° projection equals the 180° one to 1e-4.
+- **W = 2176** keeps the baseline's 6.04 px/°. **W = 1536** gives 4.27 px/°.
+- **igreel frames 0..120:** edge-strip luma (0–0.5 cell out, source edge ~55) is 0.1–1.9 for the baseline in 4 of 4, and 50–52 for every hybrid in 12 of 12.
+- **Tron:** the hybrids are at the baseline's seam level (ΔE 9–15 per side). h1536s2 invents a city skyline (plausible, a bit softer).
+- **Warm time** (same host): h1536s2 73–79 s (the baseline's), h2176s2 102–114 s; dense guide h1536d 90–92 s, h2176d 155–156 s.
+
+Round 20: seeds 2–5, `_w` and `_2k_w`, both clips.
+- **Band-free in 22 of 22 hybrid igreel runs.**
+- **Border sharpness on tron** (Laplacian variance outside the source): baseline 2.6, h2176s2 2.3–3.0, h1536s2 1.9–2.6 (~15 % softer).
+- **Tron black share:** baseline 0.04–0.07, h2176s2 0.04–0.07, h1536s2 0.10–0.14.
+
+Round 21:
+- **A 32 GB cap fits both hybrids at 4K:** 37.2–37.3 GiB whole GPU; h2176s2 108–120 s.
+- **A 24 GB cap runs out of memory** in out_comp2's VAE decode, even with the 2176² output (stages 1 and 2 fit).
+- **h1792s2 (84–90 s) is rejected:** the igreel s668 dark bar comes back, s2 has a pale box line, and tron is darker (black 0.06–0.18) at h1536's sharpness.
+
+**Baselines (set on 2026-12-01):**
+
+| baseline | 4K (3840²) | 2K (2176²) | warm s, tron / igreel (4K · 2K) |
+|---|---|---|---|
+| quality | h2176s2_w | h2176s2_2k_w | 103.3 / 110.2 · 100.2 / 107.2 |
+| speed | h1536s2_w | h1536s2_2k_w | 75.3 / 77.5 · 71.1 / 73.6 |
+
+- All four use the cached text conditioning. VRAM peak 50.5 GiB whole GPU (37.3 GiB at a 32 GB cap); RAM peak 31 GiB on the first prompt, 42 GiB warm.
+- `scripts/vr-outpaint/runai/` builds and runs them.
+- **Not committed:** the round 17–18 experiment nodes (guide feather, edge lift, cell snap, frame copy) and the round 17–21 builders and job scripts.
+- **Known flaw:** the halo sawtooth at the ring-2 guide edge has not been re-measured on the hybrids.
+- **Next:** smaller decode tiles for the 24 GB card.
+
 ## 360° estimates
 
 | Case | Canvas, frames | Tokens | VRAM | System RAM |

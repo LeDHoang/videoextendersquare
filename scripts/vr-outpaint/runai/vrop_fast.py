@@ -42,6 +42,13 @@ CPU) switched to the GPU for the call, so the tile blend runs there (the LTX-2.5
 diffusion VAE does not own its tiling). The encode's memory estimate is per tile
 (stock: whole video), so it no longer evicts the sampler model before stage 2.
 
+LatentCropW: the latent's columns x0..x0 + width - 1 (and its noise mask's). The hybrid baselines crop the front 180°
+of the 360° stage-1 latent with it (build_runai.py's hybrid).
+
+CachedTextEncode: CLIPTextEncode with its conditioning cached on disk (VROP_TE_CACHE, default <user dir>/vrop_te_cache),
+keyed on the ComfyUI version, the CLIPLoader's inputs, the text encoder file's size / mtime and the text. On a hit the
+clip input is never evaluated (lazy), so the text encoder never loads: about half the RAM peak (round 18).
+
 VROP_VRAM_CAP_GB=N caps this process's CUDA allocations at N GB (hard OOM above),
 to emulate a smaller card. Pair it with --reserve-vram so ComfyUI plans for N GB.
 
@@ -72,12 +79,15 @@ SIGUSR1 dumps all Python stacks to stderr (the runner sends it on timeout).
 """
 import contextlib
 import faulthandler
+import hashlib
+import json
 import logging
 import os
 import queue
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import numpy as np
@@ -650,5 +660,68 @@ class DecodePasteSave(SourcePasteSave):
         return self.save(gen, image, paste_feather_px, filename_prefix, crf, seam_match=seam_match, generated=raw, **kwargs)
 
 
+class LatentCropW:
+    RETURN_TYPES = ("LATENT",)
+    FUNCTION = "crop"
+    CATEGORY = "latent"
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {"samples": ("LATENT",), "x0": ("INT", {"default": 17, "min": 0, "max": 4096}),
+                             "width": ("INT", {"default": 34, "min": 1, "max": 4096})}}
+
+    def crop(self, samples, x0, width):
+        s = samples["samples"]
+        assert x0 + width <= s.shape[-1], (tuple(s.shape), x0, width)
+        out = dict(samples)
+        out["samples"] = s[..., x0:x0 + width].contiguous()
+        m = samples.get("noise_mask")
+        if m is not None and m.shape[-1] == s.shape[-1]:
+            out["noise_mask"] = m[..., x0:x0 + width].contiguous()
+        return (out,)
+
+
+class CachedTextEncode:
+    RETURN_TYPES = ("CONDITIONING",)
+    FUNCTION = "encode"
+    CATEGORY = "model/conditioning"
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {"text": ("STRING", {"multiline": True}), "clip": ("CLIP", {"lazy": True})},
+                "hidden": {"dynprompt": "DYNPROMPT", "unique_id": "UNIQUE_ID"}}
+
+    @staticmethod
+    def _path(text, dynprompt, unique_id):
+        # the key comes from the prompt, not the CLIP object: a hit must not need the clip input
+        import comfyui_version
+        import folder_paths
+        te = dynprompt.get_node(dynprompt.get_node(unique_id)["inputs"]["clip"][0])
+        if te["class_type"] != "CLIPLoader":  # any other source (e.g. a LoRA'd clip) is not in the key
+            raise ValueError(f"CachedTextEncode: clip must come from a CLIPLoader, not {te['class_type']}")
+        st = os.stat(folder_paths.get_full_path_or_raise("text_encoders", te["inputs"]["clip_name"]))
+        key = json.dumps([comfyui_version.__version__, te["inputs"], st.st_size, st.st_mtime_ns, text], sort_keys=True)
+        d = os.environ.get("VROP_TE_CACHE") or os.path.join(folder_paths.get_user_directory(), "vrop_te_cache")
+        return os.path.join(d, hashlib.sha1(key.encode()).hexdigest() + ".pt")
+
+    def check_lazy_status(self, text, dynprompt, unique_id, clip=None):
+        return [] if os.path.exists(self._path(text, dynprompt, unique_id)) else ["clip"]
+
+    def encode(self, text, dynprompt, unique_id, clip=None):
+        import nodes
+        path = self._path(text, dynprompt, unique_id)
+        logging.info("CachedTextEncode %s: %s %s", unique_id, "hit" if clip is None else "miss", path)
+        if clip is None:
+            return (torch.load(path, weights_only=True),)
+        cond = nodes.NODE_CLASS_MAPPINGS["CLIPTextEncode"]().encode(clip, text)[0]
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path))
+        with os.fdopen(fd, "wb") as f:
+            torch.save(cond, f)
+        os.replace(tmp, path)  # atomic: a parallel process never loads a partial file
+        return (cond,)
+
+
 NODE_CLASS_MAPPINGS = {"RectilinearToEquirectGPU": RectilinearToEquirectGPU, "ICLoRAGuideSparsify": ICLoRAGuideSparsify,
-                       "Stage2Bridge": Stage2Bridge, "DecodePasteSave": DecodePasteSave}
+                       "Stage2Bridge": Stage2Bridge, "DecodePasteSave": DecodePasteSave,
+                       "LatentCropW": LatentCropW, "CachedTextEncode": CachedTextEncode}

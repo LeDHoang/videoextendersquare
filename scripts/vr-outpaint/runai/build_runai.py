@@ -2,11 +2,15 @@
 
 Usage: build_runai.py [VIDEO [SUFFIX]]   VIDEO in input/ (default tron15s.mp4), SUFFIX on the prompt names (e.g. _ig)
 
-  gqf8ms2        the 3840² baseline on frames 0..120: b25 (c) on the IC-LoRA-merged fp8 transformer, the GPU glue nodes
-                 of vrop_fast.py, 768 px VAE tiles, the sparse guide (margin 2) and SourcePasteSave's seam colour match
-  gqf8ms2_w      the same on frames 1..121 (warm: run after gqf8ms2 in one ComfyUI)
-  gqf8ms2_2k_w   gqf8ms2_w's 2176² output (the 2K baseline): run after gqf8ms2_w, it reuses its latents
-What each step changes and what it was measured against: docs/vr-outpaint-180-360-next-steps.md, rounds 3-16.
+  h2176s2        the quality baseline (3840², frames 0..120): gqf8ms2 (the round-16 baseline: b25 (c) on the
+                 IC-LoRA-merged fp8 transformer, the GPU glue nodes of vrop_fast.py, 768 px VAE tiles, the sparse guide
+                 (margin 2), SourcePasteSave's seam colour match) with stage 1 on a 360 x 180° 2176 x 1088 canvas and
+                 only the front 180° of its latent (LatentCropW) going to stage 2; cached text conditioning
+  h2176s2_w      the same on frames 1..121 (warm: run after h2176s2 in one ComfyUI)
+  h2176s2_2k_w   h2176s2_w's 2176² output (the 2K quality baseline): run after h2176s2_w, it reuses its latents
+  h1536s2_w      the speed baseline: h2176s2_w with stage 1 on a 1536 x 768 canvas (4.27 px/° instead of 6.04)
+  h1536s2_2k_w   h1536s2_w's 2176² output (the 2K speed baseline)
+What each step changes and what it was measured against: docs/vr-outpaint-180-360-next-steps.md, rounds 3-21.
 """
 import copy, json, os, subprocess, sys
 
@@ -109,6 +113,33 @@ def sparse(p, margin):
     return p
 
 
+def hybrid(p, W):
+    """Stage 1 on a 360 x 180° W x W/2 canvas (r2e only feeds stage 1), then the front 180° (the middle half of the
+    latent columns) to stage 2, which projects the source at its own 180° (no roll / wrapped noise / circular VAE: the
+    wrap seam is cropped away). Fixes the dark band of the 180° canvas on igreel (round 19)."""
+    p = copy.deepcopy(p)
+    p["r2e"]["inputs"].update(equirect_width=W, equirect_height=W // 2, canvas_hfov_deg=360.0, canvas_vfov_deg=180.0)
+    n = W // 32  # latent columns
+    p["crop"] = {"class_type": "LatentCropW", "inputs": {"samples": ["cropg", 2], "x0": n // 4, "width": n // 2}}
+    p["s2b"]["inputs"]["samples"] = ["crop", 0]
+    return p
+
+
+def cached_te(p):
+    """CachedTextEncode for the prompts: on a cache hit (VROP_TE_CACHE) the text encoder never loads (~half the RAM)."""
+    p = copy.deepcopy(p)
+    for k in ("pos", "neg"):
+        assert p[k]["class_type"] == "CLIPTextEncode"
+        p[k]["class_type"] = "CachedTextEncode"
+    return p
+
+
+def out2k(p, prefix):
+    p = copy.deepcopy(p)
+    p["out_comp2"]["inputs"].update({"equirect_width": 2176, "equirect_height": 2176, "filename_prefix": prefix})
+    return p
+
+
 # b25 with only the 2176² composite saved, fp8 weights and the GPU projection, then the steps above
 p = copy.deepcopy(b25)
 for k, n in list(p.items()):
@@ -117,12 +148,13 @@ for k, n in list(p.items()):
     elif n["class_type"] == "RectilinearToEquirect":
         n["class_type"] = "RectilinearToEquirectGPU"
 p["unet"]["inputs"]["weight_dtype"] = "fp8_e4m3fn_fast"
-p = paste(p, "out_comp2", "gqf8ms2_comp", seam_match=True)
-p = sparse(big_tiles(merged(gpu_fuse(pin_geo(drop_pre(p)))), 768), 2)
-runs = {"gqf8ms2": p, "gqf8ms2_w": warm(p, "gqf8ms2_w_comp")}
-runs["gqf8ms2_2k_w"] = copy.deepcopy(runs["gqf8ms2_w"])
-runs["gqf8ms2_2k_w"]["out_comp2"]["inputs"].update({"equirect_width": 2176, "equirect_height": 2176,
-                                                     "filename_prefix": "gqf8ms2_2k_w_comp"})
+p = paste(p, "out_comp2", "h2176s2_comp", seam_match=True)
+p = cached_te(sparse(big_tiles(merged(gpu_fuse(pin_geo(drop_pre(p)))), 768), 2))
+hq, hs = hybrid(p, 2176), hybrid(p, 1536)
+runs = {"h2176s2": hq, "h2176s2_w": warm(hq, "h2176s2_w_comp")}
+runs["h2176s2_2k_w"] = out2k(runs["h2176s2_w"], "h2176s2_2k_w_comp")
+runs["h1536s2_w"] = warm(hs, "h1536s2_w_comp")
+runs["h1536s2_2k_w"] = out2k(runs["h1536s2_w"], "h1536s2_2k_w_comp")
 for k, v in runs.items():
     for n in ("load", "loadcal"):
         v[n]["inputs"]["video"] = VIDEO
