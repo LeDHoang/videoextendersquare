@@ -24,6 +24,7 @@ from server.billing.service import BillingError, create_billing_job, finalize_jo
 from pipeline.video_worker import process_video
 from pipeline.stereo_detect import detect_projection, detect_stereo
 from server import media as SM
+from server import mvhevc
 from server import upload_log
 from server import output
 from server import kill_switch, quotas, render_index, trust
@@ -163,6 +164,11 @@ def upload_video(
         raise HTTPException(status_code=400, detail=str(ex)) from ex
     except SM.StagingFull as ex:
         raise quotas.storage_full_error(str(ex)) from ex
+    # Apple spatial video is restaged as one left | right frame, so the
+    # stereo detection below proposes SBS; on any doubt it stays 2D.
+    dest_path, spatial = mvhevc.stage_as_sbs(dest_path)
+    if spatial == "sbs":
+        size_bytes = os.path.getsize(dest_path)
 
     STAGED_UPLOADS[stage_id] = (dest_path, time.time(), stage_owner_identity(request, response, context), file.filename)
 
@@ -177,6 +183,7 @@ def upload_video(
         stage_id, "upload", kind="video", user_id=context.user.id, filename=file.filename,
         size_bytes=size_bytes, width=w, height=h, duration=round(dur, 2),
         ms=round((time.monotonic() - started) * 1000),
+        **({"mvhevc": spatial} if spatial else {}),
     )
     upload_log.attach(stage_id, "source", dest_path, filename=file.filename)
 
