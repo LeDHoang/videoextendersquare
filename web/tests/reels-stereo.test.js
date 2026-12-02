@@ -55,11 +55,12 @@ function loadStereo(items, { presenting = false, hevc = false } = {}) {
     previewMono: false,
     layouts: [],
     projections: [],
+    projectionKeys: [],
     aspects: [],
     isPresenting() { return this.presenting; },
     getPreviewState() { return { running: this.previewSplit || this.previewMono, stereo: this.previewSplit }; },
     setSourceStereo(layout) { this.layouts.push(layout); },
-    setSourceProjection(projection) { this.projections.push(projection); },
+    setSourceProjection(projection, key) { this.projections.push(projection); this.projectionKeys.push(key); },
     setSourceAspect(aspect) { this.aspects.push(aspect); },
   };
   const calls = { preload: 0, notify: 0, slides: [], viewTracking: 0, flashes: [], timers: [] };
@@ -506,15 +507,80 @@ test('entering VR keeps a paused reel paused', () => {
 // Viewer screen override (SCREEN in the VR dock).
 const flatPost = { post_id: 'p-flat', media_type: 'video', url: '/media/uploads/flat.mp4', stereo_layout: 'mono', aspect: 0.5625 };
 
-test('the screen picker starts at the post type, and only video posts have one', () => {
+test('the screen picker starts at the post type, for video and photo posts, not static ones', () => {
   const sphere = { ...sbsPost, post_id: 'p-sphere', projection: 'equirect180', aspect: 1 };
   const image = { post_id: 'p-img', media_type: 'image', url: '/media/uploads/a.webp' };
-  const { screenState, context } = loadStereo([flatPost, sphere, image], { presenting: true });
+  const still360 = { post_id: 'p-img360', media_type: 'image', url: '/media/uploads/b.jpg', projection: 'equirect360', stereo_layout: 'tb', stereo_url: '/media/uploads/b-tb.jpg' };
+  const card = { post_id: 'p-static', media_type: 'static', url: '/media/uploads/c.png' };
+  const { screenState, context } = loadStereo([flatPost, sphere, image, still360, card], { presenting: true });
   assert.deepEqual({ ...screenState() }, { projection: 'flat', stereo: 'mono', overridden: false });
   vm.runInContext('idx = 1;', context);
   assert.deepEqual({ ...screenState() }, { projection: 'equirect180', stereo: 'sbs', overridden: false });
   vm.runInContext('idx = 2;', context);
+  assert.deepEqual({ ...screenState() }, { projection: 'flat', stereo: 'mono', overridden: false });
+  vm.runInContext('idx = 3;', context);
+  assert.deepEqual({ ...screenState() }, { projection: 'equirect360', stereo: 'tb', overridden: false });
+  vm.runInContext('idx = 4;', context);
   assert.equal(screenState(), null);
+});
+
+// Photo posts: all slides share the post's projection and stereo layout.
+const photoSlides = [
+  { url: '/media/uploads/p1.jpg', display_url: '/media/uploads/p1-2d.webp', vr_url: '/media/uploads/p1-vr.webp', stereo_layout: 'mono' },
+  { url: '/media/uploads/p2.jpg', display_url: '/media/uploads/p2-2d.webp', vr_url: '/media/uploads/p2-vr.webp', stereo_layout: 'mono' },
+];
+
+test('a 180/360 photo loads its original on the sphere in VR, and its 2D WebP in 2D', () => {
+  const post = { post_id: 'p-pano', media_type: 'image', url: photoSlides[0].url, stereo_layout: 'mono', projection: 'equirect360', images: photoSlides };
+  const { playbackFor, itemPlaybackUrl, engine } = loadStereo([post]);
+  assert.deepEqual({ ...playbackFor(photoSlides[1], post) }, { url: photoSlides[1].display_url, layout: 'mono', crop: '' });
+  engine.presenting = true;
+  assert.deepEqual({ ...playbackFor(photoSlides[1], post) }, { url: photoSlides[1].url, layout: 'mono', crop: '' });
+  assert.equal(itemPlaybackUrl(post), photoSlides[0].url, 'the preloader warms the same file');
+  // A flat photo keeps its VR WebP.
+  const flat = { ...post, projection: 'flat' };
+  assert.equal(playbackFor(photoSlides[1], flat).url, photoSlides[1].vr_url);
+  // A stereo 360 photo keeps its full stereo file, each eye its half.
+  const tbSlide = { url: '/media/uploads/t-left.jpg', stereo_url: '/media/uploads/t.jpg', stereo_layout: 'tb', vr_url: '/media/uploads/t-left-vr.webp' };
+  const tbPost = { ...post, stereo_layout: 'tb', stereo_url: tbSlide.stereo_url, images: [tbSlide] };
+  assert.deepEqual({ ...playbackFor(tbSlide, tbPost) }, { url: tbSlide.stereo_url, layout: 'tb', crop: '' });
+});
+
+test('every slide of a photo post goes to the engine with its projection and the post key', () => {
+  const post = { post_id: 'p-pano', media_type: 'image', url: photoSlides[0].url, stereo_layout: 'mono', projection: 'equirect180', images: photoSlides };
+  const other = { post_id: 'p-next', media_type: 'image', url: '/media/uploads/n.jpg', stereo_layout: 'mono', projection: 'equirect180' };
+  const { applyEntryStereo, playbackFor, engine } = loadStereo([post, other], { presenting: true });
+  for (const slide of photoSlides) applyEntryStereo(playbackFor(slide, post), post);
+  applyEntryStereo(playbackFor(other, other), other);
+  assert.deepEqual(engine.projections, ['equirect180', 'equirect180', 'equirect180']);
+  assert.deepEqual(engine.projectionKeys, ['p-pano', 'p-pano', 'p-next']);
+  assert.deepEqual(engine.layouts, ['mono', 'mono', 'mono']);
+  // A video sends no key: each new source of it faces the head, as before.
+  const video = { ...sbsPost, post_id: 'p-vid', projection: 'equirect360' };
+  applyEntryStereo(playbackFor(video, video), video);
+  assert.equal(engine.projectionKeys[3], undefined);
+});
+
+test('a screen override on a photo post applies to every slide, with the full-frame file', () => {
+  const post = { post_id: 'p-photo', media_type: 'image', url: photoSlides[0].url, stereo_layout: 'mono', projection: 'flat', aspect: 2, images: photoSlides };
+  const { setScreen, resetScreen, screenState, playbackFor, calls, context } = loadStereo([post], { presenting: true });
+  context.slides = photoSlides;
+  vm.runInContext('imagePostSlides = this.slides; imageSlideIndex = 1;', context);
+  setScreen({ projection: 'equirect360', stereo: 'sbs' });
+  assert.deepEqual({ ...screenState() }, { projection: 'equirect360', stereo: 'sbs', overridden: true });
+  for (const slide of photoSlides) {
+    assert.deepEqual({ ...playbackFor(slide, post) }, { url: slide.url, layout: 'sbs', crop: '', projection: 'equirect360' });
+  }
+  assert.deepEqual(calls.slides, [1], 'the current slide is shown again under the pick');
+  resetScreen();
+  assert.equal(screenState().overridden, false);
+  assert.deepEqual({ ...playbackFor(photoSlides[0], post) }, { url: photoSlides[0].vr_url, layout: 'mono', crop: '' });
+  // A 3D photo post plays its slides' full stereo files under any pick.
+  const tbSlide = { url: '/media/uploads/t-left.jpg', stereo_url: '/media/uploads/t.jpg', stereo_layout: 'tb' };
+  const tbPost = { post_id: 'p-tb', media_type: 'image', url: tbSlide.url, stereo_url: tbSlide.stereo_url, stereo_layout: 'tb', projection: 'equirect360', images: [tbSlide] };
+  const tb = loadStereo([tbPost], { presenting: true });
+  tb.setScreen({ projection: 'equirect180' });
+  assert.deepEqual({ ...tb.playbackFor(tbSlide, tbPost) }, { url: tbSlide.stereo_url, layout: 'tb', crop: '', projection: 'equirect180' });
 });
 
 test('a screen override sets projection, stereo and a measured aspect on the same file', () => {

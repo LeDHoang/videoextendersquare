@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 from argon2 import PasswordHasher
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from PIL import Image
 from sqlalchemy import create_engine
@@ -603,16 +603,49 @@ def test_projection_is_stored_and_reaches_the_feed(client, tmp_path):
     assert {item["title"]: item["projection"] for item in payload} == {"Pano": "equirect360", "Flat": "flat"}
 
 
-def test_projection_is_for_videos_only(client, tmp_path):
+def test_projection_is_for_videos_and_photos_only():
+    uploads.check_projection_kind("equirect360", "video")
+    uploads.check_projection_kind("equirect180", "image")
+    uploads.check_projection_kind("flat", "static")
+    with pytest.raises(HTTPException) as caught:
+        uploads.check_projection_kind("equirect360", "static")
+    assert caught.value.status_code == 422
+
+
+def _tb_sphere_still(eye_w: int = 128) -> Image.Image:
+    """A square top-bottom 360 still: one 2:1 panorama per eye."""
+    img = Image.new("RGB", (eye_w, eye_w), RIGHT)
+    img.paste(Image.new("RGB", (eye_w, eye_w // 2), LEFT), (0, 0))
+    return img
+
+
+def test_photo_posts_take_a_projection(client, tmp_path):
     user = _register(client, "sphere_img")
     stage = _stage_image(tmp_path, user, "still", Image.new("RGB", (128, 64), LEFT))
-    response = _publish(client, {"kind": "image", "title": "Still", "stage_id": stage, "projection": "equirect360"})
-    assert response.status_code == 422
-    assert "videos" in response.text
     response = _publish(client, {"kind": "image", "title": "Still", "stage_id": stage, "projection": "fisheye"})
     assert response.status_code == 422
+    response = _publish(client, {"kind": "image", "title": "Still", "stage_id": stage, "projection": "equirect360"})
+    assert response.status_code == 200, response.text
+    assert response.json()["meta"]["projection"] == "equirect360"
+
+    # A 3D slideshow: every slide shares the post's 360 top-bottom view.
+    cover = _stage_image(tmp_path, user, "tb-cover", _tb_sphere_still())
+    slide = _stage_image(tmp_path, user, "tb-slide", _tb_sphere_still())
+    body = {"kind": "image", "title": "Pano 3D", "stage_id": cover, "extra_stage_ids": [slide], "stereo_layout": "tb"}
+    assert _publish(client, body).status_code == 422
+    response = _publish(client, {**body, "projection": "equirect360"})
+    assert response.status_code == 200, response.text
     with client.testing_session() as db:
-        assert db.query(Post).count() == 0
+        assert {post.title: (post.projection, post.stereo_layout) for post in db.query(Post)} == {
+            "Still": ("equirect360", "mono"),
+            "Pano 3D": ("equirect360", "tb"),
+        }
+
+    item = _feed_item("Pano 3D")
+    assert (item["projection"], item["stereo_layout"]) == ("equirect360", "tb")
+    assert len(item["images"]) == 2
+    assert all(image["stereo_layout"] == "tb" and image["stereo_url"] for image in item["images"])
+    assert _feed_item("Still")["projection"] == "equirect360"
 
 
 @needs_ffmpeg
@@ -724,8 +757,8 @@ def test_view_edits_of_images_and_by_others(client, tmp_path):
         post_id = db.query(Post).one().id
 
     response = _patch_post(client, post_id, {"projection": "equirect180"})
-    assert response.status_code == 422
-    assert "videos" in response.text
+    assert response.status_code == 200, response.text
+    assert response.json()["post"]["projection"] == "equirect180"
     response = _patch_post(client, post_id, {"stereo_layout": "sbs"})
     assert response.status_code == 200, response.text
     assert response.json()["post"]["stereo_layout"] == "sbs"
@@ -735,3 +768,21 @@ def test_view_edits_of_images_and_by_others(client, tmp_path):
     assert response.status_code == 403
     with client.testing_session() as db:
         assert db.query(Post).one().stereo_layout == "sbs"
+
+
+def test_owner_turns_a_slideshow_into_a_sphere(client, tmp_path):
+    owner = _register(client, "view_slides")
+    cover = _stage_image(tmp_path, owner, "pano-cover", Image.new("RGB", (256, 128), LEFT))
+    slide = _stage_image(tmp_path, owner, "pano-slide", Image.new("RGB", (256, 128), RIGHT))
+    _publish(client, {"kind": "image", "title": "Trip", "stage_id": cover, "extra_stage_ids": [slide]})
+    with client.testing_session() as db:
+        post_id = db.query(Post).one().id
+
+    response = _patch_post(client, post_id, {"projection": "equirect360"})
+    assert response.status_code == 200, response.text
+    item = _feed_item("Trip")
+    assert (item["projection"], item["stereo_layout"], len(item["images"])) == ("equirect360", "mono", 2)
+    # Slides are checked like the cover: a 2:1 slide is no 360 top-bottom pair.
+    assert _patch_post(client, post_id, {"stereo_layout": "tb"}).status_code == 422
+    with client.testing_session() as db:
+        assert (db.query(Post).one().projection, db.query(Post).one().stereo_layout) == ("equirect360", "mono")

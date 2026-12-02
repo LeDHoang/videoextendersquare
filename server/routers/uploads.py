@@ -196,9 +196,9 @@ def _check_stereo_pointer(req: "PublishRequest", context: AuthContext) -> None:
 
 
 def check_projection_kind(projection: str, kind: str) -> None:
-    """Only videos are shown as 180° or 360°."""
-    if projection != "flat" and kind != "video":
-        raise HTTPException(status_code=422, detail="Only videos can be published as 180° or 360°.")
+    """Only videos and photos are shown as 180° or 360°."""
+    if projection != "flat" and kind not in ("video", "image"):
+        raise HTTPException(status_code=422, detail="Only videos and photos can be published as 180° or 360°.")
 
 
 def check_stereo_frame(layout: str, projection: str, width: int | None, height: int | None) -> None:

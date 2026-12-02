@@ -16,27 +16,35 @@ function block(name) {
 
 // Runs the real vrImageSource from reels.html with fetch and
 // createImageBitmap under the test's control.
-function load({ fetchFails = false } = {}) {
+function load({ fetchFails = false, size = { width: 1080, height: 1080 }, engine = undefined } = {}) {
   const fetched = [];
   const fetchInits = [];
   const bitmaps = [];
+  const resizes = [];
   const context = {
     Error,
+    WebXRVR: engine,
     fetch(url, init) {
       fetched.push(url);
       fetchInits.push(init);
       if (fetchFails) return Promise.resolve({ ok: false, status: 404 });
       return Promise.resolve({ ok: true, blob: () => Promise.resolve({ url }) });
     },
-    createImageBitmap(blob) {
-      const bitmap = { url: blob.url, closed: false, close() { this.closed = true; } };
+    createImageBitmap(src, options) {
+      if (options) resizes.push({ from: src, options });
+      const bitmap = {
+        url: src.url, closed: false, close() { this.closed = true; },
+        width: options ? options.resizeWidth : size.width,
+        height: options ? options.resizeHeight : size.height,
+      };
       bitmaps.push(bitmap);
       return Promise.resolve(bitmap);
     },
   };
+  if (engine === undefined) delete context.WebXRVR;
   vm.createContext(context);
   vm.runInContext(`${block('reels-vr-image-bitmap')}\nthis.vrImageSource = vrImageSource;`, context);
-  return { vrImageSource: context.vrImageSource, fetched, fetchInits, bitmaps };
+  return { vrImageSource: context.vrImageSource, fetched, fetchInits, bitmaps, resizes };
 }
 
 const image = (src) => ({ complete: true, naturalWidth: 1080, getAttribute: () => src });
@@ -88,4 +96,24 @@ test('a failed fetch falls back to drawing the <img>', async () => {
   const source = vrImageSource(img);
   assert.equal(source.element, img);
   assert.equal(source.ready, true);
+});
+
+test('a photo over the engine still budget is scaled down once, and the full-size bitmap freed', async () => {
+  const engine = { stillTextureSize: (w, h) => (w * h > 8192 * 4096 ? [8192, 4096] : [w, h]) };
+  const big = load({ size: { width: 12000, height: 6000 }, engine });
+  const img = image('/media/pano.jpg');
+  big.vrImageSource(img);
+  await settle();
+  const source = big.vrImageSource(img);
+  assert.equal(big.resizes.length, 1);
+  assert.deepEqual({ ...big.resizes[0].options }, { resizeWidth: 8192, resizeHeight: 4096, resizeQuality: 'high' });
+  assert.equal(big.resizes[0].from.closed, true);
+  assert.equal(source.element.width, 8192);
+  assert.equal(source.element.closed, false);
+  // One within the budget is kept as decoded.
+  const small = load({ size: { width: 4096, height: 2048 }, engine });
+  small.vrImageSource(image('/media/vr.webp'));
+  await settle();
+  assert.equal(small.resizes.length, 0);
+  assert.equal(small.vrImageSource(image('/media/vr.webp')).element.width, 4096);
 });

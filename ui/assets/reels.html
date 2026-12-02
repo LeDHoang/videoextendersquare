@@ -3037,8 +3037,8 @@
       return !!entry.vr2k_url && !(item && item.vr2kFailed) && linkIsSlow() && canPlayHevc();
     }
 
-    // Viewer screen override (SCREEN in the VR dock): a video post whose
-    // uploader set the wrong projection or stereo layout can be shown as
+    // Viewer screen override (SCREEN in the VR dock): a video or photo post
+    // whose uploader set the wrong projection or stereo layout can be shown as
     // another one. Kept per post in memory for this visit, never sent to the
     // server: {projection, stereo} by post id. Only applies in VR or the
     // desktop VR preview, where the screen type is drawn.
@@ -3058,7 +3058,7 @@
     // stereo file under any override, so one whose stereo file failed (or
     // has none) keeps its own type.
     function screenOverrideFor(item) {
-      if (!item || item.media_type === 'static' || isImageItem(item) || !vrViewLive()) return null;
+      if (!item || item.media_type === 'static' || !vrViewLive()) return null;
       const override = screenOverrides[screenKey(item)];
       if (!override) return null;
       if (entryStereoLayout(item) !== 'mono' && (item.stereoFailed || !item.stereo_url)) return null;
@@ -3094,9 +3094,18 @@
       // Image entries carry WebP renditions: the VR one (up to 2048 px) for
       // the headset texture, the 2D one (1080p) elsewhere. Both fall back to
       // the original server-side, and older payloads have neither.
+      // A 180/360 photo fills the sphere, wider than any screen: its original
+      // file, which the engine scales down to its texture budget.
+      if (layout === 'mono' && isImageItem(item) && isSphereProjection(item.projection) && wantsStereoSource()) {
+        return { url: entry.url, layout: 'mono', crop: '' };
+      }
       if (layout === 'mono' && entry.vr_url && wantsStereoSource()) return { url: entry.vr_url, layout: 'mono', crop: '' };
       const crop = layout !== 'mono' && entry.stereo_crop ? layout : '';
       return { url: (!crop && entry.display_url) || entry.url, layout: crop ? layout : 'mono', crop: crop };
+    }
+
+    function isSphereProjection(projection) {
+      return projection === 'equirect180' || projection === 'equirect360';
     }
 
     function playbackUrlFor(entry, item) {
@@ -3134,9 +3143,10 @@
       if (typeof WebXRVR !== 'undefined' && WebXRVR.setSourceAspect) {
         WebXRVR.setSourceAspect(playback.projection ? 0 : item && item.aspect);
       }
-      // Every entry sets it, so a 180/360 post never leaves a flat one on the sphere.
+      // Every entry sets it, so a 180/360 post never leaves a flat one on the
+      // sphere. A photo post's key keeps the sphere's yaw across its slides.
       if (typeof WebXRVR !== 'undefined' && WebXRVR.setSourceProjection) {
-        WebXRVR.setSourceProjection(playback.projection || (item && item.projection) || 'flat');
+        WebXRVR.setSourceProjection(playback.projection || (item && item.projection) || 'flat', isImageItem(item) ? screenKey(item) : undefined);
       }
     }
     // </reels-stereo>
@@ -3574,12 +3584,25 @@
           return response.blob();
         })
         .then((blob) => createImageBitmap(blob))
+        .then(fitStillBitmap)
         .then((bitmap) => {
           if (!entry.released) entry.bitmap = bitmap;
           else bitmap.close();
         })
         .catch(() => { entry.failed = true; });
       return entry;
+    }
+    // A photo larger than the engine's still-texture budget (a 180/360
+    // original) is scaled down once here, so the current and the prefetched
+    // bitmap stay within it and the texture upload draws 1:1.
+    function fitStillBitmap(bitmap) {
+      let size = null;
+      try {
+        if (typeof WebXRVR !== 'undefined' && WebXRVR.stillTextureSize) size = WebXRVR.stillTextureSize(bitmap.width, bitmap.height);
+      } catch (e) {}
+      if (!size || (size[0] >= bitmap.width && size[1] >= bitmap.height)) return bitmap;
+      return createImageBitmap(bitmap, { resizeWidth: size[0], resizeHeight: size[1], resizeQuality: 'high' })
+        .then((scaled) => { bitmap.close(); return scaled; }, () => bitmap);
     }
     function vrImageRelease(entry) {
       if (!entry) return;
@@ -3789,11 +3812,12 @@
       return { on: spatialEnabled, available: !!(entry && entry.depth_url) && !screenOverrideFor(item) };
     }
 
-    // SCREEN in the VR dock: the type the current video post is shown as
-    // ({projection, stereo, overridden}), or null when it has none to pick.
+    // SCREEN in the VR dock: the type the current video or photo post is
+    // shown as ({projection, stereo, overridden}), or null when it has none
+    // to pick. All photos of a post share its type.
     function screenState() {
       const item = videoData[idx];
-      if (!item || item.available === false || item.media_type === 'static' || isImageItem(item)) return null;
+      if (!item || item.available === false || item.media_type === 'static') return null;
       const override = screenOverrideFor(item);
       if (override) return { projection: override.projection, stereo: override.stereo, overridden: true };
       return { projection: item.projection || 'flat', stereo: entryStereoLayout(item), overridden: false };

@@ -553,6 +553,7 @@ window.WebXRVR = window.WebXRVR || (function () {
 
   // Video upload gating (avoids re-uploading identical frames every tick)
   let lastVisualKind = '';
+  let lastVisualProjection = 'flat'; // sourceProjection at the last proxy upload
   let lastVisualVersion = '';
   let lastVisualElement = null;
   let lastVideoTime = -1;
@@ -711,6 +712,12 @@ window.WebXRVR = window.WebXRVR || (function () {
   let aspectAppliedFor = null;
   const ASPECT_TOLERANCE = 0.01; // pipeline/utils.py, web/src/utils/aspect.js
   const VR_PROXY_LONG_MAX = 4096; // proxy long side; the short side keeps its cap
+  // A 180/360 photo spans the whole sphere, so its texture keeps the photo's
+  // own frame up to 8192 px on the long side (and MAX_TEXTURE_SIZE) and
+  // 8192x4096 px in all: Meta's 360-photo size doubled across, for the
+  // headset's ~20+ px per degree. Each eye of a stereo frame gets its half.
+  const VR_STILL_LONG_MAX = 8192;
+  const VR_STILL_MAX_PIXELS = 8192 * 4096;
   let maxTextureSize = 0; // gl MAX_TEXTURE_SIZE, read once
   let eyeMeshL = null;
   let eyeMeshR = null;
@@ -7719,6 +7726,19 @@ window.WebXRVR = window.WebXRVR || (function () {
     return maxTextureSize;
   }
 
+  // [w, h] a still of w x h is kept at: its own shape, scaled down only, to
+  // VR_STILL_LONG_MAX (or MAX_TEXTURE_SIZE) on the long side and
+  // VR_STILL_MAX_PIXELS in all. The host scales oversized bitmaps with it.
+  function stillTextureSize(w, h) {
+    w = Number(w) || 0;
+    h = Number(h) || 0;
+    if (!(w > 0 && h > 0)) return null;
+    const long = Math.min(VR_STILL_LONG_MAX, readMaxTextureSize() || VR_STILL_LONG_MAX);
+    const k = Math.min(1, long / Math.max(w, h), Math.sqrt(VR_STILL_MAX_PIXELS / (w * h)));
+    if (k >= 1) return [w, h];
+    return [Math.max(1, Math.floor(w * k)), Math.max(1, Math.floor(h * k))];
+  }
+
   // Stereo frame [w, h]: two eyes of the source eye aspect. A frame longer
   // than the GPU's MAX_TEXTURE_SIZE scales both eyes down uniformly.
   function stereoProxySize(layout, aspect = 1) {
@@ -7735,9 +7755,9 @@ window.WebXRVR = window.WebXRVR || (function () {
 
   // One stereo proxy canvas + texture, reshaped (and the GPU texture
   // recreated) only when the layout or the frame size changes.
-  function ensureStereoProxy(layout, aspect = 1) {
+  function ensureStereoProxy(layout, aspect = 1, fixedSize = null) {
     if (layout === 'mono' || typeof document === 'undefined' || !THREE) return null;
-    const size = stereoProxySize(layout, aspect);
+    const size = fixedSize || stereoProxySize(layout, aspect);
     const key = layout + ':' + size[0] + 'x' + size[1];
     if (stereoTexture && stereoCanvasLayout === key) return stereoTexture;
     if (!stereoCanvas) {
@@ -7888,14 +7908,19 @@ window.WebXRVR = window.WebXRVR || (function () {
   let sphereEyeR = null;
   let sphereGeoFor = '';
   let sphereYawPending = true;
+  let sphereYawPost; // host post key the yaw was last set for
 
   function normalizeProjection(p) {
     return p === 'equirect180' || p === 'equirect360' ? p : 'flat';
   }
 
-  function setSourceProjection(p) {
-    sourceProjection = normalizeProjection(p);
-    sphereYawPending = true;
+  // postKey (optional) names the host's post: the slides of one photo post
+  // keep the yaw; a new post, a new projection or no key faces the head.
+  function setSourceProjection(p, postKey) {
+    const next = normalizeProjection(p);
+    if (next !== sourceProjection || postKey === undefined || postKey !== sphereYawPost) sphereYawPending = true;
+    sphereYawPost = postKey;
+    sourceProjection = next;
     if (scene) applySceneVisibility();
     emitPreviewState();
   }
@@ -8019,9 +8044,9 @@ window.WebXRVR = window.WebXRVR || (function () {
   // Mono canvas proxy sized for the screen aspect. A resize clears the
   // canvas, so it only runs right before a draw; the GPU texture is
   // re-specified at the new size.
-  function ensureMonoProxySize(aspect) {
+  function ensureMonoProxySize(aspect, fixedSize = null) {
     if (!vrProxyCanvas) return;
-    const size = proxySizeFor(aspect, debugFlags.texCap);
+    const size = fixedSize || proxySizeFor(aspect, debugFlags.texCap);
     if (vrProxyCanvas.width === size[0] && vrProxyCanvas.height === size[1]) return;
     vrProxyCanvas.width = size[0];
     vrProxyCanvas.height = size[1];
@@ -8157,7 +8182,8 @@ window.WebXRVR = window.WebXRVR || (function () {
     const visualChanged = source.kind !== lastVisualKind ||
       sig !== lastVisualVersion ||
       source.element !== lastVisualElement ||
-      sourceStereoLayout(source) !== textureStereo;
+      sourceStereoLayout(source) !== textureStereo ||
+      sourceProjection !== lastVisualProjection;
     if (visualChanged) return true;
     if (source.kind === 'video') {
       // v8.11 upload throttle: steady-playback telemetry measured 41–73/s
@@ -8204,11 +8230,15 @@ window.WebXRVR = window.WebXRVR || (function () {
     let ctx = vrProxyCtx;
     let texW = 0;
     let texH = 0;
+    // A photo on the sphere keeps its own frame (stillTextureSize), drawn
+    // whole: the sphere, not the screen, gives it its shape.
+    const [stillW, stillH] = source.kind === 'image' && sourceProjection !== 'flat' ? intrinsicSize(source.element) : [0, 0];
+    const sphereStill = stillTextureSize(stillW, stillH);
     // Sized right before the draw: a resize clears the canvas, so the held
     // frame stays until the new one is ready.
     const prepareProxy = () => {
-      stereoBase = layout !== 'mono' ? ensureStereoProxy(layout, aspect) : null;
-      if (!stereoBase) ensureMonoProxySize(aspect);
+      stereoBase = layout !== 'mono' ? ensureStereoProxy(layout, aspect, sphereStill) : null;
+      if (!stereoBase) ensureMonoProxySize(aspect, sphereStill);
       ctx = stereoBase ? stereoCtx : vrProxyCtx;
       texW = stereoBase ? stereoCanvas.width : vrProxyCanvas.width;
       texH = stereoBase ? stereoCanvas.height : vrProxyCanvas.height;
@@ -8224,7 +8254,7 @@ window.WebXRVR = window.WebXRVR || (function () {
         ctx.clearRect(0, 0, texW, texH);
         try {
           // Static cards fill the screen: square, or drawn at its shape.
-          drawToProxy(ctx, source.element, layout, texW, texH, source.kind === 'static-card' ? 0 : aspect);
+          drawToProxy(ctx, source.element, layout, texW, texH, source.kind === 'static-card' || sphereStill ? 0 : aspect);
         } catch (drawErr) {
           return false;
         }
@@ -8273,6 +8303,7 @@ window.WebXRVR = window.WebXRVR || (function () {
       lastVisualKind = source.kind;
       lastVisualVersion = visualSourceSignature(source);
       lastVisualElement = source.element;
+      lastVisualProjection = sourceProjection;
       if (source.kind === 'video') {
         lastVideoTime = Number(source.currentTime) || 0;
         lastVideoFrameCount = decodedFrameCount(source.element);
@@ -13403,6 +13434,7 @@ window.WebXRVR = window.WebXRVR || (function () {
     getScreenAspect() { return screenAspect; },
     // Projection of the loaded visual: 'flat' | 'equirect180' | 'equirect360'.
     setSourceProjection,
+    stillTextureSize,
     getSourceProjection() { return sourceProjection; },
     // Depth multiplier of a colour+depth ('sbsd') source; 0 is flat.
     setDepthStrength(value) { depthWarpStrength = Math.max(0, Math.min(4, Number(value) || 0)); },

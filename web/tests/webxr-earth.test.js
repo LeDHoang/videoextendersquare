@@ -6175,9 +6175,13 @@ test('RESET ROTATION on the EARTH ACTIVITY globe stands it upright, keeping the 
 
 // ─── Stereoscopic 3D sources (docs/stereo-3d-reels.md) ──────────────────
 
-function stereoHarness(initialSource) {
+function stereoHarness(initialSource, { maxTextureSize } = {}) {
   const counters = { deleted: 0, textureSources: [] };
   const gl = makeMockGl(counters);
+  if (maxTextureSize) {
+    const getParameter = gl.getParameter;
+    gl.getParameter = (param) => (param === 0x0D33 ? maxTextureSize : getParameter(param));
+  }
   let source = initialSource;
   // The stereo proxy tests exercise the canvas path (?vrtex=canvas).
   const renderer = loadRenderer({ gl, search: '?vrtex=canvas' });
@@ -6342,6 +6346,74 @@ test('the sphere faces the head when the post starts, then stays put as the head
   closeTo(api.getSphereState().yaw, 0.6);
   // The next post faces the new heading.
   renderer.setSourceProjection('equirect360');
+  frame();
+  closeTo(api.getSphereState().yaw, -1.1);
+  renderer.stopPreview();
+});
+
+function sphereStill(version, stereo, w, h) {
+  return {
+    kind: 'image', element: { complete: true, naturalWidth: w, naturalHeight: h },
+    ready: true, paused: true, currentTime: 0, duration: 8, version, stereo,
+  };
+}
+
+test('a 180/360 still keeps its own frame up to 8192 across and 32 Mpx, within MAX_TEXTURE_SIZE', () => {
+  const big = stereoHarness(sphereStill('still-size', 'mono', 1024, 512), { maxTextureSize: 16384 });
+  const size = (w, h) => { const r = big.renderer.stillTextureSize(w, h); return r && [...r]; };
+  assert.deepEqual(size(8192, 4096), [8192, 4096]);
+  assert.deepEqual(size(4096, 4096), [4096, 4096]);
+  assert.deepEqual(size(2048, 1024), [2048, 1024], 'never scaled up');
+  assert.deepEqual(size(16384, 8192), [8192, 4096]);
+  assert.deepEqual(size(8192, 8192), [5792, 5792], 'a TB 360 frame stays within 32 Mpx');
+  assert.equal(size(0, 4096), null);
+  big.renderer.stopPreview();
+  // A GPU whose MAX_TEXTURE_SIZE is 4096 keeps its stills within it.
+  const small = stereoHarness(sphereStill('still-clamp', 'mono', 1024, 512));
+  assert.deepEqual([...small.renderer.stillTextureSize(8192, 4096)], [4096, 2048]);
+  small.renderer.stopPreview();
+});
+
+test('a 360 still fills a proxy of its own frame; a flat one keeps the screen proxy', () => {
+  const { renderer, api, frame, setSource } = stereoHarness(sphereStill('pano-1', 'mono', 8192, 4096), { maxTextureSize: 16384 });
+  frame();
+  assert.equal(api.getSceneInfo().screen.mapSize.join(','), '4096,2048', 'flat: the screen proxy');
+  // Overriding the same photo to 360 re-uploads it at its own frame.
+  renderer.setSourceProjection('equirect360', 'p-pano');
+  frame();
+  assert.equal(api.getSceneInfo().screen.mapSize.join(','), '8192,4096');
+  assert.equal(api.getSphereState().mono.mapIsScreen, true);
+  // A 180 still: its whole square frame.
+  renderer.setSourceProjection('equirect180', 'p-half');
+  setSource(sphereStill('half-1', 'mono', 4096, 4096));
+  frame();
+  assert.equal(api.getSceneInfo().screen.mapSize.join(','), '4096,4096');
+  // A stereo TB 360 still: one stereo canvas within 32 Mpx, each eye its half.
+  renderer.setSourceProjection('equirect360', 'p-tb');
+  setSource(sphereStill('tb-360', 'tb', 8192, 8192));
+  api.setXrSessionForTest({});
+  frame();
+  const state = api.getStereoState();
+  assert.equal(state.textureStereo, 'tb');
+  assert.equal(state.canvas.join(','), '5792,5792');
+  assert.equal(api.getSphereState().left.mapIsLeftEye && api.getSphereState().right.mapIsRightEye, true);
+  api.setXrSessionForTest(null);
+  renderer.stopPreview();
+});
+
+test('the slides of one post keep the sphere where it is; the next post faces the head', () => {
+  const { renderer, api, frame, setSource } = stereoHarness(sphereStill('slide-1', 'mono', 2048, 1024));
+  api.setPreviewLook(0.6, 0);
+  renderer.setSourceProjection('equirect360', 'p-1');
+  frame();
+  closeTo(api.getSphereState().yaw, 0.6);
+  api.setPreviewLook(-1.1, 0);
+  renderer.setSourceProjection('equirect360', 'p-1');
+  setSource(sphereStill('slide-2', 'mono', 2048, 1024));
+  frame();
+  closeTo(api.getSphereState().yaw, 0.6);
+  renderer.setSourceProjection('equirect360', 'p-2');
+  setSource(sphereStill('next-1', 'mono', 2048, 1024));
   frame();
   closeTo(api.getSphereState().yaw, -1.1);
   renderer.stopPreview();
