@@ -10,7 +10,11 @@ Usage: build_runai.py [VIDEO [SUFFIX]]   VIDEO in input/ (default tron15s.mp4), 
   h2176s2_2k_w   h2176s2_w's 2176² output (the 2K quality baseline): run after h2176s2_w, it reuses its latents
   h1536s2_w      the speed baseline: h2176s2_w with stage 1 on a 1536 x 768 canvas (4.27 px/° instead of 6.04)
   h1536s2_2k_w   h1536s2_w's 2176² output (the 2K speed baseline)
-What each step changes and what it was measured against: docs/vr-outpaint-180-360-next-steps.md, rounds 3-21.
+  h1536s2_15s_2k the 15 s clip (frames 0..360) in one pass through both stages, h1536s2 at the 2176² output, 512 px /
+                 64-frame VAE tiles (5 s chunks each invent their own surroundings: hard cuts at every join)
+  h1536s2_15s    its 3840² output: run after h1536s2_15s_2k, it reuses its latents
+  h2176s2_15s_2k the same one pass with the quality stage 1
+What each step changes and what it was measured against: docs/vr-outpaint-180-360-next-steps.md, rounds 3-24.
 """
 import copy, json, os, subprocess, sys
 
@@ -140,6 +144,16 @@ def out2k(p, prefix):
     return p
 
 
+def one_pass(p, frames, prefix):
+    """The whole clip through both stages at once (frames 0..frames-1, 8k + 1 frames): stage 1 then makes one world for
+    the whole clip. VAE tiles 512 px / 64 frames (overlap 16), as measured in round 24."""
+    p = copy.deepcopy(p)
+    p["load"]["inputs"].update(skip_first_frames=0, frame_load_cap=frames)
+    p["out_comp2"]["inputs"].update(tile_size=512, temporal_size=64, temporal_overlap=16, filename_prefix=prefix)
+    p["s2b"]["inputs"].update(tile_size=512, decode_temporal_size=64, decode_temporal_overlap=16)
+    return p
+
+
 # b25 with only the 2176² composite saved, fp8 weights and the GPU projection, then the steps above
 p = copy.deepcopy(b25)
 for k, n in list(p.items()):
@@ -155,6 +169,9 @@ runs = {"h2176s2": hq, "h2176s2_w": warm(hq, "h2176s2_w_comp")}
 runs["h2176s2_2k_w"] = out2k(runs["h2176s2_w"], "h2176s2_2k_w_comp")
 runs["h1536s2_w"] = warm(hs, "h1536s2_w_comp")
 runs["h1536s2_2k_w"] = out2k(runs["h1536s2_w"], "h1536s2_2k_w_comp")
+runs["h1536s2_15s_2k"] = out2k(one_pass(hs, 361, ""), "h1536s2_15s_2k_comp")
+runs["h1536s2_15s"] = one_pass(hs, 361, "h1536s2_15s_comp")
+runs["h2176s2_15s_2k"] = out2k(one_pass(hq, 361, ""), "h2176s2_15s_2k_comp")
 for k, v in runs.items():
     for n in ("load", "loadcal"):
         v[n]["inputs"]["video"] = VIDEO

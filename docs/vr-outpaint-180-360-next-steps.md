@@ -789,6 +789,34 @@ Round 21:
 - **Known flaw:** the halo sawtooth at the ring-2 guide edge has not been re-measured on the hybrids.
 - **Next:** smaller decode tiles for the 24 GB card.
 
+### Rounds 22–24: 24 GB decode tiles, the 15 s clip in one pass (H100 80 GB, 2026-12-01 to 02)
+
+Round 22: smaller VAE decode tiles in `out_comp2` and `s2b` (tile 512 px, temporal 64 / overlap 16, "t51264").
+- **A 24 GB cap now fits every 2K variant on both clips.** Whole-GPU peak 26.0 GiB (tile or temporal alone: 27.0–27.1), so a real 24 GB card needs a ~20 GB cap.
+- **Uncapped 4K h2176s2_w:** 43.2 GiB (was 50.5), `out_comp2` 23–27 s (was 21.5), sharpness 2.5–2.7 (the seed range), no tile seams in the stills.
+
+Round 23: a 20 GB cap (a real 24 GB card) with t51264.
+- **Every run fits:** whole-GPU peak 21.75–22.0 GiB.
+- 2K: h1536s2 133 s, h2176s2 119 s. 4K: h1536s2 97–106 s, h2176s2_w 150 s (the 4K paste in `out_comp2` 38–49 s, the rest unchanged).
+- A 24 GB cap at 4K: 25.8–26.0 GiB, 122–131 s.
+- **Open:** a faint vertical line right of the igreel halo in the capped h1536s2 stills, not yet compared with uncapped.
+
+Round 24: the 15 s tron clip (361 frames, 24 fps).
+- **5 s chunks give hard cuts.** 3 chunks (frames 0..120, 120..240, 240..360), same seed and geometry: each chunk invents its own surroundings (a city, then an arena) around the source, which covers only ~5 % of the 180° frame. Jump ratio at the joins (the frame difference over the generated area, against the median of the 20 frames around it): 15–47.
+- **One pass has no cut:** frames 0..360 through both stages, so stage 1 makes one world for the whole clip. Jump ratio at frames 121 / 241: 1.02–1.03 / 1.11–1.16; the clip's top jumps are the source's own cuts. Sharpness matches the chunks, with no decay over the 15 s; all 4 borders filled at every frame.
+
+| run | GPU | time | VRAM peak, whole GPU | RAM peak |
+|---|---|---|---|---|
+| 3 × 5 s chunks, h1536s2 4K | 20 GB cap | 3 × 120–160 s | 22.0 GiB | 32 GB |
+| 3 × 5 s chunks, h1536s2 4K | uncapped | 3 × 83–90 s | 43.3 GiB | 73 GB |
+| one pass, h1536s2 2K (`h1536s2_15s_2k`) | uncapped | 360–405 s (stage 1 86–108, stage 2 156, output 72) | 53.5 GiB | 39 GB |
+| one pass, its 4K output (`h1536s2_15s`) | uncapped | +83 s | 57.3 GiB | 39 GB |
+| one pass, h2176s2 2K (`h2176s2_15s_2k`) | uncapped | 498 s (stage 1 207) | 54.1 GiB | 73 GB |
+| one pass, h1536s2 2K | 20 GB cap | out of memory in stage 2 (stage 1 and `s2b` fit) | — | — |
+
+- `build_runai.py` (`one_pass`) and `job_onepass.sh` build and run the three one-pass prompts.
+- **Not run (the jobs were stopped):** stage 1 in one pass, then stage 2 in overlapping windows of 16 latent frames (overlap 6, one noise for the whole clip, cross-faded), the 24 GB path for 15 s.
+
 ## 360° estimates
 
 | Case | Canvas, frames | Tokens | VRAM | System RAM |
