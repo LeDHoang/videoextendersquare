@@ -362,10 +362,31 @@ def budget_size(width, height, pixels):
     return _even_down(math.floor(width * scale + 1e-6)), _even_down(math.floor(height * scale + 1e-6))
 
 
-def eye_aspect(width, height, layout="mono") -> float:
-    """Shown aspect of one eye: SBS halves the width, TB halves the height. 1 if unknown."""
+def stereo_half_width(width, height, layout, projection="flat") -> bool:
+    """True for a flat SBS/TB file in a 16:9 or 9:16 frame (half-SBS / half-TB).
+
+    Its eyes are squeezed to half size; each is shown at the whole frame's
+    aspect. Full-width frames (2:1, 32:9, 9:8, 8:9) are not.
+    """
+    if projection != "flat" or layout not in ("sbs", "tb") or not width or not height:
+        return False
+    return aspect_matches(width, height, "16:9") or aspect_matches(width, height, "9:16")
+
+
+def eye_aspect(width, height, layout="mono", projection="flat") -> float:
+    """Shown aspect of one eye: SBS halves the width, TB halves the height. 1 if unknown.
+
+    A half-width frame (stereo_half_width) shows each eye at the frame's aspect.
+    A stereo 360° eye is shown 2:1 and a stereo 180° eye 1:1, whatever its frame.
+    """
     if not width or not height:
         return 1.0
+    if layout in ("sbs", "tb") and projection == "equirect360":
+        return 2.0
+    if layout in ("sbs", "tb") and projection == "equirect180":
+        return 1.0
+    if stereo_half_width(width, height, layout, projection):
+        return width / height
     if layout == "sbs":
         return (width / 2) / height
     if layout == "tb":

@@ -1569,7 +1569,10 @@ def _build_payload_entries(
         base["vr2k_url"] = None if _is_image_item(item) else _sibling_media_url(
             src_path, SM.vr2k_path(src_path), output_root, files)
         base["stereo_layout"] = stereo["stereo_layout"]
-        base["aspect"] = post_aspect(meta.get("width"), meta.get("height"), stereo["stereo_layout"])
+        base["aspect"] = post_aspect(
+            meta.get("width"), meta.get("height"), stereo["stereo_layout"],
+            social_row.get("projection") if social_row is not None else None,
+        )
         base["stereo_url"] = stereo["stereo_url"]
         base["stereo_crop"] = stereo["stereo_crop"]
         base["depth_url"] = stereo["depth_url"]

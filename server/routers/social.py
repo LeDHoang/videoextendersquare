@@ -1189,10 +1189,13 @@ def update_post(
     db.commit()
     if visibility_changed or view_changed:
         invalidate_reel_records()
-    if view_changed and layout_changed and post.media_type == "video":
+    if view_changed and (layout_changed or layout != "mono") and post.media_type == "video":
         # A new layout needs its own encodes (the left-eye rendition, or the
         # 2D poster and previews); until they land 2D crops the full frame.
-        uploads.queue_missing_derived(post.media_path, post.stereo_layout, post.media_files)
+        # A stereo view edit can also change the left eye's shape.
+        uploads.queue_missing_derived(
+            post.media_path, post.stereo_layout, post.media_files, post.projection, force=layout != "mono"
+        )
     db.refresh(post)
     return {"post": media_card(post, db, context.user.id)}
 

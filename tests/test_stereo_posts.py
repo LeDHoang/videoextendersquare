@@ -395,8 +395,12 @@ def test_rotated_video_probes_and_validates_as_shown(tmp_path, rotation):
     assert get_video_dimensions_and_duration(str(video), display=True)[:2] == (256, 128)
 
     uploads._check_stereo_sources(SimpleNamespace(stereo_layout="sbs", projection="flat"), [str(video)])
+    # Coded 64x200, shown 200x64: as shown an SBS eye is 100x64 and a TB eye 200x32
+    # (as coded it would be the other way round: 32x200 and 64x100).
+    thin = rotated_video(tmp_path / "thin.mp4", "64x200", rotation)
+    uploads._check_stereo_sources(SimpleNamespace(stereo_layout="sbs", projection="flat"), [str(thin)])
     with pytest.raises(HTTPException) as err:
-        uploads._check_stereo_sources(SimpleNamespace(stereo_layout="tb", projection="flat"), [str(video)])
+        uploads._check_stereo_sources(SimpleNamespace(stereo_layout="tb", projection="flat"), [str(thin)])
     assert err.value.status_code == 422
 
     # ffmpeg decodes rotated, so the left-eye crop of the shown frame is square.
@@ -624,7 +628,6 @@ def test_360_stereo_takes_one_2_1_panorama_per_eye(client, tmp_path, layout, siz
     video_router.STAGED_UPLOADS[layout] = (str(source), time.time(), f"user:{user['id']}")
 
     body = {"kind": "video", "title": f"{layout} 360", "stage_id": layout, "stereo_layout": layout}
-    assert _publish(client, body).status_code == 422
     response = _publish(client, {**body, "projection": "equirect360"})
     assert response.status_code == 200, response.text
     meta = response.json()["meta"]
@@ -693,20 +696,20 @@ def test_owner_switches_a_video_to_3d_and_back(client, tmp_path, monkeypatch):
 def test_view_edits_follow_the_publish_rules(client, tmp_path, monkeypatch):
     monkeypatch.setattr(uploads, "_submit_derived_assets", lambda fn: None)
     user = _register(client, "view_rules")
-    square = tmp_path / "square.mp4"
-    _plain_video(square, "256x256")
-    video_router.STAGED_UPLOADS["square"] = (str(square), time.time(), f"user:{user['id']}")
-    _publish(client, {"kind": "video", "title": "Square", "stage_id": "square"})
+    tall = tmp_path / "tall.mp4"
+    _plain_video(tall, "100x256")
+    video_router.STAGED_UPLOADS["tall"] = (str(tall), time.time(), f"user:{user['id']}")
+    _publish(client, {"kind": "video", "title": "Tall", "stage_id": "tall"})
     with client.testing_session() as db:
         post_id = db.query(Post).one().id
 
-    # A square frame is no side-by-side pair, and a top-bottom pair only on a 360 sphere.
-    assert _patch_post(client, post_id, {"stereo_layout": "sbs"}).status_code == 422
-    assert _patch_post(client, post_id, {"stereo_layout": "tb"}).status_code == 422
-    response = _patch_post(client, post_id, {"projection": "equirect360", "stereo_layout": "tb"})
-    assert response.status_code == 200, response.text
-    # Leaving 360 would strand the 1:1 pair; the layout has to go too.
-    assert _patch_post(client, post_id, {"projection": "equirect180"}).status_code == 422
+    # Any frame shape holds a pair in any projection; each eye needs 64x64.
+    response = _patch_post(client, post_id, {"stereo_layout": "sbs"})
+    assert response.status_code == 422
+    assert "64x64 per eye" in response.text
+    assert _patch_post(client, post_id, {"stereo_layout": "tb"}).status_code == 200
+    assert _patch_post(client, post_id, {"projection": "equirect360"}).status_code == 200
+    assert _patch_post(client, post_id, {"projection": "equirect180"}).status_code == 200
     # Unrelated edits do not re-check the view.
     assert _patch_post(client, post_id, {"title": "Sphere"}).status_code == 200
     response = _patch_post(client, post_id, {"projection": "flat", "stereo_layout": "mono"})
@@ -714,6 +717,39 @@ def test_view_edits_follow_the_publish_rules(client, tmp_path, monkeypatch):
     with client.testing_session() as db:
         post = db.query(Post).one()
         assert (post.title, post.projection, post.stereo_layout) == ("Sphere", "flat", "mono")
+
+
+@needs_ffmpeg
+def test_a_stereo_view_edit_rebuilds_a_left_eye_of_the_old_shape(client, tmp_path, monkeypatch):
+    queued = []
+    monkeypatch.setattr(uploads, "_submit_derived_assets", queued.append)
+    user = _register(client, "view_reshape")
+    source = tmp_path / "half.mp4"
+    _plain_video(source, "256x144")
+    video_router.STAGED_UPLOADS["half"] = (str(source), time.time(), f"user:{user['id']}")
+    meta = _publish(client, {"kind": "video", "title": "Half", "stage_id": "half", "stereo_layout": "sbs"}).json()["meta"]
+    for job in queued:
+        job()
+    queued.clear()
+    mono = media.mono_sibling_path(str(Path("output") / meta["path"]))
+    # A 16:9 side-by-side file is half-width: the 128x144 eye is shown 16:9.
+    info = media.probe_media_info(str(mono))
+    assert (info["width"], info["height"]) == (256, 144)
+    poster = media.probe_media_info(str(media.explore_poster_path(str(mono))))
+    assert abs(poster["width"] / poster["height"] / (16 / 9) - 1) <= 0.01
+    assert _feed_item("Half")["aspect"] == round(16 / 9, 4)
+    with client.testing_session() as db:
+        post_id = db.query(Post).one().id
+
+    # Same layout, new projection: every file exists, but the eye is now shown 1:1.
+    assert _patch_post(client, post_id, {"projection": "equirect180"}).status_code == 200
+    assert len(queued) == 1
+    queued.pop()()
+    info = media.probe_media_info(str(mono))
+    assert (info["width"], info["height"]) == (144, 144)
+    poster = media.probe_media_info(str(media.explore_poster_path(str(mono))))
+    assert poster["width"] == poster["height"]
+    assert _feed_item("Half")["aspect"] == 1.0
 
 
 def test_view_edits_of_images_and_by_others(client, tmp_path):

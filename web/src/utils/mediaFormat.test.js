@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import vectors from '../../../tests/fixtures/eye_aspect_vectors.json';
 import {
+  eyeAspect,
   formatClock,
   formatDuration,
   formatPostResolution,
@@ -150,5 +152,15 @@ describe('stereo helpers', () => {
     expect(stereoCropClass({ stereo_layout: 'tb', stereo_crop: true })).toBe('sx-stereo-crop-tb');
     expect(stereoCropClass({ stereo_layout: 'sbs', stereo_crop: false })).toBe('');
     expect(stereoCropClass({ stereo_layout: 'mono', stereo_crop: true })).toBe('');
+  });
+});
+
+describe('eyeAspect', () => {
+  it.each(vectors.cases)('$note: $w x $h $layout $projection', ({ w, h, layout, projection, aspect }) => {
+    expect(eyeAspect(w, h, layout, projection)).toBeCloseTo(aspect, 4);
+  });
+
+  it('treats a missing layout and projection as flat mono', () => {
+    expect(eyeAspect(1920, 1080)).toBeCloseTo(16 / 9, 6);
   });
 });

@@ -7983,13 +7983,29 @@ window.WebXRVR = window.WebXRVR || (function () {
     return [w, h];
   }
 
-  // Width/height of one eye of the element's frame; 0 when unknown.
-  function intrinsicEyeAspect(el, layout) {
-    let [w, h] = intrinsicSize(el);
-    if (!(w > 0 && h > 0)) return 0;
-    if (layout === 'sbs' || layout === 'sbsd') w /= 2;
-    else if (layout === 'tb') h /= 2;
+  // Aspect (w/h) one eye of a w x h frame is shown at, as pipeline/utils.py
+  // eye_aspect: a flat SBS/TB file in a 16:9 or 9:16 frame is half-width
+  // (each eye squeezed to half, shown at the frame's aspect); a stereo 360°
+  // eye is shown 2:1 and a stereo 180° eye 1:1. Colour+depth ('sbsd') keeps
+  // its half width. tests/fixtures/eye_aspect_vectors.json keeps it in step.
+  function eyeAspect(w, h, layout, projection = 'flat') {
+    if (!(w > 0 && h > 0)) return 1;
+    const stereo = layout === 'sbs' || layout === 'tb';
+    if (stereo && projection === 'equirect360') return 2;
+    if (stereo && projection === 'equirect180') return 1;
+    const half = stereo && projection === 'flat'
+      && [16 / 9, 9 / 16].some((t) => Math.abs(w / h / t - 1) <= ASPECT_TOLERANCE);
+    if (half) return w / h;
+    if (layout === 'sbs' || layout === 'sbsd') return w / 2 / h;
+    if (layout === 'tb') return w / (h / 2);
     return w / h;
+  }
+
+  // Shown width/height of one eye of the element's frame; 0 when unknown.
+  function intrinsicEyeAspect(el, layout) {
+    const [w, h] = intrinsicSize(el);
+    if (!(w > 0 && h > 0)) return 0;
+    return eyeAspect(w, h, layout, sourceProjection);
   }
 
   // Static cards are square; else the host hint, else the element's own
@@ -8046,9 +8062,9 @@ window.WebXRVR = window.WebXRVR || (function () {
     const eh = tb ? texH / 2 : texH;
     const esw = tb || eyes === 1 ? sw : sw / 2;
     const esh = tb ? sh / 2 : sh;
-    const fit = Math.min(ew / esw, eh / esh);
-    const dw = esw * fit;
-    const dh = esh * fit;
+    // Contain-fit at the shown eye aspect (a half-width eye is stretched).
+    const dw = Math.min(ew, eh * srcAspect);
+    const dh = dw / srcAspect;
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, texW, texH);
     for (let i = 0; i < eyes; i++) {
@@ -13408,6 +13424,7 @@ window.WebXRVR = window.WebXRVR || (function () {
     setDepthStrength(value) { depthWarpStrength = Math.max(0, Math.min(4, Number(value) || 0)); },
 
     __test: {
+      eyeAspect,
       setVRTheme,
       domeSphere,
       // Eye distance (screen-local units) the dome is built for; set returns the old one.

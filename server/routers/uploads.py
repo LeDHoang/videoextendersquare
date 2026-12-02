@@ -24,7 +24,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, field_validator
 from sqlalchemy.orm import Session
 
-from pipeline.stereo_detect import eye_size, layout_matches
+from pipeline.stereo_detect import eye_size
 from server import media as SM
 from server import kill_switch, media_store, metrics, output, quotas, render_index, trust, upload_log
 from server.jobs import JobStatus, job_manager, job_retention_seconds
@@ -202,29 +202,18 @@ def check_projection_kind(projection: str, kind: str) -> None:
 
 
 def check_stereo_frame(layout: str, projection: str, width: int | None, height: int | None) -> None:
-    """A width x height frame must hold *layout*: one 1:1, 16:9 or 9:16 image per eye."""
+    """A stereo frame of any shape, in any projection, needs at least 64x64 per eye."""
     if layout == "mono":
         return
-    # A 360 stereo frame holds one 2:1 panorama per eye: square top-bottom
-    # or 4:1 side-by-side.
-    sphere_pair = projection == "equirect360" and width and height and (
-        (layout == "tb" and width == height) or (layout == "sbs" and width == 4 * height))
-    if not layout_matches(layout, width, height) and not sphere_pair:
-        raise HTTPException(
-            status_code=422,
-            detail=(
-                f"3D {_STEREO_NAMES[layout]} needs a "
-                f"{'2:1, 32:9 or 9:8' if layout == 'sbs' else '1:2, 9:32 or 8:9'} frame "
-                f"(one 1:1, 16:9 or 9:16 image per eye); got {width or '?'}x{height or '?'}."
-            ),
-        )
+    if not width or not height:
+        raise HTTPException(status_code=422, detail="Could not read the frame size of this 3D file.")
     eye_w, eye_h = eye_size(layout, width, height)
     if eye_w < 64 or eye_h < 64:
         raise HTTPException(status_code=422, detail="3D stereo frames need at least 64x64 per eye.")
 
 
 def _check_stereo_sources(req: "PublishRequest", sources: list[str]) -> None:
-    """Every file of a stereo post must hold the layout: one 1:1, 16:9 or 9:16 image per eye."""
+    """Every file of a stereo post needs at least 64x64 per eye (check_stereo_frame)."""
     if req.stereo_layout == "mono":
         return
     for source in sources:
@@ -355,24 +344,28 @@ def requeue_missing_derived(limit: int = REQUEUE_MAX_PER_BOOT) -> int:
     queued = 0
     with SessionLocal() as db:
         rows = (
-            db.query(Post.media_path, Post.stereo_layout, Post.media_files)
+            db.query(Post.media_path, Post.stereo_layout, Post.media_files, Post.projection)
             .filter(Post.media_type == "video", Post.status == "published", Post.deleted_at.is_(None))
             .order_by(Post.created_at.desc())
             .all()
         )
-    for rel, layout, files in rows:
+    for rel, layout, files, projection in rows:
         if queued >= limit:
             break
-        outcome = queue_missing_derived(rel, layout, files)
+        outcome = queue_missing_derived(rel, layout, files, projection)
         if outcome == "refused":
             break
         queued += outcome == "queued"
     return queued
 
 
-def queue_missing_derived(rel: str, layout: str | None, files: dict | None) -> str:
+def queue_missing_derived(
+    rel: str, layout: str | None, files: dict | None, projection: str | None = "flat", force: bool = False
+) -> str:
     """Queue the derived encodes a live video post in output/uploads lacks for *layout*.
 
+    *force* queues them even when every file exists: after a view edit the
+    left eye may need another shape (the build keeps one that still fits).
     Returns "queued", "skipped" (nothing missing, already queued, or not an
     upload) or "refused" (shutting down).
     """
@@ -387,13 +380,13 @@ def queue_missing_derived(rel: str, layout: str | None, files: dict | None) -> s
         return "skipped"
     stereo = layout if layout in ("sbs", "tb") else None
     try:
-        if not SM.missing_derived_assets(dest, stereo, files):
+        if not force and not SM.missing_derived_assets(dest, stereo, files):
             return "skipped"
     except Exception:
         logger.exception("Could not check the derived assets of %s", dest.name)
         return "skipped"
     if stereo:
-        build = lambda: _build_stereo_video_assets(dest, stereo, vr2k=False)
+        build = lambda: _build_stereo_video_assets(dest, stereo, vr2k=False, projection=projection or "flat")
     else:
         build = lambda: _build_video_assets(dest, vr2k=False)
     return "queued" if _queue_derived_assets(dest, rel, build) else "refused"
@@ -484,9 +477,9 @@ def _build_video_assets(dest: Path, vr2k: bool = True) -> None:
     _submit_captions(dest)
 
 
-def _build_stereo_video_assets(dest: Path, layout: str, vr2k: bool = True) -> None:
+def _build_stereo_video_assets(dest: Path, layout: str, vr2k: bool = True, projection: str = "flat") -> None:
     """Background: every derived asset of a published stereo video."""
-    mono = _derived_step("left-eye rendition", dest, SM.make_left_eye_rendition, str(dest), layout)
+    mono = _derived_step("left-eye rendition", dest, SM.make_left_eye_rendition, str(dest), layout, projection)
     _derived_step("stereo web preview", dest, SM.make_web_preview, str(dest), stereo=layout)
     if mono:
         _derived_step("left-eye explore preview", dest, SM.make_explore_preview, mono)
@@ -859,7 +852,7 @@ def _publish_upload(
     # Stereo videos encode theirs in the background after the post exists.
     if stereo and req.kind == "image":
         for target in (dest, *extra_dests):
-            if not SM.make_left_eye_rendition(str(target), stereo):
+            if not SM.make_left_eye_rendition(str(target), stereo, req.projection):
                 _discard_stored((dest, *extra_dests))
                 raise HTTPException(status_code=500, detail="Could not build the 2D view of this 3D upload.")
     # 2D posters/previews come from the left eye of a stereo upload.
@@ -960,7 +953,9 @@ def _publish_upload(
         raise
 
     if stereo_video:
-        _queue_derived_assets(dest, rel, lambda: _build_stereo_video_assets(dest, stereo), trace_id)
+        _queue_derived_assets(
+            dest, rel, lambda: _build_stereo_video_assets(dest, stereo, projection=req.projection), trace_id
+        )
     elif req.kind == "video":
         _queue_derived_assets(dest, rel, lambda: _build_video_assets(dest), trace_id)
     # The job records what it built in its own session; read that back.

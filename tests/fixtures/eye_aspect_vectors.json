@@ -1,0 +1,27 @@
+{
+ "about": "Aspect (w/h) one eye is shown at: pipeline/utils.py eye_aspect, web/src/utils/mediaFormat.js eyeAspect and ui/assets/webxr_vr.js eyeAspect. A flat SBS/TB file in a 16:9 or 9:16 frame is half-width.",
+ "cases": [
+  {"w": 1920, "h": 1080, "layout": "sbs", "projection": "flat", "aspect": 1.777778, "note": "half-SBS 16:9"},
+  {"w": 1920, "h": 1080, "layout": "tb", "projection": "flat", "aspect": 1.777778, "note": "half-TB 16:9"},
+  {"w": 1080, "h": 1920, "layout": "sbs", "projection": "flat", "aspect": 0.5625, "note": "half-SBS 9:16"},
+  {"w": 1080, "h": 1920, "layout": "tb", "projection": "flat", "aspect": 0.5625, "note": "half-TB 9:16"},
+  {"w": 1918, "h": 1080, "layout": "sbs", "projection": "flat", "aspect": 1.775926, "note": "within 1% of 16:9"},
+  {"w": 3840, "h": 1080, "layout": "sbs", "projection": "flat", "aspect": 1.777778, "note": "full SBS 32:9"},
+  {"w": 2048, "h": 1024, "layout": "sbs", "projection": "flat", "aspect": 1.0, "note": "full SBS 2:1"},
+  {"w": 2160, "h": 1920, "layout": "sbs", "projection": "flat", "aspect": 0.5625, "note": "full SBS 9:8"},
+  {"w": 1024, "h": 2048, "layout": "tb", "projection": "flat", "aspect": 1.0, "note": "full TB 1:2"},
+  {"w": 1080, "h": 3840, "layout": "tb", "projection": "flat", "aspect": 0.5625, "note": "full TB 9:32"},
+  {"w": 1920, "h": 2160, "layout": "tb", "projection": "flat", "aspect": 1.777778, "note": "full TB 8:9"},
+  {"w": 1024, "h": 1024, "layout": "tb", "projection": "flat", "aspect": 2.0, "note": "any shape: square TB"},
+  {"w": 1024, "h": 1024, "layout": "sbs", "projection": "flat", "aspect": 0.5, "note": "any shape: square SBS"},
+  {"w": 1440, "h": 1080, "layout": "sbs", "projection": "flat", "aspect": 0.666667, "note": "any shape: 4:3 SBS"},
+  {"w": 1920, "h": 1080, "layout": "mono", "projection": "flat", "aspect": 1.777778, "note": "mono"},
+  {"w": 1920, "h": 1080, "layout": "mono", "projection": "equirect360", "aspect": 1.777778, "note": "mono keeps its frame"},
+  {"w": 1920, "h": 1080, "layout": "sbs", "projection": "equirect360", "aspect": 2.0, "note": "no half-width guess on the sphere"},
+  {"w": 4096, "h": 1024, "layout": "sbs", "projection": "equirect360", "aspect": 2.0, "note": "360 SBS 4:1"},
+  {"w": 4096, "h": 4096, "layout": "tb", "projection": "equirect360", "aspect": 2.0, "note": "360 TB 1:1"},
+  {"w": 3840, "h": 1080, "layout": "sbs", "projection": "equirect180", "aspect": 1.0, "note": "180 SBS 32:9"},
+  {"w": 1920, "h": 1080, "layout": "tb", "projection": "equirect180", "aspect": 1.0, "note": "180 TB 16:9"},
+  {"w": 0, "h": 1080, "layout": "sbs", "projection": "flat", "aspect": 1.0, "note": "unknown size"}
+ ]
+}

@@ -128,6 +128,28 @@ export function stereoEyeSize(layout, width, height) {
   return { width: w, height: h };
 }
 
+/**
+ * Aspect (w/h) one eye is shown at, as pipeline/utils.py eye_aspect.
+ * A flat SBS/TB file in a 16:9 or 9:16 frame is half-width (half-SBS /
+ * half-TB): each eye was squeezed to half and is shown at the frame's
+ * aspect. A stereo 360° eye is shown 2:1 and a stereo 180° eye 1:1.
+ * tests/fixtures/eye_aspect_vectors.json keeps the two in step.
+ */
+export function eyeAspect(width, height, layout = 'mono', projection = 'flat') {
+  const w = Number(width);
+  const h = Number(height);
+  if (!(w > 0 && h > 0)) return 1;
+  const stereo = layout === 'sbs' || layout === 'tb';
+  if (stereo && projection === 'equirect360') return 2;
+  if (stereo && projection === 'equirect180') return 1;
+  const half = stereo && projection === 'flat'
+    && [16 / 9, 9 / 16].some((ratio) => Math.abs(w / h / ratio - 1) <= ASPECT_TOLERANCE);
+  if (half) return w / h;
+  if (layout === 'sbs') return w / 2 / h;
+  if (layout === 'tb') return w / (h / 2);
+  return w / h;
+}
+
 export const STEREO_LABELS = { sbs: 'SIDE-BY-SIDE', tb: 'TOP-BOTTOM' };
 
 /** "2048×2048 ×2 · 3D" for a stereo post, the plain resolution otherwise. */
