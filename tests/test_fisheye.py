@@ -1,0 +1,377 @@
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import time
+from pathlib import Path
+
+import pytest
+from argon2 import PasswordHasher
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
+from PIL import Image, ImageDraw
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from verified_signup import register_verified
+from server import fisheye, media
+from server.routers import image as image_router
+from server.routers import reels, social, uploads
+from server.routers import video as video_router
+from server.social import auth, database
+from server.social.database import Base, get_db
+from server.social.models import Post, User
+from server.social.services import post_card
+
+needs_ffmpeg = pytest.mark.skipif(
+    not (shutil.which("ffmpeg") and shutil.which("ffprobe")),
+    reason="ffmpeg/ffprobe are required to convert sample media",
+)
+
+# Colours of the two image circles. The circle on the right half of the
+# sensor is the left eye, so GREEN must land in the left half of the output.
+LEFT_SENSOR = (30, 30, 220)
+RIGHT_SENSOR = (30, 200, 30)
+FRAME = (1024, 512)
+
+
+def _dual_fisheye_frame(path: Path) -> None:
+    """Two image circles side by side, each with a white dot 45° right of centre."""
+    width, height = FRAME
+    half = width // 2
+    side = round(fisheye.CIRCLE * half)
+    img = Image.new("RGB", FRAME, (0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    # Equidistant fisheye: radius is proportional to the angle off the axis.
+    dot = (45 / (fisheye.FOV / 2)) * (side / 2)
+    for x0, colour in ((0, LEFT_SENSOR), (half, RIGHT_SENSOR)):
+        cx, cy = x0 + half / 2, height / 2
+        draw.ellipse([cx - side / 2, cy - side / 2, cx + side / 2, cy + side / 2], fill=colour)
+        draw.ellipse([cx + dot - 6, cy - 6, cx + dot + 6, cy + 6], fill=(255, 255, 255))
+    img.save(path)
+
+
+def _dual_fisheye_video(path: Path, frame: Path) -> None:
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-v", "error", "-loop", "1", "-i", str(frame),
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+            "-t", "1", "-r", "10", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-shortest", str(path),
+        ],
+        check=True,
+    )
+
+
+def _first_frame(path: Path, out: Path) -> Image.Image:
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(path), "-frames:v", "1", str(out)], check=True)
+    return Image.open(out).convert("RGB")
+
+
+def _streams(path: Path) -> list[dict]:
+    out = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_streams", "-of", "json", str(path)],
+        check=True, capture_output=True, text=True,
+    ).stdout
+    return json.loads(out)["streams"]
+
+
+def _close(pixel, colour, tol=40) -> bool:
+    return all(abs(a - b) <= tol for a, b in zip(pixel, colour))
+
+
+def _assert_eyes(img: Image.Image) -> None:
+    eye = fisheye.output_size(*FRAME)[1]
+    assert img.size == (2 * eye, eye)
+    row = eye // 2
+    assert _close(img.getpixel((eye // 2, row)), RIGHT_SENSOR), "left eye must come from the right circle"
+    assert _close(img.getpixel((eye + eye // 2, row)), LEFT_SENSOR), "right eye must come from the left circle"
+    # A half-equirect eye spans 180°: 45° right of centre is three quarters across.
+    # A mirrored eye would put the dot at one quarter; a wrong FOV moves it.
+    for x0 in (0, eye):
+        brightest = max(range(eye), key=lambda x: sum(img.getpixel((x0 + x, row))))
+        assert abs(brightest - 3 * eye / 4) <= eye * 0.03, (x0, brightest)
+
+
+def test_geometry_of_a_canon_rf52_frame():
+    # R5 video (8192x4320) and R5 still (8192x5464) both give 2 x 2880 eyes.
+    assert fisheye.output_size(8192, 4320) == (5760, 2880)
+    assert fisheye.output_size(8192, 5464) == (5760, 2880)
+    graph = fisheye.filter_graph(8192, 4320)
+    # Each circle is ~4010 px, centred in its half; the right half is cropped from x=4096+43.
+    assert "crop=4010:4010:43:155," in graph
+    assert "crop=4010:4010:4139:155," in graph
+    assert "ih_fov=190:iv_fov=190:w=2880:h=2880" in graph
+    assert graph.endswith("[sensor_right][sensor_left]hstack,setsar=1[v]")
+
+
+def test_small_frames_keep_their_resolution():
+    # Below the cap the eye is the circle's own size (0.979 x 512 = 501), kept even.
+    assert fisheye.output_size(*FRAME) == (1000, 500)
+
+
+def test_raw_path_is_hidden_and_not_a_part_file():
+    raw = fisheye.raw_path(Path("output/uploads/clip-123.mp4"))
+    assert raw == Path("output/uploads/.clip-123.fisheye")
+    assert not raw.name.endswith(".part")
+
+
+@needs_ffmpeg
+def test_converts_a_dual_fisheye_video_to_side_by_side(tmp_path):
+    frame = tmp_path / "frame.png"
+    _dual_fisheye_frame(frame)
+    src = tmp_path / "raw.mp4"
+    _dual_fisheye_video(src, frame)
+    dst = tmp_path / "sbs.mp4"
+
+    fisheye.convert(src, dst)
+
+    streams = _streams(dst)
+    video = next(s for s in streams if s["codec_type"] == "video")
+    assert (video["codec_name"], video["codec_tag_string"]) == ("hevc", "hvc1")
+    assert any(s["codec_type"] == "audio" for s in streams), "audio must survive"
+    _assert_eyes(_first_frame(dst, tmp_path / "out.png"))
+
+
+@needs_ffmpeg
+def test_converts_a_dual_fisheye_still(tmp_path):
+    src = tmp_path / "raw.png"
+    _dual_fisheye_frame(src)
+    dst = tmp_path / "sbs.png"
+
+    fisheye.convert(src, dst, still=True)
+
+    _assert_eyes(Image.open(dst).convert("RGB"))
+
+
+@needs_ffmpeg
+def test_rejects_a_frame_that_is_not_side_by_side(tmp_path):
+    src = tmp_path / "tall.png"
+    Image.new("RGB", (256, 512)).save(src)
+    with pytest.raises(RuntimeError):
+        fisheye.convert(src, tmp_path / "out.png", still=True)
+    assert not (tmp_path / "out.png").exists()
+
+
+# ─── Publishing a dual-fisheye upload ───────────────────────────────────
+
+PASSWORD = "correct horse battery staple 2026"
+FISHEYE_POST = {"kind": "video", "projection": "equirect180", "stereo_layout": "sbs", "fisheye": True}
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    # Serializers resolve media under ./output like the server does.
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "output").mkdir()
+    monkeypatch.setenv("SX_SECURITY_SECRET", "test-only-security-secret-for-hmac-cookies")
+    monkeypatch.setattr(auth, "PASSWORD_HASHER", PasswordHasher(time_cost=1, memory_cost=1024, parallelism=1))
+    monkeypatch.setattr(uploads, "OUTPUT_DIR", Path("output"))
+    monkeypatch.setattr(uploads, "UPLOAD_DIR", Path("output") / "uploads")
+    # Background jobs run inline unless a test queues them.
+    monkeypatch.setattr(uploads, "_submit_derived_assets", lambda fn: fn())
+    engine = create_engine("sqlite:///" + str(tmp_path / "fisheye.db"), connect_args={"check_same_thread": False})
+    Base.metadata.create_all(engine)
+    Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    monkeypatch.setattr(database, "SessionLocal", Session)
+    application = FastAPI()
+    for router in (social.router, uploads.router, image_router.router):
+        application.include_router(router)
+
+    def override_get_db():
+        with Session() as db:
+            yield db
+
+    application.dependency_overrides[get_db] = override_get_db
+    with TestClient(application) as test_client:
+        test_client.testing_session = Session
+        yield test_client
+    engine.dispose()
+
+
+@pytest.fixture(autouse=True)
+def _clear_stages():
+    yield
+    image_router.STAGED_UPLOADS.clear()
+    video_router.STAGED_UPLOADS.clear()
+
+
+def _register(client, username):
+    response = register_verified(client, json={
+        "email": f"{username}@example.com", "username": username,
+        "password": PASSWORD, "accept_terms": True, "display_name": username,
+    })
+    assert response.status_code == 200, response.text
+    return response.json()["user"]
+
+
+def _publish(client, body):
+    return client.post("/api/uploads/publish", json=body, headers={"x-csrf-token": client.cookies.get("echo_csrf")})
+
+
+def _stage_fisheye(tmp_path, user, name):
+    frame = tmp_path / f"{name}.png"
+    _dual_fisheye_frame(frame)
+    video = tmp_path / f"{name}.mp4"
+    _dual_fisheye_video(video, frame)
+    video_router.STAGED_UPLOADS[name] = (str(video), time.time(), f"user:{user['id']}")
+    return name
+
+
+def _post_count(client, user):
+    with client.testing_session() as db:
+        return db.get(User, user["id"]).post_count
+
+
+@needs_ffmpeg
+def test_fisheye_post_stays_hidden_until_converted(client, tmp_path, monkeypatch):
+    queued = []
+    monkeypatch.setattr(uploads, "_submit_derived_assets", queued.append)
+    user = _register(client, "fisheye_owner")
+    stage = _stage_fisheye(tmp_path, user, "canon")
+
+    response = _publish(client, {**FISHEYE_POST, "title": "Canon", "stage_id": stage})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["processing"] is True
+    dest = Path("output") / body["rel_path"]
+    raw = fisheye.raw_path(dest)
+    assert dest.suffix == ".mp4"
+    assert raw.is_file() and not dest.exists()
+    assert len(queued) == 1
+    with client.testing_session() as db:
+        assert db.get(Post, body["post_id"]).status == "processing"
+    assert _post_count(client, user) == 0
+    # Nobody sees it yet: not its page, the profile grid or the media scan.
+    assert client.get(f"/api/posts/{body['post_id']}").status_code == 404
+    assert client.get("/api/users/fisheye_owner/posts").json()["items"] == []
+    assert reels._build_payload(list(media.scan_output_media("output")), "h264") == []
+
+    queued.pop()()
+
+    assert not raw.exists()
+    video = next(s for s in _streams(dest) if s["codec_type"] == "video")
+    assert (video["codec_name"], video["width"], video["height"]) == ("hevc", 1000, 500)
+    _assert_eyes(_first_frame(dest, tmp_path / "out.png"))
+    with client.testing_session() as db:
+        post = db.get(Post, body["post_id"])
+        assert (post.status, post.width, post.height) == ("published", 1000, 500)
+        card = post_card(post, db)
+    assert (card["stereo_layout"], card["projection"]) == ("sbs", "equirect180")
+    # The background job also built the left-eye 2D rendition.
+    assert card["stereo_crop"] is False
+    assert card["url"].endswith("-mono.mp4")
+    assert _post_count(client, user) == 1
+    assert client.get(f"/api/posts/{body['post_id']}").status_code == 200
+    assert [item["id"] for item in client.get("/api/users/fisheye_owner/posts").json()["items"]] == [body["post_id"]]
+
+
+@needs_ffmpeg
+def test_failed_fisheye_conversion_deletes_the_hidden_post(client, tmp_path, monkeypatch):
+    def broken(src, dst, *, still=False):
+        Path(dst).write_bytes(b"half an mp4")
+        raise RuntimeError("ffmpeg fisheye conversion failed (1)")
+
+    monkeypatch.setattr(fisheye, "convert", broken)
+    user = _register(client, "fisheye_fail")
+    stage = _stage_fisheye(tmp_path, user, "broken")
+
+    response = _publish(client, {**FISHEYE_POST, "title": "Broken", "stage_id": stage})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    dest = Path("output") / body["rel_path"]
+    with client.testing_session() as db:
+        post = db.get(Post, body["post_id"])
+        assert post.status == "deleted"
+        assert post.deleted_at is not None
+    assert _post_count(client, user) == 0
+    assert not dest.exists()
+    assert not fisheye.raw_path(dest).exists()
+    assert not media._part_path(dest).exists()
+    assert not media.derived_pending(dest)
+    assert list((Path("output") / "uploads").iterdir()) == []
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("change", [
+    {"projection": "flat"},
+    {"stereo_layout": "mono"},
+    {"stereo_layout": "tb"},
+    {"kind": "image"},
+    {"stage_id": None, "job_id": "job-123"},
+])
+def test_fisheye_needs_a_staged_180_side_by_side_video(client, tmp_path, change):
+    user = _register(client, "fisheye_rules")
+    stage = _stage_fisheye(tmp_path, user, "rules")
+
+    response = _publish(client, {**FISHEYE_POST, "title": "Rules", "stage_id": stage, **change})
+    assert response.status_code == 422, response.text
+    with client.testing_session() as db:
+        assert db.query(Post).count() == 0
+
+
+def test_fisheye_rule_names_the_layout_it_needs(client):
+    _register(client, "fisheye_words")
+    response = _publish(client, {**FISHEYE_POST, "title": "Words", "stage_id": "none", "projection": "flat"})
+    assert response.status_code == 422
+    assert "equirect180" in response.json()["detail"] and "sbs" in response.json()["detail"]
+
+
+@pytest.mark.parametrize("change", [{"kind": "image"}, {"stage_id": None, "job_id": "job-123"}])
+def test_fisheye_rule_takes_staged_videos_only(change):
+    # Checked on its own: the projection and stereo rules that run first may
+    # come to allow 180° images.
+    req = uploads.PublishRequest(**{**FISHEYE_POST, "title": "Only video", "stage_id": "stage", **change})
+    with pytest.raises(HTTPException) as caught:
+        uploads._check_fisheye(req)
+    assert caught.value.status_code == 422
+    assert "staged video" in caught.value.detail
+
+
+@needs_ffmpeg
+def test_fisheye_rejects_a_frame_that_is_not_two_circles_wide(client, tmp_path):
+    user = _register(client, "fisheye_tall")
+    tall = tmp_path / "tall.mp4"
+    subprocess.run(
+        ["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "color=c=black:s=256x512:d=1:r=10",
+         "-c:v", "libx264", "-pix_fmt", "yuv420p", str(tall)],
+        check=True,
+    )
+    video_router.STAGED_UPLOADS["tall"] = (str(tall), time.time(), f"user:{user['id']}")
+
+    response = _publish(client, {**FISHEYE_POST, "title": "Tall", "stage_id": "tall"})
+    assert response.status_code == 422
+    assert "256x512" in response.json()["detail"]
+    with client.testing_session() as db:
+        assert db.query(Post).count() == 0
+    assert not (Path("output") / "uploads").exists() or list((Path("output") / "uploads").iterdir()) == []
+
+
+@needs_ffmpeg
+def test_boot_requeues_a_fisheye_conversion_a_restart_lost(client, tmp_path, monkeypatch):
+    queued = []
+    monkeypatch.setattr(uploads, "_submit_derived_assets", queued.append)
+    user = _register(client, "fisheye_boot")
+    ids, dests = {}, {}
+    for name in ("kept", "lost"):
+        response = _publish(client, {**FISHEYE_POST, "title": name, "stage_id": _stage_fisheye(tmp_path, user, name)})
+        assert response.status_code == 200, response.text
+        ids[name] = response.json()["post_id"]
+        dests[name] = Path("output") / response.json()["rel_path"]
+    # A restart drops the queued jobs and the in-memory pending marks.
+    queued.clear()
+    for dest in dests.values():
+        media.clear_derived_pending(dest)
+    fisheye.raw_path(dests["lost"]).unlink()
+
+    assert uploads.requeue_missing_derived() == 1
+    with client.testing_session() as db:
+        assert db.get(Post, ids["lost"]).status == "deleted"
+        assert db.get(Post, ids["kept"]).status == "processing"
+
+    queued.pop()()
+    with client.testing_session() as db:
+        assert db.get(Post, ids["kept"]).status == "published"
+    assert dests["kept"].is_file() and not fisheye.raw_path(dests["kept"]).exists()
+    assert _post_count(client, user) == 1

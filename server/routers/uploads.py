@@ -26,7 +26,7 @@ from sqlalchemy.orm import Session
 
 from pipeline.stereo_detect import eye_size, layout_matches
 from server import media as SM
-from server import kill_switch, media_store, metrics, output, quotas, render_index, trust, upload_log
+from server import fisheye, kill_switch, media_store, metrics, output, quotas, render_index, trust, upload_log
 from server.jobs import JobStatus, job_manager, job_retention_seconds
 from server.social.auth import AuthContext, aware, require_auth, require_auth_csrf, stage_owner_matches
 from server.social.database import get_db
@@ -88,6 +88,11 @@ class PublishRequest(BaseModel):
     # panorama on a sphere around the viewer. Picked by hand, since
     # outpainted panoramas carry no spherical metadata.
     projection: Literal["flat", "equirect180", "equirect360"] = "flat"
+    # A raw dual-fisheye camera file (e.g. Canon RF 5.2mm Dual Fisheye): two
+    # image circles side by side. It is converted in the background into a
+    # standard 180° side-by-side video, so it needs equirect180 + sbs; the
+    # post stays hidden ("processing") until then.
+    fisheye: bool = False
 
     def extras(self) -> list[SlideSource]:
         return self.extra_items or [SlideSource(stage_id=stage_id) for stage_id in self.extra_stage_ids if stage_id]
@@ -223,6 +228,31 @@ def check_stereo_frame(layout: str, projection: str, width: int | None, height: 
         raise HTTPException(status_code=422, detail="3D stereo frames need at least 64x64 per eye.")
 
 
+def _check_fisheye(req: "PublishRequest") -> None:
+    """A dual-fisheye upload is a staged video, converted into 180° side-by-side."""
+    if not req.fisheye:
+        return
+    if req.projection != "equirect180" or req.stereo_layout != "sbs":
+        raise HTTPException(
+            status_code=422,
+            detail="A dual-fisheye upload is published as 180° 3D side-by-side (projection equirect180, stereo_layout sbs).",
+        )
+    if req.kind != "video" or req.job_id or not req.stage_id:
+        raise HTTPException(status_code=422, detail="Only a staged video upload can be converted from dual fisheye.")
+
+
+def _check_fisheye_frame(source: str) -> None:
+    """A dual-fisheye frame holds two circles side by side; its conversion is what must pass as 180° SBS."""
+    info = SM.probe_media_info(source) or {}
+    width, height = info.get("width"), info.get("height")
+    if not width or not height or width <= height:
+        raise HTTPException(
+            status_code=422,
+            detail=f"A dual-fisheye frame holds two image circles side by side; got {width or '?'}x{height or '?'}.",
+        )
+    check_stereo_frame("sbs", "equirect180", *fisheye.output_size(width, height))
+
+
 def _check_stereo_sources(req: "PublishRequest", sources: list[str]) -> None:
     """Every file of a stereo post must hold the layout: one 1:1, 16:9 or 9:16 image per eye."""
     if req.stereo_layout == "mono":
@@ -354,12 +384,32 @@ def requeue_missing_derived(limit: int = REQUEUE_MAX_PER_BOOT) -> int:
 
     queued = 0
     with SessionLocal() as db:
+        processing = [
+            rel for (rel,) in db.query(Post.media_path)
+            .filter(Post.media_type == "video", Post.status == "processing", Post.deleted_at.is_(None))
+            .all()
+        ]
         rows = (
             db.query(Post.media_path, Post.stereo_layout, Post.media_files)
             .filter(Post.media_type == "video", Post.status == "published", Post.deleted_at.is_(None))
             .order_by(Post.created_at.desc())
             .all()
         )
+    # Dual-fisheye posts a restart caught before conversion. Not capped by
+    # *limit*: each stays hidden until it is converted.
+    for rel in processing:
+        dest = OUTPUT_DIR / rel
+        if SM.derived_pending(dest):
+            continue
+        raw = fisheye.raw_path(dest)
+        if not raw.is_file():
+            logger.warning("The dual-fisheye original of %s is gone; deleting its post", dest.name)
+            _finish_fisheye_post(rel, published=False)
+            _discard_stored([dest])
+            continue
+        if not _queue_fisheye(dest, rel, raw):
+            return queued
+        queued += 1
     for rel, layout, files in rows:
         if queued >= limit:
             break
@@ -588,6 +638,86 @@ def _queue_derived_assets(dest: Path, rel: str, build, trace_id: str | None = No
     return True
 
 
+def _queue_fisheye(dest: Path, rel: str, raw: Path, trace_id: str | None = None) -> bool:
+    """Queue the conversion of a dual-fisheye upload on the derived worker."""
+    SM.mark_derived_pending(dest)
+    try:
+        _submit_derived_assets(lambda: _run_fisheye_job(dest, rel, raw, trace_id))
+    except RuntimeError:
+        # Shutting down; the next boot queues it again from the raw file.
+        SM.clear_derived_pending(dest)
+        logger.warning("Could not queue the dual-fisheye conversion of %s", dest.name)
+        return False
+    return True
+
+
+def _finish_fisheye_post(rel: str, published: bool) -> bool:
+    """Show a converted dual-fisheye post, or delete one whose conversion failed.
+
+    Only a post still processing changes: one deleted meanwhile (its account
+    went) stays deleted. False when no post was processing.
+    """
+    from server.social.database import SessionLocal
+    from server.social.models import Post, utcnow
+    from server.social.services import apply_media_info, record_media_files
+
+    with SessionLocal() as db:
+        post = db.query(Post).filter(Post.media_path == rel, Post.status == "processing").first()
+        if post is None:
+            return False
+        if published:
+            post.status = "published"
+            apply_media_info(post)
+            record_media_files(post, reset=True)
+            # Publish left a hidden post out of the owner's count.
+            post.owner.post_count = max(0, int(post.owner.post_count or 0) + 1)
+        else:
+            post.status = "deleted"
+            post.deleted_at = utcnow()
+        db.commit()
+    return True
+
+
+def _run_fisheye_job(dest: Path, rel: str, raw: Path, trace_id: str | None = None) -> None:
+    """Background: convert a dual-fisheye upload into *dest*, show its post, then build the rest."""
+    started = time.monotonic()
+    part = SM._part_path(dest)
+    try:
+        fisheye.convert(raw, part)
+        SM.add_silent_audio(part, "mp4")
+        media_store.commit(part, dest)
+    except Exception as ex:
+        part.unlink(missing_ok=True)
+        SM.clear_derived_pending(dest)
+        if getattr(_derived_pool, "_shutdown", False):
+            # Stopped by shutdown: the next boot converts it again from the raw file.
+            logger.warning("The dual-fisheye conversion of %s stopped at shutdown", dest.name)
+            return
+        logger.exception("The dual-fisheye conversion of %s failed", dest.name)
+        metrics.incr("derived_failed")
+        _finish_fisheye_post(rel, published=False)
+        _discard_stored([dest])
+        raw.unlink(missing_ok=True)
+        upload_log.record(trace_id, "fisheye_failed", error=repr(ex), ms=round((time.monotonic() - started) * 1000))
+        return
+    upload_log.record(trace_id, "fisheye_converted", ms=round((time.monotonic() - started) * 1000))
+    try:
+        shown = _finish_fisheye_post(rel, published=True)
+    except Exception:
+        # The raw file stays, so the next boot converts it again.
+        logger.exception("Could not show the converted dual-fisheye post %s", dest.name)
+        SM.clear_derived_pending(dest)
+        return
+    # Only now: a crash before this leaves a raw file to convert again, not a lost post.
+    raw.unlink(missing_ok=True)
+    if not shown:
+        # Deleted while it converted.
+        SM.clear_derived_pending(dest)
+        _discard_stored([dest])
+        return
+    _run_derived_job(dest, rel, lambda: _build_stereo_video_assets(dest, "sbs"), trace_id)
+
+
 def _slugify(text: str, fallback: str = "upload") -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", (text or "").lower()).strip("-")
     return (slug[:60] or fallback)
@@ -803,17 +933,26 @@ def _publish_upload(
     quotas.check_identity(db, request, context, "publish-day", daily_cap, 24 * 60 * 60)
     _check_stereo_pointer(req, context)
     check_projection_kind(req.projection, req.kind)
+    _check_fisheye(req)
     src_path, _orig = _resolve_source(req.kind, req.stage_id, req.job_id, request, context)
     extra_sources = _resolve_extra_images(req, request, context)
-    _check_stereo_sources(req, [src_path, *extra_sources])
+    if req.fisheye:
+        # A video alone: _resolve_extra_images refused any extras.
+        _check_fisheye_frame(src_path)
+    else:
+        _check_stereo_sources(req, [src_path, *extra_sources])
     spatial_sources = _resolve_spatial_sources(req, request, context, 1 + len(extra_sources))
     stereo = req.stereo_layout if req.stereo_layout != "mono" else None
     src_ext = Path(src_path).suffix.lstrip(".").lower() or ("png" if req.kind == "image" else "mp4")
+    if req.fisheye:
+        src_ext = "mp4"
 
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     base_name = f"{_slugify(req.title)}-{stamp}-{uuid.uuid4().hex[:6]}"
     dest = UPLOAD_DIR / f"{base_name}.{src_ext}"
+    # A dual-fisheye upload waits here, raw, until the background job writes dest.
+    raw = fisheye.raw_path(dest) if req.fisheye else None
     extra_dests = [
         UPLOAD_DIR / f"{base_name}-{index}.{Path(extra).suffix.lstrip('.').lower() or 'png'}"
         for index, extra in enumerate(extra_sources, start=2)
@@ -822,6 +961,10 @@ def _publish_upload(
     spatial_files: list[Path] = []
     try:
         for index, (source, target) in enumerate([(src_path, dest), *zip(extra_sources, extra_dests)]):
+            if raw is not None:
+                # A video alone, with no spatial version: nothing else to store.
+                shutil.copy2(source, raw)
+                continue
             # Copy to a hidden part file; commit uploads it to R2 (when on)
             # before it appears under its real name.
             part = target.with_name(f".{target.name}.part")
@@ -852,6 +995,8 @@ def _publish_upload(
         ) from ex
     except OSError as ex:
         _discard_stored(copied)
+        if raw is not None:
+            raw.unlink(missing_ok=True)
         raise HTTPException(status_code=500, detail=f"Could not store upload: {ex}") from ex
 
     # Stereo stills: every 2D surface shows the left-eye rendition, so the
@@ -894,7 +1039,7 @@ def _publish_upload(
     poster_url: str | None = None
     root = OUTPUT_DIR.resolve()
     try:
-        if stereo_video:
+        if stereo_video and raw is None:
             # Only the poster now (one frame, cropped to the left eye); the
             # background job builds the rendition and its grid assets.
             try:
@@ -950,16 +1095,24 @@ def _publish_upload(
             projection=req.projection,
             visibility=req.visibility,
         )
+        if raw is not None:
+            # Hidden until converted: every reader shows published posts only.
+            post.status = "processing"
+            context.user.post_count = max(0, int(context.user.post_count or 0) - 1)
         db.commit()
         db.refresh(post)
     except Exception as ex:
         db.rollback()
         _discard_stored((dest, *extra_dests))
+        if raw is not None:
+            raw.unlink(missing_ok=True)
         if isinstance(ex, ValueError):
             raise HTTPException(status_code=400, detail=str(ex)) from ex
         raise
 
-    if stereo_video:
+    if raw is not None:
+        _queue_fisheye(dest, rel, raw, trace_id)
+    elif stereo_video:
         _queue_derived_assets(dest, rel, lambda: _build_stereo_video_assets(dest, stereo), trace_id)
     elif req.kind == "video":
         _queue_derived_assets(dest, rel, lambda: _build_video_assets(dest), trace_id)
@@ -978,6 +1131,9 @@ def _publish_upload(
         "preview_url": preview_url,
         "poster_url": poster_url,
         "meta": entry,
+        # A dual-fisheye post is hidden until its conversion lands, and
+        # media_url does not exist until then.
+        "processing": post.status == "processing",
         # For the upload log only (publish_upload pops it).
         "spatial": {
             "files": [path.name for path in spatial_files],
