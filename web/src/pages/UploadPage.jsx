@@ -552,7 +552,7 @@ export default function UploadPage() {
           cfg={cfgs[cover.kind]}
           draft={draft}
           onDraft={setDraft}
-          onStereo={(change) => patch(cover.id, change)}
+          onStereo={(change) => openItems.forEach((item) => patch(item.id, change))}
           onRedo={!group && cover.live && !cover.posted && shelf(cover) === 'ready' && !stereoOf(cover) && !converting ? () => setOpen({ ...open, redo: true }) : undefined}
           onRedoBack={open.redo && shelf(cover) === 'ready' ? () => setOpen({ ...open, redo: false }) : undefined}
           onPick={pickFor(cover.kind)}

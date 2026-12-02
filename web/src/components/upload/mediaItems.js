@@ -1,4 +1,4 @@
-import { sphereStereoFrame, stereoCandidate } from '../../utils/mediaFormat.js';
+import { eyeTooSmall, stereoCandidate, suggestedStereo } from '../../utils/mediaFormat.js';
 import { matchesTarget } from '../../utils/cloudBilling.js';
 
 // The Upload page's media list. One item is one file the person added, with the
@@ -6,7 +6,7 @@ import { matchesTarget } from '../../utils/cloudBilling.js';
 // (the depth version published beside a 2D post). Everything here is pure.
 //
 // item: { id, kind, name, addedAt, lastActionAt, meta, live, stagedAt, file, url,
-//         thumb, stereoOn, stereoPick, projectionPick, checked, draft, render, convert, spatial, posted }
+//         thumb, stereoPick, projectionPick, fisheye, checked, draft, render, convert, spatial, posted }
 // job:  { jobId, status: 'working' | 'ready' | 'failed' | 'cancelled', result,
 //         state, startedAt, kept, expiresAt }
 
@@ -32,6 +32,14 @@ export const isSquareMeta = (meta) => !!meta && (meta.orientation === 'SQUARE' |
 // the frame geometry for older stage responses.
 export const metaStereoCandidate = (meta) => meta?.stereo?.candidate || stereoCandidate(meta?.width, meta?.height);
 export const metaStereoDetected = (meta) => !!(meta?.stereo?.detected && metaStereoCandidate(meta));
+// The 3D layout the VR view grid starts on: the server's detection when it
+// looked at the halves of this frame, else what the frame shape suggests for
+// this view (a 360° square or 4:1 frame). Null when the eyes would be too small.
+export function suggestedStereoOf(meta, projection) {
+  if (!meta?.stereo) return suggestedStereo(meta?.width, meta?.height, projection);
+  const layout = metaStereoDetected(meta) ? metaStereoCandidate(meta) : null;
+  return layout && !eyeTooSmall(layout, meta.width, meta.height) ? layout : null;
+}
 // Whether the file already has `target` ('1:1' | '16:9' | '9:16'; null: any shape).
 const metaMatches = (meta, target) => (target === '1:1' && isSquareMeta(meta)) || matchesTarget(meta, target);
 export const titleFromName = (name) => (name || '').replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').slice(0, TITLE_MAX);
@@ -51,9 +59,9 @@ export function stagedItem(file, meta, kind, now) {
     file,
     url: null,
     thumb: null,
-    stereoOn: metaStereoDetected(meta),
     stereoPick: null,
     projectionPick: null,
+    fisheye: false,
     checked: true,
     draft: emptyDraft(titleFromName(file.name)),
     render: null,
@@ -63,27 +71,22 @@ export function stagedItem(file, meta, kind, now) {
   };
 }
 
-// The 3D layout an as-is upload is published with, or null: the person's SBS/TB
-// pick for a 9:8 / 8:9 frame, else the detected one, else the 360° eye pair
-// its frame holds. A made result is always flat.
+// The 3D layout an as-is upload is published with, or null: the person's pick
+// in the VR view grid ('mono' for 2D), else the suggested one. A made result is always flat.
 export function stereoOf(item) {
-  if (!item.stereoOn || !item.live || item.render?.status === 'ready') return null;
-  return item.stereoPick || metaStereoCandidate(item.meta) || sphereStereoOf(item)?.layout || null;
+  if (!item.live || item.render?.status === 'ready') return null;
+  const layout = item.stereoPick ?? suggestedStereoOf(item.meta, projectionOf(item));
+  return layout === 'sbs' || layout === 'tb' ? layout : null;
 }
 
-export const PROJECTIONS = ['flat', 'equirect180', 'equirect360'];
-// How a video is shown in VR: the person's pick, else the file's spherical
-// metadata, else flat. Images and a MAKE 3D result are always flat.
+// How a file is shown in VR: the person's pick, else the file's spherical
+// metadata, else flat. A MAKE 3D result is always flat.
 export function projectionOf(item) {
-  if (item.kind !== 'video' || item.convert?.status === 'ready') return 'flat';
+  if (item.convert?.status === 'ready') return 'flat';
   return item.projectionPick || item.meta?.projection?.projection || 'flat';
 }
 
-// A 360° video in a square (top-bottom) or 4:1 (side-by-side) frame can hold
-// one 2:1 panorama per eye: { layout, shape }, else null.
-export const sphereStereoOf = (item) => (projectionOf(item) === 'equirect360' ? sphereStereoFrame(item.meta?.width, item.meta?.height) : null);
-
-// A 180° or 360° video keeps its panorama only in its own shape: it posts as it
+// A 180° or 360° file keeps its panorama only in its own shape: it posts as it
 // is, or upscaled under Original. Extend, a depth version or MAKE 3D would break it.
 export const isSpherical = (item) => projectionOf(item) !== 'flat';
 // The shape `item` must already have to post as it is (see postSource), with its kind's options.
@@ -119,7 +122,7 @@ export function groupProblem(items) {
   if (videos) return 'A video can only be posted on its own.';
   if (items.length > MAX_POST_IMAGES) return `A post holds at most ${MAX_POST_IMAGES} images (you picked ${items.length}).`;
   if (items.some((item) => item.convert)) return 'An image made 3D is posted on its own.';
-  if (new Set(items.map((item) => stereoOf(item) || 'flat')).size > 1) return '3D and flat images cannot share a post.';
+  if (new Set(items.map((item) => `${projectionOf(item)} ${stereoOf(item) || 'mono'}`)).size > 1) return 'Images in one post need the same VR view.';
   return '';
 }
 
@@ -153,6 +156,8 @@ export function publishBody(items, draft, spatialJobIds) {
         : { extra_items: extras.map((extra) => (extra.stage_id ? { stage_id: extra.stage_id } : { job_id: extra.job_id })) }),
     ...(stereo && source.stage_id ? { stereo_layout: stereo } : {}),
     ...(projection !== 'flat' ? { projection } : {}),
+    // A raw dual-fisheye 180° SBS file, sent only when ticked.
+    ...(cover.fisheye && stereo === 'sbs' && projection === 'equirect180' && source.stage_id ? { fisheye: true } : {}),
     // All slides or none: a failed spatial job publishes the post 2D only.
     ...(spatialJobIds ? { spatial_job_ids: spatialJobIds } : {}),
   };
@@ -216,7 +221,6 @@ export function mergeServerRenders(items, rows, stages) {
       file: null,
       url: null,
       thumb: null,
-      stereoOn: false,
       checked: false,
       draft: emptyDraft(titleFromName(row.filename || '')),
       render: null,
@@ -291,9 +295,9 @@ export function storedItem(item) {
     meta: item.meta,
     stagedAt: item.stagedAt,
     thumb: item.thumb,
-    stereoOn: item.stereoOn,
     stereoPick: item.stereoPick,
     projectionPick: item.projectionPick,
+    fisheye: item.fisheye,
     draft: item.draft,
   };
 }

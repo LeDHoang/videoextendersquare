@@ -130,6 +130,31 @@ export function stereoEyeSize(layout, width, height) {
 
 export const STEREO_LABELS = { sbs: 'SIDE-BY-SIDE', tb: 'TOP-BOTTOM' };
 
+/**
+ * The 3D layout a width x height frame suggests under this VR view: the eye
+ * pair of a square (TB) or 4:1 (SBS) 360° frame (a 2:1 one is a plain
+ * panorama); else a 2:1 / 32:9 (SBS) or 1:2 / 9:32 (TB) frame; else null (also
+ * when its eyes would be too small). 9:8 / 8:9 frames are never suggested.
+ * Only a suggestion: any layout can be picked.
+ */
+export function suggestedStereo(width, height, projection) {
+  const layout = projection === 'equirect360' ? sphereStereoFrame(width, height)?.layout : stereoCandidate(width, height);
+  return layout && !eyeTooSmall(layout, width, height) ? layout : null;
+}
+
+// The smallest eye a 3D post may have (the server rejects smaller ones).
+export const MIN_EYE_SIDE = 64;
+
+/** The eye { width, height } a layout gives that is under 64×64, or null. Unknown sizes pass. */
+export function eyeTooSmall(layout, width, height) {
+  if (layout !== 'sbs' && layout !== 'tb') return null;
+  const w = Math.trunc(Number(width));
+  const h = Math.trunc(Number(height));
+  if (!(w > 0 && h > 0)) return null;
+  const eye = stereoEyeSize(layout, w, h);
+  return eye.width < MIN_EYE_SIDE || eye.height < MIN_EYE_SIDE ? eye : null;
+}
+
 /** "2048×2048 ×2 · 3D" for a stereo post, the plain resolution otherwise. */
 export function formatPostResolution(post) {
   const layout = stereoLayout(post);
