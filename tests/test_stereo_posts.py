@@ -513,6 +513,22 @@ def test_batch_rebuilds_only_the_missing_asset(tmp_path):
 
 
 @needs_ffmpeg
+def test_batch_keeps_a_sphere_left_eye_at_its_shown_shape(tmp_path):
+    source = tmp_path / "clip.mp4"
+    _stereo_video(source, "sbs")
+    batch = _batch_module()
+    assert batch.build(source, "sbs", "video", "equirect360")
+    mono = media.mono_sibling_path(str(source))
+    info = media.probe_media_info(str(mono))
+    assert (info["width"], info["height"]) == (256, 128)
+    before = mono.stat().st_mtime_ns
+    media.explore_poster_path(str(mono)).unlink()
+    time.sleep(0.01)
+    assert batch.build(source, "sbs", "video", "equirect360")
+    assert mono.stat().st_mtime_ns == before
+
+
+@needs_ffmpeg
 def test_grid_assets_crop_the_left_eye_before_the_rendition_exists(client, tmp_path, monkeypatch):
     monkeypatch.setattr(reels, "OUTPUT_DIR", Path("output"))
     folder = Path("output") / "uploads"

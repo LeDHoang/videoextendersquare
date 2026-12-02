@@ -53,9 +53,9 @@ def missing_assets(path: Path, layout: str, kind: str) -> list[str]:
     return missing
 
 
-def build(path: Path, layout: str, kind: str) -> bool:
+def build(path: Path, layout: str, kind: str, projection: str = "flat") -> bool:
     """Make every missing asset; each make_* call keeps a fresh cached file."""
-    mono = SM.make_left_eye_rendition(str(path), layout)
+    mono = SM.make_left_eye_rendition(str(path), layout, projection or "flat")
     if not mono:
         return False
     if kind == "video":
@@ -84,11 +84,11 @@ def main() -> None:
             for media_path in [post.media_path, *(slide.media_path for slide in post.slides)]:
                 path = Path("output") / media_path
                 if path.is_file():
-                    jobs.append((path, post.stereo_layout, post.media_type, post.media_path))
+                    jobs.append((path, post.stereo_layout, post.media_type, post.media_path, post.projection))
 
     built = failed = 0
     touched = set()
-    for path, layout, kind, cover in jobs:
+    for path, layout, kind, cover, projection in jobs:
         missing = missing_assets(path, layout, kind)
         state = "complete" if not missing else "missing " + ", ".join(missing)
         print(f"[{layout}] {path} — {state}")
@@ -96,7 +96,7 @@ def main() -> None:
             continue
         started = time.time()
         touched.add(cover)
-        if build(path, layout, kind) and not missing_assets(path, layout, kind):
+        if build(path, layout, kind, projection) and not missing_assets(path, layout, kind):
             built += 1
             print(f"    built in {time.time() - started:.1f}s")
         else:
