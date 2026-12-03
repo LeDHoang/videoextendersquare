@@ -32,11 +32,12 @@ export const isSquareMeta = (meta) => !!meta && (meta.orientation === 'SQUARE' |
 // the frame geometry for older stage responses.
 export const metaStereoCandidate = (meta) => meta?.stereo?.candidate || stereoCandidate(meta?.width, meta?.height);
 export const metaStereoDetected = (meta) => !!(meta?.stereo?.detected && metaStereoCandidate(meta));
-// The 3D layout the VR view grid starts on: the server's detection when it
-// looked at the halves of this frame, else what the frame shape suggests for
-// this view (a 360° square or 4:1 frame). Null when the eyes would be too small.
+// The 3D layout the VR view grid starts on: the server's verdict when it
+// looked at the halves of this frame (a 2:1 / 1:2 frame, stereo.candidate set),
+// else what the frame shape suggests for this view (a 360° square or 4:1 frame).
+// Null when the eyes would be too small.
 export function suggestedStereoOf(meta, projection) {
-  if (!meta?.stereo) return suggestedStereo(meta?.width, meta?.height, projection);
+  if (!meta?.stereo?.candidate) return suggestedStereo(meta?.width, meta?.height, projection);
   const layout = metaStereoDetected(meta) ? metaStereoCandidate(meta) : null;
   return layout && !eyeTooSmall(layout, meta.width, meta.height) ? layout : null;
 }
@@ -303,8 +304,11 @@ export function storedItem(item) {
 }
 
 export function restoredItem(stored) {
+  const { stereoOn, ...rest } = stored;
   return {
-    ...stored,
+    ...rest,
+    // Drafts saved before the VR view grid kept 3D off as stereoOn: false.
+    stereoPick: stereoOn === false && !stored.stereoPick ? 'mono' : stored.stereoPick ?? null,
     restored: true,
     live: false,
     file: null,

@@ -1,6 +1,6 @@
 import { useId } from 'react';
 import { MIN_EYE_SIDE, eyeTooSmall } from '../../utils/mediaFormat.js';
-import { onRovingKeyDown, tabStop } from './roving.js';
+import { tabStop } from './roving.js';
 
 // How a post shows in VR, picked as one cell: the view in rows (a flat screen,
 // or wrapped around the viewer) and the eye layout in columns (one picture, or
@@ -29,20 +29,33 @@ function viewNote(projection, layout) {
   return `${where}, in 3D: one picture per eye, ${PAIR_WORDS[layout]}. 2D views show the left eye.`;
 }
 
-// Up and Down move a row; the other keys go round the cells in reading order.
+// Arrows, Home and End move to the next cell that can be picked, from any
+// cell (a blocked one too): Left and Right in reading order, Up and Down a row
+// in the same column, or that row's 2D cell when the column is blocked.
 function onGridKeyDown(event) {
-  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') {
-    onRovingKeyDown(event);
-    return;
-  }
   const cells = [...event.currentTarget.querySelectorAll('[role="radio"]')];
   const index = cells.indexOf(event.target);
   if (index < 0) return;
-  event.preventDefault();
+  const open = (at) => cells[at].getAttribute('aria-disabled') !== 'true';
+  const count = cells.length;
   const columns = Object.keys(VR_LAYOUTS).length;
-  const next = cells[(index + (event.key === 'ArrowDown' ? columns : cells.length - columns)) % cells.length];
-  next.focus();
-  if (next !== event.target) next.click();
+  const scan = (from, step) => {
+    for (let at = from, seen = 0; seen < count; at = (at + step + count) % count, seen += 1) if (open(at)) return at;
+    return index;
+  };
+  let next;
+  if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+    next = (index + (event.key === 'ArrowDown' ? columns : count - columns)) % count;
+    if (!open(next)) next -= next % columns;
+  } else if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+    const step = event.key === 'ArrowRight' ? 1 : -1;
+    next = scan((index + step + count) % count, step);
+  } else if (event.key === 'Home') next = scan(0, 1);
+  else if (event.key === 'End') next = scan(count - 1, -1);
+  else return;
+  event.preventDefault();
+  cells[next].focus();
+  if (next !== index) cells[next].click();
 }
 
 // `frames`: the sizes the pick applies to (every image of a post); a 3D column
@@ -53,7 +66,9 @@ export default function VrFormatGrid({ value, onChange, frames = [], noStereo = 
   const blocks = Object.fromEntries(Object.keys(VR_LAYOUTS).map((layout) => [layout, layoutBlock(layout, frames, noStereo)]));
   const reasons = [...new Set(Object.values(blocks).filter(Boolean))];
   const selected = CELLS.map((cell) => cell.projection === value.projection && cell.layout === value.stereo_layout);
-  const stop = tabStop(selected, CELLS.map((cell) => !!blocks[cell.layout]));
+  const blockedCells = CELLS.map((cell) => !!blocks[cell.layout]);
+  // Tab lands on the picked cell, or on the first open one when the pick is blocked.
+  const stop = tabStop(selected.map((on, index) => on && !blockedCells[index]), blockedCells);
   return (
     <div className="sx-vr-grid-field">
       <div className="sx-vr-grid" role="radiogroup" aria-label="VR view" onKeyDown={onGridKeyDown}>

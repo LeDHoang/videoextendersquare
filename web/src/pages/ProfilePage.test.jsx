@@ -233,6 +233,19 @@ describe('ProfilePage VR view and 3D edits', () => {
     expect(mocks.api.patch.mock.calls[0][1]).not.toHaveProperty('stereo_layout');
   });
 
+  it('shows a failed save inside the editor, and keeps it open', async () => {
+    openEditor([reel]);
+    mocks.api.patch.mockRejectedValue(new Error('3D stereo frames need at least 64x64 per eye.'));
+    const dialog = await editDialog('Reel A');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'SAVE POST' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('3D stereo frames need at least 64x64 per eye.');
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    // Opened again, the editor starts clean.
+    fireEvent.click(within(dialog).getByRole('button', { name: 'CANCEL' }));
+    const again = await editDialog('Reel A');
+    expect(within(again).queryByRole('alert')).toBeNull();
+  });
+
   it('gives image posts the same grid, and blocks a 3D column when any image would give an eye under 64×64', async () => {
     const image = { ...reel, media_type: 'image', width: 1600, height: 900 };
     openEditor([

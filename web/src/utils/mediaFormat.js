@@ -151,8 +151,21 @@ export function eyeTooSmall(layout, width, height) {
   const w = Math.trunc(Number(width));
   const h = Math.trunc(Number(height));
   if (!(w > 0 && h > 0)) return null;
-  const eye = stereoEyeSize(layout, w, h);
+  // Floored like the server's check (127 px wide SBS gives 63 px eyes).
+  const eye = layout === 'sbs' ? { width: Math.floor(w / 2), height: h } : { width: w, height: Math.floor(h / 2) };
   return eye.width < MIN_EYE_SIDE || eye.height < MIN_EYE_SIDE ? eye : null;
+}
+
+// Whether the server can convert a raw dual-fisheye frame of this size: two
+// circles side by side (wider than tall), each cropped eye at least 64×64
+// (server/fisheye.py output_size, uploads.py _check_fisheye_frame).
+export function fisheyeFrameOk(width, height) {
+  const w = Math.trunc(Number(width));
+  const h = Math.trunc(Number(height));
+  if (!(w > 0 && h > 0) || w <= h) return false;
+  const even = (value) => value - (value % 2);
+  const eye = even(Math.min(2880, even(Math.min(Math.round(0.979 * Math.floor(w / 2)), h))));
+  return eye >= MIN_EYE_SIDE;
 }
 
 /** "2048×2048 ×2 · 3D" for a stereo post, the plain resolution otherwise. */

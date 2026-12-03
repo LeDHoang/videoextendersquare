@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import UploadPage from './UploadPage.jsx';
+import { stereoCandidate } from '../utils/mediaFormat.js';
 import { appendProcessingParameters, imageBillingParameters, videoBillingParameters } from '../utils/cloudBilling.js';
 import { IMG_PROMPT_DEFAULT, VID_NEG_DEFAULT, VID_PROMPT_DEFAULT } from '../components/upload/useExtendConfig.js';
 
@@ -108,6 +109,8 @@ const meta = (name, width, height, extra = {}) => {
     orientation: width > height ? 'LANDSCAPE' : height > width ? 'PORTRAIT' : 'SQUARE',
     size_bytes: 1024 * 1024,
     padding: { top: Math.floor(diffY / 2), bottom: diffY - Math.floor(diffY / 2), left: Math.floor(diffX / 2), right: diffX - Math.floor(diffX / 2) },
+    // Stage responses always carry the detection block; the halves are only compared for a 2:1 / 1:2 frame.
+    stereo: { candidate: stereoCandidate(width, height) || null, detected: false, method: null, score: null },
     ...extra,
   };
 };
@@ -138,6 +141,8 @@ const META = {
     projection: { projection: 'equirect360', method: 'metadata' },
   }),
   'pano-tb.mp4': meta('pano-tb.mp4', 4096, 4096, { duration: 4, projection: { projection: 'equirect360', method: 'metadata' } }),
+  'pano-sbs.mp4': meta('pano-sbs.mp4', 4096, 1024, { duration: 4, projection: { projection: 'equirect360', method: 'metadata' } }),
+  'portrait180.mp4': meta('portrait180.mp4', 1080, 1920, { duration: 4 }),
 };
 
 const fileOf = (name) => new File(['x'], name, { type: name.endsWith('.mp4') ? 'video/mp4' : 'image/png' });
@@ -1116,6 +1121,8 @@ describe('UploadPage — 3D stereo posts', () => {
     expect(screen.queryByText('SUGGESTED')).toBeNull();
     expect(screen.getByRole('radiogroup', { name: 'Upscale Engine' })).toBeInTheDocument();
     expect(button('Open screen21.mp4').closest('li')).toHaveClass('sx-needs');
+    // A 3D pick skips making the file: the grid says so.
+    expect(screen.getByText('SBS and TB post the file as it is, without Extend or Upscale.')).toBeInTheDocument();
 
     fireEvent.click(cell('FLAT SBS'));
     checked('FLAT SBS');
@@ -1181,7 +1188,7 @@ describe('UploadPage — 3D stereo posts', () => {
   });
 
   it('offers the raw dual-fisheye choice on 180° SBS only, and sends it only when ticked', async () => {
-    mocks.post.mockResolvedValue({ meta: { title: 'sbs' }, rel_path: 'uploads/sbs.mp4', media_url: '/m' });
+    mocks.post.mockResolvedValue({ meta: { title: 'sbs' }, post_id: 'p-fish', rel_path: 'uploads/sbs.mp4', media_url: '/m', processing: true });
     renderPage();
     await pick(['sbs.mp4']);
     await waitFor(() => checked('FLAT SBS'));
@@ -1202,6 +1209,19 @@ describe('UploadPage — 3D stereo posts', () => {
     expect(mocks.post.mock.calls[0][1]).toMatchObject({
       stage_id: 'st-sbs.mp4', projection: 'equirect180', stereo_layout: 'sbs', fisheye: true,
     });
+    // The post stays hidden until the conversion lands: no reels link yet.
+    expect(await screen.findByText('CONVERTING')).toBeInTheDocument();
+    expect(screen.getByText('Converting — it appears on your profile when ready.')).toBeInTheDocument();
+    expect(screen.queryByText('✓ POSTED')).toBeNull();
+    expect(screen.queryByRole('button', { name: /PLAY IN REELS/ })).toBeNull();
+  });
+
+  it('does not offer the raw dual-fisheye choice for a portrait frame the server cannot convert', async () => {
+    renderPage();
+    await pick(['portrait180.mp4']);
+    fireEvent.click(await screen.findByRole('radio', { name: '180° SBS' }));
+    checked('180° SBS');
+    expect(fisheyeBox()).toBeNull();
   });
 
   it('does not offer the raw dual-fisheye choice for an image', async () => {
@@ -1333,6 +1353,14 @@ describe('UploadPage — 180°/360° video', () => {
     fireEvent.click(postButton());
     await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(1));
     expect(mocks.post.mock.calls[0][1]).toMatchObject({ stage_id: 'st-pano-tb.mp4', stereo_layout: 'tb', projection: 'equirect360' });
+  });
+
+  it('pre-selects a 4:1 360 file as a side-by-side eye pair', async () => {
+    renderPage();
+    await pick(['pano-sbs.mp4']);
+    const cell = (name) => radio('VR view', name);
+    await waitFor(() => expect(cell('360° SBS')).toHaveAttribute('aria-checked', 'true'));
+    expect(cell('360° SBS')).toHaveTextContent('SUGGESTED');
   });
 });
 

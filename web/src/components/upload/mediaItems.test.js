@@ -77,6 +77,29 @@ describe('shelves', () => {
     expect(suggestedStereoOf(frame(100, 50, SBS), 'flat')).toBeNull();
   });
 
+  it('falls back to the frame shape when the server did not compare the halves, never when it said there is no depth', () => {
+    const frame = (width, height, stereo) => ({ width, height, stereo: { detected: false, method: null, score: null, ...stereo } });
+    // Real stage responses always carry `stereo`; candidate is null for square and 4:1 frames.
+    expect(suggestedStereoOf(frame(4096, 4096, { candidate: null }), 'equirect360')).toBe('tb');
+    expect(suggestedStereoOf(frame(8192, 2048, { candidate: null }), 'equirect360')).toBe('sbs');
+    expect(suggestedStereoOf(frame(4096, 4096, { candidate: null }), 'flat')).toBeNull();
+    // The halves were compared: one picture twice, or a plain panorama, stays 2D.
+    expect(suggestedStereoOf(frame(3840, 1920, { candidate: 'sbs', method: 'no_parallax', score: 0.97 }), 'flat')).toBeNull();
+    expect(suggestedStereoOf(frame(2048, 1024, { candidate: 'sbs', method: 'spherical' }), 'equirect360')).toBeNull();
+  });
+
+  it('keeps 3D off for a draft saved with the old 3D switch off', () => {
+    const eyes = item('eyes.png', 800, 400, SBS);
+    const { stereoPick, ...old } = storedItem(eyes);
+    const restored = restoredItem({ ...old, stereoOn: false });
+    expect(restored.stereoPick).toBe('mono');
+    expect(restored).not.toHaveProperty('stereoOn');
+    expect(stereoOf({ ...restored, live: true })).toBeNull();
+    // Switched on, the layout comes from the suggestion as before.
+    expect(stereoOf({ ...restoredItem({ ...old, stereoOn: true }), live: true })).toBe('sbs');
+    expect(restoredItem({ ...old, stereoOn: false, stereoPick: 'tb' }).stereoPick).toBe('tb');
+  });
+
   it('posts the 3D version over the square result over the upload', () => {
     const square = item('square.png', 512, 512);
     expect(postSource(square)).toEqual({ stage_id: 'st-square.png' });

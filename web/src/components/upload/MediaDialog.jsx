@@ -3,9 +3,10 @@ import Dialog from '../ui/Dialog.jsx';
 import IconButton from '../ui/IconButton.jsx';
 import Progress from '../ui/Progress.jsx';
 import { CancelJobButton } from '../ui/JobRunner.jsx';
-import { Button } from '../ui/controls.jsx';
+import { Button, ToggleRow } from '../ui/controls.jsx';
 import VrFormatGrid from '../ui/VrFormatGrid.jsx';
 import { masterSize } from '../../utils/aspect.js';
+import { fisheyeFrameOk } from '../../utils/mediaFormat.js';
 import { matchesTarget } from '../../utils/cloudBilling.js';
 import { CloseIcon, CubeIcon, DownloadIcon, IndustrialReelsIcon, RedoIcon, SendIcon, SquareIcon } from '../icons/index.jsx';
 import StudioStage from './StudioStage.jsx';
@@ -99,6 +100,8 @@ export default function MediaDialog({
   const vrValue = { projection, stereo_layout: stereo || 'mono' };
   const noStereo = items.some((item) => !item.live || item.render?.status === 'ready') ? 'Only a file posted as it is can be 3D.' : '';
   const note = detectedNote(cover.meta);
+  // A file that would be extended or upscaled in 2D: a 3D pick posts it as it is instead.
+  const makeIn2d = !group && !noStereo && !!cover.meta && !postSource({ ...cover, stereoPick: 'mono' }, asIsTargetOf(cover, cfg));
   const title = group ? `${items.length} images, one post` : cover.name;
   // An upload that already has its shape can be posted as it is, or extended / upscaled first.
   const asIsChoice = !group && !posted && !render && !stereo && !!cover.meta && !!postSource(cover, asIsTargetOf(cover, cfg)) && (onRedo || onRedoBack);
@@ -165,11 +168,13 @@ export default function MediaDialog({
                   suggested={suggestedStereoOf(cover.meta, projection)}
                 >
                   {note ? <p className="sx-monospace-sm">{note}</p> : null}
-                  {cover.kind === 'video' && vrValue.projection === 'equirect180' && vrValue.stereo_layout === 'sbs' ? (
-                    <label className="sx-studio-note">
-                      <input type="checkbox" checked={!!cover.fisheye} onChange={(event) => onStereo({ fisheye: event.target.checked })} />
-                      Raw dual-fisheye file (two circles, straight from the camera)
-                    </label>
+                  {makeIn2d ? <p className="sx-studio-note">SBS and TB post the file as it is, without Extend or Upscale.</p> : null}
+                  {cover.kind === 'video' && vrValue.projection === 'equirect180' && vrValue.stereo_layout === 'sbs' && fisheyeFrameOk(cover.meta?.width, cover.meta?.height) ? (
+                    <ToggleRow
+                      label="Raw dual-fisheye file (two circles, straight from the camera)"
+                      checked={!!cover.fisheye}
+                      onChange={(on) => onStereo({ fisheye: on })}
+                    />
                   ) : null}
                 </VrFormatGrid>
               </Step>
@@ -184,11 +189,15 @@ export default function MediaDialog({
             {posted ? (
               <>
                 <div className="sx-accent-block" role="status">
-                  <div className="sx-accent-block-title">✓ POSTED</div>
-                  <div className="sx-accent-block-body"><p>{posted.meta?.title || draft.title}</p></div>
+                  <div className="sx-accent-block-title">{posted.processing ? 'CONVERTING' : '✓ POSTED'}</div>
+                  <div className="sx-accent-block-body">
+                    <p>{posted.meta?.title || draft.title}</p>
+                    {/* A dual-fisheye post stays hidden until its conversion lands. */}
+                    {posted.processing ? <p>Converting — it appears on your profile when ready.</p> : null}
+                  </div>
                 </div>
                 <div className="sx-studio-actions">
-                  {posted.rel_path ? (
+                  {posted.rel_path && !posted.processing ? (
                     <Button variant="primary" onClick={() => navigate(posted.post_id
                       ? `/reels?post=${encodeURIComponent(posted.post_id)}&codec=all`
                       : `/reels?folder=uploads&codec=all&sort=newest&play=${encodeURIComponent(posted.rel_path)}`)}>

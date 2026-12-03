@@ -137,6 +137,7 @@ export default function ProfilePage() {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState('');
+  const [editError, setEditError] = useState('');
   const [reportOpen, setReportOpen] = useState(false);
   const [dialog, setDialog] = useState('');
   const [followBusy, setFollowBusy] = useState(false);
@@ -308,6 +309,7 @@ export default function ProfilePage() {
 
   const beginEditPost = (post) => {
     setEditing(post);
+    setEditError('');
     setEditForm({
       title: post.title || '',
       caption: post.caption || '',
@@ -321,7 +323,7 @@ export default function ProfilePage() {
   const saveEditedPost = async () => {
     if (!editing) return;
     setActionBusy(editing.id);
-    setError('');
+    setEditError('');
     try {
       const result = await api.patch('/api/posts/' + encodeURIComponent(editing.id), {
         title: editForm.title,
@@ -334,7 +336,7 @@ export default function ProfilePage() {
       setItems((current) => current.map((item) => item.id === editing.id ? { ...item, ...result.post } : item));
       setEditing(null);
     } catch (requestError) {
-      setError(requestError.message || 'Could not update post.');
+      setEditError(requestError.message || 'Could not update post.');
     } finally {
       setActionBusy('');
     }
@@ -625,6 +627,7 @@ export default function ProfilePage() {
                     />
                     {editForm.visibility === 'private' ? <Mono>Only you and anyone with the link can see it.</Mono> : null}
                   </div>
+                  {editError ? <div className="sx-error-box" role="alert">{editError}</div> : null}
                   <div className="sx-profile-actions">
                     <Button onClick={() => setEditing(null)}>CANCEL</Button>
                     <Button variant="primary" loading={actionBusy === editing.id} disabled={actionBusy === editing.id} onClick={saveEditedPost}>SAVE POST</Button>
