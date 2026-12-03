@@ -1,15 +1,16 @@
-"""Apple spatial video (MV-HEVC) restaged as full-width side-by-side.
+"""Apple spatial video (MV-HEVC) staged with a full-width side-by-side copy.
 
 iPhone 15 Pro and later and Apple Vision Pro record spatial video as one
 MV-HEVC stream holding two views, one per eye. Players and the 2D pipeline
-decode only the base view, so such an upload is staged instead as one H.264
-frame of left | right, twice the eye's width (3840x1080 for 1080p eyes).
-The upload dialog's stereo detection then proposes SBS on its own.
+decode only the base view, so such an upload also gets one H.264 frame of
+left | right, twice the eye's width (3840x1080 for 1080p eyes). The upload
+dialog's stereo detection reads that copy and proposes SBS; the original
+stays the 2D source for every path that is not 3D.
 
 Needs ffmpeg 7.1 or later: multilayer HEVC decoding, ffprobe's
 view_pos_available field and the ``vpos:`` view specifier. With an older
-ffmpeg, or anything unexpected, slow or unsupported, the original stays an
-ordinary 2D video.
+ffmpeg, or anything unexpected, slow or unsupported, there is no SBS copy and
+the upload is an ordinary 2D video.
 """
 
 from __future__ import annotations
@@ -18,23 +19,34 @@ import json
 import logging
 import os
 import subprocess
+import threading
+import time
 from pathlib import Path
 
 from pipeline.stereo_detect import probe_metadata
+from server import media as SM
 
 logger = logging.getLogger(__name__)
 
 _NO_WINDOW = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 
-# Upload is one synchronous request and Cloudflare drops it at 100 s, so the
-# conversion gets a hard limit that leaves room for the probes after it.
-CONVERT_TIMEOUT_S = 70
+# Upload is one synchronous request and Cloudflare drops it at 100 s. The
+# whole request gets 70 s, of which the probes after the conversion keep 10.
+REQUEST_BUDGET_S = 70
+AFTER_CONVERT_S = 10
 # 30 s of 1920x1080 30 fps eyes took 13.8 to 21.3 s over four runs in the
 # production image (ffmpeg 7.1.5) pinned to four vCPUs of Docker on an Apple
 # M1 Pro; the slowest is about 88 M eye pixels a second. Production has four
 # Haswell vCPUs, assumed (not measured) to do half that. A clip that would
-# not fit the limit at that rate, over about 49 s of 1080p30, stays 2D at once.
+# not fit the time left at that rate, over about 42 s of 1080p30, stays 2D.
 EYE_PIXELS_PER_SECOND = 44_000_000
+# One conversion at a time: two 30 s 1080p clips at once took 68.9 s each on
+# four vCPUs, and three all timed out. While one runs, an upload stays 2D.
+_SLOT = threading.BoundedSemaphore(1)
+# x264 otherwise starts 1.5 threads per core; production has four vCPUs.
+THREADS = min(4, os.cpu_count() or 1)
+# A conversion .part older than this was left by a process that died.
+PART_MAX_AGE_S = 600
 # 8-bit 4:2:0 only: an HDR or 10-bit source would need tone mapping (untested).
 _PIX_FMTS = {"yuv420p", "yuvj420p"}
 
@@ -70,7 +82,7 @@ def spatial_probe(path: str) -> dict | None:
     return data
 
 
-def _skip_reason(video: dict, fmt: dict) -> str | None:
+def _skip_reason(video: dict, fmt: dict, seconds: float) -> str | None:
     if video.get("pix_fmt") not in _PIX_FMTS:
         return f"pix_fmt {video.get('pix_fmt')}"
     if any(side.get("rotation") for side in video.get("side_data_list") or []):
@@ -82,7 +94,7 @@ def _skip_reason(video: dict, fmt: dict) -> str | None:
     except (ValueError, ZeroDivisionError):
         fps = duration = 0.0
     eye_pixels = int(video.get("width") or 0) * int(video.get("height") or 0) * fps * duration
-    if not eye_pixels or eye_pixels > EYE_PIXELS_PER_SECOND * CONVERT_TIMEOUT_S:
+    if not eye_pixels or eye_pixels > EYE_PIXELS_PER_SECOND * seconds:
         return "over the time budget"
     return None
 
@@ -97,26 +109,13 @@ def _is_sbs(path: str, eye: dict) -> bool:
     )
 
 
-def _keep_2d(path: str, reason: str) -> tuple[str, str]:
+def _keep_2d(path: str, reason: str) -> tuple[None, str]:
     logger.warning("Spatial video %s stays 2D: %s", path, reason)
-    return path, f"2d: {reason}"
+    return None, f"2d: {reason}"
 
 
-def stage_as_sbs(path: str) -> tuple[str, str | None]:
-    """Restage an Apple spatial video upload as left | right H.264.
-
-    Returns (path to stage, outcome): the same path and None for any other
-    upload; the new ``<stem>-sbs.mp4`` and "sbs" once converted (the original
-    is deleted); or the same path, untouched, and "2d: <reason>".
-    """
-    data = spatial_probe(path)
-    if data is None:
-        return path, None
+def _convert(path: str, data: dict, seconds: float) -> tuple[str | None, str]:
     video = _first_video(data)
-    reason = _skip_reason(video, data.get("format") or {})
-    if reason:
-        return _keep_2d(path, reason)
-
     src = Path(path)
     dest = src.with_name(f"{src.stem}-sbs.mp4")
     part = dest.with_name(f".{dest.name}.part")
@@ -126,7 +125,7 @@ def stage_as_sbs(path: str) -> tuple[str, str | None]:
         "ffmpeg", "-y", "-hide_banner", "-v", "error", "-i", path,
         "-filter_complex", FILTER, "-map", "[v]", *audio_args,
         "-c:v", "libx264", "-crf", "20", "-preset", "veryfast", "-maxrate", "20M", "-bufsize", "40M",
-        "-pix_fmt", "yuv420p",
+        "-pix_fmt", "yuv420p", "-threads", str(THREADS),
         # Drop the source's tags (device, GPS) and declare the layout:
         # probe_metadata reads stereo_mode, so the dialog proposes SBS even
         # when the parallax is too small for its content check.
@@ -135,21 +134,62 @@ def stage_as_sbs(path: str) -> tuple[str, str | None]:
         "-f", "mp4", str(part),
     ]
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, errors="replace",
-                           timeout=CONVERT_TIMEOUT_S, creationflags=_NO_WINDOW)
-    except (OSError, subprocess.SubprocessError) as ex:
-        part.unlink(missing_ok=True)
-        return _keep_2d(path, type(ex).__name__)
-    if p.returncode != 0:
-        part.unlink(missing_ok=True)
-        return _keep_2d(path, f"ffmpeg exit {p.returncode}: {p.stderr.strip()[-200:]}")
-    if not _is_sbs(str(part), video):
-        part.unlink(missing_ok=True)
-        return _keep_2d(path, "unexpected output")
-    try:
+        try:
+            p = subprocess.run(cmd, capture_output=True, text=True, errors="replace",
+                               timeout=seconds, creationflags=_NO_WINDOW)
+        except (OSError, subprocess.SubprocessError) as ex:
+            return _keep_2d(path, type(ex).__name__)
+        if p.returncode != 0:
+            return _keep_2d(path, f"ffmpeg exit {p.returncode}: {p.stderr.strip()[-200:]}")
+        if not _is_sbs(str(part), video):
+            return _keep_2d(path, "unexpected output")
+        # The upload cap and the staging ceiling were checked on the original
+        # only; the copy is held beside it until the stage expires.
+        if part.stat().st_size > SM.max_video_upload_bytes():
+            return _keep_2d(path, "over the upload size limit")
+        if SM.staged_bytes() > SM.staged_bytes_max():
+            return _keep_2d(path, "staging storage is full")
         os.replace(part, dest)
     except OSError as ex:
-        part.unlink(missing_ok=True)
         return _keep_2d(path, str(ex))
-    src.unlink(missing_ok=True)
+    finally:
+        part.unlink(missing_ok=True)
     return str(dest), "sbs"
+
+
+def stage_as_sbs(path: str, started: float | None = None) -> tuple[str | None, str | None]:
+    """Add a left | right H.264 copy beside an Apple spatial video upload.
+
+    *started* is the request's time.monotonic() start: the conversion gets
+    what is left of REQUEST_BUDGET_S. Returns (SBS path, outcome): (None,
+    None) for any other upload; ("<stem>-sbs.mp4", "sbs") once converted; or
+    (None, "2d: <reason>"). The original is never changed.
+    """
+    begun = time.monotonic() if started is None else started
+    data = spatial_probe(path)
+    if data is None:
+        return None, None
+    seconds = begun + REQUEST_BUDGET_S - AFTER_CONVERT_S - time.monotonic()
+    reason = _skip_reason(_first_video(data), data.get("format") or {}, seconds)
+    if reason:
+        return _keep_2d(path, reason)
+    if not _SLOT.acquire(blocking=False):
+        return _keep_2d(path, "another conversion is running")
+    try:
+        return _convert(path, data, seconds)
+    finally:
+        _SLOT.release()
+
+
+def sweep_part_files(directory: Path | None = None) -> int:
+    """Remove conversion .part files a dead process left in staging; returns the count."""
+    cutoff = time.time() - PART_MAX_AGE_S
+    removed = 0
+    for part in (directory or SM.staging_dir()).glob(".*-sbs.mp4.part"):
+        try:
+            if part.stat().st_mtime < cutoff:
+                part.unlink()
+                removed += 1
+        except OSError:
+            pass
+    return removed

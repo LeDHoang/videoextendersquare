@@ -126,12 +126,14 @@ def cleanup_stale_uploads() -> int:
     stale = [sid for sid, entry in STAGED_UPLOADS.items() if now - entry[1] > STAGE_TTL_S]
     for sid in stale:
         entry = STAGED_UPLOADS.pop(sid, None)
-        path = entry[0] if entry else None
-        if path and os.path.exists(path):
-            try:
-                os.unlink(path)
-            except OSError:
-                pass
+        # entry[4]: the SBS copy of an Apple spatial video, if any.
+        for path in (entry[0], entry[4] if len(entry) > 4 else None) if entry else ():
+            if path and os.path.exists(path):
+                try:
+                    os.unlink(path)
+                except OSError:
+                    pass
+    mvhevc.sweep_part_files()
     return len(stale)
 
 
@@ -164,18 +166,22 @@ def upload_video(
         raise HTTPException(status_code=400, detail=str(ex)) from ex
     except SM.StagingFull as ex:
         raise quotas.storage_full_error(str(ex)) from ex
-    # Apple spatial video is restaged as one left | right frame, so the
-    # stereo detection below proposes SBS; on any doubt it stays 2D.
-    dest_path, spatial = mvhevc.stage_as_sbs(dest_path)
-    if spatial == "sbs":
-        size_bytes = os.path.getsize(dest_path)
+    # Apple spatial video also gets a left | right copy: the response below
+    # describes it, so the dialog proposes SBS, and only a post published as
+    # SBS uses it. The original stays the source of every 2D path.
+    sbs_path, spatial = mvhevc.stage_as_sbs(dest_path, started)
+    shown_path = sbs_path or dest_path
+    if sbs_path:
+        size_bytes = os.path.getsize(sbs_path)
 
-    STAGED_UPLOADS[stage_id] = (dest_path, time.time(), stage_owner_identity(request, response, context), file.filename)
+    STAGED_UPLOADS[stage_id] = (
+        dest_path, time.time(), stage_owner_identity(request, response, context), file.filename, sbs_path,
+    )
 
     # Dims, padding and the stereo layout follow the frame as shown (rotation
     # applied): ffmpeg decodes rotated, so the left-eye crop sees display
     # orientation too, and the quote prices that shape.
-    w, h, dur = get_video_dimensions_and_duration(dest_path, display=True)
+    w, h, dur = get_video_dimensions_and_duration(shown_path, display=True)
     shown_w, shown_h = w, h
     top, bottom, left, right = calculate_square_padding(w, h)
     orientation = "LANDSCAPE" if w > h else ("PORTRAIT" if h > w else "SQUARE")
@@ -198,10 +204,29 @@ def upload_video(
         "padding": {"top": top, "bottom": bottom, "left": left, "right": right},
         # Exact 2:1 / 1:2 frames may be full SBS / top-bottom stereo; the
         # Upload Studio pre-selects 3D when this says detected.
-        "stereo": detect_stereo(dest_path, shown_w, shown_h, kind="video", duration=dur),
+        "stereo": detect_stereo(shown_path, shown_w, shown_h, kind="video", duration=dur),
         # VR180 / 360 metadata pre-selects the projection; outpainted
         # panoramas carry none, so the Upload Studio also offers it by hand.
-        "projection": detect_projection(dest_path),
+        "projection": detect_projection(shown_path),
+        "spatial": _spatial_meta(spatial, dest_path),
+    }
+
+
+def _spatial_meta(outcome: str | None, base_path: str) -> dict | None:
+    """What became of an Apple spatial video; None for any other upload.
+
+    Once converted, the fields above describe the SBS copy and "base" the
+    original, which Extend, upscale, MAKE 3D, the quote and a 2D post use.
+    """
+    if outcome is None:
+        return None
+    if outcome != "sbs":
+        return {"converted": False, "reason": outcome.removeprefix("2d: ")}
+    w, h, _dur = get_video_dimensions_and_duration(base_path, display=True)
+    top, bottom, left, right = calculate_square_padding(w, h)
+    return {
+        "converted": True, "reason": None,
+        "base": {"width": w, "height": h, "padding": {"top": top, "bottom": bottom, "left": left, "right": right}},
     }
 
 

@@ -653,6 +653,15 @@ def staged_filename(stage_id: str | None) -> str | None:
     return staged[3] if staged and len(staged) > 3 else None
 
 
+def staged_sbs_path(stage_id: str | None) -> str | None:
+    """The left | right copy of a staged Apple spatial video, or None (server/mvhevc.py)."""
+    from server.routers import video as video_router
+
+    staged = video_router.STAGED_UPLOADS.get(stage_id or "")
+    path = staged[4] if staged and len(staged) > 4 else None
+    return path if path and Path(path).is_file() else None
+
+
 def _live_stages(user_id: str) -> list[dict]:
     """The user's staged uploads that can still be processed or published."""
     from server.routers import image as image_router
@@ -804,6 +813,9 @@ def _publish_upload(
     _check_stereo_pointer(req, context)
     check_projection_kind(req.projection, req.kind)
     src_path, _orig = _resolve_source(req.kind, req.stage_id, req.job_id, request, context)
+    if req.kind == "video" and req.stage_id and req.stereo_layout == "sbs":
+        # An Apple spatial video posted as SBS uses its left | right copy.
+        src_path = staged_sbs_path(req.stage_id) or src_path
     extra_sources = _resolve_extra_images(req, request, context)
     _check_stereo_sources(req, [src_path, *extra_sources])
     spatial_sources = _resolve_spatial_sources(req, request, context, 1 + len(extra_sources))
