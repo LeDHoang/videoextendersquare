@@ -82,6 +82,7 @@ from server.social.services import (
     event_dict_is_valid,
     get_post_by_reference,
     invalidate_reel_records,
+    PENDING_POST_STATUSES,
     owner_pending_post,
     pending_post_card,
     post_card,
@@ -975,9 +976,22 @@ def get_profile_posts(
         has_more = len(rows) > limit
         rows = rows[:limit]
         next_cursor = f"o:{offset + limit}" if has_more else None
+    # The owner's own dual-fisheye posts not published yet (converting, or
+    # failed), on the first page only: nobody else sees them.
+    pending = []
+    if viewer_id == user.id and not cursor and media in {"all", "video"}:
+        pending = [
+            pending_post_card(post_card(post, db, viewer_id), post)
+            for post in db.query(Post).filter(
+                Post.owner_id == user.id,
+                Post.status.in_(PENDING_POST_STATUSES),
+                Post.deleted_at.is_(None),
+            ).order_by(Post.created_at.desc()).limit(limit)
+        ]
     return {
         "items": [media_card(post, db, viewer_id) for post in rows],
         "next_cursor": next_cursor,
+        "pending": pending,
     }
 
 

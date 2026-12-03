@@ -129,6 +129,8 @@ export default function ProfilePage() {
   const packDiscoveryEnabled = config?.features?.reel_packs?.discovery !== false;
   const [profile, setProfile] = useState(null);
   const [items, setItems] = useState([]);
+  // The owner's dual-fisheye posts not published yet: converting, or failed.
+  const [pending, setPending] = useState([]);
   const [highlights, setHighlights] = useState([]);
   const [savedKind, setSavedKind] = useState('reels');
   const [sort, setSort] = useState('newest');
@@ -188,6 +190,7 @@ export default function ProfilePage() {
               limit: 24,
             });
       setItems((current) => append ? current.concat(result.items || []) : result.items || []);
+      if (!append) setPending(result.pending || []);
       setCursor(result.next_cursor ?? result.next_offset ?? null);
     } catch (requestError) {
       setError(requestError.message || 'Could not load posts.');
@@ -350,6 +353,20 @@ export default function ProfilePage() {
       await api.delete('/api/posts/' + encodeURIComponent(post.id));
       setItems((current) => current.filter((item) => item.id !== post.id));
       setProfile((current) => ({ ...current, post_count: Math.max(0, current.post_count - 1) }));
+    } catch (requestError) {
+      setError(requestError.message || 'Could not delete post.');
+    } finally {
+      setActionBusy('');
+    }
+  };
+
+  const deletePending = async (post) => {
+    if (!window.confirm('Delete this post? This cannot be undone.')) return;
+    setActionBusy(post.id);
+    setError('');
+    try {
+      await api.delete('/api/posts/' + encodeURIComponent(post.id));
+      setPending((current) => current.filter((item) => item.id !== post.id));
     } catch (requestError) {
       setError(requestError.message || 'Could not delete post.');
     } finally {
@@ -542,6 +559,23 @@ export default function ProfilePage() {
             <div className="sx-profile-pack-create">
               <Button variant="primary" onClick={() => navigate('/packs/new')}>+ CREATE REEL PACK</Button>
             </div>
+          ) : null}
+
+          {profile.is_me && pending.length && !packGrid && tab !== 'saved' ? (
+            <ul className="sx-pf-pending" aria-label="Not published yet">
+              {pending.map((post) => (
+                <li key={post.id} className={post.processing ? '' : 'sx-pf-pending-failed'}>
+                  <span className="sx-pf-pending-state">{post.processing ? 'CONVERTING' : 'CONVERSION FAILED'}</span>
+                  <strong>{post.title || 'Untitled'}</strong>
+                  <span className="sx-pf-pending-note">
+                    {post.processing
+                      ? 'Turning the dual-fisheye video into 180° 3D. Only you see it until it goes live.'
+                      : 'The dual-fisheye video could not be turned into 180° 3D. Delete it and upload it again.'}
+                  </span>
+                  <Button onClick={() => deletePending(post)} disabled={actionBusy === post.id} aria-label={`Delete ${post.title || 'Untitled'}`}>DELETE</Button>
+                </li>
+              ))}
+            </ul>
           ) : null}
 
           {previewMessage && !packGrid ? <Mono>{previewMessage}</Mono> : null}

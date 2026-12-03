@@ -286,3 +286,43 @@ describe('ProfilePage VR view and 3D edits', () => {
     isView(dialog, 'FLAT 2D');
   });
 });
+
+describe('ProfilePage posts not published yet', () => {
+  const converting = { id: 'p-conv', title: 'Canon trip', status: 'processing', processing: true, media_type: 'video' };
+  const failed = { id: 'p-fail', title: 'Broken clip', status: 'failed', processing: false, media_type: 'video' };
+
+  beforeEach(() => {
+    Object.values(mocks.api).forEach((fn) => fn.mockReset());
+    mocks.auth.user = { id: 'user-9', username: 'maker' };
+    vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
+    mocks.api.get.mockImplementation(async (url) => {
+      if (url === '/api/users/maker') return { user: { ...profile, is_me: true } };
+      if (url === '/api/users/maker/posts') return { items: [], next_cursor: null, pending: [converting, failed] };
+      return { items: [], next_cursor: null };
+    });
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('lists a converting and a failed dual-fisheye post to their owner', async () => {
+    renderPage();
+    const list = await screen.findByRole('list', { name: 'Not published yet' });
+    expect(within(list).getByText('Canon trip')).toBeInTheDocument();
+    expect(within(list).getByText('CONVERTING')).toBeInTheDocument();
+    expect(within(list).getByText('CONVERSION FAILED')).toBeInTheDocument();
+    expect(within(list).getByText(/could not be turned into 180° 3D/)).toBeInTheDocument();
+  });
+
+  it('deletes a failed post from the list', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    mocks.api.delete.mockResolvedValue({ ok: true });
+    renderPage();
+    const list = await screen.findByRole('list', { name: 'Not published yet' });
+    fireEvent.click(within(list).getByRole('button', { name: 'Delete Broken clip' }));
+    await waitFor(() => expect(screen.queryByText('Broken clip')).not.toBeInTheDocument());
+    expect(mocks.api.delete).toHaveBeenCalledWith('/api/posts/p-fail');
+    expect(screen.getByText('Canon trip')).toBeInTheDocument();
+  });
+});

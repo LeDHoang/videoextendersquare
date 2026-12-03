@@ -252,10 +252,16 @@ def test_fisheye_post_stays_hidden_until_converted(client, tmp_path, monkeypatch
     # Its owner sees it converting, with no media to open.
     mine = client.get(f"/api/posts/{body['post_id']}").json()["post"]
     assert (mine["status"], mine["processing"], mine["url"], mine["poster_url"]) == ("processing", True, None, None)
+    # Its owner's profile lists it apart, as converting.
+    profile = client.get("/api/users/fisheye_owner/posts").json()
+    assert profile["items"] == []
+    assert [(item["id"], item["status"], item["processing"]) for item in profile["pending"]] == [
+        (body["post_id"], "processing", True)
+    ]
     # Nobody else sees it yet: not its page, the profile grid or the media scan.
     client.cookies.clear()
     assert client.get(f"/api/posts/{body['post_id']}").status_code == 404
-    assert client.get("/api/users/fisheye_owner/posts").json()["items"] == []
+    assert client.get("/api/users/fisheye_owner/posts").json() == {"items": [], "next_cursor": None, "pending": []}
     assert reels._build_payload(list(media.scan_output_media("output")), "h264") == []
 
     queued.pop()()
@@ -274,7 +280,8 @@ def test_fisheye_post_stays_hidden_until_converted(client, tmp_path, monkeypatch
     assert card["url"].endswith("-mono.mp4")
     assert _post_count(client, user) == 1
     assert client.get(f"/api/posts/{body['post_id']}").status_code == 200
-    assert [item["id"] for item in client.get("/api/users/fisheye_owner/posts").json()["items"]] == [body["post_id"]]
+    published = client.get("/api/users/fisheye_owner/posts").json()
+    assert ([item["id"] for item in published["items"]], published["pending"]) == ([body["post_id"]], [])
 
 
 @needs_ffmpeg
@@ -303,10 +310,13 @@ def test_failed_fisheye_conversion_shows_its_owner_a_failed_post(client, tmp_pat
     # Its owner sees why it never appeared, and can clear it away.
     mine = client.get(f"/api/posts/{body['post_id']}").json()["post"]
     assert (mine["status"], mine["processing"], mine["url"]) == ("failed", False, None)
-    assert client.get("/api/users/fisheye_fail/posts").json()["items"] == []
+    profile = client.get("/api/users/fisheye_fail/posts").json()
+    assert profile["items"] == []
+    assert [(item["id"], item["status"]) for item in profile["pending"]] == [(body["post_id"], "failed")]
     deleted = client.delete(f"/api/posts/{body['post_id']}", headers={"x-csrf-token": client.cookies.get("echo_csrf")})
     assert deleted.status_code == 200, deleted.text
     assert client.get(f"/api/posts/{body['post_id']}").status_code == 404
+    assert client.get("/api/users/fisheye_fail/posts").json()["pending"] == []
     assert _post_count(client, user) == 0
 
 

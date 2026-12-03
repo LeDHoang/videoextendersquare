@@ -1232,7 +1232,7 @@ describe('UploadPage — 3D stereo posts', () => {
     });
     // The post stays hidden until the conversion lands: no reels link yet.
     expect(await screen.findByText('CONVERTING')).toBeInTheDocument();
-    expect(screen.getByText('Converting — it appears on your profile when ready.')).toBeInTheDocument();
+    expect(screen.getByText('Converting — your profile lists it until it goes live.')).toBeInTheDocument();
     expect(screen.queryByText('✓ POSTED')).toBeNull();
     expect(screen.queryByRole('button', { name: /PLAY IN REELS/ })).toBeNull();
   });
