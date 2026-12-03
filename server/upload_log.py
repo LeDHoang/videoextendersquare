@@ -57,6 +57,10 @@ STATUS_BY_EVENT = {
     "process_enqueue_failed": "failed",
     "publish": "published",
     "publish_failed": "publish_failed",
+    # A dual-fisheye upload converts in the background before it is published.
+    "fisheye_queued": "processing",
+    "fisheye_converted": "published",
+    "fisheye_failed": "failed",
 }
 # Event prefixes of side jobs on an upload (link_job events=...).
 SIDE_JOB_EVENTS = ("spatial_", "convert_")

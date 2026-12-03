@@ -82,6 +82,8 @@ from server.social.services import (
     event_dict_is_valid,
     get_post_by_reference,
     invalidate_reel_records,
+    owner_pending_post,
+    pending_post_card,
     post_card,
     record_event,
     serialize_comment,
@@ -1128,6 +1130,10 @@ def get_post(
     context: AuthContext | None = Depends(get_optional_auth),
 ):
     viewer_id = auth_user_id(context)
+    pending = owner_pending_post(db, post_id, viewer_id)
+    if pending is not None:
+        # The owner sees a dual-fisheye post while it converts, or after it failed.
+        return {"post": pending_post_card(post_card(pending, db, viewer_id), pending)}
     post = get_visible_post(db, post_id, viewer_id)
     return {"post": media_card(post, db, viewer_id)}
 
@@ -1160,9 +1166,16 @@ def update_post(
     context: AuthContext = Depends(require_auth_csrf),
     db: Session = Depends(get_db),
 ):
-    post = get_target_post(db, post_id)
+    pending = owner_pending_post(db, post_id, context.user.id)
+    post = pending or get_target_post(db, post_id)
     if post.owner_id != context.user.id:
         error(403, "FORBIDDEN", "Only the post owner can edit this post.")
+    if pending is not None and (
+        (req.projection or post.projection, req.stereo_layout or post.stereo_layout)
+        != (post.projection, post.stereo_layout)
+    ):
+        # The conversion writes 180° side-by-side and nothing else.
+        error(409, "POST_NOT_PUBLISHED", "A dual-fisheye post keeps 180° side-by-side until it is published.")
     if req.title is not None:
         post.title = req.title.strip()[:100]
     if req.caption is not None:
@@ -1201,6 +1214,8 @@ def update_post(
         uploads.rebuild_image_views(db, post)
         db.commit()
     db.refresh(post)
+    if pending is not None:
+        return {"post": pending_post_card(post_card(post, db, context.user.id), post)}
     return {"post": media_card(post, db, context.user.id)}
 
 
@@ -1210,14 +1225,22 @@ def delete_post(
     context: AuthContext = Depends(require_auth_csrf),
     db: Session = Depends(get_db),
 ):
-    post = get_target_post(db, post_id)
+    pending = owner_pending_post(db, post_id, context.user.id)
+    post = pending or get_target_post(db, post_id)
     if post.owner_id != context.user.id:
         error(403, "FORBIDDEN", "Only the post owner can delete this post.")
     post.status = "deleted"
     post.deleted_at = utcnow()
-    context.user.post_count = max(0, int(context.user.post_count or 0) - 1)
+    if pending is None:
+        # An unpublished post was never in the count.
+        context.user.post_count = max(0, int(context.user.post_count or 0) - 1)
     record_event(db, event_type="delete_post", post_id=post.id, user_id=context.user.id, source="profile")
     db.commit()
+    if pending is not None:
+        from server.routers import uploads
+
+        # Stops a running conversion and frees its raw file.
+        uploads.cancel_fisheye(post.media_path)
     return {"ok": True}
 
 
