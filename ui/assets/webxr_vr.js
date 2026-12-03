@@ -7728,7 +7728,8 @@ window.WebXRVR = window.WebXRVR || (function () {
 
   // [w, h] a still of w x h is kept at: its own shape, scaled down only, to
   // VR_STILL_LONG_MAX (or MAX_TEXTURE_SIZE) on the long side and
-  // VR_STILL_MAX_PIXELS in all. The host scales oversized bitmaps with it.
+  // VR_STILL_MAX_PIXELS in all. A scaled size is even both ways, so an SBS
+  // or TB eye split lands on a pixel edge. The host scales bitmaps with it.
   function stillTextureSize(w, h) {
     w = Number(w) || 0;
     h = Number(h) || 0;
@@ -7736,7 +7737,9 @@ window.WebXRVR = window.WebXRVR || (function () {
     const long = Math.min(VR_STILL_LONG_MAX, readMaxTextureSize() || VR_STILL_LONG_MAX);
     const k = Math.min(1, long / Math.max(w, h), Math.sqrt(VR_STILL_MAX_PIXELS / (w * h)));
     if (k >= 1) return [w, h];
-    return [Math.max(1, Math.floor(w * k)), Math.max(1, Math.floor(h * k))];
+    // The 1e-3 absorbs float error (11904 * 8192 / 11904 = 8191.999...).
+    const even = (x) => Math.max(2, 2 * Math.floor((x + 1e-3) / 2));
+    return [even(w * k), even(h * k)];
   }
 
   // Stereo frame [w, h]: two eyes of the source eye aspect. A frame longer

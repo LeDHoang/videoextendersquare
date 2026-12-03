@@ -631,8 +631,11 @@ def test_photo_posts_take_a_projection(client, tmp_path):
     # A 3D slideshow: every slide shares the post's 360 top-bottom view.
     cover = _stage_image(tmp_path, user, "tb-cover", _tb_sphere_still())
     slide = _stage_image(tmp_path, user, "tb-slide", _tb_sphere_still())
+    # A frame with too short an eye (128x100 top-bottom) is no 3D photo.
+    short = _stage_image(tmp_path, user, "tb-short", Image.new("RGB", (128, 100), LEFT))
     body = {"kind": "image", "title": "Pano 3D", "stage_id": cover, "extra_stage_ids": [slide], "stereo_layout": "tb"}
-    assert _publish(client, body).status_code == 422
+    rejected = {**body, "stage_id": short, "extra_stage_ids": [], "projection": "equirect360"}
+    assert _publish(client, rejected).status_code == 422
     response = _publish(client, {**body, "projection": "equirect360"})
     assert response.status_code == 200, response.text
     with client.testing_session() as db:
@@ -772,8 +775,8 @@ def test_view_edits_of_images_and_by_others(client, tmp_path):
 
 def test_owner_turns_a_slideshow_into_a_sphere(client, tmp_path):
     owner = _register(client, "view_slides")
-    cover = _stage_image(tmp_path, owner, "pano-cover", Image.new("RGB", (256, 128), LEFT))
-    slide = _stage_image(tmp_path, owner, "pano-slide", Image.new("RGB", (256, 128), RIGHT))
+    cover = _stage_image(tmp_path, owner, "pano-cover", _tb_sphere_still())
+    slide = _stage_image(tmp_path, owner, "pano-slide", Image.new("RGB", (128, 100), RIGHT))
     _publish(client, {"kind": "image", "title": "Trip", "stage_id": cover, "extra_stage_ids": [slide]})
     with client.testing_session() as db:
         post_id = db.query(Post).one().id
@@ -782,7 +785,8 @@ def test_owner_turns_a_slideshow_into_a_sphere(client, tmp_path):
     assert response.status_code == 200, response.text
     item = _feed_item("Trip")
     assert (item["projection"], item["stereo_layout"], len(item["images"])) == ("equirect360", "mono", 2)
-    # Slides are checked like the cover: a 2:1 slide is no 360 top-bottom pair.
+    # Slides are checked like the cover: a 128x100 slide has too short an eye
+    # for top-bottom, though the square cover would pass.
     assert _patch_post(client, post_id, {"stereo_layout": "tb"}).status_code == 422
     with client.testing_session() as db:
         assert (db.query(Post).one().projection, db.query(Post).one().stereo_layout) == ("equirect360", "mono")

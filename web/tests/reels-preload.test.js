@@ -27,11 +27,11 @@ function fakeVideo() {
 }
 
 // Runs the real preload scheduler from reels.html against fakes.
-function loadPreload(items) {
+function loadPreload(items, { blobs = {} } = {}) {
   const timers = new Map();
   let nextTimer = 1;
   const preloadVideo = { src: '', loads: 0, load() { this.loads += 1; } };
-  const calls = { clears: 0, warmedImages: [] };
+  const calls = { clears: 0, warmedImages: [], blobAsks: [], prefetched: [] };
   const context = {
     console,
     video: fakeVideo(),
@@ -43,6 +43,9 @@ function loadPreload(items) {
     playbackUrlFor: (item) => item.url,
     itemPlaybackUrl: (item) => item.url,
     blobFor: () => null,
+    showsOriginalInVr: (item) => !!item.sphereInVr,
+    sphereBlobUrl(url) { calls.blobAsks.push(url); return blobs[url] || ''; },
+    vrImagePrefetch: (url) => calls.prefetched.push(url),
     Image: function Image() { calls.warmedImages.push(this); },
     setTimeout: (fn, ms) => { const id = nextTimer++; timers.set(id, { fn, ms }); return id; },
     clearTimeout: (id) => { timers.delete(id); },
@@ -143,4 +146,14 @@ test('an image post warms the next reel immediately', () => {
   assert.equal(preloadVideo.src, '/media/b.mp4', 'no wait for a playing event an image never fires');
   assert.equal(preloadVideo.loads, 1);
   assert.equal(timers.size, 0);
+});
+
+test('a next 360 photo in VR downloads its original once, for the <img> and the bitmap', () => {
+  const pano = { media_type: 'image', url: '/media/pano.jpg', sphereInVr: true };
+  const { preloadNext, calls, runTimers } = loadPreload([items[0], pano], { blobs: { '/media/pano.jpg': 'blob:pano' } });
+  preloadNext(0);
+  runTimers();
+  assert.equal(calls.warmedImages.length, 0, 'no non-CORS <img> load of the file');
+  assert.ok(calls.blobAsks.every((url) => url === '/media/pano.jpg') && calls.blobAsks.length >= 1);
+  assert.deepEqual(calls.prefetched, ['blob:pano']);
 });

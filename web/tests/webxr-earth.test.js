@@ -6366,6 +6366,13 @@ test('a 180/360 still keeps its own frame up to 8192 across and 32 Mpx, within M
   assert.deepEqual(size(2048, 1024), [2048, 1024], 'never scaled up');
   assert.deepEqual(size(16384, 8192), [8192, 4096]);
   assert.deepEqual(size(8192, 8192), [5792, 5792], 'a TB 360 frame stays within 32 Mpx');
+  assert.deepEqual(size(11904, 5952), [8192, 4096], 'even both ways, float error absorbed');
+  assert.deepEqual(size(9001, 9001), [5792, 5792]);
+  for (const [w, h] of [[11904, 5952], [12345, 12345], [16000, 4001], [10001, 5003]]) {
+    const [sw, sh] = size(w, h);
+    assert.equal(sw % 2 + sh % 2, 0, `${w}x${h} -> ${sw}x${sh} is even`);
+    assert.ok(sw <= 8192 && sh <= 8192 && sw * sh <= 8192 * 4096, `${sw}x${sh} within the budget`);
+  }
   assert.equal(size(0, 4096), null);
   big.renderer.stopPreview();
   // A GPU whose MAX_TEXTURE_SIZE is 4096 keeps its stills within it.

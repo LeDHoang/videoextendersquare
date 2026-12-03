@@ -3080,8 +3080,8 @@
         return { url: url, layout: override.stereo, crop: '', projection: override.projection };
       }
       // A 2D post with a spatial sibling (colour | depth) plays it in VR
-      // while spatial viewing is on.
-      if (layout === 'mono' && entry.depth_url && spatialEnabled && !failed && wantsStereoSource()) {
+      // while spatial viewing is on. A 180/360 photo has no spatial view.
+      if (layout === 'mono' && entry.depth_url && spatialEnabled && !failed && wantsStereoSource() && !isSpherePhoto(item)) {
         return { url: entry.depth_url, layout: 'sbsd', crop: '' };
       }
       if (layout !== 'mono' && entry.stereo_url && !failed && wantsStereoSource()) {
@@ -3091,12 +3091,13 @@
       if (layout === 'mono' && !wantsStereoSource() && wantsVr2kIn2d(entry, item)) {
         return { url: entry.vr2k_url, layout: 'mono', crop: '' };
       }
-      // Image entries carry WebP renditions: the VR one (up to 2048 px) for
-      // the headset texture, the 2D one (1080p) elsewhere. Both fall back to
-      // the original server-side, and older payloads have neither.
+      // Image entries carry WebP renditions: the VR one (4096 px long, 2048
+      // short) for the headset texture, the 2D one (1080p) elsewhere. Both
+      // fall back to the original server-side, and older payloads have neither.
       // A 180/360 photo fills the sphere, wider than any screen: its original
-      // file, which the engine scales down to its texture budget.
-      if (layout === 'mono' && isImageItem(item) && isSphereProjection(item.projection) && wantsStereoSource()) {
+      // file, which the engine scales down to its texture budget. A 3D one
+      // whose stereo file failed shows its left-eye rendition (`url`).
+      if (isSpherePhoto(item) && wantsStereoSource() && !(layout !== 'mono' && entry.stereo_crop)) {
         return { url: entry.url, layout: 'mono', crop: '' };
       }
       if (layout === 'mono' && entry.vr_url && wantsStereoSource()) return { url: entry.vr_url, layout: 'mono', crop: '' };
@@ -3106,6 +3107,10 @@
 
     function isSphereProjection(projection) {
       return projection === 'equirect180' || projection === 'equirect360';
+    }
+
+    function isSpherePhoto(item) {
+      return isImageItem(item) && isSphereProjection(item.projection);
     }
 
     function playbackUrlFor(entry, item) {
@@ -3211,25 +3216,53 @@
       const item = videoData[idx];
       if (!reelsImage || !imagePostSlides.length) return;
       imageSlideIndex = Math.max(0, Math.min(imagePostSlides.length - 1, slideIndex));
-      const url = resolveSlideUrl(item, imageSlideIndex);
+      let url = resolveSlideUrl(item, imageSlideIndex);
+      const original = showsOriginalInVr(item);
+      const upcomingUrl = imagePostSlides[imageSlideIndex + 1] ? resolveSlideUrl(item, imageSlideIndex + 1) : '';
+      sphereBlobsKeep(original ? [url, upcomingUrl, nextItemCoverUrl()] : [nextItemCoverUrl()]);
+      if (original && url && !url.startsWith('blob:')) {
+        // Shown once its one download is in (the engine holds the last frame).
+        const shown = imageSlideIndex;
+        url = sphereBlobUrl(url, () => {
+          if (videoData[idx] === item && imageSlideIndex === shown) showImageSlide(shown);
+        });
+      }
       applyEntryStereo(playbackFor(imagePostSlides[imageSlideIndex], item), item);
       const slideAspect = aspectOf(imagePostSlides[imageSlideIndex]);
       if (slideAspect) reelsImage.style.setProperty('--sx-media-ar', String(slideAspect));
       else reelsImage.style.removeProperty('--sx-media-ar');
       if (url && reelsImage.getAttribute('src') !== url) reelsImage.src = url;
-      setBackdrop(url);
+      if (url || !original) setBackdrop(url);
       const label = (item && (item.title || item.filename)) || 'Image post';
       reelsImage.alt = imagePostSlides.length > 1
         ? label + ' — image ' + (imageSlideIndex + 1) + ' of ' + imagePostSlides.length
         : label;
-      const upcoming = imagePostSlides[imageSlideIndex + 1];
-      if (upcoming) {
+      if (upcomingUrl && original) {
+        // The next slide's file and bitmap, both ready before the step.
+        const prefetch = () => vrImagePrefetch(sphereBlobUrl(upcomingUrl));
+        if (sphereBlobUrl(upcomingUrl, prefetch)) prefetch();
+      } else if (upcomingUrl) {
         try {
           const warmer = new Image();
-          warmer.src = resolveSlideUrl(item, imageSlideIndex + 1);
+          warmer.src = upcomingUrl;
         } catch (e) {}
       }
       renderSlideProgress();
+    }
+
+    // A photo shown in VR from its original file (a 180/360 photo, or any
+    // photo under a screen override), not a WebP rendition.
+    function showsOriginalInVr(item) {
+      return isImageItem(item) && wantsStereoSource() && (isSphereProjection(item.projection) || !!screenOverrideFor(item));
+    }
+
+    // The next reel's cover when it too is shown from its original in VR
+    // (warmNext fetches it), so its download is kept.
+    function nextItemCoverUrl() {
+      const next = videoData[idx + 1];
+      if (!next || next.available === false || !showsOriginalInVr(next)) return '';
+      const url = itemPlaybackUrl(next);
+      return blobFor(idx + 1, url) ? '' : url;
     }
 
     function renderSlideProgress() {
@@ -3570,9 +3603,11 @@
     // PNG with a 26 KB profile. img.decode() and createImageBitmap(img) still
     // block the main thread for that long; createImageBitmap(blob) does not.
     // Until the bitmap is ready the engine keeps the last frame.
-    // The cache holds the current image and one prefetched for the next reel.
+    // The cache holds the current image and up to two prefetched ones (the
+    // next slide, the next reel).
     let vrImageCurrent = { url: '', bitmap: null, failed: false };
-    let vrImageNext = null;
+    let vrImageAhead = [];
+    const VR_IMAGE_AHEAD_MAX = 2;
     function vrImageLoad(url) {
       const entry = { url, bitmap: null, failed: false, released: false };
       // cache: 'reload' because the <img> fetched this URL without CORS, and
@@ -3583,7 +3618,7 @@
           if (!response.ok) throw new Error('HTTP ' + response.status);
           return response.blob();
         })
-        .then((blob) => createImageBitmap(blob))
+        .then(decodeStill)
         .then(fitStillBitmap)
         .then((bitmap) => {
           if (!entry.released) entry.bitmap = bitmap;
@@ -3592,14 +3627,78 @@
         .catch(() => { entry.failed = true; });
       return entry;
     }
-    // A photo larger than the engine's still-texture budget (a 180/360
-    // original) is scaled down once here, so the current and the prefetched
-    // bitmap stay within it and the texture upload draws 1:1.
-    function fitStillBitmap(bitmap) {
-      let size = null;
+    // [w, h] the engine keeps a w x h still at, or null.
+    function stillSizeFor(w, h) {
       try {
-        if (typeof WebXRVR !== 'undefined' && WebXRVR.stillTextureSize) size = WebXRVR.stillTextureSize(bitmap.width, bitmap.height);
+        if (typeof WebXRVR !== 'undefined' && WebXRVR.stillTextureSize) return WebXRVR.stillTextureSize(w, h);
       } catch (e) {}
+      return null;
+    }
+    // A photo over the engine's still-texture budget (a 180/360 original)
+    // decodes straight to that size when its header gives the frame size, so
+    // a 16k file is never held whole. Without a size, or if the browser
+    // refuses the resize, it decodes whole and fitStillBitmap scales it.
+    function decodeStill(blob) {
+      return imageHeaderSize(blob).then((frame) => {
+        const size = frame && stillSizeFor(frame[0], frame[1]);
+        if (!size || (size[0] >= frame[0] && size[1] >= frame[1])) return createImageBitmap(blob);
+        return createImageBitmap(blob, { resizeWidth: size[0], resizeHeight: size[1], resizeQuality: 'high' })
+          .catch(() => createImageBitmap(blob));
+      }, () => createImageBitmap(blob));
+    }
+    // [w, h] from a PNG, JPEG or WebP header, or null. A JPEG whose EXIF
+    // turns it a quarter (orientation 5-8) gives null: decoded upright, its
+    // frame would not match the header.
+    function imageHeaderSize(blob) {
+      if (!blob || typeof blob.slice !== 'function') return Promise.resolve(null);
+      return blob.slice(0, 1 << 19).arrayBuffer().then((buffer) => {
+        const b = new DataView(buffer);
+        const n = b.byteLength;
+        if (n >= 24 && b.getUint32(0) === 0x89504e47) return [b.getUint32(16), b.getUint32(20)];
+        if (n >= 30 && b.getUint32(0) === 0x52494646 && b.getUint32(8) === 0x57454250) {
+          const chunk = b.getUint32(12);
+          if (chunk === 0x56503858) return [1 + (b.getUint32(24, true) & 0xffffff), 1 + (b.getUint32(26, true) >>> 8)]; // VP8X
+          if (chunk === 0x56503820) return [b.getUint16(26, true) & 0x3fff, b.getUint16(28, true) & 0x3fff]; // VP8
+          if (chunk === 0x5650384c) { // VP8L
+            const bits = b.getUint32(21, true);
+            return [(bits & 0x3fff) + 1, ((bits >>> 14) & 0x3fff) + 1];
+          }
+          return null;
+        }
+        if (n < 4 || b.getUint16(0) !== 0xffd8) return null;
+        for (let i = 2; i + 9 < n;) {
+          if (b.getUint8(i) !== 0xff) return null;
+          const marker = b.getUint8(i + 1);
+          if (marker === 0xff) { i += 1; continue; }
+          if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd9)) { i += 2; continue; }
+          if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+            return [b.getUint16(i + 7), b.getUint16(i + 5)];
+          }
+          if (marker === 0xe1 && jpegQuarterTurn(b, i + 4, i + 2 + b.getUint16(i + 2))) return null;
+          i += 2 + b.getUint16(i + 2);
+        }
+        return null;
+      });
+    }
+    // True when the EXIF segment at [start, end) sets orientation 5-8.
+    function jpegQuarterTurn(b, start, end) {
+      if (end > b.byteLength || end - start < 14 || b.getUint32(start) !== 0x45786966) return false; // "Exif"
+      const tiff = start + 6;
+      const le = b.getUint16(tiff) === 0x4949;
+      const ifd = tiff + b.getUint32(tiff + 4, le);
+      if (ifd + 2 > end) return false;
+      const count = b.getUint16(ifd, le);
+      for (let k = 0; k < count && ifd + 2 + 12 * k + 10 <= end; k++) {
+        const entry = ifd + 2 + 12 * k;
+        if (b.getUint16(entry, le) === 0x0112) return b.getUint16(entry + 8, le) >= 5;
+      }
+      return false;
+    }
+    // A photo larger than the engine's still-texture budget is scaled down
+    // once here, so the current and the prefetched bitmaps stay within it
+    // and the texture upload draws 1:1.
+    function fitStillBitmap(bitmap) {
+      const size = stillSizeFor(bitmap.width, bitmap.height);
       if (!size || (size[0] >= bitmap.width && size[1] >= bitmap.height)) return bitmap;
       return createImageBitmap(bitmap, { resizeWidth: size[0], resizeHeight: size[1], resizeQuality: 'high' })
         .then((scaled) => { bitmap.close(); return scaled; }, () => bitmap);
@@ -3613,18 +3712,56 @@
     // Fetch the bitmap ahead of the switch so vrImageSource finds it ready.
     function vrImagePrefetch(url) {
       if (!url || typeof createImageBitmap !== 'function' || typeof fetch !== 'function') return;
-      if (vrImageCurrent.url === url || (vrImageNext && vrImageNext.url === url)) return;
-      vrImageRelease(vrImageNext);
-      vrImageNext = vrImageLoad(url);
+      if (vrImageCurrent.url === url || vrImageAhead.some((entry) => entry.url === url)) return;
+      while (vrImageAhead.length >= VR_IMAGE_AHEAD_MAX) vrImageRelease(vrImageAhead.shift());
+      vrImageAhead.push(vrImageLoad(url));
+    }
+    // A photo shown from its original in VR downloads once, as a blob: the
+    // <img>, its backdrop and the bitmap read its blob URL. (A non-CORS <img>
+    // load and the CORS bitmap fetch can't share the HTTP cache, see
+    // vrImageLoad.) Returns the blob URL, '' while it downloads (onReady runs
+    // when it is in), or the file's own URL if the download failed.
+    const sphereBlobs = new Map(); // file URL -> { blobUrl, failed, waiters }
+    function sphereBlobUrl(url, onReady) {
+      if (!url) return '';
+      let entry = sphereBlobs.get(url);
+      if (!entry) {
+        entry = { blobUrl: '', failed: false, waiters: [] };
+        sphereBlobs.set(url, entry);
+        fetch(url, { cache: 'reload' })
+          .then((response) => {
+            if (!response.ok) throw new Error('HTTP ' + response.status);
+            return response.blob();
+          })
+          .then((blob) => {
+            if (sphereBlobs.get(url) === entry) entry.blobUrl = URL.createObjectURL(blob);
+          })
+          .catch(() => { entry.failed = true; })
+          .then(() => {
+            if (sphereBlobs.get(url) !== entry) return;
+            entry.waiters.splice(0).forEach((fn) => { try { fn(); } catch (e) {} });
+          });
+      }
+      if (entry.failed) return url;
+      if (!entry.blobUrl && onReady) entry.waiters.push(onReady);
+      return entry.blobUrl;
+    }
+    // Drop every download but those of these file URLs.
+    function sphereBlobsKeep(urls) {
+      for (const [url, entry] of sphereBlobs) {
+        if (urls.includes(url)) continue;
+        if (entry.blobUrl) URL.revokeObjectURL(entry.blobUrl);
+        sphereBlobs.delete(url);
+      }
     }
     function vrImageSource(image) {
       const url = image ? image.getAttribute('src') : '';
       const fallback = { element: image, ready: !!(image && image.complete && image.naturalWidth) };
       if (!url || typeof createImageBitmap !== 'function' || typeof fetch !== 'function') return fallback;
       if (vrImageCurrent.url !== url) {
-        const prefetched = vrImageNext && vrImageNext.url === url && !vrImageNext.failed ? vrImageNext : null;
+        const prefetched = vrImageAhead.find((entry) => entry.url === url && !entry.failed) || null;
         vrImageRelease(vrImageCurrent);
-        if (prefetched) vrImageNext = null;
+        if (prefetched) vrImageAhead = vrImageAhead.filter((entry) => entry !== prefetched);
         vrImageCurrent = prefetched || vrImageLoad(url);
       }
       if (vrImageCurrent.bitmap) return { element: vrImageCurrent.bitmap, ready: true };
@@ -3809,7 +3946,7 @@
       const item = videoData[idx];
       const entry = isImageItem(item) ? imagePostSlides[imageSlideIndex] : item;
       // A screen override never plays the spatial version.
-      return { on: spatialEnabled, available: !!(entry && entry.depth_url) && !screenOverrideFor(item) };
+      return { on: spatialEnabled, available: !!(entry && entry.depth_url) && !screenOverrideFor(item) && !isSpherePhoto(item) };
     }
 
     // SCREEN in the VR dock: the type the current video or photo post is
@@ -6238,9 +6375,15 @@
         // Warm the browser cache for the still; the <video> preloader can't
         // decode image files.
         try {
-          const warmer = new Image();
           // The cover URL resolveSlideUrl gives showImageSlide(0).
           const nextUrl = itemPlaybackUrl(nextItem);
+          if (!blobFor(nextIdx, nextUrl) && showsOriginalInVr(nextItem)) {
+            // One download of the original, shared by the <img> and the bitmap.
+            const prefetch = () => vrImagePrefetch(sphereBlobUrl(nextUrl));
+            if (sphereBlobUrl(nextUrl, prefetch)) prefetch();
+            return;
+          }
+          const warmer = new Image();
           warmer.src = blobFor(nextIdx, nextUrl) || nextUrl;
           if (typeof WebXRVR !== 'undefined' && WebXRVR.isPresenting && WebXRVR.isPresenting()) {
             vrImagePrefetch(blobFor(nextIdx, nextUrl) || nextUrl);

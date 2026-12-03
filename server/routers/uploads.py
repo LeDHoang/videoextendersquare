@@ -84,7 +84,7 @@ class PublishRequest(BaseModel):
     # Each is stored beside its file as <stem>-depth for the VR player.
     spatial_job_ids: list[str] = []
     visibility: Literal["public", "private"] = "public"
-    # How the VR player maps a video: flat, or a VR180 / 360 equirectangular
+    # How the VR player maps a video or photo: flat, or a VR180 / 360 equirectangular
     # panorama on a sphere around the viewer. Picked by hand, since
     # outpainted panoramas carry no spherical metadata.
     projection: Literal["flat", "equirect180", "equirect360"] = "flat"

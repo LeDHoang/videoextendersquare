@@ -546,6 +546,22 @@ test('a 180/360 photo loads its original on the sphere in VR, and its 2D WebP in
   assert.deepEqual({ ...playbackFor(tbSlide, tbPost) }, { url: tbSlide.stereo_url, layout: 'tb', crop: '' });
 });
 
+test('a 360 photo stays off the spatial (sbsd) path, and a failed 3D one shows its left-eye rendition', () => {
+  const slide = { url: '/media/uploads/m.jpg', vr_url: '/media/uploads/m-vr.webp', display_url: '/media/uploads/m-2d.webp', depth_url: '/media/uploads/m-depth.webp', stereo_layout: 'mono' };
+  const pano = { post_id: 'p-depth', media_type: 'image', url: slide.url, stereo_layout: 'mono', projection: 'equirect360', images: [slide] };
+  const { playbackFor, spatialState, context } = loadStereo([pano], { presenting: true });
+  vm.runInContext('spatialEnabled = true;', context);
+  assert.deepEqual({ ...playbackFor(slide, pano) }, { url: slide.url, layout: 'mono', crop: '' });
+  assert.equal(spatialState().available, false);
+  // The same photo posted flat keeps its spatial view.
+  const flat = { ...pano, projection: 'flat' };
+  assert.equal(playbackFor(slide, flat).layout, 'sbsd');
+  // A 3D 360 photo whose stereo file failed: the left eye, not the 2D WebP.
+  const tbSlide = { url: '/media/uploads/t-left.jpg', stereo_url: '/media/uploads/t.jpg', stereo_layout: 'tb', display_url: '/media/uploads/t-left-2d.webp', vr_url: '/media/uploads/t-left-vr.webp' };
+  const tbPost = { post_id: 'p-tbf', media_type: 'image', url: tbSlide.url, stereo_url: tbSlide.stereo_url, stereo_layout: 'tb', projection: 'equirect360', images: [tbSlide], stereoFailed: true };
+  assert.deepEqual({ ...playbackFor(tbSlide, tbPost) }, { url: tbSlide.url, layout: 'mono', crop: '' });
+});
+
 test('every slide of a photo post goes to the engine with its projection and the post key', () => {
   const post = { post_id: 'p-pano', media_type: 'image', url: photoSlides[0].url, stereo_layout: 'mono', projection: 'equirect180', images: photoSlides };
   const other = { post_id: 'p-next', media_type: 'image', url: '/media/uploads/n.jpg', stereo_layout: 'mono', projection: 'equirect180' };
