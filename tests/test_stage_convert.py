@@ -76,7 +76,8 @@ def test_a_jps_descriptor_names_over_under_left_first(tmp_path):
     frame.paste(_eye("red"), (0, 0))
     frame.paste(_eye("blue"), (0, 48))
     src = tmp_path / "ou.jps"
-    _jps(src, frame, descriptor=bytes([1, 3, 0x04, 0]))
+    # Big-endian: separation, flags (left first), layout (over / under), type (stereo).
+    _jps(src, frame, descriptor=bytes([0, 0x04, 3, 1]))
     out, layout = stage_convert.convert_still(src)
     assert layout == "tb"
     assert _pixel(out, (10, 10))[0] > 200 and _pixel(out, (10, 80))[2] > 200
@@ -111,3 +112,15 @@ def test_an_mkv_becomes_an_mp4_after_its_stereo_mode_is_read(tmp_path):
     codecs = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name", "-of", "csv=p=0", out],
                             capture_output=True, text=True).stdout.split()
     assert codecs == ["h264", "aac"]
+
+
+@pytest.mark.skipif(not _heif_decodes(), reason="ffmpeg cannot read HEIF (needs 7.1+)")
+@pytest.mark.parametrize("stored", [None, (4032, 3024)])
+def test_a_heic_that_comes_out_as_one_tile_is_refused(tmp_path, monkeypatch, stored):
+    # None: this ffmpeg lists the tiles apart; a size: the grid it should have composed.
+    monkeypatch.setattr(stage_convert, "_heic_size", lambda src: stored)
+    src = tmp_path / "grid.heic"
+    shutil.copy(FIXTURES / "still.heic", src)
+    with pytest.raises(stage_convert.ConvertFailed, match="Export it as JPEG"):
+        stage_convert.convert_still(src)
+    assert not (tmp_path / "grid.jpg").exists()

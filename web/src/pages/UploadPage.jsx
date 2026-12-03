@@ -94,6 +94,12 @@ export default function UploadPage() {
   useEffect(() => {
     if (shapeKept && !cfgs[shapeKept].upscaleOnly) cfgs[shapeKept].setMode(MODES[1]);
   }, [shapeKept, shapeKept && cfgs[shapeKept].upscaleOnly]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Cloud AI is not offered for 3D yet: a pick made before a 3D file joined goes back to Fast.
+  const stereoIn = (kind) => targets.some((item) => item.kind === kind && !!stereoOf(item));
+  const cloudOff = ['image', 'video'].filter((kind) => stereoIn(kind) && cfgs[kind].engine === 'FAL AI').join();
+  useEffect(() => {
+    if (cloudOff) cloudOff.split(',').forEach((kind) => cfgs[kind].setEngine('FAST'));
+  }, [cloudOff]); // eslint-disable-line react-hooks/exhaustive-deps
   const fundingOf = (kind) => ({
     kind, items: targets.filter((item) => item.kind === kind).map((item) => flatMeta(item.meta)), config: cfgs[kind], user, wallet, catalog, falKey,
   });
@@ -388,6 +394,7 @@ export default function UploadPage() {
         studioOk={studioOk}
         allMatch={allMatch}
         shape={shownShape(kind)}
+        stereo={stereoIn(kind)}
       />
       {makeButton}
       {makeErrorBox}

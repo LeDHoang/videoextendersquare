@@ -526,6 +526,8 @@ def test_stereo_video_upscales_whole_and_never_extends(app, tmp_path, monkeypatc
         assert "Extend" in extend.json()["detail"]
         bad = client.post("/api/video/process", data={**form, "stage_id": "pair", "upscale_only": "true", "stereo_layout": "rl"}, headers=_csrf(client))
         assert bad.status_code == 400
+        cloud = client.post("/api/video/process", data={**form, "stage_id": "pair", "upscale_only": "true", "upscale_engine": "fal"}, headers=_csrf(client))
+        assert cloud.status_code == 400 and "Cloud AI" in cloud.json()["detail"]
         for stage in ("pair", "spatial"):
             response = client.post("/api/video/process", data={**form, "stage_id": stage, "upscale_only": "true"}, headers=_csrf(client))
             assert response.status_code == 200, response.text
@@ -542,6 +544,8 @@ def test_stereo_image_upscales_whole_and_never_extends(app, tmp_path, monkeypatc
         image_router.STAGED_UPLOADS["pair"] = (str(pair), time.time(), f"user:{user['id']}")
         form = {"stage_id": "pair", "upscale_engine": "fast", "target_aspect": "16:9", "stereo_layout": "tb"}
         assert client.post("/api/image/process", data={**form, "upscale_only": "false"}, headers=_csrf(client)).status_code == 400
+        cloud = client.post("/api/image/process", data={**form, "upscale_only": "true", "upscale_engine": "fal"}, headers=_csrf(client))
+        assert cloud.status_code == 400 and "Cloud AI" in cloud.json()["detail"]
         response = client.post("/api/image/process", data={**form, "upscale_only": "true"}, headers=_csrf(client))
         assert response.status_code == 200, response.text
     assert submitted[0]["stereo_layout"] == "tb"

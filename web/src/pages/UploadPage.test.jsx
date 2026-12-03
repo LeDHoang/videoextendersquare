@@ -1395,6 +1395,7 @@ describe('UploadPage — 180°/360° video', () => {
     renderPage();
     await pick(['pano-tb.mp4']);
     await waitFor(() => isView('360° TB'));
+    expect(within(screen.getByRole('radiogroup', { name: 'Upscale Engine' })).queryByRole('radio', { name: 'Cloud AI' })).toBeNull();
     fireEvent.click(radio('Upscale Engine', 'Fast'));
     expect(extendCard()).toBeNull();
     fireEvent.click(renderButton());

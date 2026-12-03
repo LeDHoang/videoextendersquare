@@ -91,9 +91,11 @@ export function ModeChoice({ value, onChange, isVideo, originalOnly = false }) {
   return <ChoiceCards options={originalOnly ? [MODES[1]] : MODE_ORDER} cards={MODE_CARDS} value={value} onChange={onChange} ariaLabel={isVideo ? 'Video Pipeline Mode' : 'Pipeline Mode'} />;
 }
 
-// No upscale, then the kind's engines (cfg.engine; '' is no upscale).
-export function QualityChoice({ engines, value, onChange }) {
-  return <ChoiceCards options={['', ...engines]} cards={ENGINE_CARDS} value={value} onChange={onChange} ariaLabel="Upscale Engine" />;
+// No upscale, then the kind's engines (cfg.engine; '' is no upscale). Cloud AI
+// is left out for 3D: its two eyes are not yet checked to match.
+export function QualityChoice({ engines, value, onChange, stereo = false }) {
+  const shown = stereo ? engines.filter((engine) => engine !== 'FAL AI') : engines;
+  return <ChoiceCards options={['', ...shown]} cards={ENGINE_CARDS} value={value} onChange={onChange} ariaLabel="Upscale Engine" />;
 }
 
 const modelShort = (model) => (model || '').split('/').filter(Boolean).slice(-2).join('/');
@@ -187,7 +189,7 @@ function LoraStack({ cfg }) {
 // files would be made in (null when they differ).
 // `onPick(mode, engine)`: set in the file dialog, which shows Original / Extend
 // above the panel; the panel then leaves the mode out and routes picks there.
-export default function OptionsPanel({ cfg, funding, probes, studioOk, allMatch, shape, onPick }) {
+export default function OptionsPanel({ cfg, funding, probes, studioOk, allMatch, shape, onPick, stereo = false }) {
   const isVideo = cfg.kind === 'video';
   const outpaint = !cfg.upscaleOnly && !allMatch;
   const ltx = isVideo && outpaint && cfg.ltxPicked;
@@ -207,7 +209,7 @@ export default function OptionsPanel({ cfg, funding, probes, studioOk, allMatch,
       )}
 
       <Step title="Quality">
-        <QualityChoice engines={cfg.engines} value={cfg.engine} onChange={onPick ? (engine) => onPick(cfg.mode, engine) : cfg.setEngine} />
+        <QualityChoice engines={cfg.engines} stereo={stereo} value={cfg.engine} onChange={onPick ? (engine) => onPick(cfg.mode, engine) : cfg.setEngine} />
         {isVideo && cfg.studioPicked && !studioOk ? (
           <AccentBlock
             title="STUDIO ENGINE UNAVAILABLE"

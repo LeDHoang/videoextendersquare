@@ -7,6 +7,7 @@ left | right (or top / bottom) frame and say which layout they hold.
 """
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -37,16 +38,52 @@ def _replace(src: Path, dest: Path) -> str:
     return str(dest)
 
 
+_HEIC_FAILED = "This HEIC photo could not be read. Export it as JPEG and try again."
+
+
+def _heic_size(src: Path) -> tuple[int, int] | None:
+    """(width, height) the photo is stored at: its tile grid's, else its one image's.
+
+    None when it is stored as tiles this ffmpeg cannot put back together
+    (a build without HEIF grid support lists the tiles as separate streams).
+    """
+    try:
+        p = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "stream=width,height:stream_group=type",
+             "-show_stream_groups", "-of", "json", str(src)],
+            capture_output=True, text=True, timeout=60, creationflags=_NO_WINDOW,
+        )
+        info = json.loads(p.stdout or "{}")
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    for group in info.get("stream_groups") or []:
+        grid = (group.get("components") or [{}])[0]
+        if group.get("type") == "Tile Grid" and grid.get("width") and grid.get("height"):
+            return int(grid["width"]), int(grid["height"])
+    streams = [s for s in info.get("streams") or [] if s.get("width")]
+    return (int(streams[0]["width"]), int(streams[0]["height"])) if len(streams) == 1 else None
+
+
 def _heic_to_jpeg(src: Path, dest: Path) -> None:
-    # ffmpeg (7.1+) composes the HEIF tile grid and applies its rotation.
+    # ffmpeg 7.1+ composes the HEIF tile grid and applies the rotation. An
+    # older one would give a single tile: the size check refuses that.
+    want = _heic_size(src)
+    if want is None:
+        raise ConvertFailed(_HEIC_FAILED)
     cmd = ["ffmpeg", "-y", "-hide_banner", "-v", "error", "-i", str(src), "-frames:v", "1", "-q:v", "2", str(dest)]
     try:
         p = subprocess.run(cmd, capture_output=True, timeout=120, creationflags=_NO_WINDOW)
     except (OSError, subprocess.SubprocessError) as ex:
-        raise ConvertFailed("This HEIC photo could not be read. Export it as JPEG and try again.") from ex
-    if p.returncode != 0 or not dest.is_file() or dest.stat().st_size == 0:
+        raise ConvertFailed(_HEIC_FAILED) from ex
+    try:
+        with Image.open(dest) as out:
+            got = out.size
+    except (OSError, ValueError):
+        got = None
+    # The rotation may swap the sides.
+    if p.returncode != 0 or got is None or sorted(got) != sorted(want):
         dest.unlink(missing_ok=True)
-        raise ConvertFailed("This HEIC photo could not be read. Export it as JPEG and try again.")
+        raise ConvertFailed(_HEIC_FAILED)
 
 
 def _mpo_eyes(img: Image.Image) -> tuple[Image.Image, Image.Image] | None:
@@ -76,17 +113,28 @@ def _joined(first: Image.Image, second: Image.Image, layout: str) -> Image.Image
     return out
 
 
+def _jps_sane(fields: tuple[int, int, int]) -> bool:
+    return fields[0] in (0, 1) and fields[1] in (1, 2, 3, 4)
+
+
 def _jps_descriptor(path: Path) -> tuple[str, bool]:
     """(layout, left eye first) from a JPS APP3 descriptor; default cross-eyed SBS.
 
-    The descriptor follows the "_JPSJPS_" marker: a 2-byte length, then the
-    type, layout (2 side by side, 3 over / under) and flags (4: left first).
+    The descriptor follows the "_JPSJPS_" marker and a 2-byte length: a
+    big-endian 32-bit value whose bytes, low to high, are the media type
+    (1 stereo), layout (2 side by side, 3 over / under), flags (4: left eye
+    first) and separation. Written the other way round by some tools, it is
+    read that way when only that reading makes sense. Not yet checked
+    against a camera's own file.
     """
     head = path.read_bytes()[:65536]
     at = head.find(b"_JPSJPS_")
     if at < 0 or at + 14 > len(head):
         return "sbs", False
-    layout_byte, flags = head[at + 11], head[at + 12]
+    word = head[at + 10:at + 14]
+    big = (word[3], word[2], word[1])  # type, layout, flags
+    little = (word[0], word[1], word[2])
+    _type, layout_byte, flags = big if _jps_sane(big) or not _jps_sane(little) else little
     return ("tb" if layout_byte == 3 else "sbs"), bool(flags & 0x04)
 
 

@@ -1,6 +1,6 @@
 # PRD: Every VR media format in, shown right everywhere
 
-Status: in progress on `check/vr-both` (2026-12-04).
+Status: built on `check/vr-both` (2026-12-04); see Status below for what is checked and what is not.
 
 ## Goal
 
@@ -56,7 +56,9 @@ fisheye stills, 3D audio.
 
 ### R1 Accept
 - Upload accepts `.png .jpg .jpeg .webp .heic .heif .mpo .jps` and
-  `.mp4 .mov .avi .webm .mkv`.
+  `.mp4 .mov .avi .webm .mkv`. The file picker lists every type except HEIC:
+  naming HEIC there stops iOS Safari from handing over a JPEG. A dropped
+  HEIC is still converted.
 - Formats the browser cannot show (HEIC, MPO, JPS) are converted at stage
   time to a JPEG the rest of the pipeline uses; the stage response describes
   the converted file, like the Apple spatial video copy.
@@ -74,7 +76,9 @@ fisheye stills, 3D audio.
   with a note saying why.
 
 ### R4 Upscale
-- Offered for every projection and stereo layout.
+- Offered for every projection and stereo layout. Cloud AI is not offered
+  for SBS / TB yet (client hides it, server answers 400): its two eyes are
+  not checked to match, and a spatial job is quoted on one eye.
 - A stereo upload is upscaled as one frame, so both eyes keep their place;
   the job result carries `stereo_layout` and `projection`, and the post keeps
   them.
@@ -100,3 +104,47 @@ fisheye stills, 3D audio.
 Each matrix row is checked by an automated test (server and/or web) and, for
 rows 1–8 and 11–13, by a live upload in the browser; VR rows by the Quest
 pass. `make test` green.
+
+## Status (2026-12-04)
+
+### Done and checked
+- Rows 1–8, 11–13 by automated tests (server and web), `make test` green.
+- Live on the local rig (browser + Quest 3S):
+  - MKV (Owl3D, 1152×694 full SBS of a 576×694 eye): staged as MP4,
+    detected SBS by content, posted; DB `flat · sbs`, eye aspect 0.83; VR
+    shows SBS on a 0.83 screen.
+  - Half SBS (1920×1080): detected SBS by content, posted; eye aspect 16:9;
+    VR shows SBS on a 16:9 screen, one eye per view.
+  - MPO: 2560×1200 SBS from metadata. HEIC: converted to JPEG; tiles and
+    the stage survive a reload (drawn from the server copy).
+  - VR SCREEN: 2D / SBS / TB and FLAT / 180° / 360° overrides apply; RESET
+    returns to the stored view.
+- Production image: Debian 13.7, ffmpeg 7.1.5 (composes HEIC tile grids).
+  An older ffmpeg would fail closed with a "could not be read" message.
+
+### Detection numbers (any-eye SBS content pass, video only)
+- 42/42 local stereo files found (13 eye shapes, vertical reels, 6 half SBS).
+- 0 false 3D on 363 flat clips (aspect 0.95–4.8). The few audit "hits" are
+  files whose metadata declares stereo.
+- Split screens of one clip at 16:9 (duplicate, regraded, blurred,
+  time-offset, two different clips) stay 2D.
+- Known limit: the same clip in both halves with one half shifted by a
+  constant crop offset reads as 3D. The uploader can switch to 2D.
+- Most positives come from one 2D-to-3D tool; camera-shot pairs are not yet
+  proven.
+
+### Not done / not verified
+- 2D look-around (drag) for 180° / 360° in the web player: not built; the
+  2D player shows the flat equirect frame (left eye for stereo).
+- EAC / cubemap 360 input (row 10): not converted.
+- Half TB and still images of an unusual eye shape: not auto-detected; the
+  uploader picks TB / SBS.
+- Inverted (RL) metadata (row 14): not handled.
+- MPO / JPS from real cameras: tested on built files only. JPS descriptor
+  byte order follows the spec reading, with a fallback.
+- Apple spatial photo HEIC: only the primary (left) image is kept, posted
+  as 2D. 360 XMP inside a HEIC is lost on conversion.
+- Cloud AI upscale for 3D: held back (see R4).
+- A tile made only on the server (no local record) does not keep its
+  projection: `UserRender` has no projection column.
+- VR plays the stereo preview rendition (≤ 4096 wide), not the 3D master.

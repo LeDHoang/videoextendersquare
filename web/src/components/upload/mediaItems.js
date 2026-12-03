@@ -16,7 +16,9 @@ export const TAGS_MAX = 5;
 // One post is either a single video or 1–10 images, never both.
 export const MAX_POST_IMAGES = 10;
 // HEIC / HEIF, MPO, JPS and MKV are converted when staged (server/stage_convert.py).
-export const ACCEPT = '.png,.jpg,.jpeg,.webp,.heic,.heif,.mpo,.jps,.mp4,.mov,.avi,.webm,.mkv';
+// HEIC stays out of the picker's list, so an iPhone keeps handing over a JPEG;
+// a HEIC dropped from a computer is still taken (kindOf).
+export const ACCEPT = '.png,.jpg,.jpeg,.webp,.mpo,.jps,.mp4,.mov,.avi,.webm,.mkv';
 
 const IMAGE_EXTS = ['png', 'jpg', 'jpeg', 'webp', 'heic', 'heif', 'mpo', 'jps'];
 const VIDEO_EXTS = ['mp4', 'mov', 'avi', 'webm', 'mkv'];
@@ -218,9 +220,14 @@ function keepLocal(local, row) {
 // dropped when the server holds neither their upload nor a result of it.
 export function mergeServerRenders(items, rows, stages) {
   const stageById = new Map(stages.map((stage) => [stage.stage_id, stage]));
-  const byId = new Map(items.map((item) => [item.id, item.restored
-    ? { ...item, live: stageById.has(item.id), stagedAt: stageById.has(item.id) ? Date.parse(stageById.get(item.id).staged_at) : item.stagedAt }
-    : item]));
+  // A restored converted upload (HEIC, MPO, JPS, MKV) shows again from the server's copy.
+  const revived = (item, stage) => ({
+    ...item,
+    live: !!stage,
+    stagedAt: stage ? Date.parse(stage.staged_at) : item.stagedAt,
+    url: stage && item.meta?.preview_url ? item.meta.preview_url : item.url,
+  });
+  const byId = new Map(items.map((item) => [item.id, item.restored ? revived(item, stageById.get(item.id)) : item]));
   const ordered = [...rows].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
   const touch = (item, row) => ({
     ...item,

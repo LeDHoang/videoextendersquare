@@ -190,7 +190,7 @@ def start_image_process(
 
     from server.routers.uploads import check_stereo_make
 
-    check_stereo_make(stereo_layout, upscale_only)
+    check_stereo_make(stereo_layout, upscale_only, upscale_engine)
     width, height = shown_image_size(src_path, *get_image_dimensions(src_path))
     submit_fingerprint = stage_fingerprint(src_path, width=width, height=height)
     extend = (not upscale_only) and needs_extend(width, height, target_aspect or "1:1")

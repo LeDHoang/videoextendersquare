@@ -64,9 +64,11 @@ EYE_PATCHES = {"1:1": (PATCH, PATCH), "16:9": (228, PATCH), "9:16": (PATCH, 228)
 # A video frame this wide (w / h) that is not one of the shapes above may
 # still be a full SBS pair with eyes of any shape (vertical reels made 3D
 # come out near 1:1), or a half SBS: the content check runs on it too, and
-# reports the pair only when found. 2026-12-04 calibration on local files:
+# reports the pair only when found: at least two frames, each a match, with
+# a small one-way offset (_parallax). 2026-12-04 calibration on local files:
 # every full SBS (eyes 0.55-2.1) and half SBS found; 0 of 105 flat 1.2-4.8
-# clips and 0 of 258 flat 0.95-1.2 clips taken for 3D.
+# clips and 0 of 258 flat 0.95-1.2 clips taken for 3D. Most positives came
+# from one 2D-to-3D tool; camera-shot pairs of odd shapes are not proven.
 ANY_EYE_SBS = (0.95, 4.8)
 # Horizontal shifts (in patch pixels) tried when aligning the two eyes.
 MAX_SHIFT = 12
@@ -385,6 +387,8 @@ def _patch_size(eye: str | float) -> tuple[int, int]:
 def _parallax(shifts: list[int]) -> bool:
     """True when the eyes line up at a small horizontal offset, the same way in every frame.
 
+    Required of frames that are not a known 3D shape (ANY_EYE_SBS) only.
+
     Real parallax: a few patch pixels, one direction. A shift of 0 everywhere
     is one picture twice; one at the edge of the search, or flipping between
     frames, is two unrelated halves that happen to share texture.
@@ -541,10 +545,13 @@ def detect_stereo(
     if scores:
         score = round(median(scores), 3)
         result["score"] = score
+        # A shape that does not suggest 3D needs more: two frames or more,
+        # each a match, at a small one-way offset.
+        strict = not any_eye or (len(scores) >= 2 and min(scores) >= CONTENT_THRESHOLD and _parallax(shifts))
         if score >= CONTENT_THRESHOLD:
             # Real eyes differ by parallax somewhere; identical alignment in
             # every frame is a duplicated (or re-graded) split screen.
-            if _parallax(shifts):
+            if any(shifts) and strict:
                 result.update(detected=True, method="content")
             elif not any(shifts):
                 result["method"] = "no_parallax"

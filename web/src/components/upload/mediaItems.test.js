@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  asIsTargetOf, emptyDraft, flatMeta, formatLeft, groupProblem, mergeServerRenders, postSource, projectionOf, publishBody, metaOf, restoredItem, shelfOf, sortItems,
+  ACCEPT, asIsTargetOf, emptyDraft, flatMeta, formatLeft, groupProblem, mergeServerRenders, postSource, projectionOf, publishBody, metaOf, kindOf, restoredItem, shelfOf, sortItems,
   spatialOf, stagedItem, stereoOf, storedItem, suggestedStereoOf, timeLeft,
 } from './mediaItems.js';
 
@@ -199,6 +199,15 @@ describe('groupProblem', () => {
 });
 
 describe('mergeServerRenders', () => {
+  it('shows a reloaded converted upload from the server copy while its stage lives', () => {
+    const stored = { id: 'st-h', kind: 'image', name: 'still.heic', meta: { stage_id: 'st-h', width: 96, height: 64, preview_url: '/api/image/staged/st-h' } };
+    const plain = { id: 'st-p', kind: 'image', name: 'wide.png', meta: { stage_id: 'st-p', width: 96, height: 64 } };
+    const stages = [{ stage_id: 'st-h', staged_at: '2026-12-04T00:00:00Z' }, { stage_id: 'st-p', staged_at: '2026-12-04T00:00:00Z' }];
+    const [heic, png] = mergeServerRenders([restoredItem(stored), restoredItem(plain)], [], stages);
+    expect(heic).toMatchObject({ live: true, url: '/api/image/staged/st-h' });
+    expect(png).toMatchObject({ live: true, url: null });
+  });
+
   it('lists a result made elsewhere as its own ready tile', () => {
     const [made] = mergeServerRenders([], [row('j1')], []);
     expect(made).toMatchObject({ id: 'j1', name: 'beach.png', live: false, thumb: 'https://media.example.com/j1-poster.jpg' });
@@ -348,5 +357,14 @@ describe('3D upscale', () => {
     expect(stereoOf(made)).toBe('tb');
     const [flat] = mergeServerRenders([], [row('j2', { stereo_layout: null })], []);
     expect(stereoOf(flat)).toBeNull();
+  });
+});
+
+describe('accepted files', () => {
+  it('takes a dropped HEIC but leaves it out of the picker, so an iPhone hands over a JPEG', () => {
+    for (const name of ['a.heic', 'b.HEIF', 'c.mpo', 'd.jps']) expect(kindOf(name)).toBe('image');
+    expect(kindOf('movie.mkv')).toBe('video');
+    expect(ACCEPT.split(',')).not.toContain('.heic');
+    expect(ACCEPT.split(',')).toEqual(expect.arrayContaining(['.mpo', '.jps', '.mkv']));
   });
 });

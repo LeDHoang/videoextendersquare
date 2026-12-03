@@ -337,7 +337,7 @@ def start_video_process(
         raise HTTPException(status_code=400, detail="Invalid or expired stage_id")
     from server.routers.uploads import check_stereo_make, staged_sbs_path
 
-    check_stereo_make(stereo_layout, upscale_only)
+    check_stereo_make(stereo_layout, upscale_only, upscale_engine)
     # An Apple spatial video is upscaled as its left | right copy; the quote
     # and fingerprint stay on the staged upload.
     job_src = (staged_sbs_path(stage_id) if stereo_layout == "sbs" else None) or src_path

@@ -446,3 +446,17 @@ def test_a_declared_layout_wins_on_any_frame(monkeypatch, layout, width, height)
 ])
 def test_parallax_is_small_and_one_way(shifts, expected):
     assert sd._parallax(shifts) is expected
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("variant", ["duplicate", "regraded", "blurred"])
+def test_a_16_9_split_screen_of_one_clip_is_not_3d(tmp_path, variant):
+    half = scene(320, 360, 11)
+    other = {
+        "duplicate": half,
+        "regraded": ImageEnhance.Contrast(ImageEnhance.Color(half).enhance(0.3)).enhance(1.3),
+        "blurred": half.filter(ImageFilter.GaussianBlur(3)),
+    }[variant]
+    video = _still_video(tmp_path, pack("sbs", half, other), variant)
+    result = sd.detect_stereo(str(video), 640, 360, kind="video", duration=1.0)
+    assert result["detected"] is False and result["candidate"] is None

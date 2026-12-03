@@ -75,7 +75,11 @@ export function useMediaLibrary() {
     setItems((current) => [...added, ...current.filter((item) => !added.some((entry) => entry.id === item.id))]);
     for (const item of added) {
       if (item.kind === 'image' && item.file) {
-        imageThumb(item.file).then((thumb) => {
+        // A converted upload (HEIC, MPO, JPS) is drawn from the server's JPEG:
+        // the browser may not read the original.
+        const preview = item.meta?.preview_url;
+        const source = preview ? fetch(preview, { credentials: 'include' }).then((r) => (r.ok ? r.blob() : null)) : Promise.resolve(item.file);
+        source.then((blob) => (blob ? imageThumb(blob) : null)).catch(() => null).then((thumb) => {
           if (thumb) patch(item.id, { thumb });
         });
       }
