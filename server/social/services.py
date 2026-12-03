@@ -1095,6 +1095,31 @@ def post_card(
     return card
 
 
+# A dual-fisheye post before it is published: converting, or its conversion
+# failed. Only its owner sees it (owner_pending_post).
+PENDING_POST_STATUSES = ("processing", "failed")
+
+
+def owner_pending_post(db: Session, post_id: str, viewer_id: str | None) -> Post | None:
+    """*viewer_id*'s own post that is not published yet, if *post_id* is one."""
+    if not viewer_id:
+        return None
+    return db.query(Post).filter(
+        Post.id == post_id,
+        Post.owner_id == viewer_id,
+        Post.status.in_(PENDING_POST_STATUSES),
+        Post.deleted_at.is_(None),
+    ).first()
+
+
+def pending_post_card(card: dict, post: Post) -> dict:
+    """*card* of an unpublished post with its media URLs nulled: no file is stored under them yet."""
+    card = {key: None if key == "url" or key.endswith("_url") else value for key, value in card.items()}
+    card["status"] = post.status
+    card["processing"] = post.status == "processing"
+    return card
+
+
 def encode_cursor(post: Post) -> str:
     raw = json.dumps(
         {"created_at": post.created_at.isoformat(), "id": post.id},

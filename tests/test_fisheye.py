@@ -135,23 +135,26 @@ def test_converts_a_dual_fisheye_video_to_side_by_side(tmp_path):
 
 
 @needs_ffmpeg
-def test_converts_a_dual_fisheye_still(tmp_path):
-    src = tmp_path / "raw.png"
-    _dual_fisheye_frame(src)
-    dst = tmp_path / "sbs.png"
-
-    fisheye.convert(src, dst, still=True)
-
-    _assert_eyes(Image.open(dst).convert("RGB"))
-
-
-@needs_ffmpeg
-def test_rejects_a_frame_that_is_not_side_by_side(tmp_path):
-    src = tmp_path / "tall.png"
-    Image.new("RGB", (256, 512)).save(src)
+@pytest.mark.parametrize("size", [(256, 512), (512, 512)])
+def test_rejects_a_frame_that_is_not_side_by_side(tmp_path, size):
+    # The same rule as publish: two circles side by side are wider than tall.
+    src = tmp_path / "frame.png"
+    Image.new("RGB", size).save(src)
     with pytest.raises(RuntimeError):
-        fisheye.convert(src, tmp_path / "out.png", still=True)
-    assert not (tmp_path / "out.png").exists()
+        fisheye.convert(src, tmp_path / "out.mp4")
+    assert not (tmp_path / "out.mp4").exists()
+
+
+def test_a_withdrawn_conversion_kills_ffmpeg(tmp_path, monkeypatch):
+    monkeypatch.setattr(fisheye.SM, "probe_media_info", lambda src: {"width": 8192, "height": 4320, "duration_ms": 60000})
+    popen = subprocess.Popen
+    # A conversion that would run for a minute.
+    monkeypatch.setattr(fisheye.subprocess, "Popen", lambda cmd, **kw: popen(["sleep", "60"], **kw))
+
+    started = time.monotonic()
+    with pytest.raises(fisheye.Cancelled):
+        fisheye.convert(tmp_path / "raw.mp4", tmp_path / "out.mp4", cancelled=lambda: True)
+    assert time.monotonic() - started < 5
 
 
 # ─── Publishing a dual-fisheye upload ───────────────────────────────────
@@ -235,6 +238,9 @@ def test_fisheye_post_stays_hidden_until_converted(client, tmp_path, monkeypatch
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["processing"] is True
+    # Nothing to link yet.
+    assert (body["media_url"], body["preview_url"], body["poster_url"]) == (None, None, None)
+    assert body["meta"]["url"] is None and body["meta"]["processing"] is True
     dest = Path("output") / body["rel_path"]
     raw = fisheye.raw_path(dest)
     assert dest.suffix == ".mp4"
@@ -243,7 +249,11 @@ def test_fisheye_post_stays_hidden_until_converted(client, tmp_path, monkeypatch
     with client.testing_session() as db:
         assert db.get(Post, body["post_id"]).status == "processing"
     assert _post_count(client, user) == 0
-    # Nobody sees it yet: not its page, the profile grid or the media scan.
+    # Its owner sees it converting, with no media to open.
+    mine = client.get(f"/api/posts/{body['post_id']}").json()["post"]
+    assert (mine["status"], mine["processing"], mine["url"], mine["poster_url"]) == ("processing", True, None, None)
+    # Nobody else sees it yet: not its page, the profile grid or the media scan.
+    client.cookies.clear()
     assert client.get(f"/api/posts/{body['post_id']}").status_code == 404
     assert client.get("/api/users/fisheye_owner/posts").json()["items"] == []
     assert reels._build_payload(list(media.scan_output_media("output")), "h264") == []
@@ -268,8 +278,8 @@ def test_fisheye_post_stays_hidden_until_converted(client, tmp_path, monkeypatch
 
 
 @needs_ffmpeg
-def test_failed_fisheye_conversion_deletes_the_hidden_post(client, tmp_path, monkeypatch):
-    def broken(src, dst, *, still=False):
+def test_failed_fisheye_conversion_shows_its_owner_a_failed_post(client, tmp_path, monkeypatch):
+    def broken(src, dst, **kwargs):
         Path(dst).write_bytes(b"half an mp4")
         raise RuntimeError("ffmpeg fisheye conversion failed (1)")
 
@@ -283,14 +293,169 @@ def test_failed_fisheye_conversion_deletes_the_hidden_post(client, tmp_path, mon
     dest = Path("output") / body["rel_path"]
     with client.testing_session() as db:
         post = db.get(Post, body["post_id"])
-        assert post.status == "deleted"
-        assert post.deleted_at is not None
+        assert (post.status, post.deleted_at) == ("failed", None)
     assert _post_count(client, user) == 0
     assert not dest.exists()
     assert not fisheye.raw_path(dest).exists()
     assert not media._part_path(dest).exists()
     assert not media.derived_pending(dest)
     assert list((Path("output") / "uploads").iterdir()) == []
+    # Its owner sees why it never appeared, and can clear it away.
+    mine = client.get(f"/api/posts/{body['post_id']}").json()["post"]
+    assert (mine["status"], mine["processing"], mine["url"]) == ("failed", False, None)
+    assert client.get("/api/users/fisheye_fail/posts").json()["items"] == []
+    deleted = client.delete(f"/api/posts/{body['post_id']}", headers={"x-csrf-token": client.cookies.get("echo_csrf")})
+    assert deleted.status_code == 200, deleted.text
+    assert client.get(f"/api/posts/{body['post_id']}").status_code == 404
+    assert _post_count(client, user) == 0
+
+
+def _csrf(client):
+    return {"x-csrf-token": client.cookies.get("echo_csrf")}
+
+
+def _publish_queued(client, tmp_path, monkeypatch, username):
+    queued = []
+    monkeypatch.setattr(uploads, "_submit_derived_assets", queued.append)
+    user = _register(client, username)
+    response = _publish(client, {**FISHEYE_POST, "title": username, "stage_id": _stage_fisheye(tmp_path, user, username)})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    return user, body, Path("output") / body["rel_path"], queued
+
+
+@needs_ffmpeg
+def test_a_storage_error_retries_and_keeps_the_upload(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(uploads, "FISHEYE_COMMIT_RETRY_S", (0, 0))
+    commit = uploads.media_store.commit
+    calls = []
+
+    def flaky(part, dest):
+        calls.append(dest)
+        if len(calls) <= 2:
+            raise uploads.media_store.MediaStoreError("R2 is down")
+        commit(part, dest)
+
+    monkeypatch.setattr(uploads.media_store, "commit", flaky)
+    user, body, dest, queued = _publish_queued(client, tmp_path, monkeypatch, "fisheye_flaky")
+
+    queued.pop()()
+
+    # Two failed tries, then the stored one; later commits are the 2D rendition's.
+    assert [Path(target) for target in calls[:3]] == [dest] * 3
+    with client.testing_session() as db:
+        assert db.get(Post, body["post_id"]).status == "published"
+    assert dest.is_file() and not fisheye.raw_path(dest).exists()
+    assert _post_count(client, user) == 1
+
+
+@needs_ffmpeg
+def test_a_storage_outage_leaves_the_post_processing_for_the_next_boot(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(uploads, "FISHEYE_COMMIT_RETRY_S", (0, 0))
+    commit = uploads.media_store.commit
+
+    def down(part, dest):
+        raise uploads.media_store.MediaStoreError("R2 is down")
+
+    monkeypatch.setattr(uploads.media_store, "commit", down)
+    user, body, dest, queued = _publish_queued(client, tmp_path, monkeypatch, "fisheye_outage")
+
+    queued.pop()()
+
+    with client.testing_session() as db:
+        assert db.get(Post, body["post_id"]).status == "processing"
+    raw = fisheye.raw_path(dest)
+    assert raw.is_file() and not dest.exists() and not media._part_path(dest).exists()
+    assert not media.derived_pending(dest)
+
+    # Storage is back after a restart.
+    monkeypatch.setattr(uploads.media_store, "commit", commit)
+    assert uploads.requeue_missing_derived() == 1
+    queued.pop()()
+    with client.testing_session() as db:
+        assert db.get(Post, body["post_id"]).status == "published"
+    assert dest.is_file() and not raw.exists() and not fisheye.tries_path(raw).exists()
+    assert _post_count(client, user) == 1
+
+
+@needs_ffmpeg
+def test_owner_deletes_a_queued_conversion(client, tmp_path, monkeypatch):
+    converted = []
+    monkeypatch.setattr(fisheye, "convert", lambda *a, **kw: converted.append(a))
+    user, body, dest, queued = _publish_queued(client, tmp_path, monkeypatch, "fisheye_cancel")
+
+    response = client.delete(f"/api/posts/{body['post_id']}", headers=_csrf(client))
+    assert response.status_code == 200, response.text
+    assert not fisheye.raw_path(dest).exists()
+    queued.pop()()
+
+    assert converted == []
+    with client.testing_session() as db:
+        assert db.get(Post, body["post_id"]).status == "deleted"
+    assert _post_count(client, user) == 0
+    assert list((Path("output") / "uploads").iterdir()) == []
+
+
+@needs_ffmpeg
+def test_owner_deletes_a_running_conversion(client, tmp_path, monkeypatch):
+    user, body, dest, queued = _publish_queued(client, tmp_path, monkeypatch, "fisheye_stop")
+
+    def running(src, dst, *, cancelled):
+        Path(dst).write_bytes(b"half an mp4")
+        # The owner deletes the post while ffmpeg runs.
+        assert client.delete(f"/api/posts/{body['post_id']}", headers=_csrf(client)).status_code == 200
+        assert cancelled()
+        raise fisheye.Cancelled("withdrawn")
+
+    monkeypatch.setattr(fisheye, "convert", running)
+    queued.pop()()
+
+    with client.testing_session() as db:
+        assert db.get(Post, body["post_id"]).status == "deleted"
+    assert _post_count(client, user) == 0
+    assert list((Path("output") / "uploads").iterdir()) == []
+
+
+@needs_ffmpeg
+def test_a_converting_post_keeps_its_180_side_by_side_view(client, tmp_path, monkeypatch):
+    _user, body, _dest, _queued = _publish_queued(client, tmp_path, monkeypatch, "fisheye_patch")
+    url = f"/api/posts/{body['post_id']}"
+
+    for change in ({"projection": "flat"}, {"stereo_layout": "tb"}):
+        response = client.patch(url, json=change, headers=_csrf(client))
+        assert response.status_code == 409, response.text
+    renamed = client.patch(url, json={"title": "Renamed", "projection": "equirect180"}, headers=_csrf(client))
+    assert renamed.status_code == 200, renamed.text
+    assert (renamed.json()["post"]["title"], renamed.json()["post"]["status"]) == ("Renamed", "processing")
+    with client.testing_session() as db:
+        post = db.get(Post, body["post_id"])
+        assert (post.projection, post.stereo_layout, post.status) == ("equirect180", "sbs", "processing")
+
+    # Nobody else can see, edit or delete it.
+    _register(client, "fisheye_other")
+    assert client.get(url).status_code == 404
+    assert client.patch(url, json={"title": "Mine now"}, headers=_csrf(client)).status_code == 404
+    assert client.delete(url, headers=_csrf(client)).status_code == 404
+
+
+@needs_ffmpeg
+def test_staff_removal_of_a_converting_post_keeps_the_count(client, tmp_path, monkeypatch):
+    from server.social import staff
+
+    user, body, _dest, _queued = _publish_queued(client, tmp_path, monkeypatch, "fisheye_staff")
+    with client.testing_session() as db:
+        assert staff.remove_target(db, "post", body["post_id"])
+        db.commit()
+    assert _post_count(client, user) == 0
+
+
+@needs_ffmpeg
+def test_upload_log_says_converting_not_published(client, tmp_path, monkeypatch):
+    events = []
+    monkeypatch.setattr(uploads.upload_log, "record", lambda trace, name, **kw: events.append(name))
+    _publish_queued(client, tmp_path, monkeypatch, "fisheye_log")
+    assert "fisheye_queued" in events and "publish" not in events
+    assert uploads.upload_log.STATUS_BY_EVENT["fisheye_queued"] == "processing"
 
 
 @needs_ffmpeg
@@ -367,7 +532,7 @@ def test_boot_requeues_a_fisheye_conversion_a_restart_lost(client, tmp_path, mon
 
     assert uploads.requeue_missing_derived() == 1
     with client.testing_session() as db:
-        assert db.get(Post, ids["lost"]).status == "deleted"
+        assert db.get(Post, ids["lost"]).status == "failed"
         assert db.get(Post, ids["kept"]).status == "processing"
 
     queued.pop()()
@@ -375,3 +540,45 @@ def test_boot_requeues_a_fisheye_conversion_a_restart_lost(client, tmp_path, mon
         assert db.get(Post, ids["kept"]).status == "published"
     assert dests["kept"].is_file() and not fisheye.raw_path(dests["kept"]).exists()
     assert _post_count(client, user) == 1
+
+
+@needs_ffmpeg
+def test_boot_fails_a_conversion_that_keeps_crashing(client, tmp_path, monkeypatch):
+    _user, body, dest, queued = _publish_queued(client, tmp_path, monkeypatch, "fisheye_crash")
+    queued.clear()
+    media.clear_derived_pending(dest)
+    raw = fisheye.raw_path(dest)
+    # Each start counts; a crash leaves the count behind.
+    fisheye.tries_path(raw).write_text(str(uploads.FISHEYE_MAX_ATTEMPTS))
+
+    assert uploads.requeue_missing_derived() == 0
+    assert queued == []
+    with client.testing_session() as db:
+        assert db.get(Post, body["post_id"]).status == "failed"
+    assert not raw.exists() and not fisheye.tries_path(raw).exists()
+
+
+@needs_ffmpeg
+def test_boot_sweeps_raw_files_with_no_converting_post(client, tmp_path, monkeypatch):
+    _user, body, dest, queued = _publish_queued(client, tmp_path, monkeypatch, "fisheye_sweep")
+    queued.clear()
+    media.clear_derived_pending(dest)
+    uploads_dir = Path("output") / "uploads"
+    orphan = uploads_dir / ".gone-20260101-000000-abcdef.fisheye"
+    orphan.write_bytes(b"raw")
+    fisheye.tries_path(orphan).write_text("1")
+    stray_tries = uploads_dir / ".older.fisheye.tries"
+    stray_tries.write_text("2")
+
+    # A young raw file may belong to a publish still in flight.
+    uploads.requeue_missing_derived()
+    assert orphan.exists()
+
+    queued.clear()
+    media.clear_derived_pending(dest)
+    monkeypatch.setattr(uploads, "FISHEYE_ORPHAN_GRACE_S", 0)
+    uploads.requeue_missing_derived()
+    assert not orphan.exists() and not fisheye.tries_path(orphan).exists()
+    assert not stray_tries.exists()
+    # The converting post keeps its raw file.
+    assert fisheye.raw_path(dest).is_file()

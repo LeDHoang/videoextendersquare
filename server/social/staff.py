@@ -124,9 +124,12 @@ def remove_target(db: Session, target_type: str, target_id: str) -> bool:
         return False
     row.deleted_at = now
     if target_type == "post":
+        # Only a published post is in its owner's count (not a dual-fisheye
+        # post still converting or failed).
+        counted = row.status == "published"
         row.status = "deleted"
         owner = db.get(User, row.owner_id)
-        if owner:
+        if owner and counted:
             owner.post_count = max(0, int(owner.post_count or 0) - 1)
     elif target_type == "pack":
         row.status = "deleted"

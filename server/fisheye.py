@@ -16,6 +16,8 @@ any equirect180 + sbs upload.
 from __future__ import annotations
 
 import subprocess
+import time
+from collections.abc import Callable
 from pathlib import Path
 
 from server import media as SM
@@ -36,6 +38,12 @@ def raw_path(dest: Path) -> Path:
     """
     dest = Path(dest)
     return dest.with_name(f".{dest.stem}.fisheye")
+
+
+def tries_path(raw: Path) -> Path:
+    """Hidden sibling of *raw* that counts its conversion attempts."""
+    raw = Path(raw)
+    return raw.with_name(f"{raw.name}.tries")
 
 
 def _even(value: int) -> int:
@@ -69,39 +77,53 @@ def filter_graph(width: int, height: int, *, fov: float = FOV, circle: float = C
     )
 
 
-def convert(src: str | Path, dst: str | Path, *, still: bool = False) -> None:
-    """Write the side-by-side conversion of the dual-fisheye file *src* to *dst*.
+class Cancelled(RuntimeError):
+    """The conversion was stopped because its upload was withdrawn."""
 
-    Video: HEVC (hvc1) CRF 20, faststart MP4, audio re-encoded to AAC when
-    present. Still: one frame, format from *dst*'s extension. Raises
-    RuntimeError when the input cannot be probed or ffmpeg fails.
+
+def convert(src: str | Path, dst: str | Path, *, cancelled: Callable[[], bool] | None = None) -> None:
+    """Write the side-by-side conversion of the dual-fisheye video *src* to *dst*.
+
+    HEVC (hvc1) CRF 20, faststart MP4, audio re-encoded to AAC when present.
+    *cancelled* is polled about once a second; when it returns True ffmpeg is
+    killed and Cancelled is raised. Raises RuntimeError when the input cannot
+    be probed or ffmpeg fails.
     """
     info = SM.probe_media_info(str(src)) or {}
     width, height = info.get("width"), info.get("height")
-    if not width or not height or width < height:
+    if not width or not height or width <= height:
         raise RuntimeError(f"not a side-by-side dual-fisheye frame: {width}x{height}")
-    graph = filter_graph(width, height)
-    if still:
-        out_args = ["-frames:v", "1", "-q:v", "2", str(dst)]
-        timeout = 300
-    else:
-        out_args = [
-            "-map", "0:a?",
-            "-c:v", "libx265", "-crf", "20", "-preset", "veryfast",
-            "-tag:v", "hvc1", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
-            "-c:a", "aac", "-b:a", "192k",
-            "-f", "mp4", str(dst),
-        ]
-        # About 4 fps at 2880 px per eye on 8 cores: allow a wide margin.
-        timeout = 900 + 60 * (info.get("duration_ms") or 0) // 1000
     cmd = [
         "ffmpeg", "-y", "-hide_banner", "-v", "error", "-i", str(src),
-        "-filter_complex", graph, "-map", "[v]", *out_args,
+        "-filter_complex", filter_graph(width, height), "-map", "[v]", "-map", "0:a?",
+        "-c:v", "libx265", "-crf", "20", "-preset", "veryfast",
+        "-tag:v", "hvc1", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+        "-c:a", "aac", "-b:a", "192k",
+        "-f", "mp4", str(dst),
     ]
+    # Measured on 8 cores for an 8192x4320 source: 4.1 fps on a synthetic
+    # test pattern, 0.92 fps in a second run. Plan for the slower figure,
+    # about 33 s per second of 30 fps footage: allow 60 s per second of
+    # footage on top of a fixed margin.
+    deadline = time.monotonic() + 900 + 60 * (info.get("duration_ms") or 0) // 1000
     try:
-        p = subprocess.run(cmd, capture_output=True, timeout=timeout, creationflags=SM._NO_WINDOW)
-    except (OSError, subprocess.SubprocessError) as exc:
-        raise RuntimeError(f"ffmpeg did not finish: {exc}") from exc
-    if p.returncode != 0 or not Path(dst).exists() or Path(dst).stat().st_size == 0:
-        tail = p.stderr.decode(errors="replace")[-500:] if p.stderr else ""
-        raise RuntimeError(f"ffmpeg fisheye conversion failed ({p.returncode}): {tail}")
+        proc = subprocess.Popen(
+            cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, creationflags=SM._NO_WINDOW,
+        )
+    except OSError as exc:
+        raise RuntimeError(f"ffmpeg did not start: {exc}") from exc
+    while True:
+        try:
+            _out, err = proc.communicate(timeout=1)
+            break
+        except subprocess.TimeoutExpired:
+            stop = cancelled is not None and cancelled()
+            if stop or time.monotonic() > deadline:
+                proc.kill()
+                proc.communicate()
+                if stop:
+                    raise Cancelled("dual-fisheye conversion withdrawn") from None
+                raise RuntimeError("ffmpeg did not finish in time") from None
+    if proc.returncode != 0 or not Path(dst).exists() or Path(dst).stat().st_size == 0:
+        tail = err.decode(errors="replace")[-500:] if err else ""
+        raise RuntimeError(f"ffmpeg fisheye conversion failed ({proc.returncode}): {tail}")

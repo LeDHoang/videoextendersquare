@@ -30,7 +30,7 @@ from server import fisheye, kill_switch, media_store, metrics, output, quotas, r
 from server.jobs import JobStatus, job_manager, job_retention_seconds
 from server.social.auth import AuthContext, aware, require_auth, require_auth_csrf, stage_owner_matches
 from server.social.database import get_db
-from server.social.services import MAX_POST_IMAGES, create_or_update_post, post_card
+from server.social.services import MAX_POST_IMAGES, create_or_update_post, pending_post_card, post_card
 
 logger = logging.getLogger(__name__)
 
@@ -316,6 +316,13 @@ _derived_lock = threading.Lock()
 _derived_futures: set[Future] = set()
 # Most posts queued per boot by requeue_missing_derived.
 REQUEUE_MAX_PER_BOOT = 50
+# A dual-fisheye conversion that has started this many times fails its post
+# at the next boot instead of running again.
+FISHEYE_MAX_ATTEMPTS = 3
+# Waits between tries to store a converted dual-fisheye video.
+FISHEYE_COMMIT_RETRY_S = (5, 30, 120)
+# Raw dual-fisheye files younger than this are never swept as orphans.
+FISHEYE_ORPHAN_GRACE_S = 600
 
 
 def _submit_derived_assets(fn) -> Future:
@@ -403,13 +410,17 @@ def requeue_missing_derived(limit: int = REQUEUE_MAX_PER_BOOT) -> int:
             continue
         raw = fisheye.raw_path(dest)
         if not raw.is_file():
-            logger.warning("The dual-fisheye original of %s is gone; deleting its post", dest.name)
-            _finish_fisheye_post(rel, published=False)
-            _discard_stored([dest])
+            logger.warning("The dual-fisheye original of %s is gone; failing its post", dest.name)
+            _fail_fisheye(dest, rel, raw, None, "raw file missing at boot")
+            continue
+        if _fisheye_attempts(raw) >= FISHEYE_MAX_ATTEMPTS:
+            logger.warning("The dual-fisheye conversion of %s ran out of attempts; failing its post", dest.name)
+            _fail_fisheye(dest, rel, raw, None, f"{FISHEYE_MAX_ATTEMPTS} attempts did not finish")
             continue
         if not _queue_fisheye(dest, rel, raw):
             return queued
         queued += 1
+    _sweep_fisheye_orphans(set(processing))
     for rel, layout, files in rows:
         if queued >= limit:
             break
@@ -652,13 +663,15 @@ def _queue_fisheye(dest: Path, rel: str, raw: Path, trace_id: str | None = None)
 
 
 def _finish_fisheye_post(rel: str, published: bool) -> bool:
-    """Show a converted dual-fisheye post, or delete one whose conversion failed.
+    """Show a converted dual-fisheye post, or mark one whose conversion failed.
 
-    Only a post still processing changes: one deleted meanwhile (its account
-    went) stays deleted. False when no post was processing.
+    A failed post stays, status "failed", visible to its owner only (there
+    is no notice to the owner otherwise). Only a post still processing
+    changes: one deleted meanwhile stays deleted. False when no post was
+    processing.
     """
     from server.social.database import SessionLocal
-    from server.social.models import Post, utcnow
+    from server.social.models import Post
     from server.social.services import apply_media_info, record_media_files
 
     with SessionLocal() as db:
@@ -672,35 +685,114 @@ def _finish_fisheye_post(rel: str, published: bool) -> bool:
             # Publish left a hidden post out of the owner's count.
             post.owner.post_count = max(0, int(post.owner.post_count or 0) + 1)
         else:
-            post.status = "deleted"
-            post.deleted_at = utcnow()
+            post.status = "failed"
         db.commit()
     return True
+
+
+def _fisheye_attempts(raw: Path) -> int:
+    try:
+        return int(fisheye.tries_path(raw).read_text() or 0)
+    except (OSError, ValueError):
+        return 0
+
+
+def _drop_fisheye_raw(raw: Path) -> None:
+    raw.unlink(missing_ok=True)
+    fisheye.tries_path(raw).unlink(missing_ok=True)
+
+
+def cancel_fisheye(rel: str) -> None:
+    """Withdraw a dual-fisheye upload: its job sees the raw file gone and stops."""
+    _drop_fisheye_raw(fisheye.raw_path(OUTPUT_DIR / rel))
+
+
+def _fail_fisheye(dest: Path, rel: str, raw: Path, trace_id: str | None, error: str, started: float | None = None) -> None:
+    _finish_fisheye_post(rel, published=False)
+    _discard_stored([dest])
+    _drop_fisheye_raw(raw)
+    ms = round((time.monotonic() - started) * 1000) if started is not None else None
+    upload_log.record(trace_id, "fisheye_failed", error=error, ms=ms)
+
+
+def _sweep_fisheye_orphans(processing: set[str]) -> int:
+    """Delete raw dual-fisheye files whose post is no longer processing.
+
+    A raw file younger than FISHEYE_ORPHAN_GRACE_S is left alone: its
+    publish may still be creating the post (this runs beside live requests).
+    """
+    swept = 0
+    root = OUTPUT_DIR.resolve()
+    now = time.time()
+    for raw in UPLOAD_DIR.glob(".*.fisheye"):
+        dest = raw.with_name(raw.name[1:-len(".fisheye")] + ".mp4")
+        try:
+            if dest.resolve().relative_to(root).as_posix() in processing:
+                continue
+            if now - raw.stat().st_ctime < FISHEYE_ORPHAN_GRACE_S:
+                continue
+        except (OSError, ValueError):
+            continue
+        logger.warning("Removing the orphan dual-fisheye original %s", raw.name)
+        _drop_fisheye_raw(raw)
+        swept += 1
+    for tries in UPLOAD_DIR.glob(".*.fisheye.tries"):
+        if not tries.with_name(tries.name[:-len(".tries")]).exists():
+            tries.unlink(missing_ok=True)
+    return swept
+
+
+def _commit_fisheye(part: Path, dest: Path) -> bool:
+    """Store the converted file, retrying storage errors with backoff. False when every try failed."""
+    for delay in (*FISHEYE_COMMIT_RETRY_S, None):
+        try:
+            media_store.commit(part, dest)
+            return True
+        except (media_store.MediaStoreError, OSError):
+            if delay is None or getattr(_derived_pool, "_shutdown", False):
+                logger.exception("Could not store the converted dual-fisheye video %s", dest.name)
+                return False
+            logger.warning("Could not store the converted dual-fisheye video %s; retrying in %ss", dest.name, delay)
+            time.sleep(delay)
+    return False
 
 
 def _run_fisheye_job(dest: Path, rel: str, raw: Path, trace_id: str | None = None) -> None:
     """Background: convert a dual-fisheye upload into *dest*, show its post, then build the rest."""
     started = time.monotonic()
     part = SM._part_path(dest)
+    if not raw.is_file():
+        # Withdrawn before it started.
+        SM.clear_derived_pending(dest)
+        return
+    # Counted before the work, so a raw file that crashes the server is not
+    # retried forever (requeue_missing_derived stops at FISHEYE_MAX_ATTEMPTS).
+    fisheye.tries_path(raw).write_text(str(_fisheye_attempts(raw) + 1))
     try:
-        fisheye.convert(raw, part)
+        fisheye.convert(raw, part, cancelled=lambda: not raw.exists())
         SM.add_silent_audio(part, "mp4")
-        media_store.commit(part, dest)
     except Exception as ex:
         part.unlink(missing_ok=True)
         SM.clear_derived_pending(dest)
+        if not raw.exists():
+            logger.info("The dual-fisheye conversion of %s was withdrawn", dest.name)
+            fisheye.tries_path(raw).unlink(missing_ok=True)
+            return
         if getattr(_derived_pool, "_shutdown", False):
             # Stopped by shutdown: the next boot converts it again from the raw file.
             logger.warning("The dual-fisheye conversion of %s stopped at shutdown", dest.name)
             return
         logger.exception("The dual-fisheye conversion of %s failed", dest.name)
         metrics.incr("derived_failed")
-        _finish_fisheye_post(rel, published=False)
-        _discard_stored([dest])
-        raw.unlink(missing_ok=True)
-        upload_log.record(trace_id, "fisheye_failed", error=repr(ex), ms=round((time.monotonic() - started) * 1000))
+        _fail_fisheye(dest, rel, raw, trace_id, repr(ex), started)
         return
-    upload_log.record(trace_id, "fisheye_converted", ms=round((time.monotonic() - started) * 1000))
+    if not _commit_fisheye(part, dest):
+        # A storage error is not the upload's fault: the post stays
+        # processing and the raw file stays, and the next boot tries again.
+        part.unlink(missing_ok=True)
+        SM.clear_derived_pending(dest)
+        upload_log.record(trace_id, "fisheye_store_failed", ms=round((time.monotonic() - started) * 1000))
+        return
     try:
         shown = _finish_fisheye_post(rel, published=True)
     except Exception:
@@ -708,8 +800,9 @@ def _run_fisheye_job(dest: Path, rel: str, raw: Path, trace_id: str | None = Non
         logger.exception("Could not show the converted dual-fisheye post %s", dest.name)
         SM.clear_derived_pending(dest)
         return
+    upload_log.record(trace_id, "fisheye_converted", ms=round((time.monotonic() - started) * 1000))
     # Only now: a crash before this leaves a raw file to convert again, not a lost post.
-    raw.unlink(missing_ok=True)
+    _drop_fisheye_raw(raw)
     if not shown:
         # Deleted while it converted.
         SM.clear_derived_pending(dest)
@@ -910,7 +1003,8 @@ def publish_upload(
         [req.job_id, *(extra.job_id for extra in req.extras()), *req.spatial_job_ids], body["post_id"],
     )
     upload_log.record(
-        trace_id, "publish", post_id=body["post_id"], user_id=context.user.id, kind=req.kind,
+        # A dual-fisheye post is not published until its conversion lands.
+        trace_id, "fisheye_queued" if req.fisheye else "publish", post_id=body["post_id"], user_id=context.user.id, kind=req.kind,
         job_id=req.job_id, rel_path=body["rel_path"], ms=round((time.monotonic() - started) * 1000),
         spatial=spatial,
     )
@@ -1120,20 +1214,25 @@ def _publish_upload(
     db.refresh(post)
     reels_router.invalidate_scan_cache()
     entry = post_card(post, db, context.user.id)
+    processing = post.status == "processing"
+    if processing:
+        # Nothing is stored under these names until the conversion lands.
+        entry = pending_post_card(entry, post)
+        preview_url = poster_url = None
     if req.kind == "image":
         # No background job reads them: R2 holds the post from here on.
         media_store.drop_local([path for stored in (dest, *extra_dests) for path in SM.derived_files(stored)])
     return {
         "post_id": post.id,
         "rel_path": rel,
-        "media_url": media_store.public_url(rel),
+        "media_url": None if processing else media_store.public_url(rel),
         "media_type": req.kind,
         "preview_url": preview_url,
         "poster_url": poster_url,
         "meta": entry,
-        # A dual-fisheye post is hidden until its conversion lands, and
-        # media_url does not exist until then.
-        "processing": post.status == "processing",
+        # A dual-fisheye post is hidden until its conversion lands; its
+        # media_url, preview_url and poster_url are null until then.
+        "processing": processing,
         # For the upload log only (publish_upload pops it).
         "spatial": {
             "files": [path.name for path in spatial_files],
