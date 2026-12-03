@@ -699,6 +699,7 @@ window.WebXRVR = window.WebXRVR || (function () {
   // left eye for the desktop preview and stays the layer-0 raycast target.
   let sourceStereo = 'mono';
   let textureStereo = 'mono';
+  let textureProjection = 'flat'; // projection the committed screen aspect was measured in
   let stereoCanvas = null;
   let stereoCtx = null;
   let stereoTexture = null;
@@ -7851,6 +7852,7 @@ window.WebXRVR = window.WebXRVR || (function () {
   function commitTextureStereo(base, layout, source) {
     if (source) applyScreenAspect(source, pendingScreenAspect(source, layout), layout);
     textureStereo = layout;
+    textureProjection = sourceProjection;
     if (layout !== 'mono') ensureEyeTextures(base, layout);
     bindScreenMap(monoScreenMap(base));
     applyStereoVisibility();
@@ -7983,13 +7985,29 @@ window.WebXRVR = window.WebXRVR || (function () {
     return [w, h];
   }
 
-  // Width/height of one eye of the element's frame; 0 when unknown.
-  function intrinsicEyeAspect(el, layout) {
-    let [w, h] = intrinsicSize(el);
-    if (!(w > 0 && h > 0)) return 0;
-    if (layout === 'sbs' || layout === 'sbsd') w /= 2;
-    else if (layout === 'tb') h /= 2;
+  // Aspect (w/h) one eye of a w x h frame is shown at, as pipeline/utils.py
+  // eye_aspect: a flat SBS/TB file in a 16:9 or 9:16 frame is half-width
+  // (each eye squeezed to half, shown at the frame's aspect); a stereo 360°
+  // eye is shown 2:1 and a stereo 180° eye 1:1. Colour+depth ('sbsd') keeps
+  // its half width. tests/fixtures/eye_aspect_vectors.json keeps it in step.
+  function eyeAspect(w, h, layout, projection = 'flat') {
+    if (!(w > 0 && h > 0)) return 1;
+    const stereo = layout === 'sbs' || layout === 'tb';
+    if (stereo && projection === 'equirect360') return 2;
+    if (stereo && projection === 'equirect180') return 1;
+    const half = stereo && projection === 'flat'
+      && [16 / 9, 9 / 16].some((t) => Math.abs(w / h / t - 1) <= ASPECT_TOLERANCE);
+    if (half) return w / h;
+    if (layout === 'sbs' || layout === 'sbsd') return w / 2 / h;
+    if (layout === 'tb') return w / (h / 2);
     return w / h;
+  }
+
+  // Shown width/height of one eye of the element's frame; 0 when unknown.
+  function intrinsicEyeAspect(el, layout) {
+    const [w, h] = intrinsicSize(el);
+    if (!(w > 0 && h > 0)) return 0;
+    return eyeAspect(w, h, layout, sourceProjection);
   }
 
   // Static cards are square; else the host hint, else the element's own
@@ -8004,15 +8022,20 @@ window.WebXRVR = window.WebXRVR || (function () {
   }
 
   // The aspect a commit of this source will show: the applied one while the
-  // same source keeps playing in the same layout, a fresh resolve for a new
-  // one (a viewer screen override can change the layout of the same file).
+  // same source keeps playing in the same view, a fresh resolve for a new
+  // one (a viewer screen override can change the layout or projection of
+  // the same file, and both change the eye's shape).
+  function aspectKey(source, layout) {
+    return visualSourceSignature(source) + '|' + layout + '|' + sourceProjection;
+  }
+
   function pendingScreenAspect(source, layout) {
-    if (aspectAppliedFor === visualSourceSignature(source) + '|' + layout) return screenAspect;
+    if (aspectAppliedFor === aspectKey(source, layout)) return screenAspect;
     return resolveScreenAspect(source, layout);
   }
 
   function applyScreenAspect(source, aspect, layout) {
-    aspectAppliedFor = visualSourceSignature(source) + '|' + layout;
+    aspectAppliedFor = aspectKey(source, layout);
     if (aspect !== screenAspect) rebuildScreenGeometries(curvatureMode, aspect);
   }
 
@@ -8046,9 +8069,9 @@ window.WebXRVR = window.WebXRVR || (function () {
     const eh = tb ? texH / 2 : texH;
     const esw = tb || eyes === 1 ? sw : sw / 2;
     const esh = tb ? sh / 2 : sh;
-    const fit = Math.min(ew / esw, eh / esh);
-    const dw = esw * fit;
-    const dh = esh * fit;
+    // Contain-fit at the shown eye aspect (a half-width eye is stretched).
+    const dw = Math.min(ew, eh * srcAspect);
+    const dh = dw / srcAspect;
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, texW, texH);
     for (let i = 0; i < eyes; i++) {
@@ -8101,7 +8124,9 @@ window.WebXRVR = window.WebXRVR || (function () {
     const layout = sourceStereoLayout(source);
     if (directVideoTexture && directVideoElement === el && directVideoVersion === source.version &&
         screenMesh.material.map === monoScreenMap(directVideoTexture)) {
-      if (layout !== textureStereo) commitTextureStereo(directVideoTexture, layout, source);
+      if (layout !== textureStereo || sourceProjection !== textureProjection) {
+        commitTextureStereo(directVideoTexture, layout, source);
+      }
       return true;
     }
     const rs = Number((el && el.readyState) || 0);
@@ -8157,7 +8182,8 @@ window.WebXRVR = window.WebXRVR || (function () {
     const visualChanged = source.kind !== lastVisualKind ||
       sig !== lastVisualVersion ||
       source.element !== lastVisualElement ||
-      sourceStereoLayout(source) !== textureStereo;
+      sourceStereoLayout(source) !== textureStereo ||
+      sourceProjection !== textureProjection;
     if (visualChanged) return true;
     if (source.kind === 'video') {
       // v8.11 upload throttle: steady-playback telemetry measured 41–73/s
@@ -13408,6 +13434,7 @@ window.WebXRVR = window.WebXRVR || (function () {
     setDepthStrength(value) { depthWarpStrength = Math.max(0, Math.min(4, Number(value) || 0)); },
 
     __test: {
+      eyeAspect,
       setVRTheme,
       domeSphere,
       // Eye distance (screen-local units) the dome is built for; set returns the old one.

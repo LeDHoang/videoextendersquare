@@ -521,7 +521,7 @@ def test_explore_preview_serves_only_the_creators_own_private_tiles(world, monke
     monkeypatch.setenv("SX_SECURITY_SECRET", "test-only-security-secret")
     monkeypatch.setattr(
         reels, "_gen_explore_assets",
-        lambda rel, layout="mono", files=None: (rel, f"/media/{rel}-preview", f"/media/{rel}-poster", None),
+        lambda rel, layout="mono", files=None, projection="flat": (rel, f"/media/{rel}-preview", f"/media/{rel}-poster", None),
     )
     paths = [world.pub.media_path, world.priv.media_path]
     mine = world.alice.post("/api/reels/explore-preview", json=paths, headers=csrf_headers(world.alice))

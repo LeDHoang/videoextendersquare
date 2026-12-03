@@ -11525,15 +11525,19 @@ button.sx-au-linkbtn:disabled { opacity: 0.5; cursor: default; }
   object-fit: cover;
 }
 
-/* 3D stereo upload: the stage shows the left eye, as every 2D view will. */
+/* 3D stereo upload: the stage takes the 2D view's shape (leftEyeSize) and
+   shows the left eye stretched to it, as every 2D view will: the frame is
+   drawn at twice the stage and the stage clips the right / bottom eye. */
 .sx-studio-fill.sx-stereo-sbs {
-  object-fit: cover;
-  object-position: 0% 50%;
+  object-fit: fill;
+  width: 200%;
+  right: auto;
 }
 
 .sx-studio-fill.sx-stereo-tb {
-  object-fit: cover;
-  object-position: 50% 0%;
+  object-fit: fill;
+  height: 200%;
+  bottom: auto;
 }
 
 .sx-studio-stereo {

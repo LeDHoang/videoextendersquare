@@ -6548,20 +6548,49 @@ test('the host aspect hint shapes the screen and the mono proxy for the whole po
 });
 
 test('a screen override that changes the layout of the same file re-measures the screen', () => {
-  const source = stereoVideo('override-1', 'mono', 3840, 2160);
+  const source = stereoVideo('override-1', 'mono', 3840, 1080);
   const { renderer, frame } = stereoHarness(source);
   frame();
-  assert.equal(renderer.getScreenAspect(), 16 / 9);
-  // The viewer picks SBS: same file, half-width eyes; no host hint applies.
+  closeTo(renderer.getScreenAspect(), 32 / 9);
+  // The viewer picks SBS: same file, full-width eyes; no host hint applies.
   renderer.setSourceAspect(0);
   source.stereo = 'sbs';
   renderer.setSourceStereo('sbs');
   frame();
-  closeTo(renderer.getScreenAspect(), 1920 / 2160);
+  closeTo(renderer.getScreenAspect(), 1920 / 1080);
   source.stereo = 'tb';
   renderer.setSourceStereo('tb');
   frame();
-  closeTo(renderer.getScreenAspect(), 3840 / 1080);
+  closeTo(renderer.getScreenAspect(), 3840 / 540);
+  renderer.stopPreview();
+});
+
+test('a flat SBS or TB file in a 16:9 frame is half-width: its screen keeps the frame aspect', () => {
+  const source = stereoVideo('half-1', 'mono', 3840, 2160);
+  const { renderer, frame } = stereoHarness(source);
+  frame();
+  assert.equal(renderer.getScreenAspect(), 16 / 9);
+  renderer.setSourceAspect(0);
+  for (const layout of ['sbs', 'tb']) {
+    source.stereo = layout;
+    renderer.setSourceStereo(layout);
+    frame();
+    closeTo(renderer.getScreenAspect(), 16 / 9);
+  }
+  renderer.stopPreview();
+});
+
+test('a projection override of the same file re-measures the screen', () => {
+  const source = stereoVideo('override-proj', 'sbs', 3840, 1920);
+  const { renderer, frame } = stereoHarness(source);
+  renderer.setSourceAspect(0);
+  renderer.setSourceStereo('sbs');
+  renderer.setSourceProjection('equirect360');
+  frame();
+  closeTo(renderer.getScreenAspect(), 2);
+  renderer.setSourceProjection('flat');
+  frame();
+  closeTo(renderer.getScreenAspect(), 1);
   renderer.stopPreview();
 });
 

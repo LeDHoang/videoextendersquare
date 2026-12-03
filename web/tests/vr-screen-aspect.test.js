@@ -7,6 +7,7 @@ import vm from 'node:vm';
 const threeSource = readFileSync(new URL('../../ui/assets/three.min.js', import.meta.url), 'utf8');
 const uiCanvasSource = readFileSync(new URL('../../ui/assets/vr_ui_canvas.js', import.meta.url), 'utf8');
 const rendererSource = readFileSync(new URL('../../ui/assets/webxr_vr.js', import.meta.url), 'utf8');
+const eyeVectors = JSON.parse(readFileSync(new URL('../../tests/fixtures/eye_aspect_vectors.json', import.meta.url), 'utf8'));
 
 // Loads the real engine with no network and no GL.
 function loadEngine() {
@@ -280,4 +281,14 @@ test('lazy follow moves each axis only by the overshoot past the half-extent', (
 test('a 1:1 lock keeps the screen at the set distance', () => {
   const api = loadEngine().__test;
   assert.equal(api.lockDistance(), api.getScreenState().distance);
+});
+
+test('the engine shows each eye at the shared eye_aspect vectors', () => {
+  const api = loadEngine().__test;
+  for (const c of eyeVectors.cases) {
+    closeTo(api.eyeAspect(c.w, c.h, c.layout, c.projection), c.aspect, 1e-4, c.note);
+  }
+  // Colour+depth ('sbsd') is never half-width: the colour is the left half as stored.
+  closeTo(api.eyeAspect(2048, 1024, 'sbsd', 'flat'), 1, 1e-12, 'sbsd 2:1');
+  closeTo(api.eyeAspect(1920, 1080, 'sbsd', 'flat'), 960 / 1080, 1e-12, 'sbsd 16:9');
 });

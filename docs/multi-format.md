@@ -80,14 +80,22 @@ Renditions use pixel budgets, so squares keep exactly their old sizes.
 
 ## 3D
 
-SBS and TB are stored at full resolution. Each eye is 1:1, 16:9 or 9:16;
-there is no half-SBS. The short side is 2048 per eye, so a 16:9-eye SBS frame
-is 7280×2048.
+SBS and TB are stored as uploaded. Uploads accept any SBS or TB frame, flat,
+180° or 360°, with at least 64×64 per eye (`check_stereo_frame`). Detection
+only pre-selects a layout: it proposes 2:1, 32:9, 1:2 and 9:32 frames, and the
+creator picks SBS/TB by hand for any other shape.
 
-Uploads accept the six stereo frame shapes. Detection proposes only 2:1,
-32:9, 1:2 and 9:32 frames. The near-square 9:8 and 8:9 frames (SBS of 9:16
-eyes, TB of 16:9 eyes) are never auto-picked. For those, use the manual
-SBS/TB choice in the dialog.
+The eye is shown at `eye_aspect` (`pipeline/utils.py`, with
+`web/src/utils/mediaFormat.js` `eyeAspect` and the VR engine's `eyeAspect`
+kept in step by `tests/fixtures/eye_aspect_vectors.json`):
+
+- A flat SBS/TB file in a 16:9 or 9:16 frame (within 1%) is half-width: each
+  eye was squeezed to half and is shown at the frame's aspect.
+- Any other flat frame is full-width: the eye is half the frame.
+- A stereo 360° eye is shown 2:1 and a stereo 180° eye 1:1.
+
+The 2D left-eye rendition is stretched to that shape (`left_eye_size`), and a
+view edit rebuilds it with its grid assets.
 
 MAKE 3D / depth_pack accept the three eye shapes. Other shapes are skipped,
 not errored, and such a post goes 2D only.

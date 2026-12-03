@@ -366,9 +366,10 @@ def test_candidate_layout_never_guesses_9_8_or_8_9(size, layout):
 @pytest.mark.parametrize(
     ("layout", "size", "ok"),
     [("sbs", (3840, 1080), True), ("sbs", (2160, 1920), True), ("tb", (1920, 2160), True),
-     ("sbs", (1920, 1080), False), ("tb", (1024, 1024), False)],
+     ("sbs", (1920, 1080), True), ("tb", (1920, 1080), True), ("tb", (1024, 1024), True),
+     ("sbs", (100, 256), False), ("tb", (256, 100), False)],
 )
-def test_stereo_publish_accepts_the_six_frame_shapes(monkeypatch, layout, size, ok):
+def test_stereo_publish_accepts_any_frame_shape_of_64_per_eye(monkeypatch, layout, size, ok):
     monkeypatch.setattr(uploads.SM, "probe_media_info", lambda _path: {"width": size[0], "height": size[1]})
     req = SimpleNamespace(stereo_layout=layout, projection="flat")
     if ok:
@@ -377,7 +378,7 @@ def test_stereo_publish_accepts_the_six_frame_shapes(monkeypatch, layout, size, 
     with pytest.raises(HTTPException) as caught:
         uploads._check_stereo_sources(req, ["a.mp4"])
     assert caught.value.status_code == 422
-    assert ("2:1, 32:9 or 9:8" if layout == "sbs" else "1:2, 9:32 or 8:9") in caught.value.detail
+    assert "64x64 per eye" in caught.value.detail
 
 
 def test_stereo_content_compare_runs_at_the_eye_aspect():

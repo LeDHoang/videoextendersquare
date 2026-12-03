@@ -1569,7 +1569,10 @@ def _build_payload_entries(
         base["vr2k_url"] = None if _is_image_item(item) else _sibling_media_url(
             src_path, SM.vr2k_path(src_path), output_root, files)
         base["stereo_layout"] = stereo["stereo_layout"]
-        base["aspect"] = post_aspect(meta.get("width"), meta.get("height"), stereo["stereo_layout"])
+        base["aspect"] = post_aspect(
+            meta.get("width"), meta.get("height"), stereo["stereo_layout"],
+            social_row.get("projection") if social_row is not None else None,
+        )
         base["stereo_url"] = stereo["stereo_url"]
         base["stereo_crop"] = stereo["stereo_crop"]
         base["depth_url"] = stereo["depth_url"]
@@ -2662,6 +2665,19 @@ def _stereo_layouts(db: Session, rels: list[str]) -> dict[str, str]:
     return layouts
 
 
+def _post_projections(db: Session, rels: list[str]) -> dict[str, str]:
+    """Projection of the post each rel belongs to (cover or slide)."""
+    if not rels:
+        return {}
+    projections = dict(db.query(Post.media_path, Post.projection).filter(Post.media_path.in_(rels)))
+    projections.update(
+        db.query(PostSlide.media_path, Post.projection)
+        .join(Post, Post.id == PostSlide.post_id)
+        .filter(PostSlide.media_path.in_(rels))
+    )
+    return projections
+
+
 def _stereo_items(videos: list[dict], db: Session | None) -> list[dict]:
     """Keep stereo items only (the `media=stereo` testing filter): items whose
     post is stereo, and loose legacy-folder files that are exactly 2:1."""
@@ -2683,7 +2699,7 @@ def _stereo_items(videos: list[dict], db: Session | None) -> list[dict]:
 
 
 def _gen_explore_assets(
-    rel: str, layout: str = "mono", files: dict | None = None
+    rel: str, layout: str = "mono", files: dict | None = None, projection: str | None = "flat"
 ) -> tuple[str, str | None, str | None, str | None]:
     """Generate one item's Explore assets. Returns
     (rel, preview_url, poster_url, error). Posters are cheap single frames;
@@ -2711,7 +2727,10 @@ def _gen_explore_assets(
     elif layout in SM.STEREO_LAYOUTS and layout != "mono":
         if p.suffix.lstrip(".").lower() in SM.IMAGE_EXTS:
             # A still's left eye is a cheap PIL crop: build the rendition now.
-            built = SM.make_left_eye_rendition(str(p), layout) if media_store.fetch_local(p) else None
+            built = (
+                SM.make_left_eye_rendition(str(p), layout, projection or "flat")
+                if media_store.fetch_local(p) else None
+            )
             if built:
                 p = Path(built).resolve()
         else:
@@ -2748,12 +2767,12 @@ def _gen_explore_assets(
         return rel, None, None, "not found"
     if not preview_url:
         try:
-            preview_url = _url(SM.make_explore_preview(str(p), crop=crop))
+            preview_url = _url(SM.make_explore_preview(str(p), crop=crop, projection=projection or "flat"))
         except Exception as ex:  # noqa: BLE001
             return rel, None, None, str(ex)
     if not poster_url:
         try:
-            poster_url = _url(SM.make_explore_poster(str(p), crop=crop))
+            poster_url = _url(SM.make_explore_poster(str(p), crop=crop, projection=projection or "flat"))
         except Exception:  # noqa: BLE001
             poster_url = None  # poster is best-effort; the tile still works
     if not preview_url:
@@ -2820,9 +2839,11 @@ def generate_explore_previews(
         and db.query(Post.id).filter(Post.media_path == rel).first() is None
     )
     records = dict(db.query(Post.media_path, Post.media_files).filter(Post.media_path.in_(rels)).all()) if rels else {}
+    projections = _post_projections(db, rels)
     with ThreadPoolExecutor(max_workers=EXPLORE_GEN_WORKERS) as ex:
         for rel, preview_url, poster_url, err in ex.map(
-            lambda rel: _gen_explore_assets(rel, layouts.get(rel, "mono"), records.get(rel)), rels
+            lambda rel: _gen_explore_assets(rel, layouts.get(rel, "mono"), records.get(rel), projections.get(rel)),
+            rels,
         ):
             if preview_url:
                 generated[rel] = preview_url

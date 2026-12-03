@@ -418,7 +418,7 @@ def _load_reel_records(db: Session, normalized: list[str], include_comments: boo
             "duration_ms": post.duration_ms,
             "width": post.width,
             "height": post.height,
-            "aspect": post_aspect(post.width, post.height, post.stereo_layout),
+            "aspect": post_aspect(post.width, post.height, post.stereo_layout, post.projection),
             "stereo_layout": post.stereo_layout or "mono",
             "projection": post.projection or "flat",
             "media_files": post.media_files,
@@ -562,15 +562,17 @@ def _output_url(path: Path) -> str | None:
         return None
 
 
-def post_aspect(width, height, layout: str | None = "mono") -> float:
+def post_aspect(width, height, layout: str | None = "mono", projection: str | None = "flat") -> float:
     """Shown width/height of one eye of a post's first slide; 1 when dims are unknown.
 
     The single aspect every surface reads (docs/multi-format.md): grids,
-    the 2D player and the VR screen size themselves from it.
+    the 2D player and the VR screen size themselves from it. It is
+    eye_aspect: a half-width flat SBS/TB keeps its frame's aspect, a stereo
+    360° eye is 2:1 and a stereo 180° eye 1:1, matching the 2D left eye.
     """
     from pipeline.utils import eye_aspect
 
-    return round(eye_aspect(width, height, layout or "mono"), 4)
+    return round(eye_aspect(width, height, layout or "mono", projection or "flat"), 4)
 
 
 def stereo_fields(media_path: str, layout: str | None, files: dict | None = None) -> dict:
@@ -611,6 +613,7 @@ def _image_entry(
     height: int | None,
     layout: str = "mono",
     files: dict | None = None,
+    projection: str | None = "flat",
 ) -> dict:
     """One image of an image post as the player needs it.
 
@@ -661,7 +664,7 @@ def _image_entry(
         "vr_url": renditions.get("vr") or display_url,
         "width": width,
         "height": height,
-        "aspect": post_aspect(width, height, stereo["stereo_layout"]),
+        "aspect": post_aspect(width, height, stereo["stereo_layout"], projection),
         "stereo_layout": stereo["stereo_layout"],
         "stereo_url": stereo["stereo_url"],
         "stereo_crop": stereo["stereo_crop"],
@@ -680,9 +683,11 @@ def post_image_fields(post: Post, slides: list | None = None) -> dict:
         return {"images": [], "dwell_ms": None}
     layout = post.stereo_layout or "mono"
     files = post.media_files
-    images = [_image_entry(post.media_path, post.width, post.height, layout, files)]
+    images = [_image_entry(post.media_path, post.width, post.height, layout, files, post.projection)]
     slides = post.slides if slides is None else slides
-    images.extend(_image_entry(slide.media_path, slide.width, slide.height, layout, files) for slide in slides)
+    images.extend(
+        _image_entry(slide.media_path, slide.width, slide.height, layout, files, post.projection) for slide in slides
+    )
     return {"images": images, "dwell_ms": int(post.dwell_ms or IMAGE_POST_DWELL_MS)}
 
 
@@ -1075,7 +1080,7 @@ def post_card(
         "duration_ms": post.duration_ms,
         "width": post.width,
         "height": post.height,
-        "aspect": post_aspect(post.width, post.height, post.stereo_layout),
+        "aspect": post_aspect(post.width, post.height, post.stereo_layout, post.projection),
         **post_image_fields(post),
         "author_name": post.owner.username,
         "creator": creator,

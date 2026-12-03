@@ -15,7 +15,7 @@ import time
 import uuid
 from pathlib import Path
 
-from pipeline.utils import ASPECT_TOLERANCE, budget_size
+from pipeline.utils import ASPECT_TOLERANCE, budget_size, eye_aspect
 from server import media_store
 from server.settings import env_int
 
@@ -814,26 +814,59 @@ def left_eye_crop(layout: str) -> str:
     raise ValueError(f"not a stereo layout: {layout!r}")
 
 
-def make_left_eye_rendition(src: str, layout: str) -> str | None:
-    """Write the left eye of a stereo original next to it, in the eye's aspect.
+def left_eye_size(layout: str, width: int, height: int, projection: str = "flat") -> tuple[int, int]:
+    """Size of the left eye of a width x height stereo frame, stretched to its shown shape.
+
+    The cropped eye keeps its size unless eye_aspect shows it at another
+    shape: a half-width flat frame's eye at the frame's aspect, a 360° eye
+    at 2:1 and a 180° eye at 1:1. Then its shorter side grows to fit.
+    """
+    eye_w, eye_h = (width // 2, height) if layout == "sbs" else (width, height // 2)
+    want = eye_aspect(width, height, layout, projection)
+    if abs((eye_w / eye_h) / want - 1) <= ASPECT_TOLERANCE:
+        return eye_w, eye_h
+    if eye_w / eye_h < want:
+        return round(eye_h * want), eye_h
+    return eye_w, round(eye_w / want)
+
+
+def left_eye_fits(dest: Path, src: str, layout: str, projection: str) -> bool:
+    """True when a cached left-eye rendition has the shape the original's eye is shown at.
+
+    A view edit (layout or projection) can change that shape. Unknown sizes keep the file.
+    """
+    want = probe_media_info(src) or {}
+    have = probe_media_info(str(dest)) or {}
+    if not (want.get("width") and want.get("height") and have.get("width") and have.get("height")):
+        return True
+    want_w, want_h = left_eye_size(layout, want["width"], want["height"], projection)
+    return abs((have["width"] / have["height"]) / (want_w / want_h) - 1) <= ASPECT_TOLERANCE
+
+
+def make_left_eye_rendition(src: str, layout: str, projection: str = "flat", force: bool = False) -> str | None:
+    """Write the left eye of a stereo original next to it, at its shown shape (left_eye_size).
 
     Video: H.264 + AAC, faststart, at most MONO_VIDEO_MAX_SIDE² pixels.
     Image: same format as the source, at most MONO_IMAGE_MAX_SIDE² pixels.
+    A cached file is kept unless *force* (a view edit: an SBS and a TB crop of
+    one frame can share a shape). Its grid assets follow it by mtime.
     Returns the rendition path, or None when it could not be produced.
     """
     crop = left_eye_crop(layout)
     dest = mono_sibling_path(src)
     try:
-        if dest.exists() and dest.stat().st_size > 0 and _sibling_is_fresh(dest, src):
+        if (not force and dest.exists() and dest.stat().st_size > 0 and _sibling_is_fresh(dest, src)
+                and left_eye_fits(dest, src, layout, projection)):
             return str(dest)
     except OSError:
         return None
 
     if Path(src).suffix.lstrip(".").lower() in IMAGE_EXTS:
-        return _make_left_eye_still(src, layout, dest)
+        return _make_left_eye_still(src, layout, dest, projection)
 
-    eye = _grid_source_size(src, crop)
-    if eye:
+    info = probe_media_info(src) or {}
+    if info.get("width") and info.get("height"):
+        eye = left_eye_size(layout, info["width"], info["height"], projection)
         w, h = budget_size(*eye, MONO_VIDEO_MAX_SIDE * MONO_VIDEO_MAX_SIDE)
         vf = f"{crop},scale={w}:{h},setsar=1"
     else:
@@ -865,7 +898,7 @@ def make_left_eye_rendition(src: str, layout: str) -> str | None:
     return _commit_part(part, dest)
 
 
-def _make_left_eye_still(src: str, layout: str, dest: Path) -> str | None:
+def _make_left_eye_still(src: str, layout: str, dest: Path, projection: str = "flat") -> str | None:
     from PIL import Image, ImageOps
 
     part = _part_path(dest)
@@ -875,9 +908,10 @@ def _make_left_eye_still(src: str, layout: str, dest: Path) -> str | None:
             w, h = img.size
             box = (0, 0, w // 2, h) if layout == "sbs" else (0, 0, w, h // 2)
             eye = img.crop(box)
+            shown = left_eye_size(layout, w, h, projection)
             budget = MONO_IMAGE_MAX_SIDE * MONO_IMAGE_MAX_SIDE
-            if eye.width * eye.height > budget:
-                eye = eye.resize(budget_size(*eye.size, budget), Image.LANCZOS)
+            if shown != eye.size or eye.width * eye.height > budget:
+                eye = eye.resize(budget_size(*shown, budget), Image.LANCZOS)
             fmt = (img.format or "").upper()
             ext = dest.suffix.lower()
             if ext in (".jpg", ".jpeg"):
@@ -926,16 +960,15 @@ def _box_tile_filter(short: int) -> str:
             ":force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1")
 
 
-def _grid_source_size(src: str, crop: str | None = None) -> tuple[int, int] | None:
-    """Shown size of *src*, or of its left eye under a left_eye_crop *crop*."""
+def _grid_source_size(src: str, crop: str | None = None, projection: str = "flat") -> tuple[int, int] | None:
+    """Shown size of *src*, or of its left eye under a left_eye_crop *crop* (left_eye_size)."""
     info = probe_media_info(src) or {}
     width, height = info.get("width"), info.get("height")
     if not (width and height):
         return None
-    if crop == left_eye_crop("sbs"):
-        return width // 2, height
-    if crop == left_eye_crop("tb"):
-        return width, height // 2
+    for layout in ("sbs", "tb"):
+        if crop == left_eye_crop(layout):
+            return left_eye_size(layout, width, height, projection)
     return width, height
 
 
@@ -959,23 +992,31 @@ def _cached_grid_asset(dest: Path, src: str, want: tuple[int, int] | None) -> bo
             and abs((width / height) / (want[0] / want[1]) - 1) <= ASPECT_TOLERANCE)
 
 
-def _tile_filter(src: str, height: int, crop: str | None) -> tuple[str, tuple[int, int] | None]:
-    """The ffmpeg filter of a grid tile of *src*, and its exact size when known."""
-    eye = _grid_source_size(src, crop)
+def _tile_filter(
+    src: str, height: int, crop: str | None, projection: str = "flat"
+) -> tuple[str, tuple[int, int] | None]:
+    """The ffmpeg filter of a grid tile of *src*, and its exact size when known.
+
+    Under a crop the scale stretches the eye to its shown shape (left_eye_size).
+    """
+    eye = _grid_source_size(src, crop, projection)
     want = tile_size(*eye, height) if eye else None
     scale = f"scale={want[0]}:{want[1]},setsar=1" if want else f"scale=-2:{height}"
     return (scale if crop is None else f"{crop},{scale}"), want
 
 
-def make_explore_preview(src: str, height: int = 720, crop: str | None = None) -> str | None:
+def make_explore_preview(
+    src: str, height: int = 720, crop: str | None = None, projection: str = "flat"
+) -> str | None:
     """Transcode a tiny muted H.264 preview for the Explore gallery grid.
 
     720p (tile_size), no audio, faststart — cheap enough to autoplay several
     tiles at once. Cached on disk next to the source; regenerates when the
     source is newer than the cached preview or its size is stale. *crop* is
-    an ffmpeg crop filter applied first (see left_eye_crop).
+    an ffmpeg crop filter applied first (see left_eye_crop); the eye is then
+    stretched to its shown shape in *projection*.
     """
-    vf, want = _tile_filter(src, height, crop)
+    vf, want = _tile_filter(src, height, crop, projection)
     try:
         dest = explore_preview_path(src)
         if _cached_grid_asset(dest, src, want):
@@ -1005,16 +1046,19 @@ def make_explore_preview(src: str, height: int = 720, crop: str | None = None) -
     return _commit_part(part, dest)
 
 
-def make_explore_poster(src: str, height: int = 720, crop: str | None = None) -> str | None:
+def make_explore_poster(
+    src: str, height: int = 720, crop: str | None = None, projection: str = "flat"
+) -> str | None:
     """Extract a single-frame JPEG poster for the Explore gallery grid.
 
     Tens of KB and ~10x faster to produce than a preview transcode (one
     decoded frame, no full re-encode), so the grid can paint instantly while
     preview videos generate in the background. Cached on disk next to the
     source; regenerates when the source is newer than the cached poster or
-    its size is stale. Sized like the preview (tile_size).
+    its size is stale. Sized like the preview (tile_size), crop and
+    *projection* included.
     """
-    vf, want = _tile_filter(src, height, crop)
+    vf, want = _tile_filter(src, height, crop, projection)
     try:
         dest = explore_poster_path(src)
         if _cached_grid_asset(dest, src, want):

@@ -226,6 +226,7 @@ export default function MediaDialog({
             pickError=""
             extendPath={makeMode || !!render}
             stereo={stereo}
+            projection={projectionOf(cover)}
             upscaleOnly={cfg.upscaleOnly}
             targetLabel={targetLabel}
             target={target}

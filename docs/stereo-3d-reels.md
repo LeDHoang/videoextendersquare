@@ -173,7 +173,7 @@ A video or image post can get a spatial version next to its 2D file, made in the
   - It must use the as-is path (`stage_id`) or a MAKE 3D job (`job_id`) in that job's layout (`sbs`). Extended (`job_id`) outputs are always mono.
   - Every slide in a stereo slideshow must share the same layout geometry.
 - **The layout cannot be edited after publish.**
-- **Square eyes only (product decision, 2026-10-18).** 3D stays limited to full SBS/TB with square eyes (an exact 2:1 or 1:2 frame). Non-square SBS such as 3840×1080 (16:9 per eye) stays mono and gets no 3D toggle.
+- **Square eyes only (product decision, 2026-10-18; superseded).** 3D was limited to full SBS/TB with square eyes (an exact 2:1 or 1:2 frame). Any SBS/TB frame with at least 64×64 per eye now publishes, and a 16:9 or 9:16 flat frame is read as half-width (see `docs/multi-format.md`, 3D).
 
 ## Checklist
 
@@ -377,7 +377,7 @@ The seed above was extended with 10 real-footage posts made from local SBS sampl
     Covered in `web/tests/webxr-earth.test.js`.
 - **O3, medium: SHARE REEL is invisible in feed-mode VR (fixed in `4ae8baf`).** SHARE REEL and REPORT (signed in) open DOM-only UI during feed-mode VR: the share dialog and `window.prompt`, which nobody sees in a headset. Pack mode exits VR first. **Fixed in `4ae8baf`:** `exitXrForDomUi()` now leaves XR before the share dialog or report prompt in every mode. Covered in `web/tests/reels-xr-dom-ui.test.js`.
 - **Not a bug.** A NEXT pressed about 1.5 s after PREV looked dropped. No input is lost: the screen holds the previous frame until the new video has data (`FRESH_VISUAL_MAX_HOLD_MS` 2500).
-- **Product gap.** SBS or TB footage whose eyes are not square has no 3D path. An example is 3840×1080 SBS (16:9 per eye), which covers most of the real samples. The toggle only appears for an exact 2:1 or 1:2 frame.
+- **Product gap (closed).** SBS or TB footage whose eyes are not square had no 3D path, for example 3840×1080 SBS (16:9 per eye). Any SBS/TB frame now publishes (`check_stereo_frame`: 64×64 per eye); detection still only pre-selects a layout.
 
 **Still needs a Quest.** The emulator proves the per-eye routing, but not:
 - perceived depth;
