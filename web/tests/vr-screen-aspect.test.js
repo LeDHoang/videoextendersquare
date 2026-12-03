@@ -288,7 +288,7 @@ test('the engine shows each eye at the shared eye_aspect vectors', () => {
   for (const c of eyeVectors.cases) {
     closeTo(api.eyeAspect(c.w, c.h, c.layout, c.projection), c.aspect, 1e-4, c.note);
   }
-  // Raw dual-fisheye is never half-width.
+  // Colour+depth ('sbsd') is never half-width: the colour is the left half as stored.
   closeTo(api.eyeAspect(2048, 1024, 'sbsd', 'flat'), 1, 1e-12, 'sbsd 2:1');
   closeTo(api.eyeAspect(1920, 1080, 'sbsd', 'flat'), 960 / 1080, 1e-12, 'sbsd 16:9');
 });

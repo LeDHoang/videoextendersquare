@@ -699,6 +699,7 @@ window.WebXRVR = window.WebXRVR || (function () {
   // left eye for the desktop preview and stays the layer-0 raycast target.
   let sourceStereo = 'mono';
   let textureStereo = 'mono';
+  let textureProjection = 'flat'; // projection the committed screen aspect was measured in
   let stereoCanvas = null;
   let stereoCtx = null;
   let stereoTexture = null;
@@ -7851,6 +7852,7 @@ window.WebXRVR = window.WebXRVR || (function () {
   function commitTextureStereo(base, layout, source) {
     if (source) applyScreenAspect(source, pendingScreenAspect(source, layout), layout);
     textureStereo = layout;
+    textureProjection = sourceProjection;
     if (layout !== 'mono') ensureEyeTextures(base, layout);
     bindScreenMap(monoScreenMap(base));
     applyStereoVisibility();
@@ -8020,15 +8022,20 @@ window.WebXRVR = window.WebXRVR || (function () {
   }
 
   // The aspect a commit of this source will show: the applied one while the
-  // same source keeps playing in the same layout, a fresh resolve for a new
-  // one (a viewer screen override can change the layout of the same file).
+  // same source keeps playing in the same view, a fresh resolve for a new
+  // one (a viewer screen override can change the layout or projection of
+  // the same file, and both change the eye's shape).
+  function aspectKey(source, layout) {
+    return visualSourceSignature(source) + '|' + layout + '|' + sourceProjection;
+  }
+
   function pendingScreenAspect(source, layout) {
-    if (aspectAppliedFor === visualSourceSignature(source) + '|' + layout) return screenAspect;
+    if (aspectAppliedFor === aspectKey(source, layout)) return screenAspect;
     return resolveScreenAspect(source, layout);
   }
 
   function applyScreenAspect(source, aspect, layout) {
-    aspectAppliedFor = visualSourceSignature(source) + '|' + layout;
+    aspectAppliedFor = aspectKey(source, layout);
     if (aspect !== screenAspect) rebuildScreenGeometries(curvatureMode, aspect);
   }
 
@@ -8117,7 +8124,9 @@ window.WebXRVR = window.WebXRVR || (function () {
     const layout = sourceStereoLayout(source);
     if (directVideoTexture && directVideoElement === el && directVideoVersion === source.version &&
         screenMesh.material.map === monoScreenMap(directVideoTexture)) {
-      if (layout !== textureStereo) commitTextureStereo(directVideoTexture, layout, source);
+      if (layout !== textureStereo || sourceProjection !== textureProjection) {
+        commitTextureStereo(directVideoTexture, layout, source);
+      }
       return true;
     }
     const rs = Number((el && el.readyState) || 0);
@@ -8173,7 +8182,8 @@ window.WebXRVR = window.WebXRVR || (function () {
     const visualChanged = source.kind !== lastVisualKind ||
       sig !== lastVisualVersion ||
       source.element !== lastVisualElement ||
-      sourceStereoLayout(source) !== textureStereo;
+      sourceStereoLayout(source) !== textureStereo ||
+      sourceProjection !== textureProjection;
     if (visualChanged) return true;
     if (source.kind === 'video') {
       // v8.11 upload throttle: steady-playback telemetry measured 41–73/s

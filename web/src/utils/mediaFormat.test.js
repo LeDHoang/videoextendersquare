@@ -7,6 +7,7 @@ import {
   formatPostResolution,
   formatResolution,
   imagePostLabel,
+  leftEyeSize,
   packRuntime,
   sphereStereoFrame,
   stereoCandidate,
@@ -162,5 +163,11 @@ describe('eyeAspect', () => {
 
   it('treats a missing layout and projection as flat mono', () => {
     expect(eyeAspect(1920, 1080)).toBeCloseTo(16 / 9, 6);
+  });
+});
+
+describe('leftEyeSize', () => {
+  it.each(vectors.left_eye)('$note: $w x $h $layout $projection', ({ w, h, layout, projection, eye }) => {
+    expect(leftEyeSize(layout, w, h, projection)).toEqual({ width: eye[0], height: eye[1] });
   });
 });

@@ -150,6 +150,24 @@ export function eyeAspect(width, height, layout = 'mono', projection = 'flat') {
   return w / h;
 }
 
+/**
+ * Size of the 2D left-eye view of a stereo frame, as server/media.py
+ * left_eye_size: the cropped eye, stretched to the shape eyeAspect shows it
+ * at (its shorter side grows). A mono frame keeps its size.
+ */
+export function leftEyeSize(layout, width, height, projection = 'flat') {
+  const w = Math.trunc(Number(width)) || 0;
+  const h = Math.trunc(Number(height)) || 0;
+  if (layout !== 'sbs' && layout !== 'tb') return { width: w, height: h };
+  const eyeW = layout === 'sbs' ? Math.trunc(w / 2) : w;
+  const eyeH = layout === 'tb' ? Math.trunc(h / 2) : h;
+  if (!(eyeW > 0 && eyeH > 0)) return { width: eyeW, height: eyeH };
+  const want = eyeAspect(w, h, layout, projection);
+  if (Math.abs(eyeW / eyeH / want - 1) <= ASPECT_TOLERANCE) return { width: eyeW, height: eyeH };
+  if (eyeW / eyeH < want) return { width: Math.round(eyeH * want), height: eyeH };
+  return { width: eyeW, height: Math.round(eyeW / want) };
+}
+
 export const STEREO_LABELS = { sbs: 'SIDE-BY-SIDE', tb: 'TOP-BOTTOM' };
 
 /** "2048×2048 ×2 · 3D" for a stereo post, the plain resolution otherwise. */

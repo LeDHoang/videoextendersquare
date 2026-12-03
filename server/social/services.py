@@ -566,7 +566,9 @@ def post_aspect(width, height, layout: str | None = "mono", projection: str | No
     """Shown width/height of one eye of a post's first slide; 1 when dims are unknown.
 
     The single aspect every surface reads (docs/multi-format.md): grids,
-    the 2D player and the VR screen size themselves from it.
+    the 2D player and the VR screen size themselves from it. It is
+    eye_aspect: a half-width flat SBS/TB keeps its frame's aspect, a stereo
+    360° eye is 2:1 and a stereo 180° eye 1:1, matching the 2D left eye.
     """
     from pipeline.utils import eye_aspect
 

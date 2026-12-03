@@ -787,3 +787,165 @@ def test_view_edits_of_images_and_by_others(client, tmp_path):
     assert response.status_code == 403
     with client.testing_session() as db:
         assert db.query(Post).one().stereo_layout == "sbs"
+
+
+# ─── View edits rebuild the 2D left eye (SBS and TB can share a shape) ─────
+
+
+def _halves_video(path: Path, width: int, height: int) -> None:
+    """A clip whose left half is LEFT red and right half RIGHT blue."""
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-v", "error",
+            "-f", "lavfi", "-i", f"color=c=0xDC1E1E:s={width // 2}x{height}:d=1:r=10",
+            "-f", "lavfi", "-i", f"color=c=0x1E1EDC:s={width // 2}x{height}:d=1:r=10",
+            "-filter_complex", "[0][1]hstack",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", str(path),
+        ],
+        check=True,
+    )
+
+
+def _halves_still(width: int, height: int) -> Image.Image:
+    img = Image.new("RGB", (width, height), RIGHT)
+    img.paste(Image.new("RGB", (width // 2, height), LEFT), (0, 0))
+    return img
+
+
+def _right_edge_is_blue(path: Path, tmp_path: Path) -> bool:
+    """True when the right edge of *path* (a still, or a video's first frame) is RIGHT blue."""
+    still = path
+    if path.suffix == ".mp4":
+        still = tmp_path / f"{path.stem}-frame.png"
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(path), "-frames:v", "1", str(still)], check=True)
+    with Image.open(still) as img:
+        red, _green, blue = img.convert("RGB").getpixel((img.width - 4, img.height // 2))
+    return blue > red
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize(("size", "projection"), [((256, 144), "flat"), ((512, 256), "equirect360")])
+def test_an_sbs_to_tb_edit_rebuilds_a_video_left_eye_of_the_same_shape(client, tmp_path, monkeypatch, size, projection):
+    queued = []
+    monkeypatch.setattr(uploads, "_submit_derived_assets", queued.append)
+    user = _register(client, f"swap_{projection}")
+    source = tmp_path / "pair.mp4"
+    _halves_video(source, *size)
+    video_router.STAGED_UPLOADS["pair"] = (str(source), time.time(), f"user:{user['id']}")
+    body = {"kind": "video", "title": "Pair", "stage_id": "pair", "stereo_layout": "sbs", "projection": projection}
+    meta = _publish(client, body).json()["meta"]
+    for job in queued:
+        job()
+    queued.clear()
+    mono = media.mono_sibling_path(str(Path("output") / meta["path"]))
+    poster = media.explore_poster_path(str(mono))
+    shape = media.probe_media_info(str(mono))["width"], media.probe_media_info(str(mono))["height"]
+    assert not _right_edge_is_blue(mono, tmp_path) and not _right_edge_is_blue(poster, tmp_path)
+    with client.testing_session() as db:
+        post_id = db.query(Post).one().id
+
+    # SBS and TB eyes of this frame are shown at the same shape: only the crop differs.
+    assert _patch_post(client, post_id, {"stereo_layout": "tb"}).status_code == 200
+    assert len(queued) == 1
+    queued.pop()()
+    info = media.probe_media_info(str(mono))
+    assert (info["width"], info["height"]) == shape
+    assert _right_edge_is_blue(mono, tmp_path) and _right_edge_is_blue(poster, tmp_path)
+
+
+@needs_ffmpeg
+def test_a_view_edit_during_the_publish_job_rebuilds_after_it(client, tmp_path, monkeypatch):
+    queued = []
+    monkeypatch.setattr(uploads, "_submit_derived_assets", queued.append)
+    user = _register(client, "edit_while_pending")
+    source = tmp_path / "half.mp4"
+    _halves_video(source, 256, 144)
+    video_router.STAGED_UPLOADS["half"] = (str(source), time.time(), f"user:{user['id']}")
+    meta = _publish(client, {"kind": "video", "title": "Half", "stage_id": "half", "stereo_layout": "sbs"}).json()["meta"]
+    assert len(queued) == 1  # the publish job, not run yet
+    with client.testing_session() as db:
+        post_id = db.query(Post).one().id
+    assert _patch_post(client, post_id, {"projection": "equirect180"}).status_code == 200
+    assert len(queued) == 1  # nothing runs beside the publish job
+
+    queued.pop()()  # the publish job builds the old (flat) view, then queues the edit
+    mono = media.mono_sibling_path(str(Path("output") / meta["path"]))
+    info = media.probe_media_info(str(mono))
+    assert (info["width"], info["height"]) == (256, 144)
+    assert len(queued) == 1
+    queued.pop()()
+    info = media.probe_media_info(str(mono))
+    assert (info["width"], info["height"]) == (144, 144)
+    assert not queued
+
+
+@needs_ffmpeg
+def test_a_layout_edit_rebuilds_the_2d_view_of_a_still(client, tmp_path):
+    user = _register(client, "swap_still")
+    stage = _stage_image(tmp_path, user, "pair-still", _halves_still(256, 144))
+    meta = _publish(client, {"kind": "image", "title": "Pair", "stage_id": stage, "stereo_layout": "sbs"}).json()["meta"]
+    original = Path("output") / meta["path"]
+    mono = media.mono_sibling_path(str(original))
+    derived = [mono, media.explore_poster_path(str(mono)), media.image_rendition_path(str(mono), "tile")]
+    assert all(path.is_file() and not _right_edge_is_blue(path, tmp_path) for path in derived)
+    with client.testing_session() as db:
+        post_id = db.query(Post).one().id
+
+    time.sleep(0.01)
+    response = _patch_post(client, post_id, {"stereo_layout": "tb"})
+    assert response.status_code == 200, response.text
+    with Image.open(mono) as eye:
+        assert eye.size == (256, 144)  # a half-width 16:9 eye, either way
+    assert all(_right_edge_is_blue(path, tmp_path) for path in derived)
+    assert response.json()["post"]["url"].endswith("-mono.png")
+
+    # Back to 2D: the full frame gets the poster and renditions publish gives a 2D still.
+    response = _patch_post(client, post_id, {"stereo_layout": "mono"})
+    assert response.status_code == 200, response.text
+    assert media.explore_poster_path(str(original)).is_file()
+    assert media.image_rendition_path(str(original), "tile").is_file()
+
+
+@needs_ffmpeg
+def test_grid_assets_crop_the_left_eye_at_the_post_projection(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(reels, "OUTPUT_DIR", Path("output"))
+    folder = Path("output") / "uploads"
+    folder.mkdir(parents=True, exist_ok=True)
+    _stereo_video(folder / "raw-pano.mp4", "sbs")  # 256x128: two square eyes
+    rel, preview_url, poster_url, err = reels._gen_explore_assets("uploads/raw-pano.mp4", "sbs", None, "equirect360")
+    assert err is None
+    for url in (preview_url, poster_url):
+        info = media.probe_media_info(str(Path("output") / url.removeprefix("/media/")))
+        assert abs(info["width"] / info["height"] - 2) <= 0.02
+
+
+@needs_ffmpeg
+def test_post_projections_cover_the_post_cover(client, tmp_path):
+    user = _register(client, "proj_map")
+    pano = tmp_path / "pano.mp4"
+    _plain_video(pano, "256x128")
+    video_router.STAGED_UPLOADS["pano"] = (str(pano), time.time(), f"user:{user['id']}")
+    meta = _publish(client, {"kind": "video", "title": "Pano", "stage_id": "pano", "projection": "equirect360"}).json()["meta"]
+    with client.testing_session() as db:
+        assert reels._post_projections(db, [meta["path"], "uploads/none.mp4"]) == {meta["path"]: "equirect360"}
+
+
+@needs_ffmpeg
+def test_batch_reshape_rebuilds_a_left_eye_of_the_old_shape(tmp_path, capsys):
+    source = tmp_path / "clip.mp4"
+    _stereo_video(source, "sbs")  # 256x128
+    batch = _batch_module()
+    # A left eye built before the 360 rule: square, as cropped.
+    mono = Path(media.make_left_eye_rendition(str(source), "sbs", "flat"))
+    assert batch.needs_reshape(source, "sbs", "equirect360")
+    assert not batch.needs_reshape(source, "sbs", "flat")
+    jobs = [(source, "sbs", "video", "uploads/clip.mp4", "equirect360")]
+    batch.reshape(jobs, dry_run=True)
+    assert "1 to reshape in 1 post(s)." in capsys.readouterr().out
+    info = media.probe_media_info(str(mono))
+    assert (info["width"], info["height"]) == (128, 128)  # a dry run builds nothing
+
+    assert batch.build(source, "sbs", "video", "equirect360", reshape=True)
+    info = media.probe_media_info(str(mono))
+    assert (info["width"], info["height"]) == (256, 128)
+    assert not batch.needs_reshape(source, "sbs", "equirect360")

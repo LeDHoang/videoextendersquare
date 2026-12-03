@@ -1196,6 +1196,10 @@ def update_post(
         uploads.queue_missing_derived(
             post.media_path, post.stereo_layout, post.media_files, post.projection, force=layout != "mono"
         )
+    elif view_changed and (layout_changed or layout != "mono") and post.media_type == "image":
+        # Stills are a fast PIL crop: rebuild the 2D view before answering.
+        uploads.rebuild_image_views(db, post)
+        db.commit()
     db.refresh(post)
     return {"post": media_card(post, db, context.user.id)}
 

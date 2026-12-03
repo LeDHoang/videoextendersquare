@@ -3,7 +3,7 @@ import UploadZone from '../ui/UploadZone.jsx';
 import { onRovingKeyDown } from '../ui/roving.js';
 import { formatClock, stageLayout } from './stageGeometry.js';
 import { TARGET_ASPECTS, aspectMatches, masterSize } from '../../utils/aspect.js';
-import { STEREO_LABELS, stereoEyeSize } from '../../utils/mediaFormat.js';
+import { STEREO_LABELS, leftEyeSize, stereoEyeSize } from '../../utils/mediaFormat.js';
 
 // Left half of the Upload Studio: the master stage in the target shape
 // (`target`: '1:1' | '16:9' | '9:16', null for the file's own). Shows where the
@@ -303,6 +303,7 @@ export default function StudioStage({
   dropCaption,
   extendPath,
   stereo,
+  projection = 'flat',
   upscaleOnly,
   targetLabel,
   target = '1:1',
@@ -332,14 +333,16 @@ export default function StudioStage({
   const showExtended = view === 'extended' && resultUrl;
   // A MAKE 3D result is a side-by-side pair; the stage shows its left eye.
   const resultStereo = result?.stereo_layout || null;
-  // 3D stereo uploads show their left eye filling the stage, as 2D views will.
+  // 3D stereo uploads show their left eye filling the stage at the shape the
+  // posted 2D view has (leftEyeSize); stereoEye is its raw pixels per eye.
   const stereoEye = stereo && geometry ? stereoEyeSize(stereo, geometry.width, geometry.height) : null;
+  const stereoView = stereo && geometry ? leftEyeSize(stereo, geometry.width, geometry.height, projection) : null;
   // The stage takes the shape of what it shows: the result (its left eye for 3D),
   // the source's eye, the first slide of a post, else the target canvas.
   const cover = entries[0]?.meta;
   const frame = showExtended && result.width
-    ? stereoEyeSize(resultStereo, result.width, result.height)
-    : stereoEye
+    ? leftEyeSize(resultStereo, result.width, result.height)
+    : stereoView
       || (isSlideshow && cover?.width && cover?.height ? { width: cover.width, height: cover.height } : null)
       || (geometry && !isSlideshow ? { width: geometry.stageWidth, height: geometry.stageHeight } : null);
   const [masterWidth, masterHeight] = masterSize(1, 1, target || '1:1');
@@ -349,8 +352,8 @@ export default function StudioStage({
   const meta = selected?.meta || {};
   const stageLabel = showExtended
     ? resultStereo ? `3D ${STEREO_LABELS[resultStereo]} · LEFT EYE` : `EXTENDED MASTER${result.width ? ` (${result.width}×${result.height})` : ''}`
-    : stereoEye
-      ? `LEFT EYE · 2D VIEW (${stereoEye.width}×${stereoEye.height})`
+    : stereoView
+      ? `LEFT EYE · 2D VIEW (${stereoView.width}×${stereoView.height})`
       : isSlideshow
         ? 'PLAYER VIEW · FIRST SLIDE SETS THE SHAPE'
         : '';

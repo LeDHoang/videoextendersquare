@@ -120,6 +120,7 @@ const META = {
   'square.png': meta('square.png', 512, 512),
   'sbs.mp4': meta('sbs.mp4', 3840, 1920, { duration: 4, stereo: { candidate: 'sbs', detected: true, method: 'content', score: 0.91 } }),
   'tb.png': meta('tb.png', 1024, 2048, { stereo: { candidate: 'tb', detected: true, method: 'metadata', score: null } }),
+  'half-sbs.mp4': meta('half-sbs.mp4', 1920, 1080, { duration: 4, stereo: { candidate: 'sbs', detected: true, method: 'metadata', score: null } }),
   'screen21.mp4': meta('screen21.mp4', 2160, 1080, { duration: 3, stereo: { candidate: 'sbs', detected: false, method: null, score: 0.12 } }),
   'eyes1.png': meta('eyes1.png', 800, 400, { stereo: { candidate: 'sbs', detected: true, method: 'content', score: 0.9 } }),
   'eyes2.png': meta('eyes2.png', 800, 400, { stereo: { candidate: 'sbs', detected: true, method: 'content', score: 0.88 } }),
@@ -1069,6 +1070,13 @@ describe('UploadPage — gallery and saved results', () => {
 });
 
 describe('UploadPage — 3D stereo posts', () => {
+  it('shows a half-SBS 16:9 eye at the 16:9 shape its 2D view posts at', async () => {
+    renderPage();
+    await pick(['half-sbs.mp4']);
+    expect(await screen.findByText('LEFT EYE · 2D VIEW (1920×1080)')).toBeInTheDocument();
+    expect(screen.getByText('EYE: 960×1080 ×2')).toBeInTheDocument();
+  });
+
   it('auto-detects a side-by-side video and posts it as it is, in 3D', async () => {
     mocks.post.mockResolvedValue({ meta: { title: 'sbs' }, rel_path: 'uploads/sbs.mp4', media_url: '/m' });
     renderPage();

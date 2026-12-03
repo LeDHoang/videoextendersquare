@@ -6580,6 +6580,20 @@ test('a flat SBS or TB file in a 16:9 frame is half-width: its screen keeps the 
   renderer.stopPreview();
 });
 
+test('a projection override of the same file re-measures the screen', () => {
+  const source = stereoVideo('override-proj', 'sbs', 3840, 1920);
+  const { renderer, frame } = stereoHarness(source);
+  renderer.setSourceAspect(0);
+  renderer.setSourceStereo('sbs');
+  renderer.setSourceProjection('equirect360');
+  frame();
+  closeTo(renderer.getScreenAspect(), 2);
+  renderer.setSourceProjection('flat');
+  frame();
+  closeTo(renderer.getScreenAspect(), 1);
+  renderer.stopPreview();
+});
+
 test('SCREEN opens the dock screen picker; its picks and DEFAULT go to the host', () => {
   const gl = makeMockGl({ deleted: 0 });
   let drawnPicker;

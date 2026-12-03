@@ -117,21 +117,10 @@ def test_post_aspect_follows_the_projection():
 # ─── The 2D left eye ───────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize(("layout", "width", "height", "projection", "eye"), [
-    ("sbs", 1920, 1080, "flat", (1920, 1080)),         # half-SBS: stretched back to 16:9
-    ("tb", 1920, 1080, "flat", (1920, 1080)),          # half-TB
-    ("sbs", 1080, 1920, "flat", (1080, 1920)),
-    ("sbs", 3840, 1080, "flat", (1920, 1080)),         # full width: as cropped
-    ("sbs", 2048, 1024, "flat", (1024, 1024)),
-    ("tb", 1024, 1024, "flat", (1024, 512)),
-    ("sbs", 1440, 1080, "flat", (720, 1080)),
-    ("sbs", 3840, 1080, "equirect180", (1920, 1920)),  # a 180° eye is 1:1
-    ("sbs", 1920, 1080, "equirect360", (2160, 1080)),  # a 360° eye is 2:1
-    ("tb", 4096, 4096, "equirect360", (4096, 2048)),
-    ("sbs", 4096, 1024, "equirect360", (2048, 1024)),
-])
-def test_left_eye_size(layout, width, height, projection, eye):
-    assert media.left_eye_size(layout, width, height, projection) == eye
+@pytest.mark.parametrize("case", VECTORS["left_eye"], ids=lambda c: c["note"])
+def test_left_eye_size(case):
+    eye = media.left_eye_size(case["layout"], case["w"], case["h"], case["projection"])
+    assert list(eye) == case["eye"]
 
 
 @needs_ffmpeg
@@ -174,3 +163,33 @@ def test_a_cached_left_eye_of_another_shape_rebuilds(tmp_path):
     # The same file on a 180° sphere shows the eye 1:1: the fresh 16:9 file is stale.
     os.utime(mono, ns=(before + 10**9, before + 10**9))
     assert _size(media.make_left_eye_rendition(str(src), "sbs", "equirect180")) == (144, 144)
+
+
+def test_a_forced_left_eye_rebuild_takes_the_new_crop(tmp_path):
+    src = tmp_path / "pair.png"
+    img = Image.new("RGB", (256, 144), (30, 30, 220))
+    img.paste(Image.new("RGB", (128, 144), (220, 30, 30)), (0, 0))
+    img.save(src)
+
+    def right_edge(path):
+        with Image.open(path) as eye:
+            return eye.convert("RGB").getpixel((eye.width - 4, eye.height // 2))
+
+    mono = media.make_left_eye_rendition(str(src), "sbs", "flat")
+    assert right_edge(mono) == (220, 30, 30)
+    # Without force the same-shape SBS crop is kept; a view edit forces the TB crop.
+    assert right_edge(media.make_left_eye_rendition(str(src), "tb", "flat")) == (220, 30, 30)
+    assert right_edge(media.make_left_eye_rendition(str(src), "tb", "flat", force=True)) == (30, 30, 220)
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize(("size", "projection", "aspect"), [
+    ("256x144", "flat", 16 / 9),        # half-SBS: the eye back at 16:9
+    ("640x180", "equirect180", 1.0),    # a 180° eye is 1:1
+    ("640x180", "flat", 16 / 9),        # full width: the 320x180 eye as cropped
+])
+def test_a_cropped_grid_poster_shows_the_eye_at_its_shown_shape(tmp_path, size, projection, aspect):
+    src = _clip(tmp_path / "pair.mp4", size)
+    poster = media.make_explore_poster(str(src), height=72, crop=media.left_eye_crop("sbs"), projection=projection)
+    width, height = _size(poster)
+    assert abs((width / height) / aspect - 1) <= 0.02

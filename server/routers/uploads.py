@@ -76,8 +76,9 @@ class PublishRequest(BaseModel):
     # Image posts only. extra_stage_ids is the older form: staged uploads only.
     extra_items: list[SlideSource] = []
     extra_stage_ids: list[str] = []
-    # Stereoscopic layout of an as-is upload: "sbs" (full side-by-side, 2:1)
-    # or "tb" (full top-bottom, 1:2). Every image of a slideshow must match.
+    # Stereoscopic layout of an as-is upload: "sbs" (side-by-side) or "tb"
+    # (top-bottom), any frame with 64x64 per eye (check_stereo_frame); a
+    # 16:9 or 9:16 flat frame is half-width. Every image of a slideshow must match.
     stereo_layout: Literal["mono", "sbs", "tb"] = "mono"
     # Spatial versions of a 2D post (stereo_convert depth_pack jobs, layout
     # "sbsd"): none, or one per stored file in order (cover, then extras).
@@ -366,8 +367,9 @@ def queue_missing_derived(
 
     *force* queues them even when every file exists: after a view edit the
     left eye may need another shape (the build keeps one that still fits).
-    Returns "queued", "skipped" (nothing missing, already queued, or not an
-    upload) or "refused" (shutting down).
+    A forced build that finds the post's job still running waits for it
+    (_derived_followups). Returns "queued", "skipped" (nothing missing,
+    already queued, or not an upload) or "refused" (shutting down).
     """
     dest = OUTPUT_DIR / rel
     try:
@@ -376,20 +378,58 @@ def queue_missing_derived(
             return "skipped"
     except OSError:
         return "skipped"
-    if SM.derived_pending(dest):
-        return "skipped"
     stereo = layout if layout in ("sbs", "tb") else None
+    if stereo:
+        build = lambda: _build_stereo_video_assets(
+            dest, stereo, vr2k=False, projection=projection or "flat", rebuild=force
+        )
+    else:
+        build = lambda: _build_video_assets(dest, vr2k=False)
+    with _followup_lock:
+        pending = SM.derived_pending(dest)
+        if pending and force:
+            # The running job builds the old view: rebuild once it is done.
+            _derived_followups[str(dest)] = (rel, build)
+    if pending:
+        return "queued" if force else "skipped"
     try:
         if not force and not SM.missing_derived_assets(dest, stereo, files):
             return "skipped"
     except Exception:
         logger.exception("Could not check the derived assets of %s", dest.name)
         return "skipped"
-    if stereo:
-        build = lambda: _build_stereo_video_assets(dest, stereo, vr2k=False, projection=projection or "flat")
-    else:
-        build = lambda: _build_video_assets(dest, vr2k=False)
     return "queued" if _queue_derived_assets(dest, rel, build) else "refused"
+
+
+def rebuild_image_views(db, post) -> None:
+    """Build again the 2D files of an image post after a view edit, like publish does.
+
+    A stereo still gets a fresh left eye (an SBS and a TB crop can share a
+    shape) with its poster and WebP renditions; a still made 2D gets the
+    poster and renditions of the full frame. Best-effort: a failed file
+    leaves that surface on what it had. The caller commits.
+    """
+    from server.social.services import rerecord_media_files
+
+    stereo = post.stereo_layout if post.stereo_layout in ("sbs", "tb") else None
+    stored = [OUTPUT_DIR / post.media_path, *(OUTPUT_DIR / slide.media_path for slide in post.slides)]
+    for path in stored:
+        if not media_store.fetch_local(path):
+            logger.warning("The original of %s is neither on disk nor in R2", path.name)
+            continue
+        try:
+            source = str(path)
+            if stereo:
+                source = SM.make_left_eye_rendition(str(path), stereo, post.projection or "flat", force=True)
+                if not source:
+                    logger.warning("Could not rebuild the 2D view of %s", path.name)
+                    continue
+            SM.make_image_poster(source)
+            SM.make_image_renditions(source, vr=not stereo)
+        except Exception:
+            logger.exception("Rebuilding the 2D view of %s raised", path.name)
+    rerecord_media_files(db, [post.media_path])
+    media_store.drop_local([sibling for path in stored for sibling in SM.derived_files(path)])
 
 
 def backfill_captions(limit: int | None = None) -> int:
@@ -477,9 +517,16 @@ def _build_video_assets(dest: Path, vr2k: bool = True) -> None:
     _submit_captions(dest)
 
 
-def _build_stereo_video_assets(dest: Path, layout: str, vr2k: bool = True, projection: str = "flat") -> None:
-    """Background: every derived asset of a published stereo video."""
-    mono = _derived_step("left-eye rendition", dest, SM.make_left_eye_rendition, str(dest), layout, projection)
+def _build_stereo_video_assets(
+    dest: Path, layout: str, vr2k: bool = True, projection: str = "flat", rebuild: bool = False
+) -> None:
+    """Background: every derived asset of a published stereo video.
+
+    *rebuild* (a view edit) encodes the left eye again even when one exists.
+    """
+    mono = _derived_step(
+        "left-eye rendition", dest, SM.make_left_eye_rendition, str(dest), layout, projection, force=rebuild
+    )
     _derived_step("stereo web preview", dest, SM.make_web_preview, str(dest), stereo=layout)
     if mono:
         _derived_step("left-eye explore preview", dest, SM.make_explore_preview, mono)
@@ -562,10 +609,19 @@ def _run_derived_job(dest: Path, rel: str, build, trace_id: str | None = None) -
             files=[path.name for path in SM.derived_files(dest)[1:] if path.is_file()],
         )
         SM.discard_part_files(dest)
-        SM.clear_derived_pending(dest)
+        with _followup_lock:
+            SM.clear_derived_pending(dest)
+            followup = _derived_followups.pop(str(dest), None)
         # R2 holds the post now, deleted or not.
         media_store.drop_local(SM.derived_files(dest))
         reels_router.invalidate_scan_cache()
+        if followup:
+            _queue_derived_assets(dest, *followup)
+
+
+# A forced rebuild asked for while the post's job runs: {str(dest): (rel, build)}.
+_derived_followups: dict[str, tuple] = {}
+_followup_lock = threading.Lock()
 
 
 def _queue_derived_assets(dest: Path, rel: str, build, trace_id: str | None = None) -> bool:
@@ -891,7 +947,7 @@ def _publish_upload(
             # Only the poster now (one frame, cropped to the left eye); the
             # background job builds the rendition and its grid assets.
             try:
-                poster = SM.make_explore_poster(str(dest), crop=SM.left_eye_crop(stereo))
+                poster = SM.make_explore_poster(str(dest), crop=SM.left_eye_crop(stereo), projection=req.projection)
                 if poster:
                     poster_url = media_store.public_url(Path(poster).resolve().relative_to(root).as_posix())
             except Exception:

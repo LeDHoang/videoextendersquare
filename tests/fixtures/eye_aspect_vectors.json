@@ -1,5 +1,5 @@
 {
- "about": "Aspect (w/h) one eye is shown at: pipeline/utils.py eye_aspect, web/src/utils/mediaFormat.js eyeAspect and ui/assets/webxr_vr.js eyeAspect. A flat SBS/TB file in a 16:9 or 9:16 frame is half-width.",
+ "about": "cases: aspect (w/h) one eye is shown at: pipeline/utils.py eye_aspect, web/src/utils/mediaFormat.js eyeAspect and ui/assets/webxr_vr.js eyeAspect. A flat SBS/TB file in a 16:9 or 9:16 frame is half-width. left_eye: size of the 2D left eye, server/media.py left_eye_size and mediaFormat.js leftEyeSize.",
  "cases": [
   {"w": 1920, "h": 1080, "layout": "sbs", "projection": "flat", "aspect": 1.777778, "note": "half-SBS 16:9"},
   {"w": 1920, "h": 1080, "layout": "tb", "projection": "flat", "aspect": 1.777778, "note": "half-TB 16:9"},
@@ -25,5 +25,19 @@
   {"w": 3840, "h": 1080, "layout": "sbs", "projection": "equirect180", "aspect": 1.0, "note": "180 SBS 32:9"},
   {"w": 1920, "h": 1080, "layout": "tb", "projection": "equirect180", "aspect": 1.0, "note": "180 TB 16:9"},
   {"w": 0, "h": 1080, "layout": "sbs", "projection": "flat", "aspect": 1.0, "note": "unknown size"}
+ ],
+ "left_eye": [
+  {"layout": "sbs", "w": 1920, "h": 1080, "projection": "flat", "eye": [1920, 1080], "note": "half-SBS: stretched back to 16:9"},
+  {"layout": "tb", "w": 1920, "h": 1080, "projection": "flat", "eye": [1920, 1080], "note": "half-TB"},
+  {"layout": "sbs", "w": 1080, "h": 1920, "projection": "flat", "eye": [1080, 1920], "note": "half-SBS 9:16"},
+  {"layout": "sbs", "w": 3840, "h": 1080, "projection": "flat", "eye": [1920, 1080], "note": "full width: as cropped"},
+  {"layout": "sbs", "w": 2048, "h": 1024, "projection": "flat", "eye": [1024, 1024], "note": "full SBS 2:1"},
+  {"layout": "tb", "w": 1024, "h": 1024, "projection": "flat", "eye": [1024, 512], "note": "full TB 1:1"},
+  {"layout": "sbs", "w": 1440, "h": 1080, "projection": "flat", "eye": [720, 1080], "note": "SBS 4:3"},
+  {"layout": "sbs", "w": 3840, "h": 1080, "projection": "equirect180", "eye": [1920, 1920], "note": "a 180 eye is 1:1"},
+  {"layout": "sbs", "w": 1920, "h": 1080, "projection": "equirect360", "eye": [2160, 1080], "note": "a 360 eye is 2:1"},
+  {"layout": "tb", "w": 4096, "h": 4096, "projection": "equirect360", "eye": [4096, 2048], "note": "360 TB square"},
+  {"layout": "sbs", "w": 4096, "h": 1024, "projection": "equirect360", "eye": [2048, 1024], "note": "360 SBS 4:1"},
+  {"layout": "mono", "w": 1920, "h": 1080, "projection": "flat", "eye": [1920, 1080], "note": "mono keeps its size"}
  ]
 }
