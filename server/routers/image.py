@@ -17,7 +17,7 @@ from server.billing.service import BillingError, create_billing_job, finalize_jo
 from pipeline.utils import TARGET_ASPECTS, calculate_square_padding, get_image_dimensions, needs_extend, shown_image_size
 from server import media as SM
 from server import output
-from server import kill_switch, quotas, render_index, trust, upload_log
+from server import kill_switch, quotas, render_index, stage_convert, trust, upload_log
 from server.jobs import JobStatus, QueueFull, job_manager, public_result
 from server.sse import job_progress_stream
 from server.social.auth import AuthContext, get_optional_auth, require_auth_csrf, stage_owner_identity, stage_owner_matches, validate_origin
@@ -70,12 +70,21 @@ def upload_image(
     try:
         dest_path, size_bytes = SM.stage_upload_stream(
             file.filename or "upload.png", file.file,
-            SM.IMAGE_EXTS, SM.max_image_upload_bytes(),
+            SM.IMAGE_EXTS | stage_convert.STILL_EXTS, SM.max_image_upload_bytes(),
         )
     except SM.UploadRejected as ex:
         raise HTTPException(status_code=400, detail=str(ex)) from ex
     except SM.StagingFull as ex:
         raise quotas.storage_full_error(str(ex)) from ex
+    # HEIC, MPO and JPS become a JPEG; MPO and JPS name the eyes they hold.
+    converted, file_layout = stage_convert.needs_convert(dest_path), None
+    if converted:
+        try:
+            dest_path, file_layout = stage_convert.convert_still(dest_path)
+        except stage_convert.ConvertFailed as ex:
+            Path(dest_path).unlink(missing_ok=True)
+            raise HTTPException(status_code=400, detail=str(ex)) from ex
+        size_bytes = os.path.getsize(dest_path)
 
     STAGED_UPLOADS[stage_id] = (dest_path, time.time(), stage_owner_identity(request, response, context), file.filename)
 
@@ -109,10 +118,28 @@ def upload_image(
         "orientation": orientation,
         "padding": {"top": top, "bottom": bottom, "left": left, "right": right},
         # See video.py: exact 2:1 / 1:2 stills may be SBS / top-bottom stereo.
-        "stereo": detect_stereo(dest_path, shown_w, shown_h, kind="image"),
+        "stereo": stage_convert.stereo_verdict(file_layout) if file_layout else detect_stereo(dest_path, shown_w, shown_h, kind="image"),
         # Photo Sphere / VR180 XMP pre-selects the projection, as for video.
         "projection": detect_image_projection(dest_path),
+        # A converted file: the browser shows this copy, not the one picked.
+        **({"preview_url": f"/api/image/staged/{stage_id}"} if converted else {}),
     }
+
+
+@router.get("/staged/{stage_id}")
+def staged_image(stage_id: str, request: Request, context: AuthContext | None = Depends(get_optional_auth)):
+    """The staged (converted) file of the caller's own upload."""
+    return _staged_file(STAGED_UPLOADS, stage_id, request, context)
+
+
+def _staged_file(staged_uploads: dict, stage_id: str, request: Request, context: AuthContext | None) -> FileResponse:
+    staged = staged_uploads.get(stage_id)
+    # A foreign stage gets the same answer as a missing one (no oracle).
+    if staged is None or not stage_owner_matches(staged[2] if len(staged) > 2 else None, request, context):
+        raise HTTPException(status_code=404, detail="Not found")
+    if not Path(staged[0]).is_file():
+        raise HTTPException(status_code=404, detail="Not found")
+    return FileResponse(path=staged[0], headers={"Cache-Control": "private, max-age=3600"})
 
 
 @router.post("/process")

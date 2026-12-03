@@ -22,12 +22,12 @@ from server.billing.parameters import LTX_NEGATIVE_PROMPT, model_defaults, video
 from server.billing.runtime import failure_callback, lifecycle_callback, resolve_fal_key, success_callback
 from server.billing.service import BillingError, create_billing_job, finalize_job_failure, require_billing_secrets, stage_fingerprint
 from pipeline.video_worker import process_video
-from pipeline.stereo_detect import detect_projection, detect_stereo
+from pipeline.stereo_detect import detect_projection, detect_stereo, probe_metadata
 from server import media as SM
 from server import mvhevc
 from server import upload_log
 from server import output
-from server import kill_switch, quotas, render_index, trust
+from server import kill_switch, quotas, render_index, stage_convert, trust
 from server.jobs import JobStatus, QueueFull, job_manager, public_result
 from server.sse import job_progress_stream
 from server.social.auth import AuthContext, get_optional_auth, require_auth_csrf, stage_owner_identity, stage_owner_matches, validate_origin
@@ -160,12 +160,24 @@ def upload_video(
     try:
         dest_path, size_bytes = SM.stage_upload_stream(
             file.filename or "upload.mp4", file.file,
-            SM.VIDEO_EXTS, SM.max_video_upload_bytes(),
+            SM.VIDEO_EXTS | stage_convert.VIDEO_EXTS, SM.max_video_upload_bytes(),
         )
     except SM.UploadRejected as ex:
         raise HTTPException(status_code=400, detail=str(ex)) from ex
     except SM.StagingFull as ex:
         raise quotas.storage_full_error(str(ex)) from ex
+    # An MKV becomes an MP4. Its stereo and spherical metadata are read first:
+    # the remux does not carry Matroska's StereoMode over.
+    converted = stage_convert.needs_convert(dest_path)
+    file_meta = projection = None
+    if converted:
+        file_meta, projection = probe_metadata(dest_path), detect_projection(dest_path)
+        try:
+            dest_path = stage_convert.convert_video(dest_path)
+        except stage_convert.ConvertFailed as ex:
+            Path(dest_path).unlink(missing_ok=True)
+            raise HTTPException(status_code=400, detail=str(ex)) from ex
+        size_bytes = os.path.getsize(dest_path)
     # Apple spatial video also gets a left | right copy: the response below
     # describes it, so the dialog proposes SBS, and only a post published as
     # SBS uses it. The original stays the source of every 2D path.
@@ -204,12 +216,22 @@ def upload_video(
         "padding": {"top": top, "bottom": bottom, "left": left, "right": right},
         # Exact 2:1 / 1:2 frames may be full SBS / top-bottom stereo; the
         # Upload Studio pre-selects 3D when this says detected.
-        "stereo": detect_stereo(shown_path, shown_w, shown_h, kind="video", duration=dur),
+        "stereo": detect_stereo(shown_path, shown_w, shown_h, kind="video", duration=dur, meta=file_meta),
         # VR180 / 360 metadata pre-selects the projection; outpainted
         # panoramas carry none, so the Upload Studio also offers it by hand.
-        "projection": detect_projection(shown_path),
+        "projection": projection or detect_projection(shown_path),
         "spatial": _spatial_meta(spatial, dest_path),
+        # A converted file: the browser plays this copy, not the one picked.
+        **({"preview_url": f"/api/video/staged/{stage_id}"} if converted else {}),
     }
+
+
+@router.get("/staged/{stage_id}")
+def staged_video(stage_id: str, request: Request, context: AuthContext | None = Depends(get_optional_auth)):
+    """The staged (converted) file of the caller's own upload."""
+    from server.routers.image import _staged_file
+
+    return _staged_file(STAGED_UPLOADS, stage_id, request, context)
 
 
 def _spatial_meta(outcome: str | None, base_path: str) -> dict | None:

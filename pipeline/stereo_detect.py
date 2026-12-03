@@ -61,6 +61,13 @@ _AUTO_SHAPES = (("sbs", "1:1"), ("sbs", "16:9"), ("tb", "1:1"), ("tb", "9:16"))
 # for 16:9 / 9:16 eyes, whose patch keeps the eye's shape).
 PATCH = 128
 EYE_PATCHES = {"1:1": (PATCH, PATCH), "16:9": (228, PATCH), "9:16": (PATCH, 228)}
+# A video frame this wide (w / h) that is not one of the shapes above may
+# still be a full SBS pair with eyes of any shape (vertical reels made 3D
+# come out near 1:1), or a half SBS: the content check runs on it too, and
+# reports the pair only when found. 2026-12-04 calibration on local files:
+# every full SBS (eyes 0.55-2.1) and half SBS found; 0 of 105 flat 1.2-4.8
+# clips and 0 of 258 flat 0.95-1.2 clips taken for 3D.
+ANY_EYE_SBS = (0.95, 4.8)
 # Horizontal shifts (in patch pixels) tried when aligning the two eyes.
 MAX_SHIFT = 12
 # Content score at or above which a candidate counts as stereo. Calibrated
@@ -367,15 +374,34 @@ def _shift_diff(a: Image.Image, b: Image.Image, shift: int) -> float:
     return ImageStat.Stat(diff).mean[0]
 
 
-def pair_match(left: Image.Image, right: Image.Image, eye: str = "1:1") -> tuple[float, int] | None:
+def _patch_size(eye: str | float) -> tuple[int, int]:
+    """The patch of an eye shape ("1:1" / "16:9" / "9:16") or of an eye aspect (w / h)."""
+    if isinstance(eye, str):
+        return EYE_PATCHES[eye]
+    aspect = min(2.4, max(0.5, eye))
+    return (round(PATCH * aspect), PATCH) if aspect >= 1 else (PATCH, round(PATCH / aspect))
+
+
+def _parallax(shifts: list[int]) -> bool:
+    """True when the eyes line up at a small horizontal offset, the same way in every frame.
+
+    Real parallax: a few patch pixels, one direction. A shift of 0 everywhere
+    is one picture twice; one at the edge of the search, or flipping between
+    frames, is two unrelated halves that happen to share texture.
+    """
+    moved = [shift for shift in shifts if shift]
+    return bool(moved) and all(abs(shift) < MAX_SHIFT for shift in shifts) and len({shift > 0 for shift in moved}) == 1
+
+
+def pair_match(left: Image.Image, right: Image.Image, eye: str | float = "1:1") -> tuple[float, int] | None:
     """(similarity in [0, 1], best shift) of two eye images; None when too flat.
 
     1.0 means the right eye is the left eye shifted horizontally; ~0 means
     the two halves are unrelated. The shift is in patch pixels. *eye* is
     the eye's shape, which the patch keeps.
     """
-    a = _detail_patch(left, EYE_PATCHES[eye])
-    b = _detail_patch(right, EYE_PATCHES[eye])
+    a = _detail_patch(left, _patch_size(eye))
+    b = _detail_patch(right, _patch_size(eye))
     spread = min(ImageStat.Stat(a).stddev[0], ImageStat.Stat(b).stddev[0])
     if spread < MIN_DETAIL:
         return None
@@ -405,7 +431,7 @@ def _video_frames(src: str, duration: float | None, layout: str, eye: str = "1:1
     """Grab up to three small frames (15/50/85% through the clip)."""
     points = [0.15, 0.5, 0.85] if duration and duration > 0 else [None]
     # Keep twice the eye patch per eye, so each eye still has >= its patch in px.
-    pw, ph = EYE_PATCHES[eye]
+    pw, ph = _patch_size(eye)
     scale = f"scale={pw * 4}:{ph * 2}" if layout == "sbs" else f"scale={pw * 2}:{ph * 4}"
     frames: list[Image.Image] = []
     for point in points:
@@ -434,6 +460,7 @@ def detect_stereo(
     *,
     kind: str,
     duration: float | None = None,
+    meta: dict | None = None,
 ) -> dict:
     """Classify a staged upload.
 
@@ -447,32 +474,51 @@ def detect_stereo(
       "no_parallax" when the halves match but never with a horizontal
       offset (one picture twice); else None.
     * score     — content similarity (median over frames), or None.
+
+    *meta* is the container metadata (probe_metadata) when it was read from
+    the file as uploaded, before a remux dropped it.
     """
     candidate = candidate_layout(width, height)
     result = {"candidate": candidate, "detected": False, "method": None, "score": None}
-    if candidate is None:
+    # Another wide video frame: checked as an SBS pair of eyes of its own shape.
+    any_eye = (
+        candidate is None and kind == "video" and bool(width and height)
+        and ANY_EYE_SBS[0] <= int(width) / int(height) <= ANY_EYE_SBS[1]
+    )
+    if kind == "video":
+        meta = meta or probe_metadata(src)
+        # A layout the container declares wins, whatever the frame's shape.
+        if meta["layout"] and not meta["spherical"] and not meta["inverted"]:
+            return {"candidate": meta["layout"], "detected": True, "method": "metadata", "score": None}
+    if candidate is None and not any_eye:
         return result
+    if any_eye:
+        candidate = "sbs"
+        result["candidate"] = candidate
+
+    def finish(found: dict) -> dict:
+        # Not a shape that suggests 3D: say nothing unless 3D was found.
+        if any_eye and not found["detected"]:
+            return {"candidate": None, "detected": False, "method": None, "score": found["score"]}
+        return found
+
     # The content compare runs at the eye's own shape.
-    eye = frame_eye_shape(candidate, width, height)
+    eye = (int(width) / 2) / int(height) if any_eye else frame_eye_shape(candidate, width, height)
 
     if kind == "video":
-        meta = probe_metadata(src)
         if meta["spherical"]:
             # A spherical file is stereo only when its metadata says so.
             if meta["layout"] == candidate:
                 result.update(detected=True, method="metadata")
             else:
                 result["method"] = "spherical"
-            return result
+            return finish(result)
         if meta["inverted"]:
             result["method"] = "inverted"
-            return result
-        if meta["layout"] == candidate:
-            result.update(detected=True, method="metadata")
-            return result
+            return finish(result)
     elif image_is_spherical(src):
         result["method"] = "spherical"
-        return result
+        return finish(result)
 
     scores: list[float] = []
     shifts: list[int] = []
@@ -498,8 +544,8 @@ def detect_stereo(
         if score >= CONTENT_THRESHOLD:
             # Real eyes differ by parallax somewhere; identical alignment in
             # every frame is a duplicated (or re-graded) split screen.
-            if any(shifts):
+            if _parallax(shifts):
                 result.update(detected=True, method="content")
-            else:
+            elif not any(shifts):
                 result["method"] = "no_parallax"
-    return result
+    return finish(result)

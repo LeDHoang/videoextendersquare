@@ -133,6 +133,7 @@ const META = {
   'b.png': meta('b.png', 400, 400),
   'c.png': meta('c.png', 400, 400),
   'hd.png': meta('hd.png', 1920, 1080),
+  'pair.mpo': meta('pair.mpo', 2560, 960, { stereo: { candidate: 'sbs', detected: true, method: 'metadata', score: null }, preview_url: '/api/image/staged/st-pair.mpo' }),
   'cinema.png': meta('cinema.png', 2100, 1200),
   'phone.png': meta('phone.png', 1200, 2100),
   'pair.png': meta('pair.png', 2304, 2048),
@@ -870,6 +871,13 @@ describe('UploadPage — posting', () => {
     const body = mocks.post.mock.calls[0][1];
     expect(body).toMatchObject({ kind: 'image', stage_id: 'st-a.png', extra_items: [{ job_id: 'job-wide' }] });
     expect(body.extra_stage_ids).toBeUndefined();
+  });
+
+  it('shows a converted stereo photo from the server copy, in 3D', async () => {
+    renderPage();
+    await pick(['pair.mpo']);
+    await waitFor(() => isView('FLAT SBS'));
+    expect(screen.getByAltText('pair.mpo (left eye)')).toHaveAttribute('src', '/api/image/staged/st-pair.mpo');
   });
 
   it('refuses unsupported files, and says why a selection cannot be one post', async () => {

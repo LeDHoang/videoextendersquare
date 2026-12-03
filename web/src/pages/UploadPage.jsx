@@ -131,7 +131,7 @@ export default function UploadPage() {
     setPickError('');
     const unsupported = list.find((entry) => !kindOf(entry.name));
     if (unsupported) {
-      setPickError(`Unsupported file type: ${unsupported.name}. Use PNG/JPG/WEBP or MP4/MOV/AVI/WEBM.`);
+      setPickError(`Unsupported file type: ${unsupported.name}. Use PNG/JPG/WEBP/HEIC/MPO/JPS or MP4/MOV/AVI/WEBM/MKV.`);
       return;
     }
     setStaging((count) => count + list.length);
@@ -143,7 +143,8 @@ export default function UploadPage() {
       try {
         assertUploadSize(file, kind, cfgCtx?.config);
         const meta = await api.upload(kind === 'image' ? '/api/image/upload' : '/api/video/upload', file);
-        return { ...stagedItem(file, meta, kind, addedAt), url: URL.createObjectURL(file) };
+        // A converted upload (HEIC, MPO, JPS, MKV) is shown from the server's copy.
+        return { ...stagedItem(file, meta, kind, addedAt), url: meta.preview_url || URL.createObjectURL(file) };
       } catch (e) {
         errors.push(`Could not add ${file.name}: ${billingErrorMessage(e)}`);
         return null;

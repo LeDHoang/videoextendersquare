@@ -51,7 +51,7 @@ def client(tmp_path, monkeypatch):
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     monkeypatch.setattr(database, "SessionLocal", Session)
     application = FastAPI()
-    for router in (social.router, uploads.router, image_router.router):
+    for router in (social.router, uploads.router, image_router.router, video_router.router):
         application.include_router(router)
 
     def override_get_db():
@@ -1027,3 +1027,82 @@ def test_photo_sphere_upload_says_its_projection(client, tmp_path):
         "sphere": {"projection": "equirect360", "method": "metadata"},
         "flat": {"projection": "flat", "method": None},
     }
+
+
+def _upload(client, kind, name, data, mime):
+    return client.post(
+        f"/api/{kind}/upload",
+        files={"file": (name, data, mime)},
+        headers={"x-csrf-token": client.cookies.get("echo_csrf")},
+    )
+
+
+def test_an_mpo_pair_stages_as_a_detected_sbs_jpeg_and_posts_in_3d(client, tmp_path):
+    _register(client, "mpo_stager")
+    src = tmp_path / "pair.mpo"
+    Image.new("RGB", (64, 64), LEFT).save(src, save_all=True, append_images=[Image.new("RGB", (64, 64), RIGHT)])
+    staged = _upload(client, "image", "pair.mpo", src.read_bytes(), "image/mpo")
+    assert staged.status_code == 200, staged.text
+    meta = staged.json()
+    assert (meta["width"], meta["height"]) == (128, 64)
+    assert meta["stereo"] == {"candidate": "sbs", "detected": True, "method": "metadata", "score": None}
+    assert meta["preview_url"] == f"/api/image/staged/{meta['stage_id']}"
+    shown = client.get(meta["preview_url"])
+    assert shown.status_code == 200 and shown.content[:2] == b"\xff\xd8"
+    published = _publish(client, {"kind": "image", "stage_id": meta["stage_id"], "title": "pair", "stereo_layout": "sbs"})
+    assert published.status_code == 200, published.text
+    with client.testing_session() as db:
+        assert db.query(Post).one().stereo_layout == "sbs"
+
+
+def test_a_staged_file_is_shown_only_to_its_uploader(client, tmp_path):
+    _register(client, "jps_owner")
+    frame = Image.new("RGB", (128, 48))
+    staged = _upload(client, "image", "pair.jps", _jpeg_bytes(frame), "image/jpeg").json()
+    assert client.get(staged["preview_url"]).status_code == 200
+    client.post("/api/auth/logout", headers={"x-csrf-token": client.cookies.get("echo_csrf")})
+    client.cookies.clear()
+    _register(client, "jps_other")
+    assert client.get(staged["preview_url"]).status_code == 404
+    assert client.get("/api/image/staged/nope").status_code == 404
+
+
+def test_a_plain_upload_has_no_preview_copy(client):
+    _register(client, "plain_stager")
+    staged = _upload(client, "image", "plain.png", _png_bytes(Image.new("RGB", (64, 48))), "image/png").json()
+    assert "preview_url" not in staged
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg not installed")
+def test_an_mkv_keeps_its_stereo_mode_through_the_remux(client, tmp_path):
+    _register(client, "mkv_stager")
+    src = tmp_path / "movie.mkv"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=256x128:d=0.5:r=10",
+                    "-c:v", "libx264", "-metadata:s:v:0", "stereo_mode=left_right", str(src)], check=True)
+    staged = _upload(client, "video", "movie.mkv", src.read_bytes(), "video/x-matroska")
+    assert staged.status_code == 200, staged.text
+    meta = staged.json()
+    assert meta["stereo"]["detected"] and meta["stereo"]["method"] == "metadata"
+    assert meta["preview_url"] == f"/api/video/staged/{meta['stage_id']}"
+    assert video_router.STAGED_UPLOADS[meta["stage_id"]][0].endswith(".mp4")
+
+
+def test_an_unreadable_heic_is_refused(client):
+    _register(client, "heic_stager")
+    staged = _upload(client, "image", "broken.heic", b"not a photo", "image/heic")
+    assert staged.status_code == 400
+    assert "could not be read" in staged.json()["detail"]
+
+
+def _jpeg_bytes(img):
+    import io
+    buf = io.BytesIO()
+    img.save(buf, "JPEG")
+    return buf.getvalue()
+
+
+def _png_bytes(img):
+    import io
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    return buf.getvalue()

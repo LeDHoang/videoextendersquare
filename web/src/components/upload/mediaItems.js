@@ -15,10 +15,11 @@ export const CAPTION_MAX = 2200;
 export const TAGS_MAX = 5;
 // One post is either a single video or 1–10 images, never both.
 export const MAX_POST_IMAGES = 10;
-export const ACCEPT = '.png,.jpg,.jpeg,.webp,.mp4,.mov,.avi,.webm';
+// HEIC / HEIF, MPO, JPS and MKV are converted when staged (server/stage_convert.py).
+export const ACCEPT = '.png,.jpg,.jpeg,.webp,.heic,.heif,.mpo,.jps,.mp4,.mov,.avi,.webm,.mkv';
 
-const IMAGE_EXTS = ['png', 'jpg', 'jpeg', 'webp'];
-const VIDEO_EXTS = ['mp4', 'mov', 'avi', 'webm'];
+const IMAGE_EXTS = ['png', 'jpg', 'jpeg', 'webp', 'heic', 'heif', 'mpo', 'jps'];
+const VIDEO_EXTS = ['mp4', 'mov', 'avi', 'webm', 'mkv'];
 
 export function kindOf(name) {
   const ext = (name || '').split('.').pop().toLowerCase();

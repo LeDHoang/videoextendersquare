@@ -89,6 +89,7 @@ public    GET    /api/image/jobs/{job_id}/download
 public    GET    /api/image/jobs/{job_id}/result
 public    GET    /api/image/jobs/{job_id}/stream
 user      POST   /api/image/process
+public    GET    /api/image/staged/{stage_id}
 user      POST   /api/image/upload
 user      GET    /api/messages/bootstrap
 public    GET    /api/messages/capabilities
@@ -206,6 +207,7 @@ public    GET    /api/video/jobs/{job_id}/download
 public    GET    /api/video/jobs/{job_id}/result
 public    GET    /api/video/jobs/{job_id}/stream
 user      POST   /api/video/process
+public    GET    /api/video/staged/{stage_id}
 user      POST   /api/video/upload
 """
 ACCESS = {(method, path): access for access, method, path in (line.split() for line in ROUTES.strip().splitlines())}

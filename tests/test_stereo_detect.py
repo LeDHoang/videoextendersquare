@@ -395,3 +395,54 @@ def test_real_spherical_metadata(tmp_path, bounds, st3d, expected):
     detected = sd.detect_stereo(str(path), 256, 128, kind="video", duration=0.5)
     assert detected["detected"] is (st3d is not None)
     assert detected["method"] == ("metadata" if st3d is not None else "spherical")
+
+
+def _still_video(tmp_path, img: Image.Image, name: str) -> Path:
+    frame = tmp_path / f"{name}.png"
+    img.save(frame)
+    video = tmp_path / f"{name}.mp4"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-loop", "1", "-i", str(frame), "-t", "1", "-r", "10",
+                    "-pix_fmt", "yuv420p", str(video)], check=True)
+    return video
+
+
+def _eye_pair(width: int, height: int, disparity: int, seed: int = 7):
+    wide = scene(width + disparity, height, seed)
+    return wide.crop((0, 0, width, height)), wide.crop((disparity, 0, disparity + width, height))
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("eye_w, eye_h", [(300, 200), (160, 180), (240, 320)])
+def test_a_wide_video_holding_two_eyes_of_any_shape_is_found(tmp_path, eye_w, eye_h):
+    # 3:1 (full SBS of 3:2 eyes), 16:9 (half SBS), 3:2 (full SBS of 3:4 eyes).
+    video = _still_video(tmp_path, pack("sbs", *_eye_pair(eye_w, eye_h, 6)), "pair")
+    result = sd.detect_stereo(str(video), 2 * eye_w, eye_h, kind="video", duration=1.0)
+    assert (result["candidate"], result["detected"], result["method"]) == ("sbs", True, "content")
+
+
+@needs_ffmpeg
+def test_a_plain_wide_video_says_nothing_about_3d(tmp_path):
+    video = _still_video(tmp_path, scene(640, 360, 3), "flat")
+    result = sd.detect_stereo(str(video), 640, 360, kind="video", duration=1.0)
+    assert (result["candidate"], result["detected"], result["method"]) == (None, False, None)
+
+
+def test_a_wide_sphere_without_a_declared_layout_keeps_its_shape_suggestion(monkeypatch):
+    monkeypatch.setattr(sd, "probe_metadata", lambda src: meta(spherical=True, projection="equirect360"))
+    result = sd.detect_stereo("pano.mp4", 4096, 1024, kind="video", duration=1.0)
+    assert result == {"candidate": None, "detected": False, "method": None, "score": None}
+
+
+@pytest.mark.parametrize("layout, width, height", [("tb", 1920, 1080), ("sbs", 1920, 1080), ("tb", 1080, 1920)])
+def test_a_declared_layout_wins_on_any_frame(monkeypatch, layout, width, height):
+    monkeypatch.setattr(sd, "probe_metadata", lambda src: meta(layout))
+    result = sd.detect_stereo("x.mp4", width, height, kind="video", duration=1.0)
+    assert result == {"candidate": layout, "detected": True, "method": "metadata", "score": None}
+
+
+@pytest.mark.parametrize("shifts, expected", [
+    ([-2, -2, -3], True), ([1], True), ([0, -1, 0], True),
+    ([0, 0, 0], False), ([-12, -2, -2], False), ([-2, 3, -2], False), ([12, 12, 12], False),
+])
+def test_parallax_is_small_and_one_way(shifts, expected):
+    assert sd._parallax(shifts) is expected
