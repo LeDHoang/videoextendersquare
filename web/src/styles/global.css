@@ -2632,85 +2632,59 @@ button:hover .sx-sidebar-hero-logo,
   cursor: not-allowed;
 }
 
-/* VR view grid: rows FLAT / 180° / 360°, columns 2D / SBS / TB (VrFormatGrid.jsx) */
-.sx-vr-grid-field {
+/* VR view: rows VIEW (FLAT / 180° / 360°) and 3D (2D / SBS / TB), one pick each (VrViewPicker.jsx) */
+.sx-vr-view {
   display: flex;
   flex-direction: column;
   gap: 6px;
   min-width: 0;
 }
 
-.sx-vr-grid {
+.sx-vr-view-row {
   display: grid;
-  grid-template-columns: auto repeat(3, minmax(0, 1fr));
-  border: 1px solid var(--sx-rule-strong);
-  background: var(--sx-surface);
-}
-
-.sx-vr-grid-row {
-  display: contents;
-}
-
-.sx-vr-grid-head,
-.sx-vr-grid-cell {
-  font-family: var(--sx-font-mono);
-  font-size: var(--sx-t-eyebrow);
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  min-height: var(--sx-control-h, 38px);
-  box-sizing: border-box;
-}
-
-.sx-vr-grid-row + .sx-vr-grid-row > * {
-  border-top: 1px solid var(--sx-rule);
-}
-
-.sx-vr-grid-head {
-  display: flex;
+  grid-template-columns: 4.5em minmax(0, 1fr);
   align-items: center;
-  padding: 0 var(--sx-3);
-  color: var(--sx-ink-3);
+  gap: var(--sx-2);
 }
 
-.sx-vr-grid-cell {
+.sx-vr-view-row .sx-label {
+  margin: 0;
+}
+
+.sx-vr-view-seg {
   display: flex;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.sx-vr-view-seg button {
+  flex: 1 1 0;
+  min-width: 0;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
+  gap: 1px;
+  height: auto;
+  min-height: var(--sx-control-h, 38px);
   padding: var(--sx-1) var(--sx-2);
-  background: transparent;
-  border: 0;
-  border-left: 1px solid var(--sx-rule);
-  color: var(--sx-ink-2);
-  cursor: pointer;
-  transition: background-color var(--sx-duration-fast) ease,
-              color var(--sx-duration-fast) ease;
 }
 
-.sx-vr-grid-cell:hover:not([aria-disabled="true"]):not(.sx-selected) {
-  background: var(--sx-surface-hover);
-  color: var(--sx-ink);
-}
-
-.sx-vr-grid-cell.sx-selected {
-  background: var(--sx-ink);
-  color: var(--sx-bg);
-}
-
-.sx-vr-grid-cell[aria-disabled="true"] {
+.sx-vr-view-seg button[aria-disabled="true"] {
   opacity: var(--sx-opacity-disabled, 0.4);
   cursor: not-allowed;
 }
 
-.sx-vr-grid-tag {
+.sx-vr-view-seg button[aria-disabled="true"]:hover {
+  background: transparent;
+  color: var(--sx-ink-2);
+}
+
+.sx-vr-view-tag {
+  font-size: 9px;
   font-weight: 400;
   letter-spacing: 0.04em;
   color: var(--sx-accent);
 }
 
-.sx-vr-grid-cell.sx-selected .sx-vr-grid-tag {
+.sx-vr-view-seg button.sx-selected .sx-vr-view-tag {
   color: inherit;
 }
 

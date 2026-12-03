@@ -169,6 +169,19 @@ async function pick(names) {
 }
 
 const radio = (group, name) => within(screen.getByRole('radiogroup', { name: group })).getByRole('radio', { name });
+// The VR view picker: a VIEW row and a 3D row. 'FLAT SBS' names one pick in each.
+const viewOpt = (name) => radio('VIEW', name);
+const layoutOpt = (name) => radio('3D', name);
+const pickView = (both) => {
+  const [view, layout] = both.split(' ');
+  fireEvent.click(viewOpt(view));
+  fireEvent.click(layoutOpt(layout));
+};
+const isView = (both) => {
+  const [view, layout] = both.split(' ');
+  expect(viewOpt(view)).toHaveAttribute('aria-checked', 'true');
+  expect(layoutOpt(layout)).toHaveAttribute('aria-checked', 'true');
+};
 const renderButton = () => screen.getByRole('button', { name: /^(Fill|Retry quote & fill)|^(Upscale|Retry quote & upscale)/ });
 const postButton = () => screen.getByRole('button', { name: 'POST' });
 const button = (name) => screen.getByRole('button', { name });
@@ -1075,8 +1088,7 @@ describe('UploadPage — gallery and saved results', () => {
 });
 
 describe('UploadPage — 3D stereo posts', () => {
-  const cell = (name) => radio('VR view', name);
-  const checked = (name) => expect(cell(name)).toHaveAttribute('aria-checked', 'true');
+  const checked = isView;
   const fisheyeBox = () => screen.queryByRole('checkbox', { name: /Raw dual-fisheye file/ });
 
   it('pre-selects a detected side-by-side video and posts it as it is, in 3D', async () => {
@@ -1084,7 +1096,7 @@ describe('UploadPage — 3D stereo posts', () => {
     renderPage();
     await pick(['sbs.mp4']);
     await waitFor(() => checked('FLAT SBS'));
-    expect(cell('FLAT SBS')).toHaveTextContent('SUGGESTED');
+    expect(layoutOpt('SBS')).toHaveTextContent('SUGGESTED');
     expect(screen.getByText('Detected: the two halves show the same scene from two eyes.')).toBeInTheDocument();
     // Left eye on the stage, no outpaint bands, no options, no quote.
     expect(screen.getByText('LEFT EYE · 2D VIEW (1920×1920)')).toBeInTheDocument();
@@ -1124,14 +1136,14 @@ describe('UploadPage — 3D stereo posts', () => {
     // A 3D pick skips making the file: the grid says so.
     expect(screen.getByText('SBS and TB post the file as it is, without Extend or Upscale.')).toBeInTheDocument();
 
-    fireEvent.click(cell('FLAT SBS'));
+    pickView('FLAT SBS');
     checked('FLAT SBS');
     expect(screen.queryByRole('radiogroup', { name: 'Upscale Engine' })).toBeNull();
     expect(button('Open screen21.mp4').closest('li')).toHaveClass('sx-ready');
     // Back to 2D returns to the options.
-    fireEvent.click(cell('FLAT 2D'));
+    pickView('FLAT 2D');
     expect(screen.getByRole('radiogroup', { name: 'Upscale Engine' })).toBeInTheDocument();
-    fireEvent.click(cell('FLAT SBS'));
+    pickView('FLAT SBS');
     fireEvent.click(postButton());
     await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(1));
     expect(mocks.post.mock.calls[0][1]).toMatchObject({ stage_id: 'st-screen21.mp4', stereo_layout: 'sbs' });
@@ -1144,7 +1156,7 @@ describe('UploadPage — 3D stereo posts', () => {
     await waitFor(() => checked('FLAT 2D'));
     expect(screen.queryByText('SUGGESTED')).toBeNull();
     expect(button('Open pair.png').closest('li')).toHaveClass('sx-needs');
-    fireEvent.click(cell('FLAT TB'));
+    pickView('FLAT TB');
     checked('FLAT TB');
     expect(button('Open pair.png').closest('li')).toHaveClass('sx-ready');
     fireEvent.click(postButton());
@@ -1156,20 +1168,20 @@ describe('UploadPage — 3D stereo posts', () => {
     renderPage();
     await pick(['wide.png']);
     await screen.findByRole('radiogroup', { name: 'Upscale Engine' });
-    const cells = within(screen.getByRole('radiogroup', { name: 'VR view' })).getAllByRole('radio');
-    expect(cells.map((c) => c.getAttribute('aria-label'))).toEqual([
-      'FLAT 2D', 'FLAT SBS', 'FLAT TB', '180° 2D', '180° SBS', '180° TB', '360° 2D', '360° SBS', '360° TB',
-    ]);
-    expect(cells.filter((c) => c.getAttribute('aria-disabled') === 'true')).toHaveLength(0);
+    const options = (group) => within(screen.getByRole('radiogroup', { name: group })).getAllByRole('radio');
+    expect(options('VIEW').map((o) => o.getAttribute('aria-label'))).toEqual(['FLAT', '180°', '360°']);
+    expect(options('3D').map((o) => o.getAttribute('aria-label'))).toEqual(['2D', 'SBS', 'TB']);
+    expect([...options('VIEW'), ...options('3D')].filter((o) => o.getAttribute('aria-disabled') === 'true')).toHaveLength(0);
     expect(screen.queryByText('SUGGESTED')).toBeNull();
-    // Tab reaches the picked cell only; Right moves along the row, Down to the next row.
-    expect(cells.filter((c) => c.tabIndex === 0)).toEqual([cell('FLAT 2D')]);
-    fireEvent.keyDown(cell('FLAT 2D'), { key: 'ArrowRight' });
+    // Tab reaches the picked option of each row; the arrows move within a row.
+    expect([...options('VIEW'), ...options('3D')].filter((o) => o.tabIndex === 0)).toEqual([viewOpt('FLAT'), layoutOpt('2D')]);
+    fireEvent.keyDown(layoutOpt('2D'), { key: 'ArrowRight' });
     checked('FLAT SBS');
-    fireEvent.keyDown(cell('FLAT SBS'), { key: 'ArrowDown' });
+    expect(layoutOpt('SBS')).toHaveFocus();
+    fireEvent.keyDown(viewOpt('FLAT'), { key: 'ArrowDown' });
     checked('180° SBS');
-    expect(cell('180° SBS')).toHaveFocus();
-    fireEvent.keyDown(cell('180° SBS'), { key: 'ArrowUp' });
+    expect(viewOpt('180°')).toHaveFocus();
+    fireEvent.keyDown(viewOpt('180°'), { key: 'ArrowUp' });
     checked('FLAT SBS');
   });
 
@@ -1177,14 +1189,15 @@ describe('UploadPage — 3D stereo posts', () => {
     renderPage();
     await pick(['tiny.png']);
     await waitFor(() => checked('FLAT 2D'));
-    for (const name of ['FLAT SBS', '180° SBS', '360° SBS']) {
-      expect(cell(name)).toHaveAttribute('aria-disabled', 'true');
-      expect(cell(name)).toHaveAccessibleDescription('SBS gives each eye 50×100 px. 3D needs at least 64×64.');
-    }
-    expect(cell('360° TB')).toHaveAccessibleDescription('TB gives each eye 100×50 px. 3D needs at least 64×64.');
-    expect(cell('360° 2D')).not.toHaveAttribute('aria-disabled');
-    fireEvent.click(cell('180° SBS'));
-    checked('FLAT 2D');
+    expect(layoutOpt('SBS')).toHaveAttribute('aria-disabled', 'true');
+    expect(layoutOpt('SBS')).toHaveAccessibleDescription('SBS gives each eye 50×100 px. 3D needs at least 64×64.');
+    expect(layoutOpt('TB')).toHaveAccessibleDescription('TB gives each eye 100×50 px. 3D needs at least 64×64.');
+    // The size rule does not depend on the view.
+    fireEvent.click(viewOpt('360°'));
+    expect(layoutOpt('SBS')).toHaveAttribute('aria-disabled', 'true');
+    expect(layoutOpt('2D')).not.toHaveAttribute('aria-disabled');
+    fireEvent.click(layoutOpt('SBS'));
+    checked('360° 2D');
   });
 
   it('offers the raw dual-fisheye choice on 180° SBS only, and sends it only when ticked', async () => {
@@ -1192,16 +1205,16 @@ describe('UploadPage — 3D stereo posts', () => {
     renderPage();
     await pick(['sbs.mp4']);
     await waitFor(() => checked('FLAT SBS'));
-    fireEvent.click(cell('360° SBS'));
+    pickView('360° SBS');
     expect(fisheyeBox()).toBeNull();
-    fireEvent.click(cell('180° SBS'));
+    pickView('180° SBS');
     expect(fisheyeBox()).not.toBeChecked();
     fireEvent.click(fisheyeBox());
     expect(fisheyeBox()).toBeChecked();
     // Another pick clears it.
-    fireEvent.click(cell('180° TB'));
+    pickView('180° TB');
     expect(fisheyeBox()).toBeNull();
-    fireEvent.click(cell('180° SBS'));
+    pickView('180° SBS');
     expect(fisheyeBox()).not.toBeChecked();
     fireEvent.click(fisheyeBox());
     fireEvent.click(postButton());
@@ -1219,7 +1232,8 @@ describe('UploadPage — 3D stereo posts', () => {
   it('does not offer the raw dual-fisheye choice for a portrait frame the server cannot convert', async () => {
     renderPage();
     await pick(['portrait180.mp4']);
-    fireEvent.click(await screen.findByRole('radio', { name: '180° SBS' }));
+    fireEvent.click(await screen.findByRole('radio', { name: '180°' }));
+    fireEvent.click(layoutOpt('SBS'));
     checked('180° SBS');
     expect(fisheyeBox()).toBeNull();
   });
@@ -1227,7 +1241,8 @@ describe('UploadPage — 3D stereo posts', () => {
   it('does not offer the raw dual-fisheye choice for an image', async () => {
     renderPage();
     await pick(['wide.png']);
-    fireEvent.click(await screen.findByRole('radio', { name: '180° SBS' }));
+    fireEvent.click(await screen.findByRole('radio', { name: '180°' }));
+    fireEvent.click(layoutOpt('SBS'));
     checked('180° SBS');
     expect(fisheyeBox()).toBeNull();
   });
@@ -1241,11 +1256,12 @@ describe('UploadPage — 3D stereo posts', () => {
     fireEvent.click(renderButton());
     fireEvent.click(await screen.findByRole('button', { name: 'FINISH job-sq' }));
     await screen.findByAltText('Rendered result for square.png');
-    for (const name of ['FLAT SBS', '180° TB']) {
-      expect(cell(name)).toHaveAttribute('aria-disabled', 'true');
-      expect(cell(name)).toHaveAccessibleDescription('Only a file posted as it is can be 3D.');
+    for (const name of ['SBS', 'TB']) {
+      expect(layoutOpt(name)).toHaveAttribute('aria-disabled', 'true');
+      expect(layoutOpt(name)).toHaveAccessibleDescription('Only a file posted as it is can be 3D.');
     }
-    expect(cell('180° 2D')).not.toHaveAttribute('aria-disabled');
+    expect(layoutOpt('2D')).not.toHaveAttribute('aria-disabled');
+    expect(viewOpt('180°')).not.toHaveAttribute('aria-disabled');
   });
 
   it('posts a flat image as a 360° view', async () => {
@@ -1253,7 +1269,7 @@ describe('UploadPage — 3D stereo posts', () => {
     renderPage();
     await pick(['hd.png']);
     await waitFor(() => checked('FLAT 2D'));
-    fireEvent.click(cell('360° 2D'));
+    pickView('360° 2D');
     checked('360° 2D');
     await waitFor(() => expect(postButton()).toBeEnabled());
     fireEvent.click(postButton());
@@ -1269,8 +1285,8 @@ describe('UploadPage — 3D stereo posts', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Post 2 as one' }));
     await waitFor(() => checked('FLAT 2D'));
     // The smallest image decides whether 3D fits.
-    expect(cell('FLAT SBS')).toHaveAttribute('aria-disabled', 'true');
-    fireEvent.click(cell('360° 2D'));
+    expect(layoutOpt('SBS')).toHaveAttribute('aria-disabled', 'true');
+    pickView('360° 2D');
     checked('360° 2D');
     fireEvent.click(postButton());
     await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(1));
@@ -1342,14 +1358,13 @@ describe('UploadPage — 180°/360° video', () => {
     mocks.post.mockResolvedValue({ meta: { title: 'pano-tb' }, rel_path: 'uploads/p.mp4', media_url: '/m' });
     renderPage();
     await pick(['pano-tb.mp4']);
-    const cell = (name) => radio('VR view', name);
-    await waitFor(() => expect(cell('360° TB')).toHaveAttribute('aria-checked', 'true'));
-    expect(cell('360° TB')).toHaveTextContent('SUGGESTED');
-    // Shown flat, a square frame suggests no eye pair.
-    fireEvent.click(cell('FLAT 2D'));
-    expect(cell('FLAT 2D')).toHaveAttribute('aria-checked', 'true');
+    await waitFor(() => isView('360° TB'));
+    expect(layoutOpt('TB')).toHaveTextContent('SUGGESTED');
+    // Shown flat, a square frame suggests no eye pair, and 3D follows the suggestion until picked.
+    fireEvent.click(viewOpt('FLAT'));
+    isView('FLAT 2D');
     expect(screen.queryByText('SUGGESTED')).toBeNull();
-    fireEvent.click(cell('360° TB'));
+    fireEvent.click(viewOpt('360°'));
     fireEvent.click(postButton());
     await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(1));
     expect(mocks.post.mock.calls[0][1]).toMatchObject({ stage_id: 'st-pano-tb.mp4', stereo_layout: 'tb', projection: 'equirect360' });
@@ -1358,9 +1373,8 @@ describe('UploadPage — 180°/360° video', () => {
   it('pre-selects a 4:1 360 file as a side-by-side eye pair', async () => {
     renderPage();
     await pick(['pano-sbs.mp4']);
-    const cell = (name) => radio('VR view', name);
-    await waitFor(() => expect(cell('360° SBS')).toHaveAttribute('aria-checked', 'true'));
-    expect(cell('360° SBS')).toHaveTextContent('SUGGESTED');
+    await waitFor(() => isView('360° SBS'));
+    expect(layoutOpt('SBS')).toHaveTextContent('SUGGESTED');
   });
 });
 
@@ -1588,7 +1602,7 @@ describe('UploadPage — depth version for VR', () => {
   it('is not made for as-is stereo posts', async () => {
     renderPage();
     await pick(['eyes1.png']);
-    expect(await screen.findByRole('radio', { name: 'FLAT SBS' })).toHaveAttribute('aria-checked', 'true');
+    await waitFor(() => isView('FLAT SBS'));
     expect(screen.queryByRole('button', { name: /ADD DEPTH FOR VR/ })).toBeNull();
     expect(convertCalls()).toHaveLength(0);
   });

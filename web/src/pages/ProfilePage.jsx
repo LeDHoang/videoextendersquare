@@ -11,7 +11,7 @@ import IconButton from '../components/ui/IconButton.jsx';
 import RichText from '../components/ui/RichText.jsx';
 import { profilePostUrl } from '../utils/profileLinks.js';
 import { stereoLayout, suggestedStereo } from '../utils/mediaFormat.js';
-import VrFormatGrid from '../components/ui/VrFormatGrid.jsx';
+import VrViewPicker from '../components/ui/VrViewPicker.jsx';
 import { EmptyState, Mono } from '../components/ui/primitives.jsx';
 import { ExploreGridSkeleton } from '../components/ui/Skeleton.jsx';
 import { useToast } from '../components/ui/Toast.jsx';
@@ -612,7 +612,7 @@ export default function ProfilePage() {
                   </Field>
                   <div className="sx-studio-field">
                     <span className="sx-label">VR VIEW</span>
-                    <VrFormatGrid
+                    <VrViewPicker
                       value={editForm}
                       onChange={(view) => setEditForm({ ...editForm, ...view })}
                       frames={editing.images?.length ? editing.images : [editing]}

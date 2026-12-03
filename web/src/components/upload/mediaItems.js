@@ -32,7 +32,7 @@ export const isSquareMeta = (meta) => !!meta && (meta.orientation === 'SQUARE' |
 // the frame geometry for older stage responses.
 export const metaStereoCandidate = (meta) => meta?.stereo?.candidate || stereoCandidate(meta?.width, meta?.height);
 export const metaStereoDetected = (meta) => !!(meta?.stereo?.detected && metaStereoCandidate(meta));
-// The 3D layout the VR view grid starts on: the server's verdict when it
+// The 3D layout the VR view picker starts on: the server's verdict when it
 // looked at the halves of this frame (a 2:1 / 1:2 frame, stereo.candidate set),
 // else what the frame shape suggests for this view (a 360° square or 4:1 frame).
 // Null when the eyes would be too small.
@@ -73,7 +73,7 @@ export function stagedItem(file, meta, kind, now) {
 }
 
 // The 3D layout an as-is upload is published with, or null: the person's pick
-// in the VR view grid ('mono' for 2D), else the suggested one. A made result is always flat.
+// in the VR view picker ('mono' for 2D), else the suggested one. A made result is always flat.
 export function stereoOf(item) {
   if (!item.live || item.render?.status === 'ready') return null;
   const layout = item.stereoPick ?? suggestedStereoOf(item.meta, projectionOf(item));
@@ -307,7 +307,7 @@ export function restoredItem(stored) {
   const { stereoOn, ...rest } = stored;
   return {
     ...rest,
-    // Drafts saved before the VR view grid kept 3D off as stereoOn: false.
+    // Drafts saved before the VR view picker kept 3D off as stereoOn: false.
     stereoPick: stereoOn === false && !stored.stereoPick ? 'mono' : stored.stereoPick ?? null,
     restored: true,
     live: false,

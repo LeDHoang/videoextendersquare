@@ -165,7 +165,13 @@ describe('ProfilePage VR view and 3D edits', () => {
     id: 'post-1', path: 'a.mp4', url: '/media/a.mp4', media_type: 'video', title: 'Reel A', caption: '', tags: [],
     visibility: 'public', width: 3840, height: 1920, projection: 'flat', stereo_layout: 'mono', viewer_state: { can_edit: true },
   };
-  const radio = (dialog, name) => within(within(dialog).getByRole('radiogroup', { name: 'VR view' })).getByRole('radio', { name });
+  // The VR view picker: a VIEW row and a 3D row. 'FLAT SBS' names one pick in each.
+  const opt = (dialog, group, name) => within(within(dialog).getByRole('radiogroup', { name: group })).getByRole('radio', { name });
+  const isView = (dialog, both) => {
+    const [view, layout] = both.split(' ');
+    expect(opt(dialog, 'VIEW', view)).toHaveAttribute('aria-checked', 'true');
+    expect(opt(dialog, '3D', layout)).toHaveAttribute('aria-checked', 'true');
+  };
 
   function openEditor(items) {
     mocks.api.get.mockImplementation(async (url) => {
@@ -190,42 +196,44 @@ describe('ProfilePage VR view and 3D edits', () => {
     vi.unstubAllGlobals();
   });
 
-  it('switches a 2:1 video to 180° SBS in one pick and sends the view only when it changed', async () => {
+  it('switches a 2:1 video to 180° SBS and sends the view only when it changed', async () => {
     openEditor([reel]);
     mocks.api.patch.mockResolvedValue({ post: { ...reel, projection: 'equirect180', stereo_layout: 'sbs' } });
     let dialog = await editDialog('Reel A');
-    expect(radio(dialog, 'FLAT 2D')).toHaveAttribute('aria-checked', 'true');
-    // The 2:1 frame suggests side by side, tagged in the picked row only.
-    expect(radio(dialog, 'FLAT SBS')).toHaveTextContent('SUGGESTED');
-    expect(radio(dialog, '180° SBS')).not.toHaveTextContent('SUGGESTED');
-    fireEvent.click(radio(dialog, '180° SBS'));
-    expect(radio(dialog, '180° SBS')).toHaveAttribute('aria-checked', 'true');
-    expect(radio(dialog, '180° SBS')).toHaveTextContent('SUGGESTED');
+    isView(dialog, 'FLAT 2D');
+    // The 2:1 frame suggests side by side, tagged in the 3D row.
+    expect(opt(dialog, '3D', 'SBS')).toHaveTextContent('SUGGESTED');
+    expect(opt(dialog, '3D', '2D')).not.toHaveTextContent('SUGGESTED');
+    // A view pick keeps the 3D pick.
+    fireEvent.click(opt(dialog, 'VIEW', '180°'));
+    isView(dialog, '180° 2D');
+    fireEvent.click(opt(dialog, '3D', 'SBS'));
+    isView(dialog, '180° SBS');
+    expect(opt(dialog, '3D', 'SBS')).toHaveTextContent('SUGGESTED');
     // The raw dual-fisheye choice is for uploads only.
     expect(within(dialog).queryByRole('checkbox', { name: /dual-fisheye/ })).toBeNull();
-    expect(radio(dialog, 'FLAT 2D')).toHaveAttribute('aria-checked', 'false');
     fireEvent.click(within(dialog).getByRole('button', { name: 'SAVE POST' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(mocks.api.patch).toHaveBeenLastCalledWith('/api/posts/post-1', expect.objectContaining({ projection: 'equirect180', stereo_layout: 'sbs' }));
 
     // Reopened, it shows the saved view; saving again leaves the view alone.
     dialog = await editDialog('Reel A');
-    expect(radio(dialog, '180° SBS')).toHaveAttribute('aria-checked', 'true');
+    isView(dialog, '180° SBS');
     fireEvent.click(within(dialog).getByRole('button', { name: 'SAVE POST' }));
     await waitFor(() => expect(mocks.api.patch).toHaveBeenCalledTimes(2));
     expect(mocks.api.patch.mock.calls[1][1]).not.toHaveProperty('projection');
     expect(mocks.api.patch.mock.calls[1][1]).not.toHaveProperty('stereo_layout');
   });
 
-  it('keeps any layout pickable and sends only the half of the view that changed', async () => {
+  it('keeps any layout pickable and sends only the row that changed', async () => {
     openEditor([{ ...reel, width: 4096, height: 4096, projection: 'equirect360', stereo_layout: 'tb' }]);
     mocks.api.patch.mockResolvedValue({ post: { ...reel, width: 4096, height: 4096, stereo_layout: 'tb' } });
     const dialog = await editDialog('Reel A');
-    expect(radio(dialog, '360° TB')).toHaveAttribute('aria-checked', 'true');
-    expect(radio(dialog, '360° TB')).toHaveTextContent('SUGGESTED');
-    fireEvent.click(radio(dialog, 'FLAT TB'));
+    isView(dialog, '360° TB');
+    expect(opt(dialog, '3D', 'TB')).toHaveTextContent('SUGGESTED');
+    fireEvent.click(opt(dialog, 'VIEW', 'FLAT'));
     // A square frame suggests nothing on a flat screen, but TB stays picked.
-    expect(radio(dialog, 'FLAT TB')).toHaveAttribute('aria-checked', 'true');
+    isView(dialog, 'FLAT TB');
     expect(within(dialog).queryByText('SUGGESTED')).toBeNull();
     fireEvent.click(within(dialog).getByRole('button', { name: 'SAVE POST' }));
     await waitFor(() => expect(mocks.api.patch).toHaveBeenCalledTimes(1));
@@ -246,7 +254,7 @@ describe('ProfilePage VR view and 3D edits', () => {
     expect(within(again).queryByRole('alert')).toBeNull();
   });
 
-  it('gives image posts the same grid, and blocks a 3D column when any image would give an eye under 64×64', async () => {
+  it('gives image posts the same picker, and blocks SBS or TB when any image would give an eye under 64×64', async () => {
     const image = { ...reel, media_type: 'image', width: 1600, height: 900 };
     openEditor([
       { ...image, id: 'post-2', title: 'Wide', url: '/media/w.png', path: 'w.png' },
@@ -255,9 +263,12 @@ describe('ProfilePage VR view and 3D edits', () => {
     ]);
     mocks.api.patch.mockResolvedValue({ post: { ...image, id: 'post-2', title: 'Wide', projection: 'equirect360' } });
     let dialog = await editDialog('Wide');
-    expect(within(within(dialog).getByRole('radiogroup', { name: 'VR view' })).getAllByRole('radio')).toHaveLength(9);
-    expect(within(dialog).getByRole('radiogroup', { name: 'VR view' }).querySelector('[aria-disabled]')).toBeNull();
-    fireEvent.click(radio(dialog, '360° 2D'));
+    for (const group of ['VIEW', '3D']) {
+      const row = within(dialog).getByRole('radiogroup', { name: group });
+      expect(within(row).getAllByRole('radio')).toHaveLength(3);
+      expect(row.querySelector('[aria-disabled]')).toBeNull();
+    }
+    fireEvent.click(opt(dialog, 'VIEW', '360°'));
     fireEvent.click(within(dialog).getByRole('button', { name: 'SAVE POST' }));
     await waitFor(() => expect(mocks.api.patch).toHaveBeenCalledTimes(1));
     expect(mocks.api.patch.mock.calls[0][1]).toMatchObject({ projection: 'equirect360' });
@@ -265,13 +276,13 @@ describe('ProfilePage VR view and 3D edits', () => {
 
     // SBS halves the first image to 60 px wide; TB halves the second to 50 px high.
     dialog = await editDialog('Tiny');
-    const sbs = radio(dialog, '180° SBS');
+    const sbs = opt(dialog, '3D', 'SBS');
     expect(sbs).toHaveAttribute('aria-disabled', 'true');
     expect(sbs).toHaveAccessibleDescription('SBS gives each eye 60×400 px. 3D needs at least 64×64.');
-    expect(radio(dialog, 'FLAT TB')).toHaveAccessibleDescription('TB gives each eye 400×50 px. 3D needs at least 64×64.');
-    expect(radio(dialog, '360° 2D')).not.toHaveAttribute('aria-disabled');
+    expect(opt(dialog, '3D', 'TB')).toHaveAccessibleDescription('TB gives each eye 400×50 px. 3D needs at least 64×64.');
+    expect(opt(dialog, 'VIEW', '360°')).not.toHaveAttribute('aria-disabled');
     fireEvent.click(sbs);
     expect(sbs).toHaveAttribute('aria-checked', 'false');
-    expect(radio(dialog, 'FLAT 2D')).toHaveAttribute('aria-checked', 'true');
+    isView(dialog, 'FLAT 2D');
   });
 });

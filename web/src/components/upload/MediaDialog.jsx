@@ -4,7 +4,7 @@ import IconButton from '../ui/IconButton.jsx';
 import Progress from '../ui/Progress.jsx';
 import { CancelJobButton } from '../ui/JobRunner.jsx';
 import { Button, ToggleRow } from '../ui/controls.jsx';
-import VrFormatGrid from '../ui/VrFormatGrid.jsx';
+import VrViewPicker from '../ui/VrViewPicker.jsx';
 import { masterSize } from '../../utils/aspect.js';
 import { fisheyeFrameOk } from '../../utils/mediaFormat.js';
 import { matchesTarget } from '../../utils/cloudBilling.js';
@@ -94,7 +94,7 @@ export default function MediaDialog({
     };
   };
   const posted = cover.posted;
-  // One VR view for the whole post: rows FLAT / 180° / 360°, columns 2D / SBS / TB.
+  // One VR view for the whole post: a VIEW row (FLAT / 180° / 360°) and a 3D row (2D / SBS / TB).
   const vrChoice = !posted && !working && convert?.status !== 'ready';
   const projection = projectionOf(cover);
   const vrValue = { projection, stereo_layout: stereo || 'mono' };
@@ -160,9 +160,13 @@ export default function MediaDialog({
           <div className="sx-media-side">
             {vrChoice ? (
               <Step title="VR view">
-                <VrFormatGrid
+                <VrViewPicker
                   value={vrValue}
-                  onChange={(view) => onStereo({ projectionPick: view.projection, stereoPick: view.stereo_layout, fisheye: false })}
+                  onChange={(change) => onStereo({
+                    ...('projection' in change ? { projectionPick: change.projection } : {}),
+                    ...('stereo_layout' in change ? { stereoPick: change.stereo_layout } : {}),
+                    fisheye: false,
+                  })}
                   frames={items.map((item) => item.meta).filter(Boolean)}
                   noStereo={noStereo}
                   suggested={suggestedStereoOf(cover.meta, projection)}
@@ -176,7 +180,7 @@ export default function MediaDialog({
                       onChange={(on) => onStereo({ fisheye: on })}
                     />
                   ) : null}
-                </VrFormatGrid>
+                </VrViewPicker>
               </Step>
             ) : null}
             {modeChoice ? <ModeChoice value={shownMode} onChange={pickMode} isVideo={cover.kind === 'video'} originalOnly={isSpherical(cover)} /> : null}
