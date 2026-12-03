@@ -10,8 +10,8 @@ import Dialog from '../components/ui/Dialog.jsx';
 import IconButton from '../components/ui/IconButton.jsx';
 import RichText from '../components/ui/RichText.jsx';
 import { profilePostUrl } from '../utils/profileLinks.js';
-import { STEREO_LABELS, sphereStereoFrame, stereoFrame, stereoLayout } from '../utils/mediaFormat.js';
-import { onRovingKeyDown } from '../components/ui/roving.js';
+import { stereoLayout, suggestedStereo } from '../utils/mediaFormat.js';
+import VrViewPicker from '../components/ui/VrViewPicker.jsx';
 import { EmptyState, Mono } from '../components/ui/primitives.jsx';
 import { ExploreGridSkeleton } from '../components/ui/Skeleton.jsx';
 import { useToast } from '../components/ui/Toast.jsx';
@@ -37,15 +37,6 @@ const SORTS = [
 ];
 const HIGHLIGHT_LIMIT = 12;
 const NO_POSTS = [];
-const PROJECTION_LABELS = { flat: 'FLAT', equirect180: '180°', equirect360: '360°' };
-
-// The 3D layout a post's frame can hold when shown with this VR view: the
-// frame's own stereo shape, or the eye pair of a square / 4:1 360° frame.
-function frameStereo(post, projection) {
-  return stereoFrame(post.width, post.height)?.layout
-    || (projection === 'equirect360' ? sphereStereoFrame(post.width, post.height)?.layout : null)
-    || null;
-}
 
 function joinedLabel(iso) {
   const date = iso ? new Date(iso) : null;
@@ -146,6 +137,7 @@ export default function ProfilePage() {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState('');
+  const [editError, setEditError] = useState('');
   const [reportOpen, setReportOpen] = useState(false);
   const [dialog, setDialog] = useState('');
   const [followBusy, setFollowBusy] = useState(false);
@@ -317,6 +309,7 @@ export default function ProfilePage() {
 
   const beginEditPost = (post) => {
     setEditing(post);
+    setEditError('');
     setEditForm({
       title: post.title || '',
       caption: post.caption || '',
@@ -327,17 +320,10 @@ export default function ProfilePage() {
     });
   };
 
-  // A layout the frame cannot hold under the new VR view goes back to flat.
-  const pickProjection = (projection) => setEditForm((form) => ({
-    ...form,
-    projection,
-    stereo_layout: form.stereo_layout !== 'mono' && frameStereo(editing, projection) !== form.stereo_layout ? 'mono' : form.stereo_layout,
-  }));
-
   const saveEditedPost = async () => {
     if (!editing) return;
     setActionBusy(editing.id);
-    setError('');
+    setEditError('');
     try {
       const result = await api.patch('/api/posts/' + encodeURIComponent(editing.id), {
         title: editForm.title,
@@ -350,17 +336,11 @@ export default function ProfilePage() {
       setItems((current) => current.map((item) => item.id === editing.id ? { ...item, ...result.post } : item));
       setEditing(null);
     } catch (requestError) {
-      setError(requestError.message || 'Could not update post.');
+      setEditError(requestError.message || 'Could not update post.');
     } finally {
       setActionBusy('');
     }
   };
-
-  // The layout the 3D switch turns on: the one the frame holds under the picked
-  // VR view, else the stored one, so a post with an unknown frame can go flat.
-  const pairLayout = editing
-    ? frameStereo(editing, editForm.projection) || (editForm.stereo_layout !== 'mono' ? editForm.stereo_layout : null)
-    : null;
 
   const deletePost = async (post) => {
     if (!window.confirm('Delete this post? This cannot be undone from the profile.')) return;
@@ -630,36 +610,15 @@ export default function ProfilePage() {
                   <Field label="TAGS (COMMA SEPARATED, MAX 5)">
                     <input className="sx-input" value={editForm.tags} onChange={(event) => setEditForm({ ...editForm, tags: event.target.value })} />
                   </Field>
-                  {editing.media_type === 'video' ? (
-                    <div className="sx-studio-field">
-                      <span className="sx-label">VR VIEW</span>
-                      <div className="sx-seg" role="radiogroup" aria-label="VR view" onKeyDown={onRovingKeyDown}>
-                        {Object.entries(PROJECTION_LABELS).map(([projection, label]) => (
-                          <button
-                            type="button"
-                            key={projection}
-                            role="radio"
-                            aria-checked={editForm.projection === projection}
-                            tabIndex={editForm.projection === projection ? 0 : -1}
-                            className={editForm.projection === projection ? 'sx-selected' : ''}
-                            onClick={() => pickProjection(projection)}
-                          >
-                            {label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  ) : null}
-                  {pairLayout ? (
-                    <div className="sx-studio-field">
-                      <ToggleRow
-                        label={`STEREOSCOPIC 3D · ${STEREO_LABELS[pairLayout]}`}
-                        checked={editForm.stereo_layout !== 'mono'}
-                        onChange={(on) => setEditForm({ ...editForm, stereo_layout: on ? pairLayout : 'mono' })}
-                        help="One picture per eye in VR"
-                      />
-                    </div>
-                  ) : null}
+                  <div className="sx-studio-field">
+                    <span className="sx-label">VR VIEW</span>
+                    <VrViewPicker
+                      value={editForm}
+                      onChange={(view) => setEditForm({ ...editForm, ...view })}
+                      frames={editing.images?.length ? editing.images : [editing]}
+                      suggested={suggestedStereo(editing.width, editing.height, editForm.projection)}
+                    />
+                  </div>
                   <div className="sx-studio-field">
                     <ToggleRow
                       label="PRIVATE POST"
@@ -668,6 +627,7 @@ export default function ProfilePage() {
                     />
                     {editForm.visibility === 'private' ? <Mono>Only you and anyone with the link can see it.</Mono> : null}
                   </div>
+                  {editError ? <div className="sx-error-box" role="alert">{editError}</div> : null}
                   <div className="sx-profile-actions">
                     <Button onClick={() => setEditing(null)}>CANCEL</Button>
                     <Button variant="primary" loading={actionBusy === editing.id} disabled={actionBusy === editing.id} onClick={saveEditedPost}>SAVE POST</Button>

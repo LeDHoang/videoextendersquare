@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import vectors from '../../../tests/fixtures/eye_aspect_vectors.json';
 import {
   eyeAspect,
+  eyeTooSmall,
+  fisheyeFrameOk,
   formatClock,
   formatDuration,
   formatPostResolution,
@@ -169,5 +171,29 @@ describe('eyeAspect', () => {
 describe('leftEyeSize', () => {
   it.each(vectors.left_eye)('$note: $w x $h $layout $projection', ({ w, h, layout, projection, eye }) => {
     expect(leftEyeSize(layout, w, h, projection)).toEqual({ width: eye[0], height: eye[1] });
+  });
+});
+
+describe('eyeTooSmall', () => {
+  it('floors each eye like the server does', () => {
+    expect(eyeTooSmall('sbs', 127, 64)).toEqual({ width: 63, height: 64 });
+    expect(eyeTooSmall('sbs', 128, 64)).toBeNull();
+    expect(eyeTooSmall('tb', 64, 127)).toEqual({ width: 64, height: 63 });
+    expect(eyeTooSmall('tb', 64, 128)).toBeNull();
+    expect(eyeTooSmall('mono', 10, 10)).toBeNull();
+  });
+});
+
+describe('fisheyeFrameOk', () => {
+  it('accepts only frames wider than tall whose cropped eyes reach 64×64', () => {
+    expect(fisheyeFrameOk(3840, 1920)).toBe(true);
+    expect(fisheyeFrameOk(8192, 4096)).toBe(true);
+    expect(fisheyeFrameOk(1080, 1920)).toBe(false);
+    expect(fisheyeFrameOk(1920, 1920)).toBe(false);
+    // half 65 -> circle round(63.6) = 64 -> eye 64; half 64 -> 62.
+    expect(fisheyeFrameOk(130, 100)).toBe(true);
+    expect(fisheyeFrameOk(128, 100)).toBe(false);
+    expect(fisheyeFrameOk(200, 63)).toBe(false);
+    expect(fisheyeFrameOk(undefined, 1080)).toBe(false);
   });
 });

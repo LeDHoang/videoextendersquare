@@ -2632,6 +2632,62 @@ button:hover .sx-sidebar-hero-logo,
   cursor: not-allowed;
 }
 
+/* VR view: rows VIEW (FLAT / 180° / 360°) and 3D (2D / SBS / TB), one pick each (VrViewPicker.jsx) */
+.sx-vr-view {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.sx-vr-view-row {
+  display: grid;
+  grid-template-columns: 4.5em minmax(0, 1fr);
+  align-items: center;
+  gap: var(--sx-2);
+}
+
+.sx-vr-view-row .sx-label {
+  margin: 0;
+}
+
+.sx-vr-view-seg {
+  display: flex;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.sx-vr-view-seg button {
+  flex: 1 1 0;
+  min-width: 0;
+  flex-direction: column;
+  gap: 1px;
+  height: auto;
+  min-height: var(--sx-control-h, 38px);
+  padding: var(--sx-1) var(--sx-2);
+}
+
+.sx-vr-view-seg button[aria-disabled="true"] {
+  opacity: var(--sx-opacity-disabled, 0.4);
+  cursor: not-allowed;
+}
+
+.sx-vr-view-seg button[aria-disabled="true"]:hover {
+  background: transparent;
+  color: var(--sx-ink-2);
+}
+
+.sx-vr-view-tag {
+  font-size: 9px;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  color: var(--sx-accent);
+}
+
+.sx-vr-view-seg button.sx-selected .sx-vr-view-tag {
+  color: inherit;
+}
+
 /* Pills */
 .sx-pills {
   display: inline-flex;
@@ -11538,10 +11594,6 @@ button.sx-au-linkbtn:disabled { opacity: 0.5; cursor: default; }
   object-fit: fill;
   height: 200%;
   bottom: auto;
-}
-
-.sx-studio-stereo {
-  margin-bottom: var(--sx-2);
 }
 
 .sx-studio-zones {

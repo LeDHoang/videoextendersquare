@@ -985,6 +985,8 @@ def test_batch_reshape_rebuilds_a_left_eye_of_the_old_shape(tmp_path, capsys):
     info = media.probe_media_info(str(mono))
     assert (info["width"], info["height"]) == (256, 128)
     assert not batch.needs_reshape(source, "sbs", "equirect360")
+
+
 def test_owner_turns_a_slideshow_into_a_sphere(client, tmp_path):
     owner = _register(client, "view_slides")
     cover = _stage_image(tmp_path, owner, "pano-cover", _tb_sphere_still())

@@ -4,113 +4,29 @@ import IconButton from '../ui/IconButton.jsx';
 import Progress from '../ui/Progress.jsx';
 import { CancelJobButton } from '../ui/JobRunner.jsx';
 import { Button, ToggleRow } from '../ui/controls.jsx';
-import { STEREO_LABELS, stereoEyeSize, stereoFrame } from '../../utils/mediaFormat.js';
+import VrViewPicker from '../ui/VrViewPicker.jsx';
 import { masterSize } from '../../utils/aspect.js';
+import { fisheyeFrameOk } from '../../utils/mediaFormat.js';
 import { matchesTarget } from '../../utils/cloudBilling.js';
 import { CloseIcon, CubeIcon, DownloadIcon, IndustrialReelsIcon, RedoIcon, SendIcon, SquareIcon } from '../icons/index.jsx';
 import StudioStage from './StudioStage.jsx';
 import { ModeChoice, QualityChoice, Step } from './OptionsPanel.jsx';
 import { MODES } from './useExtendConfig.js';
 import PostForm from './PostForm.jsx';
-import { PROJECTIONS, asIsTargetOf, isSpherical, metaStereoCandidate, postSource, projectionOf, shelfOf, spatialOf, sphereStereoOf, stereoOf } from './mediaItems.js';
-import { onRovingKeyDown } from '../ui/roving.js';
+import { asIsTargetOf, isSpherical, postSource, projectionOf, shelfOf, spatialOf, stereoOf, suggestedStereoOf } from './mediaItems.js';
 
 // A result made elsewhere has no upload here; its stage is the square master.
 const [MASTER_SIDE] = masterSize(1, 1, '1:1');
 const MASTER_META = { width: MASTER_SIDE, height: MASTER_SIDE, orientation: 'SQUARE' };
 const even = (n) => n + (n % 2);
 
-// Detection result + 3D switch for an upload in a stereo frame shape. A 9:8 /
-// 8:9 frame is never detected: the person turns 3D on and picks SBS or TB.
-// A 360° video in a 1:1 or 4:1 frame is offered its one possible layout.
-function StereoChoice({ item, onChange }) {
-  const frame = stereoFrame(item.meta?.width, item.meta?.height) || sphereStereoOf(item);
-  const manual = !metaStereoCandidate(item.meta) && !!frame?.manual;
-  const candidate = item.stereoPick || metaStereoCandidate(item.meta) || frame?.layout;
-  const label = STEREO_LABELS[candidate];
-  const on = !!stereoOf(item);
-  const onToggle = (next) => onChange({ stereoOn: next, ...(next && manual && !item.stereoPick ? { stereoPick: candidate } : {}) });
-  const eye = stereoEyeSize(candidate, item.meta?.width, item.meta?.height);
-  const method = item.meta?.stereo?.method;
-  const how = method === 'metadata'
-    ? 'Detected from the file\'s stereo metadata.'
-    : method === 'content'
-      ? 'Detected: the two halves show the same scene from two eyes.'
-      : method === 'no_parallax'
-        ? 'The two halves are the same picture with no depth offset (a split-screen copy), so 3D is off.'
-        : null;
-  return (
-    <div className="sx-studio-stereo">
-      <div className={`sx-accent-block ${on ? '' : 'sx-muted'}`} role="note">
-        <div className="sx-accent-block-title">
-          {item.meta?.stereo?.detected ? `3D ${label} DETECTED` : `${frame?.shape || (candidate === 'sbs' ? '2:1' : '1:2')} FRAME — IS THIS 3D ${manual ? '' : `${label}?`}`.trim()}
-        </div>
-        <div className="sx-accent-block-body">
-          <p>
-            {on
-              ? `Posted as it is, in 3D: each eye gets one ${eye.width}×${eye.height} picture in VR, and 2D views show the left eye.`
-              : manual
-                ? 'Turn on if this file holds a left/right eye pair, then say how the eyes sit. Off posts it as one flat picture.'
-                : `Turn on if this file holds a left/right eye pair ${candidate === 'sbs' ? 'side by side' : 'stacked top over bottom'}. Off posts it as one flat picture.`}
-          </p>
-          {how ? <p className="sx-monospace-sm">{how}</p> : null}
-        </div>
-      </div>
-      <ToggleRow label={manual ? 'STEREOSCOPIC 3D' : `STEREOSCOPIC 3D · ${label}`} checked={on} onChange={onToggle} help="One picture per eye; nothing is filled" />
-      {manual && on ? (
-        <div className="sx-seg" role="radiogroup" aria-label="Eye layout" onKeyDown={onRovingKeyDown}>
-          {['sbs', 'tb'].map((layout) => (
-            <button
-              type="button"
-              key={layout}
-              role="radio"
-              aria-checked={candidate === layout}
-              tabIndex={candidate === layout ? 0 : -1}
-              className={candidate === layout ? 'sx-selected' : ''}
-              onClick={() => onChange({ stereoPick: layout })}
-            >
-              {STEREO_LABELS[layout]}
-            </button>
-          ))}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-const PROJECTION_LABELS = { flat: 'FLAT', equirect180: '180°', equirect360: '360°' };
-
-// How VR shows a video: a flat screen, or wrapped around the viewer as a 180° /
-// 360° equirectangular picture. Prefilled from the file's spherical metadata;
-// files without it (an outpaint result) are picked by hand.
-function ProjectionChoice({ item, onChange }) {
-  const value = projectionOf(item);
-  const detected = item.meta?.projection?.method === 'metadata';
-  return (
-    <Step title="VR view">
-      <div className="sx-seg" role="radiogroup" aria-label="VR view" onKeyDown={onRovingKeyDown}>
-        {PROJECTIONS.map((projection) => (
-          <button
-            type="button"
-            key={projection}
-            role="radio"
-            aria-checked={value === projection}
-            tabIndex={value === projection ? 0 : -1}
-            className={value === projection ? 'sx-selected' : ''}
-            onClick={() => onChange({ projectionPick: projection })}
-          >
-            {PROJECTION_LABELS[projection]}
-          </button>
-        ))}
-      </div>
-      <p className="sx-studio-note">
-        {value === 'flat'
-          ? 'Shown on a screen in VR.'
-          : `Wraps around the viewer in VR (${PROJECTION_LABELS[value]} equirectangular). 2D views show the whole frame.`}
-        {detected ? ' Detected from the file\'s spherical metadata.' : ''}
-      </p>
-    </Step>
-  );
+// How the server found the cover's 3D layout, or null.
+function detectedNote(meta) {
+  const method = meta?.stereo?.method;
+  if (method === 'metadata') return 'Detected from the file\'s stereo metadata.';
+  if (method === 'content') return 'Detected: the two halves show the same scene from two eyes.';
+  if (method === 'no_parallax') return 'The two halves are the same picture with no depth offset (a split-screen copy), so it starts in 2D.';
+  return meta?.projection?.method === 'metadata' ? 'VR view detected from the file\'s spherical metadata.' : null;
 }
 
 function ErrorBox({ title, children }) {
@@ -178,8 +94,14 @@ export default function MediaDialog({
     };
   };
   const posted = cover.posted;
-  const stereoChoice = !group && !posted && cover.live && !render
-    && (metaStereoCandidate(cover.meta) || stereoFrame(cover.meta?.width, cover.meta?.height)?.manual || sphereStereoOf(cover));
+  // One VR view for the whole post: a VIEW row (FLAT / 180° / 360°) and a 3D row (2D / SBS / TB).
+  const vrChoice = !posted && !working && convert?.status !== 'ready';
+  const projection = projectionOf(cover);
+  const vrValue = { projection, stereo_layout: stereo || 'mono' };
+  const noStereo = items.some((item) => !item.live || item.render?.status === 'ready') ? 'Only a file posted as it is can be 3D.' : '';
+  const note = detectedNote(cover.meta);
+  // A file that would be extended or upscaled in 2D: a 3D pick posts it as it is instead.
+  const makeIn2d = !group && !noStereo && !!cover.meta && !postSource({ ...cover, stereoPick: 'mono' }, asIsTargetOf(cover, cfg));
   const title = group ? `${items.length} images, one post` : cover.name;
   // An upload that already has its shape can be posted as it is, or extended / upscaled first.
   const asIsChoice = !group && !posted && !render && !stereo && !!cover.meta && !!postSource(cover, asIsTargetOf(cover, cfg)) && (onRedo || onRedoBack);
@@ -237,7 +159,31 @@ export default function MediaDialog({
             locked
           />
           <div className="sx-media-side">
-            {stereoChoice ? <StereoChoice item={cover} onChange={onStereo} /> : null}
+            {vrChoice ? (
+              <Step title="VR view">
+                <VrViewPicker
+                  value={vrValue}
+                  onChange={(change) => onStereo({
+                    ...('projection' in change ? { projectionPick: change.projection } : {}),
+                    ...('stereo_layout' in change ? { stereoPick: change.stereo_layout } : {}),
+                    fisheye: false,
+                  })}
+                  frames={items.map((item) => item.meta).filter(Boolean)}
+                  noStereo={noStereo}
+                  suggested={suggestedStereoOf(cover.meta, projection)}
+                >
+                  {note ? <p className="sx-monospace-sm">{note}</p> : null}
+                  {makeIn2d ? <p className="sx-studio-note">SBS and TB post the file as it is, without Extend or Upscale.</p> : null}
+                  {cover.kind === 'video' && vrValue.projection === 'equirect180' && vrValue.stereo_layout === 'sbs' && fisheyeFrameOk(cover.meta?.width, cover.meta?.height) ? (
+                    <ToggleRow
+                      label="Raw dual-fisheye file (two circles, straight from the camera)"
+                      checked={!!cover.fisheye}
+                      onChange={(on) => onStereo({ fisheye: on })}
+                    />
+                  ) : null}
+                </VrViewPicker>
+              </Step>
+            ) : null}
             {modeChoice ? <ModeChoice value={shownMode} onChange={pickMode} isVideo={cover.kind === 'video'} originalOnly={isSpherical(cover)} /> : null}
             {asIsChoice && !makeMode ? (
               <Step title="Quality">
@@ -248,11 +194,15 @@ export default function MediaDialog({
             {posted ? (
               <>
                 <div className="sx-accent-block" role="status">
-                  <div className="sx-accent-block-title">✓ POSTED</div>
-                  <div className="sx-accent-block-body"><p>{posted.meta?.title || draft.title}</p></div>
+                  <div className="sx-accent-block-title">{posted.processing ? 'CONVERTING' : '✓ POSTED'}</div>
+                  <div className="sx-accent-block-body">
+                    <p>{posted.meta?.title || draft.title}</p>
+                    {/* A dual-fisheye post stays hidden until its conversion lands. */}
+                    {posted.processing ? <p>Converting — it appears on your profile when ready.</p> : null}
+                  </div>
                 </div>
                 <div className="sx-studio-actions">
-                  {posted.rel_path ? (
+                  {posted.rel_path && !posted.processing ? (
                     <Button variant="primary" onClick={() => navigate(posted.post_id
                       ? `/reels?post=${encodeURIComponent(posted.post_id)}&codec=all`
                       : `/reels?folder=uploads&codec=all&sort=newest&play=${encodeURIComponent(posted.rel_path)}`)}>
@@ -332,7 +282,6 @@ export default function MediaDialog({
                   </div>
                 ) : null}
 
-                {!group && cover.kind === 'video' && convert?.status !== 'ready' ? <ProjectionChoice item={cover} onChange={onStereo} /> : null}
                 <PostForm draft={draft} onChange={onDraft} />
                 <Button variant="primary" className="sx-studio-render" disabled={postDisabled} disabledReasons={postReasons} loading={publishing} onClick={onPost}>
                   <SendIcon /> POST

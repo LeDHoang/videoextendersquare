@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   emptyDraft, formatLeft, groupProblem, mergeServerRenders, postSource, projectionOf, publishBody, restoredItem, shelfOf, sortItems,
-  spatialOf, stagedItem, stereoOf, storedItem, timeLeft,
+  spatialOf, stagedItem, stereoOf, storedItem, suggestedStereoOf, timeLeft,
 } from './mediaItems.js';
 
 const meta = (name, width, height, extra = {}) => ({
@@ -42,22 +42,62 @@ describe('shelves', () => {
     expect(shelfOf(item('near.png', 1910, 1080), '16:9')).toBe('ready');
   });
 
-  it('posts a manual 9:8 / 8:9 stereo frame in 3D only with a picked layout', () => {
+  it('posts a 9:8 / 8:9 frame in 3D only with a picked layout', () => {
     const frame = item('pair.png', 2304, 2048);
-    expect(frame.stereoOn).toBe(false);
-    expect(stereoOf({ ...frame, stereoOn: true })).toBeNull();
-    expect(stereoOf({ ...frame, stereoOn: true, stereoPick: 'sbs' })).toBe('sbs');
-    expect(stereoOf({ ...frame, stereoOn: true, stereoPick: 'tb' })).toBe('tb');
-    expect(shelfOf({ ...frame, stereoOn: true, stereoPick: 'tb' })).toBe('ready');
+    expect(frame.stereoPick).toBeNull();
+    expect(stereoOf(frame)).toBeNull();
+    expect(stereoOf({ ...frame, stereoPick: 'sbs' })).toBe('sbs');
+    expect(stereoOf({ ...frame, stereoPick: 'tb' })).toBe('tb');
+    expect(shelfOf({ ...frame, stereoPick: 'tb' })).toBe('ready');
     expect(storedItem({ ...frame, stereoPick: 'tb' }).stereoPick).toBe('tb');
   });
 
-  it('keeps a detected 3D upload ready while 3D is on, and sends it to be made square when off', () => {
+  it('keeps a detected 3D upload ready while 3D is picked, and sends it to be made square on 2D', () => {
     const eyes = item('eyes.png', 800, 400, SBS);
     expect(stereoOf(eyes)).toBe('sbs');
     expect(postSource(eyes)).toEqual({ stage_id: 'st-eyes.png' });
-    expect(shelfOf({ ...eyes, stereoOn: false })).toBe('needs');
+    expect(stereoOf({ ...eyes, stereoPick: 'mono' })).toBeNull();
+    expect(shelfOf({ ...eyes, stereoPick: 'mono' })).toBe('needs');
     expect(stereoOf({ ...eyes, render: ready('j1') })).toBeNull();
+  });
+
+  it('suggests the detected layout, else the frame shape for the view, never one with eyes under 64×64', () => {
+    const frame = (width, height, extra = {}) => ({ width, height, ...extra });
+    expect(suggestedStereoOf(frame(800, 400, SBS), 'flat')).toBe('sbs');
+    expect(suggestedStereoOf(frame(800, 400, { stereo: { candidate: 'sbs', detected: false } }), 'flat')).toBeNull();
+    expect(suggestedStereoOf(frame(800, 400), 'flat')).toBe('sbs');
+    expect(suggestedStereoOf(frame(400, 800), 'equirect180')).toBe('tb');
+    // A 2:1 360° frame is one plain panorama; a square or 4:1 one is an eye pair.
+    expect(suggestedStereoOf(frame(2048, 1024), 'equirect360')).toBeNull();
+    expect(suggestedStereoOf(frame(4096, 4096), 'equirect360')).toBe('tb');
+    expect(suggestedStereoOf(frame(8192, 2048), 'equirect360')).toBe('sbs');
+    expect(suggestedStereoOf(frame(4096, 4096), 'flat')).toBeNull();
+    expect(suggestedStereoOf(frame(2304, 2048), 'flat')).toBeNull();
+    expect(suggestedStereoOf(frame(100, 50), 'flat')).toBeNull();
+    expect(suggestedStereoOf(frame(100, 50, SBS), 'flat')).toBeNull();
+  });
+
+  it('falls back to the frame shape when the server did not compare the halves, never when it said there is no depth', () => {
+    const frame = (width, height, stereo) => ({ width, height, stereo: { detected: false, method: null, score: null, ...stereo } });
+    // Real stage responses always carry `stereo`; candidate is null for square and 4:1 frames.
+    expect(suggestedStereoOf(frame(4096, 4096, { candidate: null }), 'equirect360')).toBe('tb');
+    expect(suggestedStereoOf(frame(8192, 2048, { candidate: null }), 'equirect360')).toBe('sbs');
+    expect(suggestedStereoOf(frame(4096, 4096, { candidate: null }), 'flat')).toBeNull();
+    // The halves were compared: one picture twice, or a plain panorama, stays 2D.
+    expect(suggestedStereoOf(frame(3840, 1920, { candidate: 'sbs', method: 'no_parallax', score: 0.97 }), 'flat')).toBeNull();
+    expect(suggestedStereoOf(frame(2048, 1024, { candidate: 'sbs', method: 'spherical' }), 'equirect360')).toBeNull();
+  });
+
+  it('keeps 3D off for a draft saved with the old 3D switch off', () => {
+    const eyes = item('eyes.png', 800, 400, SBS);
+    const { stereoPick, ...old } = storedItem(eyes);
+    const restored = restoredItem({ ...old, stereoOn: false });
+    expect(restored.stereoPick).toBe('mono');
+    expect(restored).not.toHaveProperty('stereoOn');
+    expect(stereoOf({ ...restored, live: true })).toBeNull();
+    // Switched on, the layout comes from the suggestion as before.
+    expect(stereoOf({ ...restoredItem({ ...old, stereoOn: true }), live: true })).toBe('sbs');
+    expect(restoredItem({ ...old, stereoOn: false, stereoPick: 'tb' }).stereoPick).toBe('tb');
   });
 
   it('posts the 3D version over the square result over the upload', () => {
@@ -94,7 +134,7 @@ describe('publishBody', () => {
     expect(flat.spatial_job_ids).toBeUndefined();
   });
 
-  it('sends a 180/360 projection for videos: the pick, else the detected one', () => {
+  it('sends a 180/360 projection: the pick, else the detected one', () => {
     const plain = item('clip.mp4', 1088, 1088);
     expect(publishBody([plain], draft, null).projection).toBeUndefined();
     const made = { ...plain, render: ready('j1'), projectionPick: 'equirect180' };
@@ -102,20 +142,35 @@ describe('publishBody', () => {
     const tagged = item('pano.mp4', 2048, 1024, { projection: { projection: 'equirect360', method: 'metadata' } });
     expect(projectionOf(tagged)).toBe('equirect360');
     expect(publishBody([{ ...tagged, projectionPick: 'flat' }], draft, null).projection).toBeUndefined();
-    expect(projectionOf({ ...item('a.png', 400, 400), projectionPick: 'equirect360' })).toBe('flat');
+    const sphere = { ...item('a.png', 400, 400), projectionPick: 'equirect360' };
+    expect(projectionOf(sphere)).toBe('equirect360');
+    expect(publishBody([sphere], draft, null)).toMatchObject({ kind: 'image', stage_id: 'st-a.png', projection: 'equirect360' });
     expect(projectionOf({ ...made, convert: ready('j3d') })).toBe('flat');
     expect(restoredItem(storedItem(made)).projectionPick).toBe('equirect180');
   });
 
-  it('sends the eye layout of a 360° pair only while the video is shown as 360°', () => {
-    const square = { ...item('pano.mp4', 4096, 4096), stereoOn: true, projectionPick: 'equirect360' };
+  it('suggests the eye layout of a 360° pair only while the video is shown as 360°', () => {
+    const square = { ...item('pano.mp4', 4096, 4096), projectionPick: 'equirect360' };
     expect(stereoOf(square)).toBe('tb');
     expect(publishBody([square], draft, null)).toMatchObject({ stage_id: 'st-pano.mp4', stereo_layout: 'tb', projection: 'equirect360' });
-    expect(stereoOf({ ...item('wide.mp4', 8192, 2048), stereoOn: true, projectionPick: 'equirect360' })).toBe('sbs');
+    expect(stereoOf({ ...item('wide.mp4', 8192, 2048), projectionPick: 'equirect360' })).toBe('sbs');
     for (const projectionPick of ['equirect180', 'flat']) {
       expect(stereoOf({ ...square, projectionPick })).toBeNull();
       expect(publishBody([{ ...square, projectionPick }], draft, null).stereo_layout).toBeUndefined();
     }
+    expect(publishBody([{ ...square, projectionPick: 'flat', stereoPick: 'tb' }], draft, null).stereo_layout).toBe('tb');
+  });
+
+  it('sends fisheye only when ticked on an as-is 180° SBS upload', () => {
+    const pair = { ...item('fish.mp4', 3840, 1920), projectionPick: 'equirect180', stereoPick: 'sbs' };
+    expect(pair.fisheye).toBe(false);
+    expect('fisheye' in publishBody([pair], draft, null)).toBe(false);
+    expect(publishBody([{ ...pair, fisheye: true }], draft, null))
+      .toMatchObject({ stage_id: 'st-fish.mp4', stereo_layout: 'sbs', projection: 'equirect180', fisheye: true });
+    for (const change of [{ stereoPick: 'tb' }, { stereoPick: 'mono' }, { projectionPick: 'equirect360' }, { render: ready('j1') }]) {
+      expect('fisheye' in publishBody([{ ...pair, fisheye: true, ...change }], draft, null)).toBe(false);
+    }
+    expect(storedItem({ ...pair, fisheye: true }).fisheye).toBe(true);
   });
 
   it('sends the visibility, public unless the draft is private', () => {
@@ -132,7 +187,10 @@ describe('groupProblem', () => {
     const eyes = item('eyes.png', 800, 400, SBS);
     expect(groupProblem(flat)).toBe('');
     expect(groupProblem([eyes, item('eyes2.png', 800, 400, SBS)])).toBe('');
-    expect(groupProblem([...flat, eyes])).toMatch(/3D and flat/);
+    expect(groupProblem([...flat, eyes])).toBe('Images in one post need the same VR view.');
+    expect(groupProblem([eyes, item('eyes2.png', 800, 400, { stereo: { candidate: 'tb', detected: true } })])).toMatch(/same VR view/);
+    expect(groupProblem([flat[0], { ...flat[1], projectionPick: 'equirect360' }])).toMatch(/same VR view/);
+    expect(groupProblem(flat.map((one) => ({ ...one, projectionPick: 'equirect360' })))).toBe('');
     expect(groupProblem([...flat, item('clip.mp4', 480, 480)])).toBe('Images and videos can’t be posted together.');
     expect(groupProblem([item('a.mp4', 480, 480), item('b.mp4', 480, 480)])).toBe('A video can only be posted on its own.');
     expect(groupProblem(Array.from({ length: 11 }, (_, i) => item(`i${i}.png`, 400, 400)))).toMatch(/at most 10 images \(you picked 11\)/);

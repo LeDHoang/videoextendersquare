@@ -170,6 +170,44 @@ export function leftEyeSize(layout, width, height, projection = 'flat') {
 
 export const STEREO_LABELS = { sbs: 'SIDE-BY-SIDE', tb: 'TOP-BOTTOM' };
 
+/**
+ * The 3D layout a width x height frame suggests under this VR view: the eye
+ * pair of a square (TB) or 4:1 (SBS) 360° frame (a 2:1 one is a plain
+ * panorama); else a 2:1 / 32:9 (SBS) or 1:2 / 9:32 (TB) frame; else null (also
+ * when its eyes would be too small). 9:8 / 8:9 frames are never suggested.
+ * Only a suggestion: any layout can be picked.
+ */
+export function suggestedStereo(width, height, projection) {
+  const layout = projection === 'equirect360' ? sphereStereoFrame(width, height)?.layout : stereoCandidate(width, height);
+  return layout && !eyeTooSmall(layout, width, height) ? layout : null;
+}
+
+// The smallest eye a 3D post may have (the server rejects smaller ones).
+export const MIN_EYE_SIDE = 64;
+
+/** The eye { width, height } a layout gives that is under 64×64, or null. Unknown sizes pass. */
+export function eyeTooSmall(layout, width, height) {
+  if (layout !== 'sbs' && layout !== 'tb') return null;
+  const w = Math.trunc(Number(width));
+  const h = Math.trunc(Number(height));
+  if (!(w > 0 && h > 0)) return null;
+  // Floored like the server's check (127 px wide SBS gives 63 px eyes).
+  const eye = layout === 'sbs' ? { width: Math.floor(w / 2), height: h } : { width: w, height: Math.floor(h / 2) };
+  return eye.width < MIN_EYE_SIDE || eye.height < MIN_EYE_SIDE ? eye : null;
+}
+
+// Whether the server can convert a raw dual-fisheye frame of this size: two
+// circles side by side (wider than tall), each cropped eye at least 64×64
+// (server/fisheye.py output_size, uploads.py _check_fisheye_frame).
+export function fisheyeFrameOk(width, height) {
+  const w = Math.trunc(Number(width));
+  const h = Math.trunc(Number(height));
+  if (!(w > 0 && h > 0) || w <= h) return false;
+  const even = (value) => value - (value % 2);
+  const eye = even(Math.min(2880, even(Math.min(Math.round(0.979 * Math.floor(w / 2)), h))));
+  return eye >= MIN_EYE_SIDE;
+}
+
 /** "2048×2048 ×2 · 3D" for a stereo post, the plain resolution otherwise. */
 export function formatPostResolution(post) {
   const layout = stereoLayout(post);
