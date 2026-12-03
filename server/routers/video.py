@@ -169,14 +169,23 @@ def upload_video(
     # An MKV becomes an MP4. Its stereo and spherical metadata are read first:
     # the remux does not carry Matroska's StereoMode over.
     converted = stage_convert.needs_convert(dest_path)
-    file_meta = projection = None
-    if converted:
-        file_meta, projection = probe_metadata(dest_path), detect_projection(dest_path)
-        try:
+    file_meta, projection = probe_metadata(dest_path), None
+    # A right-eye-first file or a cubemap 360 is re-encoded into a layout the
+    # player shows; the response then describes the new file.
+    fix = bool(file_meta["swapped"] or file_meta["cubemap"])
+    try:
+        if converted:
+            projection = detect_projection(dest_path)
             dest_path = stage_convert.convert_video(dest_path)
-        except stage_convert.ConvertFailed as ex:
-            Path(dest_path).unlink(missing_ok=True)
-            raise HTTPException(status_code=400, detail=str(ex)) from ex
+        if fix:
+            _w, raw_h, _d = get_video_dimensions_and_duration(dest_path)
+            dest_path, file_meta = stage_convert.fix_video(dest_path, file_meta, raw_h)
+            projection = {"projection": file_meta["projection"], "method": "metadata"} if file_meta["projection"] else projection
+    except stage_convert.ConvertFailed as ex:
+        Path(dest_path).unlink(missing_ok=True)
+        raise HTTPException(status_code=400, detail=str(ex)) from ex
+    converted = converted or fix
+    if converted:
         size_bytes = os.path.getsize(dest_path)
     # Apple spatial video also gets a left | right copy: the response below
     # describes it, so the dialog proposes SBS, and only a post published as
@@ -216,7 +225,7 @@ def upload_video(
         "padding": {"top": top, "bottom": bottom, "left": left, "right": right},
         # Exact 2:1 / 1:2 frames may be full SBS / top-bottom stereo; the
         # Upload Studio pre-selects 3D when this says detected.
-        "stereo": detect_stereo(shown_path, shown_w, shown_h, kind="video", duration=dur, meta=file_meta),
+        "stereo": detect_stereo(shown_path, shown_w, shown_h, kind="video", duration=dur, meta=file_meta if converted else None),
         # VR180 / 360 metadata pre-selects the projection; outpainted
         # panoramas carry none, so the Upload Studio also offers it by hand.
         "projection": projection or detect_projection(shown_path),

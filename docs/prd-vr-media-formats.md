@@ -42,11 +42,11 @@ stereo layout. The app:
 | 7 | VR180 SBS (2:1) / TB | Canon, Lenovo Mirage, Calf | spherical (half equirect) + st3d | equirect180 · sbs/tb | no | yes, layout kept (new) |
 | 8 | VR180 mono / photo | VR180 photo apps | GPano XMP half-width crop (new) | equirect180 · mono | no | yes |
 | 9 | Dual fisheye 180 SBS video | Canon RF dual fisheye, QooCam EGO | user ticks DUAL FISHEYE | converted to equirect180 · sbs | no | after conversion |
-| 10 | EAC / cubemap 360 video | YouTube 360 downloads | spherical side data `cubemap` | **converted to equirect360 (new)** | no | yes |
+| 10 | EAC / cubemap 360 video | YouTube 360 downloads | spherical side data `cubemap` | re-encoded at stage to equirect360 (layout kept) | no | yes |
 | 11 | MPO stereo photo | Fujifilm W3, Nintendo 3DS, some phones | file type (**new**) | flat · sbs (two frames joined) | no | yes |
 | 12 | JPS stereo photo | stereo JPEG, cross-eyed | extension (**new**) | flat · sbs (halves swapped to LR) | no | yes |
-| 13 | HEIC / HEIF photo, Apple spatial photo | iPhone | file type (**new**) | flat · mono, or flat · sbs for a 2-image spatial photo | flat mono: yes | yes |
-| 14 | Inverted (RL) metadata video | rare | metadata says inverted | not detected: posts as picked (known gap) | — | — |
+| 13 | HEIC / HEIF photo, Apple spatial photo | iPhone | file type (**new**) | flat · mono (a spatial photo keeps its primary image only) | flat mono: yes | yes |
+| 14 | Inverted (RL / BT) metadata video | MKV `StereoMode` right_left / bottom_top | metadata says inverted | re-encoded at stage, eyes swapped to LR / TB | no | yes |
 
 Out of scope for this pass: Google VR180 photos that hide the right eye in
 extended XMP (`GImage:Data`), partial / cylindrical panoramas (shown flat),
@@ -66,7 +66,8 @@ fisheye stills, 3D audio.
 ### R2 Detect
 - Video: container metadata first (projection, stereo, inverted), then the
   content pass on 2:1, 32:9, 1:2, 9:32 **and 16:9 / 9:16 (half stereo)**.
-- Photo: GPano XMP names 360 or 180; MPO and two-image HEIC are SBS.
+- Photo: GPano XMP names 360 or 180; MPO and JPS are SBS (JPS may be TB);
+  HEIC is read as one image.
 - The picker pre-selects what was detected and says how ("from the file's
   metadata" / "the two halves show one scene from two eyes").
 
@@ -93,17 +94,17 @@ fisheye stills, 3D audio.
 
 ### R6 Show
 - 2D web player: a stereo post shows its left eye at the eye's shape; a 180°
-  / 360° post can be **looked around by drag / swipe (new)**, starting at the
-  front, instead of only showing the flat panorama frame.
+  / 360° post shows its flat panorama frame. Drag / swipe look-around is
+  wanted but not built (see Status).
 - VR: flat posts on the screen, 180° on the half sphere, 360° on the full
   sphere, each eye mapped for SBS / TB. SCREEN lets the viewer override both
   rows per post; RESET goes back to the stored view.
 
 ## Acceptance
 
-Each matrix row is checked by an automated test (server and/or web) and, for
-rows 1–8 and 11–13, by a live upload in the browser; VR rows by the Quest
-pass. `make test` green.
+Each matrix row is checked by an automated test (server and/or web), VR
+rows by the Quest pass, `make test` green. Status lists which rows were
+also uploaded live.
 
 ## Status (2026-12-04)
 
@@ -119,13 +120,18 @@ pass. `make test` green.
     the stage survive a reload (drawn from the server copy).
   - VR SCREEN: 2D / SBS / TB and FLAT / 180° / 360° overrides apply; RESET
     returns to the stored view.
-- Production image: Debian 13.7, ffmpeg 7.1.5 (composes HEIC tile grids).
-  An older ffmpeg would fail closed with a "could not be read" message.
+- Inverted MKV (right_left / bottom_top) and cubemap 360: re-encoded at stage
+  (tests on generated files; the cubemap path round-trips an equirect frame
+  through ffmpeg's `eac` layout within 1.5 / 255).
+- App image (local `echo-app` build): Debian 13.7, ffmpeg 7.1.5, which by
+  version composes HEIC tile grids. The grid path was not run inside that
+  image; an older ffmpeg fails closed with a "could not be read" message.
 
-### Detection numbers (any-eye SBS content pass, video only)
+### Detection numbers (`detect_stereo` end to end, video, this commit)
 - 42/42 local stereo files found (13 eye shapes, vertical reels, 6 half SBS).
-- 0 false 3D on 363 flat clips (aspect 0.95–4.8). The few audit "hits" are
-  files whose metadata declares stereo.
+- 250 random clips with no stereo name (aspect 0.95–4.8): 5 flagged, all of
+  them real stereo on inspection (SBS pairs, a headset two-lens capture, one
+  metadata-declared). No flat clip was called 3D.
 - Split screens of one clip at 16:9 (duplicate, regraded, blurred,
   time-offset, two different clips) stay 2D.
 - Known limit: the same clip in both halves with one half shifted by a
@@ -136,10 +142,8 @@ pass. `make test` green.
 ### Not done / not verified
 - 2D look-around (drag) for 180° / 360° in the web player: not built; the
   2D player shows the flat equirect frame (left eye for stereo).
-- EAC / cubemap 360 input (row 10): not converted.
 - Half TB and still images of an unusual eye shape: not auto-detected; the
   uploader picks TB / SBS.
-- Inverted (RL) metadata (row 14): not handled.
 - MPO / JPS from real cameras: tested on built files only. JPS descriptor
   byte order follows the spec reading, with a fallback.
 - Apple spatial photo HEIC: only the primary (left) image is kept, posted
@@ -148,3 +152,11 @@ pass. `make test` green.
 - A tile made only on the server (no local record) does not keep its
   projection: `UserRender` has no projection column.
 - VR plays the stereo preview rendition (≤ 4096 wide), not the 3D master.
+- Half SBS in a frame that is not 16:9 / 9:16 (e.g. a 1920×800 scope
+  frame) reads as full SBS, so its eyes show squeezed; without metadata the
+  frame cannot tell the two apart. The uploader cannot override this yet.
+- Inverted and cubemap files are re-encoded inside the upload request
+  (1 h cap): a long 4K file keeps the upload waiting for minutes. Not run
+  on a real YouTube EAC download or a real RL file.
+- The Cloud AI → Fast reset when a 3D file joins a batch has no test and no
+  live check (hiding and the server 400 do).

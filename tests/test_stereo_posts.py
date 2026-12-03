@@ -1087,6 +1087,20 @@ def test_an_mkv_keeps_its_stereo_mode_through_the_remux(client, tmp_path):
     assert video_router.STAGED_UPLOADS[meta["stage_id"]][0].endswith(".mp4")
 
 
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg not installed")
+def test_a_right_eye_first_mkv_is_staged_left_eye_first(client, tmp_path):
+    _register(client, "rl_stager")
+    src = tmp_path / "rl.mkv"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=256x128:d=0.5:r=10",
+                    "-c:v", "libx264", "-metadata:s:v:0", "stereo_mode=right_left", str(src)], check=True)
+    staged = _upload(client, "video", "rl.mkv", src.read_bytes(), "video/x-matroska")
+    assert staged.status_code == 200, staged.text
+    meta = staged.json()
+    assert meta["stereo"] == {"candidate": "sbs", "detected": True, "method": "metadata", "score": None}
+    assert meta["preview_url"] == f"/api/video/staged/{meta['stage_id']}"
+    assert video_router.STAGED_UPLOADS[meta["stage_id"]][0].endswith("-fixed.mp4")
+
+
 def test_an_unreadable_heic_is_refused(client):
     _register(client, "heic_stager")
     staged = _upload(client, "image", "broken.heic", b"not a photo", "image/heic")

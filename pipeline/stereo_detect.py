@@ -100,6 +100,7 @@ _MKV_STEREO_MODES = {
 }
 # Matroska right-eye-first modes (by name and StereoMode number).
 _MKV_INVERTED_MODES = {"right_left", "11", "bottom_top", "2"}
+_MKV_INVERTED_LAYOUTS = {"right_left": "sbs", "11": "sbs", "bottom_top": "tb", "2": "tb"}
 
 
 def _frame_holds(layout: str, eye: str, w: int, h: int) -> bool:
@@ -153,14 +154,17 @@ def eye_size(layout: str, width: int, height: int) -> tuple[int, int]:
 def probe_metadata(src: str) -> dict:
     """Stereo/projection facts the container declares for its first video stream.
 
-    Returns ``{"layout", "inverted", "spherical", "projection"}``: layout is
-    "sbs" / "tb" (or None), inverted is True when a right-eye-first layout is
-    declared, spherical is True for 360 / VR180 projection metadata, and
-    projection is the playable kind the "Spherical Mapping" side data names
-    ("equirect360" / "equirect180", see ``_side_data_projection``) or None.
-    Unreadable files report nothing.
+    Returns ``{"layout", "inverted", "spherical", "projection", "swapped",
+    "cubemap"}``: layout is "sbs" / "tb" (or None), inverted is True when a
+    right-eye-first layout is declared, spherical is True for 360 / VR180
+    projection metadata, and projection is the playable kind the "Spherical
+    Mapping" side data names ("equirect360" / "equirect180", see
+    ``_side_data_projection``) or None. swapped is the layout of a
+    right-eye-first file ("sbs" / "tb", else None) and cubemap is True for a
+    cubemap 360 (YouTube's equi-angular cubemap): the stage turns both into
+    files the player shows. Unreadable files report nothing.
     """
-    found = {"layout": None, "inverted": False, "spherical": False, "projection": None}
+    found = {"layout": None, "inverted": False, "spherical": False, "projection": None, "swapped": None, "cubemap": False}
     cmd = [
         "ffprobe", "-v", "error", "-select_streams", "v:0",
         "-show_streams", "-show_format", "-of", "json", src,
@@ -183,12 +187,14 @@ def probe_metadata(src: str) -> dict:
         if side_type == "spherical mapping":
             found["spherical"] = True
             found["projection"] = _side_data_projection(side, stream.get("width"))
+            found["cubemap"] = str(side.get("projection", "")).strip().lower() == "cubemap"
             continue
         if side_type != "stereo 3d":
             continue
         layout = _METADATA_TYPES.get(str(side.get("type", "")).strip().lower())
         if _truthy(side.get("inverted")):
             found["inverted"] = True
+            found["swapped"] = found["swapped"] or layout
         elif layout and not found["layout"]:
             found["layout"] = layout
 
@@ -200,6 +206,7 @@ def probe_metadata(src: str) -> dict:
     mode = tags.get("stereo_mode", "")
     if mode in _MKV_INVERTED_MODES:
         found["inverted"] = True
+        found["swapped"] = found["swapped"] or _MKV_INVERTED_LAYOUTS[mode]
     elif not found["layout"]:
         found["layout"] = _MKV_STEREO_MODES.get(mode)
     if found["inverted"]:

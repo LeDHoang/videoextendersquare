@@ -189,8 +189,9 @@ def fake_ffprobe(monkeypatch, payload):
     monkeypatch.setattr(sd.subprocess, "run", lambda cmd, **kwargs: Done())
 
 
-def meta(layout=None, inverted=False, spherical=False, projection=None):
-    return {"layout": layout, "inverted": inverted, "spherical": spherical, "projection": projection}
+def meta(layout=None, inverted=False, spherical=False, projection=None, swapped=None, cubemap=False):
+    return {"layout": layout, "inverted": inverted, "spherical": spherical, "projection": projection,
+            "swapped": swapped, "cubemap": cubemap}
 
 
 def test_metadata_wins_for_matching_candidate(monkeypatch):
@@ -238,19 +239,24 @@ def test_spherical_metadata_with_the_layout_is_stereo(monkeypatch, payload, widt
     assert result == {"candidate": layout, "detected": True, "method": "metadata", "score": None}
 
 
+def test_a_cubemap_360_is_named_but_not_playable(monkeypatch):
+    fake_ffprobe(monkeypatch, {"streams": [{"side_data_list": [{"side_data_type": "Spherical Mapping", "projection": "cubemap"}]}]})
+    assert sd.probe_metadata("x.mp4") == meta(spherical=True, cubemap=True)
+
+
 def test_flat_projection_tag_is_not_spherical(monkeypatch):
     fake_ffprobe(monkeypatch, {"streams": [{"tags": {"projection": "rectangular"}}]})
     assert sd.probe_metadata("x.mp4")["spherical"] is False
 
 
-@pytest.mark.parametrize("payload", [
-    {"streams": [{"side_data_list": [{"side_data_type": "Stereo 3D", "type": "side by side", "inverted": 1}]}]},
-    {"streams": [{"tags": {"stereo_mode": "right_left"}}]},
-    {"streams": [{"tags": {"STEREO_MODE": "bottom_top"}}]},
+@pytest.mark.parametrize("payload, swapped", [
+    ({"streams": [{"side_data_list": [{"side_data_type": "Stereo 3D", "type": "side by side", "inverted": 1}]}]}, "sbs"),
+    ({"streams": [{"tags": {"stereo_mode": "right_left"}}]}, "sbs"),
+    ({"streams": [{"tags": {"STEREO_MODE": "bottom_top"}}]}, "tb"),
 ])
-def test_inverted_layout_skips_the_content_pass(monkeypatch, payload):
+def test_inverted_layout_skips_the_content_pass(monkeypatch, payload, swapped):
     fake_ffprobe(monkeypatch, payload)
-    assert sd.probe_metadata("x.mp4") == meta(inverted=True)
+    assert sd.probe_metadata("x.mp4") == meta(inverted=True, swapped=swapped)
     assert sd.metadata_layout("x.mp4") is None
     monkeypatch.setattr(sd, "_video_frames", lambda *a, **k: pytest.fail("content pass ran"))
     result = sd.detect_stereo("x.mp4", 200, 100, kind="video", duration=1.0)

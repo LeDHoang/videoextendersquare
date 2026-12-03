@@ -124,3 +124,50 @@ def test_a_heic_that_comes_out_as_one_tile_is_refused(tmp_path, monkeypatch, sto
     with pytest.raises(stage_convert.ConvertFailed, match="Export it as JPEG"):
         stage_convert.convert_still(src)
     assert not (tmp_path / "grid.jpg").exists()
+
+
+def _two_color_clip(path: Path, layout: str) -> Path:
+    """Red in the first half (the right eye of an inverted file), blue in the second."""
+    stack = "hstack" if layout == "sbs" else "vstack"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=red:s=64x64:d=0.4:r=10",
+                    "-f", "lavfi", "-i", "color=c=blue:s=64x64:d=0.4:r=10",
+                    "-filter_complex", f"[0:v][1:v]{stack}", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(path)], check=True)
+    return path
+
+
+def _first_frame(path: Path, tmp_path: Path) -> Image.Image:
+    still = tmp_path / "frame.png"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(path), "-frames:v", "1", str(still)], check=True)
+    return Image.open(still).convert("RGB")
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("layout, second_eye", [("sbs", (96, 32)), ("tb", (32, 96))])
+def test_a_right_eye_first_video_is_swapped_to_left_first(tmp_path, layout, second_eye):
+    src = _two_color_clip(tmp_path / "rl.mp4", layout)
+    meta = {"layout": None, "inverted": True, "spherical": False, "projection": None, "swapped": layout, "cubemap": False}
+    out, fixed = stage_convert.fix_video(src, meta, 64)
+    assert fixed["layout"] == layout and not fixed["inverted"] and fixed["swapped"] is None
+    assert not src.exists()
+    frame = _first_frame(Path(out), tmp_path)
+    first, second = frame.getpixel((32, 32)), frame.getpixel(second_eye)
+    assert first[2] > 200 and first[0] < 60  # blue, the left eye, now first
+    assert second[0] > 200 and second[2] < 60
+
+
+@needs_ffmpeg
+def test_a_cubemap_360_becomes_equirectangular(tmp_path):
+    pano = tmp_path / "pano.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=512x256:d=0.4:r=10",
+                    "-vf", "v360=input=e:output=eac:w=384:h=256", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(pano)], check=True)
+    meta = {"layout": None, "inverted": False, "spherical": True, "projection": None, "swapped": None, "cubemap": True}
+    out, fixed = stage_convert.fix_video(pano, meta, 256)
+    assert fixed["projection"] == "equirect360" and not fixed["cubemap"]
+    assert _first_frame(Path(out), tmp_path).size == (512, 256)
+
+
+def test_a_file_the_player_shows_is_left_alone(tmp_path):
+    src = tmp_path / "plain.mp4"
+    src.write_bytes(b"x")
+    meta = {"layout": "sbs", "inverted": False, "spherical": False, "projection": None, "swapped": None, "cubemap": False}
+    assert stage_convert.fix_video(src, meta, 64) == (str(src), meta)

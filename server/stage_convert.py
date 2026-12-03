@@ -4,6 +4,10 @@ HEIC / HEIF photos and MPO / JPS stereo photos become a JPEG; an MKV video
 becomes an MP4 (stream copy, audio to AAC). The rest of the pipeline only
 ever sees the converted file. MPO and JPS hold two eyes: they come out as a
 left | right (or top / bottom) frame and say which layout they hold.
+
+Two video layouts the player cannot show are re-encoded: a right-eye-first
+file gets its eyes swapped back to left first, and a cubemap 360 (YouTube's
+equi-angular cubemap) becomes an equirectangular one.
 """
 from __future__ import annotations
 
@@ -206,6 +210,68 @@ def convert_video(path: str | Path) -> str:
         dest.unlink(missing_ok=True)
         raise ConvertFailed("This MKV could not be read. Export it as MP4 and try again.")
     return _replace(src, dest)
+
+
+_REENCODE_FAILED = "This video could not be converted. Export it as a left-eye-first, equirectangular MP4 and try again."
+
+
+def _reencode(src: Path, video_filter: str) -> str:
+    """Re-encode *src* through *video_filter* into an MP4 beside it; the original is removed."""
+    dest = src.with_name(src.stem + "-fixed.mp4")
+    cmd = [
+        "ffmpeg", "-y", "-hide_banner", "-v", "error", "-i", str(src),
+        "-filter_complex", f"[0:v:0]{video_filter}[v]", "-map", "[v]", "-map", "0:a:0?",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "192k", "-map_metadata", "-1", "-movflags", "+faststart", str(dest),
+    ]
+    try:
+        p = subprocess.run(cmd, capture_output=True, timeout=3600, creationflags=_NO_WINDOW)
+    except (OSError, subprocess.SubprocessError) as ex:
+        dest.unlink(missing_ok=True)
+        raise ConvertFailed(_REENCODE_FAILED) from ex
+    if p.returncode != 0 or not dest.is_file() or dest.stat().st_size == 0:
+        dest.unlink(missing_ok=True)
+        raise ConvertFailed(_REENCODE_FAILED)
+    return _replace(src, dest)
+
+
+def _swap_filter(layout: str) -> str:
+    """Right eye first to left eye first: the two halves trade places."""
+    if layout == "sbs":
+        return "split[a][b];[a]crop=iw/2:ih:iw/2:0[l];[b]crop=iw/2:ih:0:0[r];[l][r]hstack"
+    return "split[a][b];[a]crop=iw:ih/2:0:ih/2[l];[b]crop=iw:ih/2:0:0[r];[l][r]vstack"
+
+
+def _cubemap_filter(height: int, layout: str | None) -> str:
+    """YouTube's 3x2 equi-angular cubemap to an equirectangular frame.
+
+    Each eye's cubemap is two faces tall; its panorama is that tall and
+    twice as wide. A stereo pair keeps its layout.
+    """
+    eye_h = height // 2 if layout == "tb" else height
+    eye_h -= eye_h % 2
+    w, h = 2 * eye_h * (2 if layout == "sbs" else 1), eye_h * (2 if layout == "tb" else 1)
+    stereo = layout or "2d"
+    return f"v360=input=eac:output=e:in_stereo={stereo}:out_stereo={stereo}:w={w}:h={h}"
+
+
+def fix_video(path: str | Path, meta: dict, height: int) -> tuple[str, dict]:
+    """Re-encode a staged video the player cannot show as it is.
+
+    *meta* is ``probe_metadata`` of the file as uploaded. Returns (path,
+    meta): a swapped file now declares its layout left eye first, a cubemap
+    one is an equirectangular 360. Other files come back untouched.
+    """
+    src = Path(path)
+    if meta.get("cubemap"):
+        layout = meta.get("swapped") or meta.get("layout")
+        filters = [_swap_filter(layout)] if meta.get("swapped") else []
+        out = _reencode(src, ",".join(filters + [_cubemap_filter(height, layout)]))
+        return out, {**meta, "layout": layout, "inverted": False, "swapped": None, "cubemap": False, "projection": "equirect360"}
+    if meta.get("swapped"):
+        out = _reencode(src, _swap_filter(meta["swapped"]))
+        return out, {**meta, "layout": meta["swapped"], "inverted": False, "swapped": None}
+    return str(src), meta
 
 
 def stereo_verdict(layout: str) -> dict:
