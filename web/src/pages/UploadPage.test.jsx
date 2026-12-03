@@ -48,6 +48,8 @@ vi.mock('../components/upload/JobWatcher.jsx', () => ({
           download_url: `/api/jobs/${jobId}/download`,
           preview_url: null,
           ...(jobId.startsWith('job-3d') ? { stereo_layout: 'sbs' } : {}),
+          // An upscale of a 3D upload keeps its layout (job-up-tb…).
+          ...(jobId.startsWith('job-up-tb') ? { stereo_layout: 'tb', upscaled: true } : {}),
         });
         onSettled?.({ status: 'complete' });
       }}
@@ -1106,11 +1108,12 @@ describe('UploadPage — 3D stereo posts', () => {
     await waitFor(() => checked('FLAT SBS'));
     expect(layoutOpt('SBS')).toHaveTextContent('SUGGESTED');
     expect(screen.getByText('Detected: the two halves show the same scene from two eyes.')).toBeInTheDocument();
-    // Left eye on the stage, no outpaint bands, no options, no quote.
+    // Left eye on the stage, no outpaint bands, no quote; an upscale is offered, none picked.
     expect(screen.getByText('LEFT EYE · 2D VIEW (1920×1920)')).toBeInTheDocument();
     expect(screen.getByText('EYE: 1920×1920 ×2')).toBeInTheDocument();
     expect(document.querySelectorAll('.sx-studio-zone')).toHaveLength(0);
-    expect(screen.queryByRole('radiogroup', { name: 'Upscale Engine' })).toBeNull();
+    expect(radio('Upscale Engine', 'No upscale')).toHaveAttribute('aria-checked', 'true');
+    expect(screen.queryByRole('radio', { name: 'Extend' })).toBeNull();
     expect(fisheyeBox()).toBeNull();
     fireEvent.click(postButton());
     await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(1));
@@ -1142,11 +1145,11 @@ describe('UploadPage — 3D stereo posts', () => {
     expect(screen.getByRole('radiogroup', { name: 'Upscale Engine' })).toBeInTheDocument();
     expect(button('Open screen21.mp4').closest('li')).toHaveClass('sx-needs');
     // A 3D pick skips making the file: the grid says so.
-    expect(screen.getByText('SBS and TB post the file as it is, without Extend or Upscale.')).toBeInTheDocument();
+    expect(screen.getByText('SBS and TB keep the frame: no Extend, and an upscale keeps both eyes.')).toBeInTheDocument();
 
     pickView('FLAT SBS');
     checked('FLAT SBS');
-    expect(screen.queryByRole('radiogroup', { name: 'Upscale Engine' })).toBeNull();
+    expect(radio('Upscale Engine', 'No upscale')).toHaveAttribute('aria-checked', 'true');
     expect(button('Open screen21.mp4').closest('li')).toHaveClass('sx-ready');
     // Back to 2D returns to the options.
     pickView('FLAT 2D');
@@ -1266,7 +1269,7 @@ describe('UploadPage — 3D stereo posts', () => {
     await screen.findByAltText('Rendered result for square.png');
     for (const name of ['SBS', 'TB']) {
       expect(layoutOpt(name)).toHaveAttribute('aria-disabled', 'true');
-      expect(layoutOpt(name)).toHaveAccessibleDescription('Only a file posted as it is can be 3D.');
+      expect(layoutOpt(name)).toHaveAccessibleDescription('Only a file posted as it is or upscaled can be 3D.');
     }
     expect(layoutOpt('2D')).not.toHaveAttribute('aria-disabled');
     expect(viewOpt('180°')).not.toHaveAttribute('aria-disabled');
@@ -1376,6 +1379,30 @@ describe('UploadPage — 180°/360° video', () => {
     fireEvent.click(postButton());
     await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(1));
     expect(mocks.post.mock.calls[0][1]).toMatchObject({ stage_id: 'st-pano-tb.mp4', stereo_layout: 'tb', projection: 'equirect360' });
+  });
+
+  it('upscales a 360 eye pair whole and posts the result in its layout', async () => {
+    mocks.form.mockResolvedValue({ job_id: 'job-up-tb' });
+    mocks.post.mockResolvedValue({ meta: { title: 'pano-tb' }, rel_path: 'uploads/p.mp4', media_url: '/m' });
+    renderPage();
+    await pick(['pano-tb.mp4']);
+    await waitFor(() => isView('360° TB'));
+    fireEvent.click(radio('Upscale Engine', 'Fast'));
+    expect(extendCard()).toBeNull();
+    fireEvent.click(renderButton());
+    await waitFor(() => expect(mocks.form).toHaveBeenCalledTimes(1));
+    expect(formObject(mocks.form.mock.calls[0][1]))
+      .toMatchObject({ stage_id: 'st-pano-tb.mp4', upscale_engine: 'fast', upscale_only: 'true', stereo_layout: 'tb' });
+    fireEvent.click(await screen.findByRole('button', { name: 'FINISH job-up-tb' }));
+    await waitFor(() => isView('360° TB'));
+    for (const name of ['2D', 'SBS']) {
+      expect(layoutOpt(name)).toHaveAttribute('aria-disabled', 'true');
+      expect(layoutOpt(name)).toHaveAccessibleDescription('This upscale keeps its 3D layout.');
+    }
+    expect(layoutOpt('TB')).not.toHaveAttribute('aria-disabled');
+    fireEvent.click(postButton());
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(1));
+    expect(mocks.post.mock.calls[0][1]).toMatchObject({ job_id: 'job-up-tb', stereo_layout: 'tb', projection: 'equirect360' });
   });
 
   it('pre-selects a 4:1 360 file as a side-by-side eye pair', async () => {

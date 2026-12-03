@@ -33,8 +33,10 @@ def started(
     stage_id: str | None = None,
     source_job_id: str | None = None,
     filename: str | None = None,
+    stereo_layout: str = "mono",
 ) -> None:
-    """Add the row of a job that was just queued."""
+    """Add the row of a job that was just queued. *stereo_layout* names the 3D
+    layout an upscaled 3D upload keeps ("sbs" / "tb"); "mono" stores None."""
     from server.social.models import UserRender
 
     try:
@@ -48,6 +50,7 @@ def started(
                 id=job_id, user_id=user_id, kind=kind, role=role, source_stage_id=stage_id,
                 source_job_id=source_job_id, filename=(filename or "")[:255] or None,
                 status="working", kept=False, created_at=now, updated_at=now,
+                stereo_layout=stereo_layout if stereo_layout in ("sbs", "tb") else None,
             ))
             db.commit()
         finally:

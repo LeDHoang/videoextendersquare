@@ -486,3 +486,78 @@ def test_rotated_video_quotes_and_submits_at_display_dims(app, tmp_path, monkeyp
     assert response.status_code == 200, response.text
     assert response.json()["status"] == "queued"
     assert submitted[0]["target_aspect"] == "1:1" and submitted[0]["upscale_only"] is True
+
+
+# ─── Upscale keeps a 3D or 180°/360° file whole ─────────────────────────────
+
+
+@pytest.mark.parametrize(("size", "layout", "dims"), [
+    ((3840, 1080), "sbs", (7280, 2048)),   # two 16:9 eyes, each mastered to 3640x2048
+    ((1920, 1080), "sbs", (4096, 2304)),   # half SBS: two 8:9 eyes, the frame stays 16:9
+    ((2048, 2048), "tb", (4096, 4096)),    # 360 TB: two 2:1 eyes of 4096x2048
+    ((4096, 4096), "tb", (4096, 4096)),    # never smaller than the source
+    ((8192, 4096), "mono", (8192, 4096)),  # an 8K 360 is not shrunk
+    ((3840, 2160), "mono", (3840, 2160)),
+])
+def test_keep_shape_master_follows_the_eye_and_never_shrinks(size, layout, dims):
+    assert video_worker.master_dims(*size, "1:1", True, stereo_layout=layout) == dims
+
+
+def _stereo_clip(path: Path, size: str) -> Path:
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"testsrc=s={size}:d=0.4:r=10",
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", str(path)], check=True)
+    return path
+
+
+@needs_ffmpeg
+def test_stereo_video_upscales_whole_and_never_extends(app, tmp_path, monkeypatch):
+    pair = _stereo_clip(tmp_path / "pair.mp4", "256x64")
+    original, copy = _stereo_clip(tmp_path / "spatial.mov", "128x64"), _stereo_clip(tmp_path / "spatial-sbs.mp4", "256x64")
+    submitted = []
+    monkeypatch.setattr(job_manager, "submit", lambda job_id, fn, kwargs, **_k: submitted.append(kwargs))
+    with TestClient(app) as client:
+        user = _register(client, "stereo_upscaler")
+        owner = f"user:{user['id']}"
+        video_router.STAGED_UPLOADS["pair"] = (str(pair), time.time(), owner)
+        video_router.STAGED_UPLOADS["spatial"] = (str(original), time.time(), owner, "spatial.mov", str(copy))
+        form = {"upscale_engine": "fast", "target_aspect": "16:9", "stereo_layout": "sbs"}
+        extend = client.post("/api/video/process", data={**form, "stage_id": "pair", "upscale_only": "false"}, headers=_csrf(client))
+        assert extend.status_code == 400
+        assert "Extend" in extend.json()["detail"]
+        bad = client.post("/api/video/process", data={**form, "stage_id": "pair", "upscale_only": "true", "stereo_layout": "rl"}, headers=_csrf(client))
+        assert bad.status_code == 400
+        for stage in ("pair", "spatial"):
+            response = client.post("/api/video/process", data={**form, "stage_id": stage, "upscale_only": "true"}, headers=_csrf(client))
+            assert response.status_code == 200, response.text
+    assert [(job["stereo_layout"], job["video_path"]) for job in submitted] == [("sbs", str(pair)), ("sbs", str(copy))]
+
+
+def test_stereo_image_upscales_whole_and_never_extends(app, tmp_path, monkeypatch):
+    pair = tmp_path / "pair.png"
+    Image.new("RGB", (256, 64)).save(pair)
+    submitted = []
+    monkeypatch.setattr(job_manager, "submit", lambda job_id, fn, kwargs, **_k: submitted.append(kwargs))
+    with TestClient(app) as client:
+        user = _register(client, "stereo_image_upscaler")
+        image_router.STAGED_UPLOADS["pair"] = (str(pair), time.time(), f"user:{user['id']}")
+        form = {"stage_id": "pair", "upscale_engine": "fast", "target_aspect": "16:9", "stereo_layout": "tb"}
+        assert client.post("/api/image/process", data={**form, "upscale_only": "false"}, headers=_csrf(client)).status_code == 400
+        response = client.post("/api/image/process", data={**form, "upscale_only": "true"}, headers=_csrf(client))
+        assert response.status_code == 200, response.text
+    assert submitted[0]["stereo_layout"] == "tb"
+
+
+def test_stereo_image_master_keeps_both_eyes(tmp_path):
+    src = tmp_path / "pair.png"
+    left, right = Image.new("RGB", (64, 64), (255, 0, 0)), Image.new("RGB", (64, 64), (0, 0, 255))
+    frame = Image.new("RGB", (128, 64))
+    frame.paste(left, (0, 0))
+    frame.paste(right, (64, 0))
+    frame.save(src)
+    _url, out = image_worker.process_image(str(src), "", upscale_only=True, target_aspect="16:9", stereo_layout="sbs")
+    try:
+        with Image.open(out) as img:
+            assert img.size == (4096, 2048)
+            assert img.getpixel((1024, 1024))[0] > 200 and img.getpixel((3072, 1024))[2] > 200
+    finally:
+        Path(out).unlink(missing_ok=True)

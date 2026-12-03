@@ -71,6 +71,15 @@ export function masterSize(width, height, target = null) {
     : [evenDown(pyRound(shortSide)), evenDown(pyRound(longSide))];
 }
 
+// The master of an upscale that keeps the frame's shape (pipeline master_dims):
+// sized per eye for a 3D frame, and never smaller than the source.
+export function keptMasterSize(width, height, stereo = null) {
+  const [eyeW, eyeH] = stereo === 'sbs' ? [Math.floor(width / 2), height] : stereo === 'tb' ? [width, Math.floor(height / 2)] : [width, height];
+  let [w, h] = masterSize(eyeW, eyeH);
+  if (w * h < eyeW * eyeH) [w, h] = [evenUp(eyeW), evenUp(eyeH)];
+  return stereo === 'sbs' ? [2 * w, h] : stereo === 'tb' ? [w, 2 * h] : [w, h];
+}
+
 // The one aspect a post shows at: the server's eye-adjusted `aspect`, else 1.
 export function aspectOf(post) {
   const a = Number(post?.aspect);

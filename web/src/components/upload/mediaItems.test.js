@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  emptyDraft, flatMeta, formatLeft, groupProblem, mergeServerRenders, postSource, projectionOf, publishBody, metaOf, restoredItem, shelfOf, sortItems,
+  asIsTargetOf, emptyDraft, flatMeta, formatLeft, groupProblem, mergeServerRenders, postSource, projectionOf, publishBody, metaOf, restoredItem, shelfOf, sortItems,
   spatialOf, stagedItem, stereoOf, storedItem, suggestedStereoOf, timeLeft,
 } from './mediaItems.js';
 
@@ -315,5 +315,38 @@ describe('Apple spatial video', () => {
     expect(shelfOf(flat, '16:9')).toBe('ready');
     expect(shelfOf(flat, '1:1')).toBe('needs');
     expect(postSource(spatial(), '1:1')).toEqual({ stage_id: 'st-spatial.mp4' });
+  });
+});
+
+describe('3D upscale', () => {
+  const cfg = (noUpscale) => ({ noUpscale, asIsShapeFor: () => (noUpscale ? '1:1' : false) });
+  const eyes = () => item('eyes.mp4', 3840, 1080, SBS);
+  const upscaled = (layout) => ready('j1', { result: { download_url: '/d/j1', stereo_layout: layout, upscaled: true } });
+
+  it('posts a 3D upload as it is, or sends it to be upscaled whole once a quality is picked', () => {
+    expect(asIsTargetOf(eyes(), cfg(true))).toBeNull();
+    expect(shelfOf(eyes(), asIsTargetOf(eyes(), cfg(true)))).toBe('ready');
+    expect(asIsTargetOf(eyes(), cfg(false))).toBe(false);
+    expect(postSource(eyes(), false)).toBeNull();
+    expect(shelfOf(eyes(), false)).toBe('needs');
+  });
+
+  it('keeps the layout of an upscaled 3D result and publishes it in that layout', () => {
+    const made = { ...eyes(), render: upscaled('sbs') };
+    expect(stereoOf(made)).toBe('sbs');
+    expect(publishBody([made], emptyDraft('t'), null)).toMatchObject({ job_id: 'j1', stereo_layout: 'sbs' });
+    // Its 3D pick no longer applies: the file is made.
+    expect(stereoOf({ ...made, stereoPick: 'mono' })).toBe('sbs');
+    // An extended or 2D upscaled result is flat.
+    expect(stereoOf({ ...eyes(), render: ready('j2') })).toBeNull();
+    expect(publishBody([{ ...eyes(), render: ready('j2') }], emptyDraft('t'), null).stereo_layout).toBeUndefined();
+  });
+
+  it('reads the layout of an upscaled 3D result back from the server', () => {
+    const [made] = mergeServerRenders([], [row('j1', { kind: 'video', stereo_layout: 'tb' })], []);
+    expect(made.render.result).toMatchObject({ stereo_layout: 'tb', upscaled: true });
+    expect(stereoOf(made)).toBe('tb');
+    const [flat] = mergeServerRenders([], [row('j2', { stereo_layout: null })], []);
+    expect(stereoOf(flat)).toBeNull();
   });
 });

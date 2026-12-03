@@ -55,16 +55,27 @@ def native_square_side(width: int, height: int) -> int:
     return side + side % 2
 
 
-def master_dims(width: int, height: int, target: str, keep_shape: bool = False, upscale: bool = True) -> tuple[int, int]:
+def master_dims(
+    width: int, height: int, target: str, keep_shape: bool = False, upscale: bool = True,
+    stereo_layout: str = "mono",
+) -> tuple[int, int]:
     """(width, height) of the master delivered for a width x height frame.
 
     An upscale gives the 2K master at *target* (or at the frame's own shape
-    when *keep_shape*). With no upscale the frame keeps its native size:
+    when *keep_shape*). A kept shape is never smaller than the source, and a
+    3D frame (*stereo_layout* "sbs" / "tb") is sized per eye, so both eyes
+    keep their place. With no upscale the frame keeps its native size:
     square uses the longer edge as today, other targets keep the short side
     and take the long side from the target ratio.
     """
+    if upscale and keep_shape:
+        eye_w, eye_h = (width // 2, height) if stereo_layout == "sbs" else (width, height // 2) if stereo_layout == "tb" else (width, height)
+        w, h = master_size(eye_w, eye_h, None)
+        if w * h < eye_w * eye_h:
+            w, h = _even_up(eye_w), _even_up(eye_h)
+        return (2 * w, h) if stereo_layout == "sbs" else (w, 2 * h) if stereo_layout == "tb" else (w, h)
     if upscale:
-        return master_size(width, height, None if keep_shape else target)
+        return master_size(width, height, target)
     if keep_shape:
         return _even_up(width), _even_up(height)
     if target == "1:1":
@@ -557,7 +568,7 @@ def _process_video_impl(
     if os.path.exists(output_video_path):
         os.unlink(output_video_path)
     # The 2K master size of the upscale engines (fal and studio).
-    master_w, master_h = master_dims(width, height, extend_aspect, keep_shape)
+    master_w, master_h = master_dims(width, height, extend_aspect, keep_shape, stereo_layout=kwargs.get("stereo_layout", "mono"))
 
     t_up_stage_start = time.time()
     if upscale_engine == "fal":

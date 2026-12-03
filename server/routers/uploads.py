@@ -171,7 +171,15 @@ _STEREO_NAMES = {"sbs": "side-by-side (2:1)", "tb": "top-bottom (1:2)"}
 def _converted_layout(req: "PublishRequest", context: AuthContext) -> str | None:
     """Stereo layout of the caller's own MAKE 3D job (stereo_convert router), else None."""
     rec = job_manager.get_job(req.job_id) if req.job_id else None
-    if not rec or not rec.result or rec.owner_id != context.user.id:
+    if not rec or not rec.result or rec.owner_id != context.user.id or rec.result.get("upscaled"):
+        return None
+    return rec.result.get("stereo_layout")
+
+
+def _upscaled_layout(req: "PublishRequest", context: AuthContext) -> str | None:
+    """3D layout of the caller's own upscale of a 3D upload, else None."""
+    rec = job_manager.get_job(req.job_id) if req.job_id else None
+    if not rec or not rec.result or rec.owner_id != context.user.id or not rec.result.get("upscaled"):
         return None
     return rec.result.get("stereo_layout")
 
@@ -179,6 +187,14 @@ def _converted_layout(req: "PublishRequest", context: AuthContext) -> str | None
 def _check_stereo_pointer(req: "PublishRequest", context: AuthContext) -> None:
     """Stereo posts are published as-is or from a MAKE 3D job in that layout:
     extended renders are always 2D."""
+    upscaled = _upscaled_layout(req, context)
+    if upscaled:
+        if req.stereo_layout != upscaled:
+            raise HTTPException(
+                status_code=422,
+                detail=f"This upscale is 3D {_STEREO_NAMES[upscaled]}; publish it in that layout.",
+            )
+        return
     converted = _converted_layout(req, context)
     if converted == "sbsd":
         raise HTTPException(
@@ -205,6 +221,15 @@ def check_projection_kind(projection: str, kind: str) -> None:
     """Only videos and photos are shown as 180° or 360°."""
     if projection != "flat" and kind not in ("video", "image"):
         raise HTTPException(status_code=422, detail="Only videos and photos can be published as 180° or 360°.")
+
+
+def check_stereo_make(stereo_layout: str, upscale_only: bool) -> None:
+    """A 3D upload is made only as an upscale of its whole frame, so both eyes
+    keep their place; Extend would paint new picture across one eye's edge."""
+    if stereo_layout not in ("mono", "sbs", "tb"):
+        raise HTTPException(status_code=400, detail="Invalid stereo_layout")
+    if stereo_layout != "mono" and not upscale_only:
+        raise HTTPException(status_code=400, detail="A 3D upload keeps its shape: Extend would break its eyes. Upscale it instead.")
 
 
 def check_stereo_frame(layout: str, projection: str, width: int | None, height: int | None) -> None:
@@ -977,6 +1002,7 @@ def _render_item(row, expires_at: datetime | None) -> dict:
         "status": row.status,
         "kept": bool(row.kept),
         "post_id": row.post_id,
+        "stereo_layout": row.stereo_layout,
         "created_at": aware(row.created_at).isoformat(),
         "updated_at": aware(row.updated_at).isoformat(),
         "expires_at": expires_at.isoformat() if expires_at else None,

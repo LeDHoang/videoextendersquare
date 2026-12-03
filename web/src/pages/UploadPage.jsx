@@ -21,7 +21,7 @@ import MediaTile from '../components/upload/MediaTile.jsx';
 import MediaDialog from '../components/upload/MediaDialog.jsx';
 import OptionsPanel from '../components/upload/OptionsPanel.jsx';
 import {
-  ACCEPT, asIsTargetOf, flatMeta, groupProblem, isSpherical, kindOf, postSource, publishBody, shelfOf, sortItems, spatialOf, spatialSource, stagedItem, stereoOf,
+  ACCEPT, asIsTargetOf, flatMeta, groupProblem, isSpherical, kindOf, metaOf, postSource, publishBody, shelfOf, sortItems, spatialOf, spatialSource, stagedItem, stereoOf,
 } from '../components/upload/mediaItems.js';
 
 // Upload: the person's media, grouped by what each file needs next. Files that
@@ -87,12 +87,13 @@ export default function UploadPage() {
   const makeMode = !!cover && !group && !cover.posted && cover.live && shelf(cover) !== 'working' && (shelf(cover) === 'needs' || !!open.redo);
 
   // What the Make button acts on: the open file, else the checked files of the first shelf.
-  // A 180°/360° video is only ever upscaled in its own shape, so Extend leaves it out.
-  const targets = makeMode ? [cover] : byShelf.needs.filter((item) => item.checked && item.live && (!isSpherical(item) || cfgs[item.kind].upscaleOnly));
-  const sphereCover = makeMode && isSpherical(cover);
+  // A 180°/360° or 3D file is only ever upscaled in its own shape, so Extend leaves it out.
+  const keepsShape = (item) => isSpherical(item) || !!stereoOf(item);
+  const targets = makeMode ? [cover] : byShelf.needs.filter((item) => item.checked && item.live && (!keepsShape(item) || cfgs[item.kind].upscaleOnly));
+  const shapeKept = makeMode && keepsShape(cover) ? cover.kind : null;
   useEffect(() => {
-    if (sphereCover && !cfgs.video.upscaleOnly) cfgs.video.setMode(MODES[1]);
-  }, [sphereCover, cfgs.video.upscaleOnly]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (shapeKept && !cfgs[shapeKept].upscaleOnly) cfgs[shapeKept].setMode(MODES[1]);
+  }, [shapeKept, shapeKept && cfgs[shapeKept].upscaleOnly]); // eslint-disable-line react-hooks/exhaustive-deps
   const fundingOf = (kind) => ({
     kind, items: targets.filter((item) => item.kind === kind).map((item) => flatMeta(item.meta)), config: cfgs[kind], user, wallet, catalog, falKey,
   });
@@ -172,11 +173,13 @@ export default function UploadPage() {
   };
 
   // ── Make ──
-  const processForm = (kind, meta, quoteByStage, name) => {
+  const processForm = (kind, meta, quoteByStage, name, stereo) => {
     const funding = fundings[kind];
     const fd = new FormData();
     fd.append('stage_id', meta.stage_id);
     appendProcessingParameters(fd, cfgs[kind].parametersFor(meta));
+    // A 3D file is upscaled whole, so both eyes keep their place.
+    if (stereo) fd.append('stereo_layout', stereo);
     if (funding.needsCloud(meta)) {
       fd.append('payment_source', funding.paymentSource);
       if (funding.paymentSource === 'credits') {
@@ -214,7 +217,7 @@ export default function UploadPage() {
         const quoteByStage = new Map(freshQuotes.map((quote) => [quote.stage_id, quote]));
         // One request per file; a failed one does not stop the rest.
         for (const item of targets.filter((entry) => entry.kind === kind)) {
-          const fd = processForm(kind, flatMeta(item.meta), quoteByStage, item.name);
+          const fd = processForm(kind, metaOf(item), quoteByStage, item.name, stereoOf(item));
           const started = { lastActionAt: Date.now(), convert: null, spatial: null, checked: false };
           try {
             const res = await api.form(`/api/${kind}/process`, fd);
@@ -553,7 +556,7 @@ export default function UploadPage() {
           draft={draft}
           onDraft={setDraft}
           onStereo={(change) => openItems.forEach((item) => patch(item.id, change))}
-          onRedo={!group && cover.live && !cover.posted && shelf(cover) === 'ready' && !stereoOf(cover) && !converting ? () => setOpen({ ...open, redo: true }) : undefined}
+          onRedo={!group && cover.live && !cover.posted && shelf(cover) === 'ready' && !converting ? () => setOpen({ ...open, redo: true }) : undefined}
           onRedoBack={open.redo && shelf(cover) === 'ready' ? () => setOpen({ ...open, redo: false }) : undefined}
           onPick={pickFor(cover.kind)}
           canConvert={!!features.stereo_convert && !group && !stereoOf(cover) && !isSpherical(cover)}

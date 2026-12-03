@@ -73,9 +73,11 @@ export function stagedItem(file, meta, kind, now) {
 }
 
 // The 3D layout an as-is upload is published with, or null: the person's pick
-// in the VR view picker ('mono' for 2D), else the suggested one. A made result is always flat.
+// in the VR view picker ('mono' for 2D), else the suggested one. A made result
+// keeps the layout it was upscaled in; an extended one is flat.
 export function stereoOf(item) {
-  if (!item.live || item.render?.status === 'ready') return null;
+  if (item.render?.status === 'ready') return item.render.result?.upscaled ? item.render.result.stereo_layout || null : null;
+  if (!item.live) return null;
   const layout = item.stereoPick ?? suggestedStereoOf(item.meta, projectionOf(item));
   return layout === 'sbs' || layout === 'tb' ? layout : null;
 }
@@ -103,7 +105,8 @@ export function projectionOf(item) {
 // is, or upscaled under Original. Extend, a depth version or MAKE 3D would break it.
 export const isSpherical = (item) => projectionOf(item) !== 'flat';
 // The shape `item` must already have to post as it is (see postSource), with its kind's options.
-export const asIsTargetOf = (item, cfg) => (isSpherical(item) ? (cfg.noUpscale ? null : false) : cfg.asIsShapeFor(metaOf(item)));
+// A 180°/360° or 3D file keeps its shape: as it is, or upscaled whole once a quality is picked.
+export const asIsTargetOf = (item, cfg) => (isSpherical(item) || stereoOf(item) ? (cfg.noUpscale ? null : false) : cfg.asIsShapeFor(metaOf(item)));
 
 // What a post of this item points at, or null while it still needs to be made.
 // `target` is the shape a live upload must already have to post as it is
@@ -111,7 +114,7 @@ export const asIsTargetOf = (item, cfg) => (isSpherical(item) ? (cfg.noUpscale ?
 export function postSource(item, target = '1:1') {
   if (item.convert?.status === 'ready') return { job_id: item.convert.jobId, stereo_layout: item.convert.result?.stereo_layout };
   if (item.render?.status === 'ready') return { job_id: item.render.jobId };
-  if (item.live && item.meta && ((target !== false && metaMatches(metaOf(item), target)) || stereoOf(item))) return { stage_id: item.meta.stage_id };
+  if (item.live && item.meta && target !== false && (stereoOf(item) || metaMatches(metaOf(item), target))) return { stage_id: item.meta.stage_id };
   return null;
 }
 
@@ -167,7 +170,7 @@ export function publishBody(items, draft, spatialJobIds) {
       : extras.every((extra) => extra.stage_id)
         ? { extra_stage_ids: extras.map((extra) => extra.stage_id) }
         : { extra_items: extras.map((extra) => (extra.stage_id ? { stage_id: extra.stage_id } : { job_id: extra.job_id })) }),
-    ...(stereo && source.stage_id ? { stereo_layout: stereo } : {}),
+    ...(stereo && (source.stage_id || source.job_id === cover.render?.jobId) ? { stereo_layout: stereo } : {}),
     ...(projection !== 'flat' ? { projection } : {}),
     // A raw dual-fisheye 180° SBS file, sent only when ticked.
     ...(cover.fisheye && stereo === 'sbs' && projection === 'equirect180' && source.stage_id ? { fisheye: true } : {}),
@@ -187,7 +190,13 @@ function jobFromRow(row) {
     expiresAt: row.expires_at ? Date.parse(row.expires_at) : null,
     // media_url is the browser-playable copy (the H.264 preview of a video).
     result: row.status === 'ready'
-      ? { download_url: row.download_url, preview_url: row.media_url, ...(row.role === '3d' ? { stereo_layout: 'sbs' } : {}) }
+      ? {
+        download_url: row.download_url,
+        preview_url: row.media_url,
+        ...(row.role === '3d' ? { stereo_layout: 'sbs' } : {}),
+        // An upscaled 3D upload keeps its layout.
+        ...(row.role === 'square' && row.stereo_layout ? { stereo_layout: row.stereo_layout, upscaled: true } : {}),
+      }
       : null,
   };
 }

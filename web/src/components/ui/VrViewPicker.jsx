@@ -88,9 +88,12 @@ function Row({ label, options, value, onPick, blocks = {}, reasonId, tagged }) {
 // `frames`: the sizes the pick applies to (every image of a post); SBS or TB is
 // off when any of them would give an eye under 64×64. `suggested`: the layout
 // the file suggests for the picked view, tagged in the 3D row.
-export default function VrViewPicker({ value, onChange, frames = [], noStereo = '', suggested = null, children }) {
+// `locked` (a reason) keeps the 3D row on the layout `value` already has.
+export default function VrViewPicker({ value, onChange, frames = [], noStereo = '', locked = '', suggested = null, children }) {
   const id = useId();
-  const blocks = Object.fromEntries(Object.keys(VR_LAYOUTS).map((layout) => [layout, layoutBlock(layout, frames, noStereo)]));
+  const blocks = Object.fromEntries(Object.keys(VR_LAYOUTS).map((layout) => [
+    layout, locked && layout !== value.stereo_layout ? locked : layoutBlock(layout, frames, noStereo),
+  ]));
   const reasons = [...new Set(Object.values(blocks).filter(Boolean))];
   const reasonId = (reason) => `${id}-${reasons.indexOf(reason)}`;
   return (

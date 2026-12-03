@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import vectors from '../../../tests/fixtures/aspect_vectors.json';
-import { aspectCanvas, aspectMatches, aspectOf, aspectPadding, masterSize, nearestAspect, tileAspect } from './aspect.js';
+import { aspectCanvas, aspectMatches, aspectOf, aspectPadding, keptMasterSize, masterSize, nearestAspect, tileAspect } from './aspect.js';
 
 describe('aspect helpers match pipeline/utils.py', () => {
   for (const c of vectors.cases) {
@@ -23,5 +23,16 @@ describe('aspectOf / tileAspect', () => {
     expect(aspectOf({ aspect: 1.7778 })).toBe(1.7778);
     expect(tileAspect({ aspect: 2.37 })).toBeCloseTo(16 / 9);
     expect(tileAspect({ aspect: 0.4 })).toBeCloseTo(9 / 16);
+  });
+});
+
+describe('keptMasterSize', () => {
+  it('matches the pipeline: per eye for 3D, never smaller than the source', () => {
+    expect(keptMasterSize(3840, 1080, 'sbs')).toEqual([7280, 2048]);
+    expect(keptMasterSize(1920, 1080, 'sbs')).toEqual([4096, 2304]);
+    expect(keptMasterSize(2048, 2048, 'tb')).toEqual([4096, 4096]);
+    expect(keptMasterSize(4096, 4096, 'tb')).toEqual([4096, 4096]);
+    expect(keptMasterSize(8192, 4096)).toEqual([8192, 4096]);
+    expect(keptMasterSize(3840, 2160)).toEqual([3840, 2160]);
   });
 });

@@ -523,3 +523,21 @@ def test_failed_spatial_commit_discards_the_whole_publish(client, r2, tmp_path):
     # The 2D original went up first; a half-made post leaves nothing behind.
     assert not any(key.startswith("uploads/") for key in r2.objects)
     assert not list(Path("output/uploads").glob("*"))
+
+
+def test_upscaled_3d_upload_publishes_in_its_own_layout(client, tmp_path):
+    user = _register(client, "upscaled_pair")
+    render = tmp_path / "upscaled.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=256x64:r=10:d=1",
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", str(render)], check=True)
+    job_id = _finished_job("video", user["id"], render)
+    job_manager.get_job(job_id).result.update(stereo_layout="sbs", upscaled=True)
+
+    flat = _publish(client, {"kind": "video", "title": "Pair", "job_id": job_id})
+    assert flat.status_code == 422
+    assert "publish it in that layout" in flat.json()["detail"]
+    published = _publish(client, {"kind": "video", "title": "Pair", "job_id": job_id, "stereo_layout": "sbs"})
+    assert published.status_code == 200, published.text
+    with client.testing_session() as db:
+        post = db.query(Post).one()
+        assert (post.stereo_layout, post.source, post.width, post.height) == ("sbs", "extended", 256, 64)

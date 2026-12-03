@@ -5,7 +5,7 @@ import Progress from '../ui/Progress.jsx';
 import { CancelJobButton } from '../ui/JobRunner.jsx';
 import { Button, ToggleRow } from '../ui/controls.jsx';
 import VrViewPicker from '../ui/VrViewPicker.jsx';
-import { masterSize } from '../../utils/aspect.js';
+import { keptMasterSize, masterSize } from '../../utils/aspect.js';
 import { fisheyeFrameOk } from '../../utils/mediaFormat.js';
 import { matchesTarget } from '../../utils/cloudBilling.js';
 import { CloseIcon, CubeIcon, DownloadIcon, IndustrialReelsIcon, RedoIcon, SendIcon, SquareIcon } from '../icons/index.jsx';
@@ -100,13 +100,16 @@ export default function MediaDialog({
   const vrChoice = !posted && !working && convert?.status !== 'ready';
   const projection = projectionOf(cover);
   const vrValue = { projection, stereo_layout: stereo || 'mono' };
-  const noStereo = items.some((item) => !item.live || item.render?.status === 'ready') ? 'Only a file posted as it is can be 3D.' : '';
+  // An upscaled 3D file stays in its layout; any other made file is 2D.
+  const locked = render?.status === 'ready' && stereo ? 'This upscale keeps its 3D layout.' : '';
+  const noStereo = !locked && items.some((item) => !item.live || item.render?.status === 'ready') ? 'Only a file posted as it is or upscaled can be 3D.' : '';
   const note = detectedNote(cover.meta);
-  // A file that would be extended or upscaled in 2D: a 3D pick posts it as it is instead.
-  const makeIn2d = !group && !noStereo && !!cover.meta && !postSource({ ...cover, stereoPick: 'mono' }, asIsTargetOf(cover, cfg));
+  // A file that would be extended in 2D: a 3D pick keeps its shape instead.
+  const mono = { ...cover, stereoPick: 'mono' };
+  const makeIn2d = !group && !noStereo && !!cover.meta && !isSpherical(cover) && !postSource(mono, asIsTargetOf(mono, cfg));
   const title = group ? `${items.length} images, one post` : cover.name;
   // An upload that already has its shape can be posted as it is, or extended / upscaled first.
-  const asIsChoice = !group && !posted && !render && !stereo && !!cover.meta && !!postSource(cover, asIsTargetOf(cover, cfg)) && (onRedo || onRedoBack);
+  const asIsChoice = !group && !posted && !render && !!cover.meta && !!postSource(cover, asIsTargetOf(cover, cfg)) && (onRedo || onRedoBack);
   // Original / Extend shows over the options, and over the post form of such an upload.
   // Posting as it is is Original with no upscale, whatever the options hold.
   const modeChoice = asIsChoice || (makeMode && !group);
@@ -120,7 +123,7 @@ export default function MediaDialog({
   const trimmed = makeMode && !group && cover.kind === 'video' && cover.meta ? cfg.trimFor(cover.meta) : null;
   const trim = trimmed ? { ...trimmed, onChange: (start, dur) => cfg.setTrim(cover.meta.stage_id, { start, dur }) } : null;
   // The size the file will come out at with the current options.
-  const [masterWidth, masterHeight] = masterSize(meta.width, meta.height, target);
+  const [masterWidth, masterHeight] = cfg.upscaleOnly ? keptMasterSize(meta.width, meta.height, stereo) : masterSize(meta.width, meta.height, target);
   const targetLabel = !(makeMode || working)
     ? null
     : !cfg.noUpscale
@@ -172,10 +175,11 @@ export default function MediaDialog({
                   })}
                   frames={items.map((item) => item.meta).filter(Boolean)}
                   noStereo={noStereo}
+                  locked={locked}
                   suggested={suggestedStereoOf(cover.meta, projection)}
                 >
                   {note ? <p className="sx-monospace-sm">{note}</p> : null}
-                  {makeIn2d ? <p className="sx-studio-note">SBS and TB post the file as it is, without Extend or Upscale.</p> : null}
+                  {makeIn2d ? <p className="sx-studio-note">SBS and TB keep the frame: no Extend, and an upscale keeps both eyes.</p> : null}
                   {cover.kind === 'video' && vrValue.projection === 'equirect180' && vrValue.stereo_layout === 'sbs' && fisheyeFrameOk(cover.meta?.width, cover.meta?.height) ? (
                     <ToggleRow
                       label="Raw dual-fisheye file (two circles, straight from the camera)"
@@ -186,7 +190,7 @@ export default function MediaDialog({
                 </VrViewPicker>
               </Step>
             ) : null}
-            {modeChoice ? <ModeChoice value={shownMode} onChange={pickMode} isVideo={cover.kind === 'video'} originalOnly={isSpherical(cover)} /> : null}
+            {modeChoice ? <ModeChoice value={shownMode} onChange={pickMode} isVideo={cover.kind === 'video'} originalOnly={isSpherical(cover) || !!stereo} /> : null}
             {asIsChoice && !makeMode ? (
               <Step title="Quality">
                 <QualityChoice engines={cfg.engines} value="" onChange={(engine) => onPick(shownMode, engine)} />

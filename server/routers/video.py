@@ -268,6 +268,8 @@ def start_video_process(
     custom_upscale_args: str = Form("{}"),
     payment_source: str = Form("credits"),
     quote_id: str | None = Form(None),
+    # "sbs" / "tb": a 3D upload, upscaled whole so its eyes stay in place.
+    stereo_layout: str = Form("mono"),
     context: AuthContext = Depends(require_auth_csrf),
     db: Session = Depends(get_db),
 ):
@@ -311,6 +313,12 @@ def start_video_process(
     # A foreign stage gets the same error as a missing one (no oracle).
     if not stage_owner_matches(staged[2] if len(staged) > 2 else None, request, context):
         raise HTTPException(status_code=400, detail="Invalid or expired stage_id")
+    from server.routers.uploads import check_stereo_make, staged_sbs_path
+
+    check_stereo_make(stereo_layout, upscale_only)
+    # An Apple spatial video is upscaled as its left | right copy; the quote
+    # and fingerprint stay on the staged upload.
+    job_src = (staged_sbs_path(stage_id) if stereo_layout == "sbs" else None) or src_path
     width, height, _duration = get_video_dimensions_and_duration(src_path, display=True)
     submit_fingerprint = stage_fingerprint(src_path, width=width, height=height, duration=_duration)
     extend = (not upscale_only) and needs_extend(width, height, target_aspect or "1:1")
@@ -412,7 +420,7 @@ def start_video_process(
         raise
 
     kwargs = {
-        "video_path": src_path,
+        "video_path": job_src,
         "prompt": params["prompt"],
         "fal_key": fal_key,
         "outpaint_model": params["outpaint_model"],
@@ -445,6 +453,7 @@ def start_video_process(
         "custom_outpaint_args": params["custom_outpaint_args"],
         "custom_upscale_args": params["custom_upscale_args"],
         "billing_callback": lifecycle,
+        "stereo_layout": stereo_layout,
     }
 
     def postprocess(raw):
@@ -480,12 +489,15 @@ def start_video_process(
             rec["width"], rec["height"], _ = get_video_dimensions_and_duration(rec["path"])
         except Exception:
             pass
+        if stereo_layout != "mono":
+            # An upscaled 3D file: it is published in its own layout.
+            rec["stereo_layout"], rec["upscaled"] = stereo_layout, True
         return rec
 
     upload_log.link_job(job_id, stage_id)
     render_index.started(
         job_id, user_id=owner_id, kind="video", stage_id=stage_id,
-        filename=staged[3] if len(staged) > 3 else None,
+        filename=staged[3] if len(staged) > 3 else None, stereo_layout=stereo_layout,
     )
     upload_log.record(
         stage_id, "process_queued", kind="video", job_id=job_id, user_id=owner_id,

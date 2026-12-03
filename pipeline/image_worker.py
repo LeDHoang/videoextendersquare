@@ -38,7 +38,7 @@ def extract_image_url(result):
 
     raise ValueError(f"Could not find output URL in result: {result}")
 
-def process_image(image_source, prompt, fal_key=None, status_callback=None, upscale_only=False, sharpening=0.0, upscale_engine="fast", upscale_model="fal-ai/clarity-upscaler", outpaint_model="fal-ai/image-apps-v2/outpaint", custom_outpaint_args=None, custom_upscale_args=None, billing_callback=None, target_aspect=None):
+def process_image(image_source, prompt, fal_key=None, status_callback=None, upscale_only=False, sharpening=0.0, upscale_engine="fast", upscale_model="fal-ai/clarity-upscaler", outpaint_model="fal-ai/image-apps-v2/outpaint", custom_outpaint_args=None, custom_upscale_args=None, billing_callback=None, target_aspect=None, stereo_layout="mono"):
     """
     Saves image, uploads to Fal, calculates padding, calls Image Apps outpaint,
     and upscales the output using local FFmpeg or fal.ai cloud upscale.
@@ -232,7 +232,7 @@ def process_image(image_source, prompt, fal_key=None, status_callback=None, upsc
         if upscale_engine == "none":
             master = master_dims(*get_image_dimensions(temp_outpaint_path), extend_aspect, keep_shape, upscale=False)
         else:
-            master = master_dims(*get_image_dimensions(image_to_process), extend_aspect, keep_shape)
+            master = master_dims(*get_image_dimensions(image_to_process), extend_aspect, keep_shape, stereo_layout=stereo_layout)
         vf_filter = scale_vf(*master)
         if sharpening > 0.0:
             vf_filter += f",cas={sharpening}"
