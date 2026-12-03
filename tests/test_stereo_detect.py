@@ -269,6 +269,44 @@ def test_photo_sphere_still_is_rejected(tmp_path):
     assert result == {"candidate": "sbs", "detected": False, "method": "spherical", "score": None}
 
 
+def _gpano_still(path, width, height, **fields):
+    """A still whose XMP carries the given GPano fields as attributes."""
+    attrs = " ".join(f'GPano:{key}="{value}"' for key, value in fields.items())
+    xmp = ('<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+           f'<rdf:Description xmlns:GPano="http://ns.google.com/photos/1.0/panorama/" {attrs}/>'
+           '</rdf:RDF></x:xmpmeta>').encode()
+    Image.new("RGB", (width, height)).save(path, xmp=xmp)
+    return str(path)
+
+
+@pytest.mark.parametrize("width, height, fields, expected", [
+    # A Photo Sphere: the full panorama, with or without its pixel fields.
+    (256, 128, {"ProjectionType": "equirectangular"}, "equirect360"),
+    (256, 128, {"ProjectionType": "equirectangular", "FullPanoWidthPixels": 256, "FullPanoHeightPixels": 128,
+                "CroppedAreaImageWidthPixels": 256, "CroppedAreaImageHeightPixels": 128}, "equirect360"),
+    # VR180: half the width of the full sphere, all of its height.
+    (128, 128, {"ProjectionType": "equirectangular", "FullPanoWidthPixels": 256, "FullPanoHeightPixels": 128,
+                "CroppedAreaImageWidthPixels": 128, "CroppedAreaImageHeightPixels": 128}, "equirect180"),
+    # A partial panorama, a cylinder, or a sphere tag on a frame that is not 2:1.
+    (200, 64, {"ProjectionType": "equirectangular", "FullPanoWidthPixels": 800, "FullPanoHeightPixels": 400,
+               "CroppedAreaImageWidthPixels": 200, "CroppedAreaImageHeightPixels": 64}, None),
+    (256, 128, {"ProjectionType": "cylindrical"}, None),
+    (300, 100, {"ProjectionType": "equirectangular"}, None),
+])
+def test_photo_sphere_xmp_names_the_projection(tmp_path, width, height, fields, expected):
+    path = _gpano_still(tmp_path / "pano.jpg", width, height, **fields)
+    assert sd.detect_image_projection(path) == (
+        {"projection": expected, "method": "metadata"} if expected
+        else {"projection": "flat", "method": "unsupported"}
+    )
+
+
+def test_plain_still_is_flat(tmp_path):
+    path = tmp_path / "flat.jpg"
+    Image.new("RGB", (256, 128)).save(path)
+    assert sd.detect_image_projection(str(path)) == {"projection": "flat", "method": None}
+
+
 SPHERICAL = {"side_data_type": "Spherical Mapping", "yaw": 0, "pitch": 0, "roll": 0}
 
 

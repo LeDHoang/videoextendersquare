@@ -1004,3 +1004,26 @@ def test_owner_turns_a_slideshow_into_a_sphere(client, tmp_path):
     assert _patch_post(client, post_id, {"stereo_layout": "tb"}).status_code == 422
     with client.testing_session() as db:
         assert (db.query(Post).one().projection, db.query(Post).one().stereo_layout) == ("equirect360", "mono")
+
+
+def test_photo_sphere_upload_says_its_projection(client, tmp_path):
+    _register(client, "sphere_stager")
+    xmp = (b'<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+           b'<rdf:Description xmlns:GPano="http://ns.google.com/photos/1.0/panorama/" '
+           b'GPano:ProjectionType="equirectangular"/></rdf:RDF></x:xmpmeta>')
+    sphere, flat = tmp_path / "sphere.jpg", tmp_path / "flat.jpg"
+    Image.new("RGB", (256, 128)).save(sphere, xmp=xmp)
+    Image.new("RGB", (256, 128)).save(flat)
+    found = {}
+    for path in (sphere, flat):
+        response = client.post(
+            "/api/image/upload",
+            files={"file": (path.name, path.read_bytes(), "image/jpeg")},
+            headers={"x-csrf-token": client.cookies.get("echo_csrf")},
+        )
+        assert response.status_code == 200, response.text
+        found[path.stem] = response.json()["projection"]
+    assert found == {
+        "sphere": {"projection": "equirect360", "method": "metadata"},
+        "flat": {"projection": "flat", "method": None},
+    }

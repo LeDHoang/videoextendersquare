@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import subprocess
 import sys
 from statistics import median
@@ -270,6 +271,57 @@ def image_is_spherical(src: str) -> bool:
     if isinstance(xmp, str):
         xmp = xmp.encode("utf-8", "ignore")
     return b"GPano:ProjectionType" in xmp or b"GPano:UsePanoramaViewer" in xmp
+
+
+def _gpano_field(xmp: bytes, name: str) -> str | None:
+    """A GPano field from XMP, written as an attribute or as an element."""
+    found = re.search(rb'GPano:' + name.encode() + rb'\s*=\s*"([^"]*)"', xmp) or re.search(
+        rb'<GPano:' + name.encode() + rb'>([^<]*)<', xmp
+    )
+    return found.group(1).decode("utf-8", "ignore").strip() if found else None
+
+
+def detect_image_projection(src: str) -> dict:
+    """Projection a staged still declares: ``{"projection", "method"}``.
+
+    Like detect_projection for videos, from Photo Sphere / VR180 (GPano)
+    XMP: an equirectangular still covering the whole sphere is
+    "equirect360", one covering half its width and all its height is
+    "equirect180". Other GPano stills (partial or cylindrical panoramas)
+    give method "unsupported"; a still without GPano is flat, method None.
+    """
+    try:
+        with Image.open(src) as img:
+            xmp = img.info.get("xmp") or img.info.get("XML:com.adobe.xmp") or b""
+            width, height = img.size
+    except (OSError, ValueError):
+        return {"projection": "flat", "method": None}
+    if isinstance(xmp, str):
+        xmp = xmp.encode("utf-8", "ignore")
+    if b"GPano:" not in xmp:
+        return {"projection": "flat", "method": None}
+    unsupported = {"projection": "flat", "method": "unsupported"}
+    if (_gpano_field(xmp, "ProjectionType") or "").lower() != "equirectangular":
+        return unsupported
+    try:
+        full_w, full_h, crop_w, crop_h = (
+            float(_gpano_field(xmp, key) or 0) for key in (
+                "FullPanoWidthPixels", "FullPanoHeightPixels",
+                "CroppedAreaImageWidthPixels", "CroppedAreaImageHeightPixels",
+            )
+        )
+    except ValueError:
+        return unsupported
+    if not (full_w and full_h and crop_w and crop_h):
+        # No pixel fields: a whole sphere is a 2:1 frame.
+        return {"projection": "equirect360", "method": "metadata"} if abs(width - 2 * height) <= 0.01 * width else unsupported
+    if abs(crop_h - full_h) > 0.01 * full_h:
+        return unsupported
+    if abs(crop_w - full_w) <= 0.01 * full_w:
+        return {"projection": "equirect360", "method": "metadata"}
+    if abs(2 * crop_w - full_w) <= 0.01 * full_w:
+        return {"projection": "equirect180", "method": "metadata"}
+    return unsupported
 
 
 def _truthy(value) -> bool:

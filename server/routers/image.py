@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse
 from sse_starlette.sse import EventSourceResponse
 
 from pipeline.image_worker import process_image
-from pipeline.stereo_detect import detect_stereo
+from pipeline.stereo_detect import detect_image_projection, detect_stereo
 from core import models as _models
 from server.billing.parameters import image_parameters, model_defaults
 from server.billing.runtime import failure_callback, lifecycle_callback, resolve_fal_key, success_callback
@@ -110,6 +110,8 @@ def upload_image(
         "padding": {"top": top, "bottom": bottom, "left": left, "right": right},
         # See video.py: exact 2:1 / 1:2 stills may be SBS / top-bottom stereo.
         "stereo": detect_stereo(dest_path, shown_w, shown_h, kind="image"),
+        # Photo Sphere / VR180 XMP pre-selects the projection, as for video.
+        "projection": detect_image_projection(dest_path),
     }
 
 
