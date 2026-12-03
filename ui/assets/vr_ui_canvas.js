@@ -548,7 +548,8 @@
     if (isPackAction(action)) return !!isPackExp;
     if (action === 'collect') return !isPackExp && sceneMode !== 'earth';
     if (action === 'spatial') return source.kind !== 'static-card' && sceneMode !== 'earth';
-    if (action === 'screen') return !isPackExp && source.kind === 'video' && sceneMode !== 'earth';
+    // Photos get SCREEN in the feed only; the pack keeps it for videos.
+    if (action === 'screen') return !isPackExp && (source.kind === 'video' || source.kind === 'image') && sceneMode !== 'earth';
     if (action === 'screen_pack') return !!isPackExp && source.kind === 'video' && sceneMode !== 'earth';
     // Picker cells are drawn and hit only while the picker is open (isDockControlLive).
     if (isScreenPickerAction(action)) return false;

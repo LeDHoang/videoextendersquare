@@ -33,16 +33,27 @@ const pickerActions = ['screen_flat', 'screen_180', 'screen_360', 'screen_2d', '
 const video = { source: { kind: 'video' }, itemState: { available: true }, sceneMode: 'reels' };
 const picker = { projection: 'flat', stereo: 'mono', overridden: false };
 
-test('SCREEN shows for video posts in the feed and the pack, not on Earth or other cards', () => {
+test('SCREEN shows for video posts in the feed and the pack, photos in the feed only, not on Earth or cards', () => {
   const api = loadCanvas();
   assert.equal(api.isControlVisible('screen', { kind: 'video' }, {}, false, 'reels'), true);
   assert.equal(api.isControlVisible('screen_pack', { kind: 'video' }, {}, true, 'reels'), true);
   assert.equal(api.isControlVisible('screen', { kind: 'video' }, {}, true, 'reels'), false);
   assert.equal(api.isControlVisible('screen_pack', { kind: 'video' }, {}, false, 'reels'), false);
-  for (const kind of ['image', 'static-card']) {
-    assert.equal(api.isControlVisible('screen', { kind }, {}, false, 'reels'), false, kind);
-  }
+  assert.equal(api.isControlVisible('screen', { kind: 'image' }, {}, false, 'reels'), true);
+  assert.equal(api.isControlVisible('screen', { kind: 'image' }, {}, true, 'reels'), false);
+  assert.equal(api.isControlVisible('screen_pack', { kind: 'image' }, {}, true, 'reels'), false);
+  assert.equal(api.isControlVisible('screen', { kind: 'image' }, {}, false, 'earth'), false);
+  assert.equal(api.isControlVisible('screen', { kind: 'static-card' }, {}, false, 'reels'), false);
   assert.equal(api.isControlVisible('screen', { kind: 'video' }, {}, false, 'earth'), false);
+});
+
+test('a photo opens the picker from SCREEN and its rows are live', () => {
+  const api = loadCanvas();
+  const photo = { source: { kind: 'image' }, itemState: { available: true }, sceneMode: 'reels' };
+  assert.equal(hitAction(api, button(api, 'screen'), photo), 'screen');
+  for (const action of pickerActions) {
+    assert.equal(hitAction(api, button(api, action), { ...photo, screenPicker: picker }), action, `${action} open`);
+  }
 });
 
 test('the picker rows are live only while the picker is open, and cover transport and seek', () => {

@@ -41,11 +41,14 @@ function fakeElement() {
 }
 
 // Runs the real slideshow engine from reels.html against a manual clock.
-function loadPlayer(items, { autoNext = true } = {}) {
+function loadPlayer(items, { autoNext = true, presenting = false, blobs = {} } = {}) {
   let now = 0;
   let timerId = 0;
   const timers = new Map();
-  const calls = { next: [], finished: [], started: 0 };
+  const calls = { next: [], finished: [], started: 0, kept: [], blobAsks: [], prefetched: [], warmed: [] };
+  // The VR original downloads (reels-vr-image-bitmap): blobs[url] is the
+  // blob URL once in, '' while pending; waiters run on resolveBlob(url).
+  const waiters = {};
   const image = fakeElement();
   Object.defineProperty(image, 'src', {
     get() { return this.getAttribute('src') || ''; },
@@ -67,7 +70,15 @@ function loadPlayer(items, { autoNext = true } = {}) {
     clearTimeout(id) { timers.delete(id); },
     requestAnimationFrame: () => 1,
     cancelAnimationFrame: () => {},
-    Image: function Image() {},
+    Image: function Image() { calls.warmed.push(this); },
+    WebXRVR: presenting ? { isPresenting: () => true } : undefined,
+    sphereBlobsKeep: (urls) => calls.kept.push([...urls]),
+    sphereBlobUrl(url, onReady) {
+      calls.blobAsks.push(url);
+      if (!blobs[url] && onReady) (waiters[url] ||= []).push(onReady);
+      return blobs[url] || '';
+    },
+    vrImagePrefetch: (url) => calls.prefetched.push(url),
     document: {
       getElementById: (id) => elements[id] || null,
       createElement: () => fakeElement(),
@@ -114,7 +125,12 @@ function loadPlayer(items, { autoNext = true } = {}) {
     }
     now = until;
   };
-  return { player: context.player, advance, calls, image, backdrop };
+  const resolveBlob = (url, blobUrl) => {
+    blobs[url] = blobUrl;
+    (waiters[url] || []).splice(0).forEach((fn) => fn());
+  };
+  if (!presenting) delete context.WebXRVR;
+  return { player: context.player, advance, calls, image, backdrop, resolveBlob };
 }
 
 const post = (count, extra = {}) => ({
@@ -218,4 +234,38 @@ test('each slide carries its own shape and blurs the image on screen into the ba
   player.step(1);
   assert.equal(image.style['--sx-media-ar'], undefined);
   assert.equal(backdrop.style['--sx-backdrop'], 'url("/media/a1.png")');
+});
+
+test('a 360 photo in VR shows each slide from its one blob download and prefetches the next slide', () => {
+  const slides = [{ url: '/m/p1.jpg', vr_url: '/m/p1-vr.webp' }, { url: '/m/p2.jpg', vr_url: '/m/p2-vr.webp' }];
+  const item = { media_type: 'image', url: '/m/p1.jpg', projection: 'equirect360', images: slides };
+  const { player, calls, image, backdrop, resolveBlob } = loadPlayer([item], { presenting: true });
+  player.start(item);
+  // Nothing loads the file itself: the <img> waits for the blob.
+  assert.equal(image.getAttribute('src'), null);
+  assert.equal(calls.warmed.length, 0, 'no <img> warmer for the next slide');
+  assert.deepEqual(calls.kept.at(-1), ['/m/p1.jpg', '/m/p2.jpg', '']);
+  resolveBlob('/m/p1.jpg', 'blob:p1');
+  assert.equal(image.getAttribute('src'), 'blob:p1');
+  assert.match(backdrop.style['--sx-backdrop'], /blob:p1/);
+  resolveBlob('/m/p2.jpg', 'blob:p2');
+  assert.deepEqual([...new Set(calls.prefetched)], ['blob:p2'], 'the next slide is decoded ahead');
+  player.step(1);
+  assert.equal(image.getAttribute('src'), 'blob:p2');
+  assert.deepEqual(calls.kept.at(-1), ['/m/p2.jpg', '', '']);
+});
+
+test('a flat photo, or any photo in 2D, keeps its WebP and the <img> warmer', () => {
+  const slides = [{ url: '/m/f1.jpg', vr_url: '/m/f1-vr.webp' }, { url: '/m/f2.jpg', vr_url: '/m/f2-vr.webp' }];
+  const flat = { media_type: 'image', url: '/m/f1.jpg', images: slides };
+  const vr = loadPlayer([flat], { presenting: true });
+  vr.player.start(flat);
+  assert.equal(vr.image.getAttribute('src'), '/m/f1-vr.webp');
+  assert.deepEqual(vr.calls.blobAsks, []);
+  assert.equal(vr.calls.warmed[0].src, '/m/f2-vr.webp');
+  const pano = { ...flat, projection: 'equirect360' };
+  const flatView = loadPlayer([pano]);
+  flatView.player.start(pano);
+  assert.deepEqual(flatView.calls.blobAsks, []);
+  assert.equal(flatView.image.getAttribute('src'), '/m/f1.jpg');
 });
