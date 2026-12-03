@@ -78,7 +78,7 @@ def test_mono_frames_are_not_checked():
 
 @pytest.mark.parametrize("case", VECTORS["cases"], ids=lambda c: c["note"])
 def test_eye_aspect_vectors(case):
-    got = eye_aspect(case["w"], case["h"], case["layout"], case["projection"])
+    got = eye_aspect(case["w"], case["h"], case["layout"], case["projection"], case.get("half"))
     assert got == pytest.approx(case["aspect"], abs=1e-4)
 
 
@@ -119,7 +119,7 @@ def test_post_aspect_follows_the_projection():
 
 @pytest.mark.parametrize("case", VECTORS["left_eye"], ids=lambda c: c["note"])
 def test_left_eye_size(case):
-    eye = media.left_eye_size(case["layout"], case["w"], case["h"], case["projection"])
+    eye = media.left_eye_size(case["layout"], case["w"], case["h"], case["projection"], case.get("half"))
     assert list(eye) == case["eye"]
 
 

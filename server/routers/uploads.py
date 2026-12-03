@@ -30,7 +30,9 @@ from server import fisheye, kill_switch, media_store, metrics, output, quotas, r
 from server.jobs import JobStatus, job_manager, job_retention_seconds
 from server.social.auth import AuthContext, aware, require_auth, require_auth_csrf, stage_owner_matches
 from server.social.database import get_db
-from server.social.services import MAX_POST_IMAGES, create_or_update_post, pending_post_card, post_card
+from server.social.services import (
+    MAX_POST_IMAGES, create_or_update_post, pending_post_card, post_card, stereo_half_for,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -80,6 +82,9 @@ class PublishRequest(BaseModel):
     # (top-bottom), any frame with 64x64 per eye (check_stereo_frame); a
     # 16:9 or 9:16 flat frame is half-width. Every image of a slideshow must match.
     stereo_layout: Literal["mono", "sbs", "tb"] = "mono"
+    # Flat SBS / TB only: True when the eyes are squeezed to half width,
+    # False when full width, None to follow the frame (16:9 / 9:16 are half).
+    stereo_half: bool | None = None
     # Spatial versions of a 2D post (stereo_convert depth_pack jobs, layout
     # "sbsd"): none, or one per stored file in order (cover, then extras).
     # Each is stored beside its file as <stem>-depth for the VR player.
@@ -415,7 +420,7 @@ def requeue_missing_derived(limit: int = REQUEUE_MAX_PER_BOOT) -> int:
             .all()
         ]
         rows = (
-            db.query(Post.media_path, Post.stereo_layout, Post.media_files, Post.projection)
+            db.query(Post.media_path, Post.stereo_layout, Post.media_files, Post.projection, Post.stereo_half)
             .filter(Post.media_type == "video", Post.status == "published", Post.deleted_at.is_(None))
             .order_by(Post.created_at.desc())
             .all()
@@ -439,10 +444,10 @@ def requeue_missing_derived(limit: int = REQUEUE_MAX_PER_BOOT) -> int:
             return queued
         queued += 1
     _sweep_fisheye_orphans(set(processing))
-    for rel, layout, files, projection in rows:
+    for rel, layout, files, projection, half in rows:
         if queued >= limit:
             break
-        outcome = queue_missing_derived(rel, layout, files, projection)
+        outcome = queue_missing_derived(rel, layout, files, projection, half=half)
         if outcome == "refused":
             break
         queued += outcome == "queued"
@@ -450,7 +455,8 @@ def requeue_missing_derived(limit: int = REQUEUE_MAX_PER_BOOT) -> int:
 
 
 def queue_missing_derived(
-    rel: str, layout: str | None, files: dict | None, projection: str | None = "flat", force: bool = False
+    rel: str, layout: str | None, files: dict | None, projection: str | None = "flat", force: bool = False,
+    half: bool | None = None,
 ) -> str:
     """Queue the derived encodes a live video post in output/uploads lacks for *layout*.
 
@@ -470,7 +476,7 @@ def queue_missing_derived(
     stereo = layout if layout in ("sbs", "tb") else None
     if stereo:
         build = lambda: _build_stereo_video_assets(
-            dest, stereo, vr2k=False, projection=projection or "flat", rebuild=force
+            dest, stereo, vr2k=False, projection=projection or "flat", rebuild=force, half=half
         )
     else:
         build = lambda: _build_video_assets(dest, vr2k=False)
@@ -509,7 +515,9 @@ def rebuild_image_views(db, post) -> None:
         try:
             source = str(path)
             if stereo:
-                source = SM.make_left_eye_rendition(str(path), stereo, post.projection or "flat", force=True)
+                source = SM.make_left_eye_rendition(
+                    str(path), stereo, post.projection or "flat", force=True, half=post.stereo_half
+                )
                 if not source:
                     logger.warning("Could not rebuild the 2D view of %s", path.name)
                     continue
@@ -607,14 +615,15 @@ def _build_video_assets(dest: Path, vr2k: bool = True) -> None:
 
 
 def _build_stereo_video_assets(
-    dest: Path, layout: str, vr2k: bool = True, projection: str = "flat", rebuild: bool = False
+    dest: Path, layout: str, vr2k: bool = True, projection: str = "flat", rebuild: bool = False,
+    half: bool | None = None,
 ) -> None:
     """Background: every derived asset of a published stereo video.
 
     *rebuild* (a view edit) encodes the left eye again even when one exists.
     """
     mono = _derived_step(
-        "left-eye rendition", dest, SM.make_left_eye_rendition, str(dest), layout, projection, force=rebuild
+        "left-eye rendition", dest, SM.make_left_eye_rendition, str(dest), layout, projection, force=rebuild, half=half
     )
     _derived_step("stereo web preview", dest, SM.make_web_preview, str(dest), stereo=layout)
     if mono:
@@ -1127,6 +1136,7 @@ def _publish_upload(
         _check_stereo_sources(req, [src_path, *extra_sources])
     spatial_sources = _resolve_spatial_sources(req, request, context, 1 + len(extra_sources))
     stereo = req.stereo_layout if req.stereo_layout != "mono" else None
+    half = stereo_half_for(req.stereo_half, req.stereo_layout, req.projection)
     src_ext = Path(src_path).suffix.lstrip(".").lower() or ("png" if req.kind == "image" else "mp4")
     if req.fisheye:
         src_ext = "mp4"
@@ -1188,7 +1198,7 @@ def _publish_upload(
     # Stereo videos encode theirs in the background after the post exists.
     if stereo and req.kind == "image":
         for target in (dest, *extra_dests):
-            if not SM.make_left_eye_rendition(str(target), stereo, req.projection):
+            if not SM.make_left_eye_rendition(str(target), stereo, req.projection, half=half):
                 _discard_stored((dest, *extra_dests))
                 raise HTTPException(status_code=500, detail="Could not build the 2D view of this 3D upload.")
     # 2D posters/previews come from the left eye of a stereo upload.
@@ -1227,7 +1237,9 @@ def _publish_upload(
             # Only the poster now (one frame, cropped to the left eye); the
             # background job builds the rendition and its grid assets.
             try:
-                poster = SM.make_explore_poster(str(dest), crop=SM.left_eye_crop(stereo), projection=req.projection)
+                poster = SM.make_explore_poster(
+                    str(dest), crop=SM.left_eye_crop(stereo), projection=req.projection, half=half
+                )
                 if poster:
                     poster_url = media_store.public_url(Path(poster).resolve().relative_to(root).as_posix())
             except Exception:
@@ -1276,6 +1288,7 @@ def _publish_upload(
             source="converted" if _converted_layout(req, context) else "extended" if req.job_id else "upload",
             slide_paths=[target.resolve().relative_to(root).as_posix() for target in extra_dests] if req.kind == "image" else None,
             stereo_layout=req.stereo_layout,
+            stereo_half=half,
             projection=req.projection,
             visibility=req.visibility,
         )
@@ -1297,7 +1310,9 @@ def _publish_upload(
     if raw is not None:
         _queue_fisheye(dest, rel, raw, trace_id)
     elif stereo_video:
-        _queue_derived_assets(dest, rel, lambda: _build_stereo_video_assets(dest, stereo, projection=req.projection), trace_id)
+        _queue_derived_assets(
+            dest, rel, lambda: _build_stereo_video_assets(dest, stereo, projection=req.projection, half=half), trace_id
+        )
     elif req.kind == "video":
         _queue_derived_assets(dest, rel, lambda: _build_video_assets(dest), trace_id)
     # The job records what it built in its own session; read that back.

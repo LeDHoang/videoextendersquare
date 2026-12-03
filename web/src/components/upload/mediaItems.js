@@ -174,6 +174,9 @@ export function publishBody(items, draft, spatialJobIds) {
         ? { extra_stage_ids: extras.map((extra) => extra.stage_id) }
         : { extra_items: extras.map((extra) => (extra.stage_id ? { stage_id: extra.stage_id } : { job_id: extra.job_id })) }),
     ...(stereo && (source.stage_id || source.job_id === cover.render?.jobId) ? { stereo_layout: stereo } : {}),
+    // The half / full call, only when the uploader made one for a flat 3D post.
+    ...(stereo && projection === 'flat' && (cover.stereoHalf === true || cover.stereoHalf === false) && (source.stage_id || source.job_id === cover.render?.jobId)
+      ? { stereo_half: cover.stereoHalf } : {}),
     ...(projection !== 'flat' ? { projection } : {}),
     // A raw dual-fisheye 180° SBS file, sent only when ticked.
     ...(cover.fisheye && stereo === 'sbs' && projection === 'equirect180' && source.stage_id ? { fisheye: true } : {}),
@@ -326,6 +329,7 @@ export function storedItem(item) {
     stagedAt: item.stagedAt,
     thumb: item.thumb,
     stereoPick: item.stereoPick,
+    stereoHalf: item.stereoHalf,
     projectionPick: item.projectionPick,
     fisheye: item.fisheye,
     draft: item.draft,

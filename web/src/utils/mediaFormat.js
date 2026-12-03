@@ -133,17 +133,20 @@ export function stereoEyeSize(layout, width, height) {
  * A flat SBS/TB file in a 16:9 or 9:16 frame is half-width (half-SBS /
  * half-TB): each eye was squeezed to half and is shown at the frame's
  * aspect. A stereo 360° eye is shown 2:1 and a stereo 180° eye 1:1.
+ * *halfCall* is the uploader's call (Post.stereo_half): true half width,
+ * false full width, null the frame rule.
  * tests/fixtures/eye_aspect_vectors.json keeps the two in step.
  */
-export function eyeAspect(width, height, layout = 'mono', projection = 'flat') {
+export function eyeAspect(width, height, layout = 'mono', projection = 'flat', halfCall = null) {
   const w = Number(width);
   const h = Number(height);
   if (!(w > 0 && h > 0)) return 1;
   const stereo = layout === 'sbs' || layout === 'tb';
   if (stereo && projection === 'equirect360') return 2;
   if (stereo && projection === 'equirect180') return 1;
-  const half = stereo && projection === 'flat'
-    && [16 / 9, 9 / 16].some((ratio) => Math.abs(w / h / ratio - 1) <= ASPECT_TOLERANCE);
+  const half = stereo && projection === 'flat' && (halfCall === true || halfCall === false
+    ? halfCall
+    : isHalfFrame(w, h));
   if (half) return w / h;
   if (layout === 'sbs') return w / 2 / h;
   if (layout === 'tb') return w / (h / 2);
@@ -155,14 +158,17 @@ export function eyeAspect(width, height, layout = 'mono', projection = 'flat') {
  * left_eye_size: the cropped eye, stretched to the shape eyeAspect shows it
  * at (its shorter side grows). A mono frame keeps its size.
  */
-export function leftEyeSize(layout, width, height, projection = 'flat') {
+// The frame rule: a 16:9 or 9:16 stereo frame is half-width.
+export const isHalfFrame = (width, height) => [16 / 9, 9 / 16].some((ratio) => Math.abs(width / height / ratio - 1) <= ASPECT_TOLERANCE);
+
+export function leftEyeSize(layout, width, height, projection = 'flat', halfCall = null) {
   const w = Math.trunc(Number(width)) || 0;
   const h = Math.trunc(Number(height)) || 0;
   if (layout !== 'sbs' && layout !== 'tb') return { width: w, height: h };
   const eyeW = layout === 'sbs' ? Math.trunc(w / 2) : w;
   const eyeH = layout === 'tb' ? Math.trunc(h / 2) : h;
   if (!(eyeW > 0 && eyeH > 0)) return { width: eyeW, height: eyeH };
-  const want = eyeAspect(w, h, layout, projection);
+  const want = eyeAspect(w, h, layout, projection, halfCall);
   if (Math.abs(eyeW / eyeH / want - 1) <= ASPECT_TOLERANCE) return { width: eyeW, height: eyeH };
   if (eyeW / eyeH < want) return { width: Math.round(eyeH * want), height: eyeH };
   return { width: eyeW, height: Math.round(eyeW / want) };

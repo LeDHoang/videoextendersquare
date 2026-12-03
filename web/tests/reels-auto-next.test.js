@@ -101,5 +101,5 @@ test('a seek elsewhere in the reel keeps the count', () => {
 
 test('a reel change resets the count and the ended handler uses the rule only under AUTO', () => {
   assert.match(html, /idx = index;\n\s+autoPlaysDone = 0;/);
-  assert.match(html, /if \(isAutoNext\) \{\n\s+if \(replayBeforeAutoNext\(\)\) return;\n\s+nextVideo\('autoplay'\);/);
+  assert.match(html, /if \(isAutoNext && !look\.on\) \{\n\s+if \(replayBeforeAutoNext\(\)\) return;\n\s+nextVideo\('autoplay'\);/);
 });

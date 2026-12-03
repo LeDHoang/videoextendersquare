@@ -320,6 +320,7 @@ export default function ProfilePage() {
       visibility: post.visibility || 'public',
       projection: post.projection || 'flat',
       stereo_layout: stereoLayout(post),
+      stereo_half: post.stereo_half ?? null,
     });
   };
 
@@ -335,6 +336,8 @@ export default function ProfilePage() {
         visibility: editForm.visibility,
         ...(editForm.projection !== (editing.projection || 'flat') ? { projection: editForm.projection } : {}),
         ...(editForm.stereo_layout !== stereoLayout(editing) ? { stereo_layout: editForm.stereo_layout } : {}),
+        ...(editForm.stereo_half !== (editing.stereo_half ?? null)
+          ? { stereo_half: editForm.stereo_half === null ? 'auto' : editForm.stereo_half ? 'half' : 'full' } : {}),
       });
       setItems((current) => current.map((item) => item.id === editing.id ? { ...item, ...result.post } : item));
       setEditing(null);

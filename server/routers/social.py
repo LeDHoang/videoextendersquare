@@ -88,6 +88,7 @@ from server.social.services import (
     post_card,
     record_event,
     serialize_comment,
+    stereo_half_for,
     sync_post_tags,
     tag_slug,
     viewer_post_state,
@@ -425,6 +426,9 @@ class PostUpdateRequest(BaseModel):
     visibility: Literal["public", "private"] | None = None
     projection: Literal["flat", "equirect180", "equirect360"] | None = None
     stereo_layout: Literal["mono", "sbs", "tb"] | None = None
+    # A flat SBS / TB post's eyes: squeezed to half width, full width, or
+    # "auto" to follow the frame (16:9 / 9:16 are half). None keeps it.
+    stereo_half: Literal["auto", "half", "full"] | None = None
 
 
 class CommentRequest(BaseModel):
@@ -1203,7 +1207,9 @@ def update_post(
         post.visibility = req.visibility
     projection = req.projection or post.projection
     layout = req.stereo_layout or post.stereo_layout
-    view_changed = (projection, layout) != (post.projection, post.stereo_layout)
+    asked_half = post.stereo_half if req.stereo_half is None else {"auto": None, "half": True, "full": False}[req.stereo_half]
+    half = stereo_half_for(asked_half, layout, projection)
+    view_changed = (projection, layout, half) != (post.projection, post.stereo_layout, post.stereo_half)
     if view_changed:
         from server.routers import uploads
 
@@ -1212,7 +1218,7 @@ def update_post(
         for width, height in [(post.width, post.height), *((slide.width, slide.height) for slide in post.slides)]:
             uploads.check_stereo_frame(layout, projection, width, height)
         layout_changed = layout != post.stereo_layout
-        post.projection, post.stereo_layout = projection, layout
+        post.projection, post.stereo_layout, post.stereo_half = projection, layout, half
     db.commit()
     if visibility_changed or view_changed:
         invalidate_reel_records()
@@ -1221,7 +1227,8 @@ def update_post(
         # 2D poster and previews); until they land 2D crops the full frame.
         # A stereo view edit can also change the left eye's shape.
         uploads.queue_missing_derived(
-            post.media_path, post.stereo_layout, post.media_files, post.projection, force=layout != "mono"
+            post.media_path, post.stereo_layout, post.media_files, post.projection, force=layout != "mono",
+            half=post.stereo_half,
         )
     elif view_changed and (layout_changed or layout != "mono") and post.media_type == "image":
         # Stills are a fast PIL crop: rebuild the 2D view before answering.

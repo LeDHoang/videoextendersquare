@@ -8018,13 +8018,16 @@ window.WebXRVR = window.WebXRVR || (function () {
   // (each eye squeezed to half, shown at the frame's aspect); a stereo 360°
   // eye is shown 2:1 and a stereo 180° eye 1:1. Colour+depth ('sbsd') keeps
   // its half width. tests/fixtures/eye_aspect_vectors.json keeps it in step.
-  function eyeAspect(w, h, layout, projection = 'flat') {
+  // *halfCall* is the uploader's half / full call (Post.stereo_half); null
+  // follows the frame.
+  function eyeAspect(w, h, layout, projection = 'flat', halfCall = null) {
     if (!(w > 0 && h > 0)) return 1;
     const stereo = layout === 'sbs' || layout === 'tb';
     if (stereo && projection === 'equirect360') return 2;
     if (stereo && projection === 'equirect180') return 1;
-    const half = stereo && projection === 'flat'
-      && [16 / 9, 9 / 16].some((t) => Math.abs(w / h / t - 1) <= ASPECT_TOLERANCE);
+    const half = stereo && projection === 'flat' && (halfCall === true || halfCall === false
+      ? halfCall
+      : [16 / 9, 9 / 16].some((t) => Math.abs(w / h / t - 1) <= ASPECT_TOLERANCE));
     if (half) return w / h;
     if (layout === 'sbs' || layout === 'sbsd') return w / 2 / h;
     if (layout === 'tb') return w / (h / 2);

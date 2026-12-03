@@ -26,7 +26,9 @@ stereo layout. The app:
 - **Full / half stereo**: a full SBS frame is two eyes at their own aspect
   (2 × 16:9 = 32:9); a half (squeezed) SBS frame packs two eyes into the
   width of one (16:9 frame, eyes shown stretched back to 16:9). The player
-  derives the eye shape from `eye_aspect` (any shape is allowed).
+  derives the eye shape from `eye_aspect` (any shape is allowed). The frame
+  rule calls a 16:9 / 9:16 flat SBS / TB frame half and any other frame full;
+  `Post.stereo_half` (nullable) records the uploader's call when it differs.
 - **Inverted**: right eye first (RL / cross-eyed, e.g. `.jps`).
 
 ## Format matrix
@@ -35,7 +37,7 @@ stereo layout. The app:
 |---|-------|----------------|--------|----------|--------|---------|
 | 1 | Flat 2D video / photo | phone, camera | default | flat · mono | yes | yes |
 | 2 | Full SBS / TB (2:1, 32:9, 1:2, 9:32) | 3D cameras, AI 3D | metadata (`st3d`, `stereo_mode`), content pass | flat · sbs/tb | no (2D pick only) | yes, layout kept |
-| 3 | Half SBS / TB (16:9 frame) | 3D movies, side-by-side TV files | metadata; **content pass on 16:9 frames (new)** | flat · sbs/tb | no | yes, layout kept |
+| 3 | Half SBS / TB (16:9 frame, or any frame marked HALF) | 3D movies, side-by-side TV files, scope (2.4:1) 3D | metadata; **content pass on 16:9 frames (new)**; EYES: FULL / HALF pick for other frames | flat · sbs/tb · `stereo_half` | no | yes, layout kept |
 | 4 | Apple spatial video (MV-HEVC) | iPhone 15 Pro+, Vision Pro | container (done) | flat · sbs (left \| right copy) or 2D original | 2D pick: yes, from the original | yes |
 | 5 | 360 mono equirect (2:1) | Insta360, Ricoh Theta, YouTube | spherical side data / GPano XMP (photos, new) | equirect360 · mono | no | yes |
 | 6 | 360 stereo TB (1:1) / SBS (4:1) | Insta360 Pro, Kandao | spherical + st3d metadata; 1:1 / 4:1 shape suggests | equirect360 · tb/sbs | no | yes, layout kept (new) |
@@ -87,18 +89,24 @@ fisheye stills, 3D audio.
   ≤ 4096), so a pair never exceeds what the headset decodes (≤ 8192 wide).
 
 ### R5 Store
-- `Post.projection`, `Post.stereo_layout`, `width`, `height`, `aspect`
+- `Post.projection`, `Post.stereo_layout`, `Post.stereo_half` (flat SBS /
+  TB only, NULL = frame rule), `width`, `height`, `aspect`
   (eye-adjusted) and renditions (left-eye 2D, posters, previews) are right for
   every row of the matrix, for as-is posts and for made (upscaled /
   converted) posts.
 
 ### R6 Show
 - 2D web player: a stereo post shows its left eye at the eye's shape; a 180°
-  / 360° post shows its flat panorama frame. Drag / swipe look-around is
-  wanted but not built (see Status).
+  / 360° post shows its flat panorama frame, with LOOK AROUND (opt-in): the
+  frame on a sphere the viewer drags (mouse or touch) and zooms (wheel). The
+  view stays inside a 180° frame. While it is on, a photo holds its dwell and
+  a clip replays instead of moving on; it turns off on the next post.
+- The uploader (VR view picker, upload and profile edit) can mark a flat 3D
+  post's eyes FULL or HALF; the 2D rendition, posters and VR screen follow.
 - VR: flat posts on the screen, 180° on the half sphere, 360° on the full
   sphere, each eye mapped for SBS / TB. SCREEN lets the viewer override both
-  rows per post; RESET goes back to the stored view.
+  rows per post (an override uses the frame rule for half / full); RESET goes
+  back to the stored view, half flag included.
 
 ## Acceptance
 
@@ -120,6 +128,21 @@ also uploaded live.
     the stage survive a reload (drawn from the server copy).
   - VR SCREEN: 2D / SBS / TB and FLAT / 180° / 360° overrides apply; RESET
     returns to the stored view.
+  - `stereo_half` (migration 0030): a 1920×800 half SBS posted as HALF has
+    API aspect 2.4, a 1920×800 2D rendition and 2.4 posters, Quest screen
+    2.4; SCREEN TB gives 4.8 (frame rule), RESET 2.4. A 16:9 pair posted
+    as FULL: aspect 0.889, 960×1080 2D rendition, Quest screen 0.889.
+  - Right-eye-first MKV (`owl_rl.mkv`, StereoMode right_left): detected SBS
+    from metadata, stored left eye first (left-eye diff 2.6 against the LR
+    original vs 7.0 for the right eye), Quest screen 0.83.
+  - LOOK AROUND (browser, desktop and 375×812): 360 photo, 180 SBS photo
+    (left eye only, stops at the frame edge), 180 clip. Centred on the
+    middle of the frame, not mirrored; drag does not move the feed; wheel /
+    touch swipe moves the feed again once it is off; hidden on flat posts.
+- The Cloud AI → Fast reset when a 3D file is opened has a test (and the
+  test fails with the reset removed).
+- Deploy proxy: Caddy sets no response timeout, so the in-request
+  re-encode of an inverted / cubemap video is not cut there.
 - Inverted MKV (right_left / bottom_top) and cubemap 360: re-encoded at stage
   (tests on generated files; the cubemap path round-trips an equirect frame
   through ffmpeg's `eac` layout within 1.5 / 255).
@@ -140,23 +163,23 @@ also uploaded live.
   proven.
 
 ### Not done / not verified
-- 2D look-around (drag) for 180° / 360° in the web player: not built; the
-  2D player shows the flat equirect frame (left eye for stereo).
 - Half TB and still images of an unusual eye shape: not auto-detected; the
   uploader picks TB / SBS.
 - MPO / JPS from real cameras: tested on built files only. JPS descriptor
-  byte order follows the spec reading, with a fallback.
+  byte order follows the spec reading, with a fallback. No such file was
+  found on this machine; real samples are needed.
 - Apple spatial photo HEIC: only the primary (left) image is kept, posted
   as 2D. 360 XMP inside a HEIC is lost on conversion.
 - Cloud AI upscale for 3D: held back (see R4).
 - A tile made only on the server (no local record) does not keep its
   projection: `UserRender` has no projection column.
 - VR plays the stereo preview rendition (≤ 4096 wide), not the 3D master.
-- Half SBS in a frame that is not 16:9 / 9:16 (e.g. a 1920×800 scope
-  frame) reads as full SBS, so its eyes show squeezed; without metadata the
-  frame cannot tell the two apart. The uploader cannot override this yet.
+- Half SBS in a frame that is not 16:9 / 9:16 is still read as full until
+  the uploader picks HALF: the frame alone cannot tell the two apart.
 - Inverted and cubemap files are re-encoded inside the upload request
-  (1 h cap): a long 4K file keeps the upload waiting for minutes. Not run
-  on a real YouTube EAC download or a real RL file.
-- The Cloud AI → Fast reset when a 3D file joins a batch has no test and no
-  live check (hiding and the server 400 do).
+  (1 h cap): a long 4K file keeps the upload waiting for minutes, and a CDN
+  in front of Caddy with its own limit (e.g. 100 s) would cut it. A sweep of
+  900 local videos found no real RL or cubemap file; a real YouTube EAC
+  download and a real RL file are still needed.
+- LOOK AROUND on a phone was checked in a 375×812 browser, not on a real
+  phone; a 360 TB post was covered by a test only (no such post on the rig).

@@ -87,6 +87,7 @@ function loadStereo(items, { presenting = false, hevc = false } = {}) {
     updatePlayBtnUI: () => {},
     startViewTracking: () => { calls.viewTracking += 1; },
     showFlash: (text) => calls.flashes.push(text),
+    syncLookAround: () => {},
     setTimeout: (fn, ms) => { calls.timers.push({ fn, ms }); return calls.timers.length; },
     // Resource Timing for the preload fetches, by URL.
     performance: {

@@ -125,6 +125,15 @@ describe('publishBody', () => {
     expect(body.spatial_job_ids).toEqual(['s1', 's2', 's3']);
   });
 
+  it('sends the half / full call only when the uploader made one for a flat 3D post', () => {
+    const scope = item('scope.mp4', 1920, 800, SBS);
+    expect(publishBody([scope], draft, null).stereo_half).toBeUndefined();
+    expect(publishBody([{ ...scope, stereoHalf: true }], draft, null)).toMatchObject({ stereo_layout: 'sbs', stereo_half: true });
+    expect(publishBody([{ ...scope, stereoHalf: false }], draft, null).stereo_half).toBe(false);
+    expect(publishBody([{ ...scope, stereoHalf: true, projectionPick: 'equirect180' }], draft, null).stereo_half).toBeUndefined();
+    expect(restoredItem(storedItem({ ...scope, stereoHalf: true })).stereoHalf).toBe(true);
+  });
+
   it('sends the 3D layout only for an as-is upload', () => {
     const eyes = item('eyes.png', 800, 400, SBS);
     expect(publishBody([eyes], draft, null)).toMatchObject({ stage_id: 'st-eyes.png', stereo_layout: 'sbs' });

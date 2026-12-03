@@ -303,6 +303,7 @@ export default function StudioStage({
   dropCaption,
   extendPath,
   stereo,
+  stereoHalf = null,
   projection = 'flat',
   upscaleOnly,
   targetLabel,
@@ -336,7 +337,7 @@ export default function StudioStage({
   // 3D stereo uploads show their left eye filling the stage at the shape the
   // posted 2D view has (leftEyeSize); stereoEye is its raw pixels per eye.
   const stereoEye = stereo && geometry ? stereoEyeSize(stereo, geometry.width, geometry.height) : null;
-  const stereoView = stereo && geometry ? leftEyeSize(stereo, geometry.width, geometry.height, projection) : null;
+  const stereoView = stereo && geometry ? leftEyeSize(stereo, geometry.width, geometry.height, projection, stereoHalf) : null;
   // The stage takes the shape of what it shows: the result (its left eye for 3D),
   // the source's eye, the first slide of a post, else the target canvas.
   const cover = entries[0]?.meta;

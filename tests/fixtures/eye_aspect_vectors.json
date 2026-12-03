@@ -1,5 +1,5 @@
 {
- "about": "cases: aspect (w/h) one eye is shown at: pipeline/utils.py eye_aspect, web/src/utils/mediaFormat.js eyeAspect and ui/assets/webxr_vr.js eyeAspect. A flat SBS/TB file in a 16:9 or 9:16 frame is half-width. left_eye: size of the 2D left eye, server/media.py left_eye_size and mediaFormat.js leftEyeSize.",
+ "about": "cases: aspect (w/h) one eye is shown at: pipeline/utils.py eye_aspect, web/src/utils/mediaFormat.js eyeAspect and ui/assets/webxr_vr.js eyeAspect. A flat SBS/TB file in a 16:9 or 9:16 frame is half-width. left_eye: size of the 2D left eye, server/media.py left_eye_size and mediaFormat.js leftEyeSize. half (optional): the uploader's call, true = half-width, false = full-width, absent = the frame rule; flat only.",
  "cases": [
   {"w": 1920, "h": 1080, "layout": "sbs", "projection": "flat", "aspect": 1.777778, "note": "half-SBS 16:9"},
   {"w": 1920, "h": 1080, "layout": "tb", "projection": "flat", "aspect": 1.777778, "note": "half-TB 16:9"},
@@ -24,7 +24,13 @@
   {"w": 4096, "h": 4096, "layout": "tb", "projection": "equirect360", "aspect": 2.0, "note": "360 TB 1:1"},
   {"w": 3840, "h": 1080, "layout": "sbs", "projection": "equirect180", "aspect": 1.0, "note": "180 SBS 32:9"},
   {"w": 1920, "h": 1080, "layout": "tb", "projection": "equirect180", "aspect": 1.0, "note": "180 TB 16:9"},
-  {"w": 0, "h": 1080, "layout": "sbs", "projection": "flat", "aspect": 1.0, "note": "unknown size"}
+  {"w": 0, "h": 1080, "layout": "sbs", "projection": "flat", "aspect": 1.0, "note": "unknown size"},
+  {"w": 1920, "h": 800, "layout": "sbs", "projection": "flat", "half": true, "aspect": 2.4, "note": "half-SBS scope frame, marked half"},
+  {"w": 1920, "h": 800, "layout": "tb", "projection": "flat", "half": true, "aspect": 2.4, "note": "half-TB scope frame, marked half"},
+  {"w": 1920, "h": 1080, "layout": "sbs", "projection": "flat", "half": false, "aspect": 0.888889, "note": "16:9 full SBS, marked full"},
+  {"w": 1920, "h": 1080, "layout": "tb", "projection": "flat", "half": false, "aspect": 3.555556, "note": "16:9 full TB, marked full"},
+  {"w": 3840, "h": 1920, "layout": "sbs", "projection": "equirect360", "half": true, "aspect": 2.0, "note": "360 ignores the mark"},
+  {"w": 1920, "h": 1080, "layout": "mono", "projection": "flat", "half": true, "aspect": 1.777778, "note": "mono ignores the mark"}
  ],
  "left_eye": [
   {"layout": "sbs", "w": 1920, "h": 1080, "projection": "flat", "eye": [1920, 1080], "note": "half-SBS: stretched back to 16:9"},
@@ -38,6 +44,8 @@
   {"layout": "sbs", "w": 1920, "h": 1080, "projection": "equirect360", "eye": [2160, 1080], "note": "a 360 eye is 2:1"},
   {"layout": "tb", "w": 4096, "h": 4096, "projection": "equirect360", "eye": [4096, 2048], "note": "360 TB square"},
   {"layout": "sbs", "w": 4096, "h": 1024, "projection": "equirect360", "eye": [2048, 1024], "note": "360 SBS 4:1"},
-  {"layout": "mono", "w": 1920, "h": 1080, "projection": "flat", "eye": [1920, 1080], "note": "mono keeps its size"}
+  {"layout": "mono", "w": 1920, "h": 1080, "projection": "flat", "eye": [1920, 1080], "note": "mono keeps its size"},
+  {"layout": "sbs", "w": 1920, "h": 800, "projection": "flat", "half": true, "eye": [1920, 800], "note": "half scope SBS stretched to 2.4"},
+  {"layout": "sbs", "w": 1920, "h": 1080, "projection": "flat", "half": false, "eye": [960, 1080], "note": "16:9 full SBS keeps its eye"}
  ]
 }

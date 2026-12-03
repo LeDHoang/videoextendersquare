@@ -149,6 +149,10 @@ class Post(Base):
     # Stereo posts keep the original at media_path (the VR source) and a
     # left-eye <stem>-mono sibling for every 2D surface.
     stereo_layout = Column(String(16), nullable=False, default="mono", server_default="mono")
+    # Flat SBS / TB only: True when the eyes are squeezed to half (half-SBS /
+    # half-TB), False when full width, None to follow the frame (16:9 and 9:16
+    # are half-width). pipeline/utils.py eye_aspect reads it.
+    stereo_half = Column(Boolean, nullable=True)
     # Projection of the original video: "flat", "equirect180" (half
     # equirectangular, a VR180 hemisphere) or "equirect360" (full sphere).
     # The VR player maps non-flat videos onto a sphere around the viewer.

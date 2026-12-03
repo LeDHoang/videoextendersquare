@@ -413,6 +413,33 @@
   /* Clear of the action rail (right: 14px, ~54px wide). */
   .reels-slide-nav.next { right: 78px; }
   .reels-video-wrap.slides-multi .reels-slide-nav { display: block; }
+  /* 180° / 360° in 2D: LOOK AROUND wraps the frame around a camera the
+     viewer drags (opt-in, so a drag still scrolls the feed when it is off). */
+  .reels-look-btn {
+    position: absolute;
+    left: 12px;
+    top: 18px;
+    z-index: 8;
+    padding: 8px 12px;
+    border: 1px solid rgba(242, 243, 245, 0.18);
+    border-radius: 4px;
+    background: rgba(13, 14, 16, 0.62);
+    color: var(--sx-ink);
+    font: 700 11px/1 var(--sx-font-mono, monospace);
+    letter-spacing: 0.08em;
+    cursor: pointer;
+  }
+  .reels-look-btn[aria-pressed="true"] { border-color: var(--sx-accent); color: var(--sx-accent); }
+  .reels-look-canvas {
+    position: absolute;
+    inset: 0;
+    z-index: 6;
+    width: 100%;
+    height: 100%;
+    cursor: grab;
+    touch-action: none;
+  }
+  .reels-look-canvas.dragging { cursor: grabbing; }
   .reels-video-wrap.slides-multi:hover .reels-slide-nav,
   .reels-slide-nav:focus-visible { opacity: 1; }
   .reels-slide-nav:hover { border-color: var(--sx-accent); color: var(--sx-accent); }
@@ -2337,6 +2364,7 @@
     <div class="reels-slide-bar" id="slideBar" role="progressbar" aria-label="Image post progress" hidden></div>
     <button type="button" class="reels-slide-nav prev" id="slidePrevBtn" aria-label="Previous image"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="square" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
     <button type="button" class="reels-slide-nav next" id="slideNextBtn" aria-label="Next image"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="square" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+    <button type="button" class="reels-look-btn" id="lookAroundBtn" aria-pressed="false" hidden>LOOK AROUND</button>
     <canvas id="packVisualCanvas" width="1024" height="1024" hidden></canvas>
     <video id="preloadVideo" playsinline muted preload="auto" crossorigin="anonymous" style="display:none;"></video>
     <div class="reels-pack-card" id="packStageCard" hidden role="dialog" aria-modal="false" aria-labelledby="packStageTitle" aria-describedby="packStageText packStageStatus">
@@ -3153,8 +3181,198 @@
       if (typeof WebXRVR !== 'undefined' && WebXRVR.setSourceProjection) {
         WebXRVR.setSourceProjection(playback.projection || (item && item.projection) || 'flat', isImageItem(item) ? screenKey(item) : undefined);
       }
+      syncLookAround(playback, item);
     }
     // </reels-stereo>
+
+    // <reels-look-around>
+    // A 180° / 360° post in 2D shows its flat frame. LOOK AROUND (opt-in)
+    // wraps that frame on a sphere around a camera the viewer drags: the
+    // element already playing is the texture (the 2D file is one eye, or the
+    // stereo file cropped to its left eye until that rendition exists). It
+    // turns off on every new post and never runs in VR.
+    const lookBtn = document.getElementById('lookAroundBtn');
+    const look = { on: false, held: false, key: '', projection: '', crop: '', canvas: null, renderer: null, scene: null, camera: null, mesh: null, texture: null, raf: 0, lon: 0, lat: 0, fov: 75, drag: null };
+    let lookGl = null;
+
+    function lookGlOk() {
+      if (lookGl === null) {
+        try {
+          const probe = document.createElement('canvas');
+          lookGl = typeof THREE !== 'undefined' && !!(probe.getContext('webgl2') || probe.getContext('webgl'));
+        } catch (e) { lookGl = false; }
+      }
+      return lookGl;
+    }
+
+    function lookPresenting() {
+      try { return typeof WebXRVR !== 'undefined' && !!(WebXRVR.isPresenting && WebXRVR.isPresenting()); } catch (e) { return false; }
+    }
+
+    function stopLookAround() {
+      if (look.raf) cancelAnimationFrame(look.raf);
+      look.raf = 0;
+      if (look.texture) look.texture.dispose();
+      if (look.mesh) { look.mesh.geometry.dispose(); look.mesh.material.dispose(); }
+      if (look.renderer) look.renderer.dispose();
+      if (look.canvas) look.canvas.remove();
+      Object.assign(look, { on: false, held: false, canvas: null, renderer: null, scene: null, camera: null, mesh: null, texture: null, drag: null });
+      if (lookBtn) lookBtn.setAttribute('aria-pressed', 'false');
+    }
+
+    // How far the view may turn: all the way round on 360°, inside the half
+    // sphere on 180°.
+    function clampLook() {
+      look.fov = Math.min(100, Math.max(30, look.fov));
+      look.lat = Math.min(85, Math.max(-85, look.lat));
+      if (look.projection === 'equirect180' && look.camera) {
+        const halfWidth = THREE.MathUtils.radToDeg(Math.atan(Math.tan(THREE.MathUtils.degToRad(look.fov / 2)) * look.camera.aspect));
+        const room = Math.max(0, 90 - halfWidth);
+        look.lon = Math.min(room, Math.max(-room, look.lon));
+      }
+    }
+
+    function drawLook() {
+      look.raf = 0;
+      if (!look.on || !look.renderer) return;
+      if (lookPresenting()) { stopLookAround(); return; }
+      const width = look.canvas.clientWidth | 0;
+      const height = look.canvas.clientHeight | 0;
+      if (width && height) {
+        const size = look.renderer.getSize(new THREE.Vector2());
+        if (size.x !== width || size.y !== height) look.renderer.setSize(width, height, false);
+        look.camera.aspect = width / height;
+        look.camera.fov = look.fov;
+        clampLook();
+        look.camera.updateProjectionMatrix();
+        // lon 0 / lat 0 is the middle of the frame.
+        const lat = THREE.MathUtils.degToRad(look.lat);
+        const lon = THREE.MathUtils.degToRad(look.lon);
+        look.camera.lookAt(Math.sin(lon) * Math.cos(lat), Math.sin(lat), -Math.cos(lon) * Math.cos(lat));
+        look.renderer.render(look.scene, look.camera);
+      }
+      look.raf = requestAnimationFrame(drawLook);
+    }
+
+    // The sphere, inside out, with the frame's middle straight ahead (-z).
+    function lookMesh(projection) {
+      const half = projection === 'equirect180';
+      // three.js puts u = 0.5 at phi = phiStart + phiLength / 2; phi = 3π/2 faces -z
+      // once the sphere is turned inside out (scale -1 on x).
+      const geometry = new THREE.SphereGeometry(10, 64, 32, half ? Math.PI : Math.PI / 2, half ? Math.PI : Math.PI * 2);
+      geometry.scale(-1, 1, 1);
+      return new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ side: THREE.FrontSide }));
+    }
+
+    function lookTexture(item) {
+      let texture;
+      if (isImageItem(item)) {
+        // A fresh CORS copy: the shown <img> may not be readable by WebGL.
+        const image = new Image();
+        image.crossOrigin = 'anonymous';
+        texture = new THREE.Texture(image);
+        image.onload = () => { texture.needsUpdate = true; };
+        image.onerror = () => stopLookAround();
+        image.src = reelsImage.currentSrc || reelsImage.src;
+      } else {
+        texture = new THREE.VideoTexture(video);
+      }
+      if ('colorSpace' in texture && THREE.SRGBColorSpace) texture.colorSpace = THREE.SRGBColorSpace;
+      texture.minFilter = THREE.LinearFilter;
+      texture.generateMipmaps = false;
+      // A stereo file still cropped to its left eye in 2D.
+      if (look.crop === 'sbs') texture.repeat.set(0.5, 1);
+      if (look.crop === 'tb') { texture.repeat.set(1, 0.5); texture.offset.set(0, 0.5); }
+      return texture;
+    }
+
+    function startLookAround(item) {
+      if (!lookGlOk() || !videoWrap) return;
+      const canvas = document.createElement('canvas');
+      canvas.className = 'reels-look-canvas';
+      canvas.setAttribute('aria-label', 'Drag to look around');
+      videoWrap.appendChild(canvas);
+      let renderer;
+      try {
+        renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: false, alpha: false });
+      } catch (e) {
+        canvas.remove();
+        lookGl = false;
+        syncLookAround(null, item);
+        return;
+      }
+      renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(look.fov, 1, 0.1, 100);
+      Object.assign(look, { on: true, canvas: canvas, renderer: renderer, scene: scene, camera: camera, lon: 0, lat: 0, fov: 75 });
+      look.mesh = lookMesh(look.projection);
+      look.texture = lookTexture(item);
+      look.mesh.material.map = look.texture;
+      scene.add(look.mesh);
+      // The drag turns the view; nothing under it (the feed) sees it.
+      canvas.addEventListener('pointerdown', (event) => {
+        event.stopPropagation();
+        canvas.setPointerCapture(event.pointerId);
+        look.drag = { x: event.clientX, y: event.clientY, lon: look.lon, lat: look.lat };
+        canvas.classList.add('dragging');
+      });
+      canvas.addEventListener('pointermove', (event) => {
+        if (!look.drag) return;
+        event.stopPropagation();
+        const perPixel = look.fov / Math.max(1, canvas.clientHeight);
+        look.lon = look.drag.lon - (event.clientX - look.drag.x) * perPixel;
+        look.lat = look.drag.lat + (event.clientY - look.drag.y) * perPixel;
+      });
+      const endDrag = (event) => {
+        if (!look.drag) return;
+        event.stopPropagation();
+        look.drag = null;
+        canvas.classList.remove('dragging');
+      };
+      canvas.addEventListener('pointerup', endDrag);
+      canvas.addEventListener('pointercancel', endDrag);
+      for (const name of ['touchstart', 'touchmove', 'click', 'dblclick']) {
+        canvas.addEventListener(name, (event) => event.stopPropagation(), { passive: true });
+      }
+      canvas.addEventListener('wheel', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        look.fov += event.deltaY * 0.05;
+      }, { passive: false });
+      // A photo holds its dwell while the viewer looks around.
+      if (isImageItem(item) && imageTimer) {
+        clearImageTimer();
+        look.held = true;
+      }
+      lookBtn.setAttribute('aria-pressed', 'true');
+      drawLook();
+    }
+
+    // Every entry calls this: the button shows on a 180° / 360° post in 2D,
+    // and look mode ends with its post (or on any change of what it samples).
+    function syncLookAround(playback, item) {
+      if (!lookBtn) return;
+      const projection = item && !lookPresenting() ? (item.projection || 'flat') : 'flat';
+      const sphere = (projection === 'equirect180' || projection === 'equirect360') && lookGlOk();
+      const key = item ? screenKey(item) + '|' + (playback && playback.url || '') : '';
+      if (look.on && (!sphere || key !== look.key)) stopLookAround();
+      look.key = key;
+      look.projection = projection;
+      look.crop = (playback && playback.crop) || '';
+      lookBtn.hidden = !sphere;
+    }
+
+    if (lookBtn) {
+      lookBtn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        if (look.on) {
+          const held = look.held;
+          stopLookAround();
+          if (held) armImageTimer();
+        } else startLookAround(videoData[idx]);
+      });
+    }
+    // </reels-look-around>
 
     // <reels-2d-fit>
     // The 2D slot stays square and the media contain-fits inside it
@@ -7459,7 +7677,8 @@
     video.addEventListener('ended', () => {
       // The replay is not tracked: the first end already counted the view.
       finishViewTracking('complete');
-      if (isAutoNext) {
+      // Look-around replays the clip instead of moving on.
+      if (isAutoNext && !look.on) {
         if (replayBeforeAutoNext()) return;
         nextVideo('autoplay');
       } else {

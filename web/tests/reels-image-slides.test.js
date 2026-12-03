@@ -60,6 +60,7 @@ function loadPlayer(items, { autoNext = true, presenting = false, blobs = {} } =
   wrap.getBoundingClientRect = () => ({ left: 0, right: 300 });
   const elements = { slideBar: fakeElement(), slidePrevBtn: fakeElement(), slideNextBtn: fakeElement() };
   const context = {
+    syncLookAround: () => {},
     console,
     Math,
     Number,

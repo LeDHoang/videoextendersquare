@@ -24,6 +24,30 @@ describe('VrViewPicker', () => {
     expect(screen.getAllByText('SUGGESTED')).toHaveLength(1);
   });
 
+  it('asks HALF or FULL for a flat 3D pick, defaulting to the frame rule', () => {
+    const onChange = vi.fn();
+    const { rerender } = render(
+      <VrViewPicker value={{ projection: 'flat', stereo_layout: 'sbs' }} onChange={onChange} frames={[{ width: 1920, height: 800 }]} />,
+    );
+    // A 2.4:1 frame is full width by the frame rule.
+    expect(opt('EYES', 'FULL')).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(opt('EYES', 'HALF'));
+    expect(onChange).toHaveBeenLastCalledWith({ stereo_half: true });
+    rerender(<VrViewPicker value={{ projection: 'flat', stereo_layout: 'sbs', stereo_half: true }} onChange={onChange} frames={[{ width: 1920, height: 800 }]} />);
+    expect(opt('EYES', 'HALF')).toHaveAttribute('aria-checked', 'true');
+    // Back to what the frame says: no call is stored.
+    fireEvent.click(opt('EYES', 'FULL'));
+    expect(onChange).toHaveBeenLastCalledWith({ stereo_half: null });
+    // A 16:9 frame defaults to HALF; FULL is a call.
+    rerender(<VrViewPicker value={{ projection: 'flat', stereo_layout: 'tb' }} onChange={onChange} frames={[{ width: 1920, height: 1080 }]} />);
+    expect(opt('EYES', 'HALF')).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(opt('EYES', 'FULL'));
+    expect(onChange).toHaveBeenLastCalledWith({ stereo_half: false });
+    // No such row off a flat 3D pick.
+    rerender(<VrViewPicker value={{ projection: 'equirect180', stereo_layout: 'sbs' }} onChange={onChange} frames={[{ width: 1920, height: 1080 }]} />);
+    expect(screen.queryByRole('radiogroup', { name: 'EYES' })).toBeNull();
+  });
+
   it('sends only the row that changed', () => {
     const onChange = vi.fn();
     render(<VrViewPicker value={{ projection: 'flat', stereo_layout: 'mono' }} onChange={onChange} frames={[{ width: 3840, height: 1920 }]} />);

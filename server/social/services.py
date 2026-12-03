@@ -317,6 +317,7 @@ _RECORD_POST = Bundle(
     Post.height,
     Post.dwell_ms,
     Post.stereo_layout,
+    Post.stereo_half,
     Post.projection,
     Post.media_files,
 )
@@ -418,8 +419,9 @@ def _load_reel_records(db: Session, normalized: list[str], include_comments: boo
             "duration_ms": post.duration_ms,
             "width": post.width,
             "height": post.height,
-            "aspect": post_aspect(post.width, post.height, post.stereo_layout, post.projection),
+            "aspect": post_aspect(post.width, post.height, post.stereo_layout, post.projection, post.stereo_half),
             "stereo_layout": post.stereo_layout or "mono",
+            "stereo_half": post.stereo_half,
             "projection": post.projection or "flat",
             "media_files": post.media_files,
             **post_image_fields(post, slides_by_post.get(post.id, [])),
@@ -562,7 +564,14 @@ def _output_url(path: Path) -> str | None:
         return None
 
 
-def post_aspect(width, height, layout: str | None = "mono", projection: str | None = "flat") -> float:
+def stereo_half_for(half: bool | None, layout: str | None, projection: str | None) -> bool | None:
+    """The half / full call a post keeps: only a flat SBS / TB post has one."""
+    return half if layout in ("sbs", "tb") and (projection or "flat") == "flat" else None
+
+
+def post_aspect(
+    width, height, layout: str | None = "mono", projection: str | None = "flat", half: bool | None = None
+) -> float:
     """Shown width/height of one eye of a post's first slide; 1 when dims are unknown.
 
     The single aspect every surface reads (docs/multi-format.md): grids,
@@ -572,7 +581,7 @@ def post_aspect(width, height, layout: str | None = "mono", projection: str | No
     """
     from pipeline.utils import eye_aspect
 
-    return round(eye_aspect(width, height, layout or "mono", projection or "flat"), 4)
+    return round(eye_aspect(width, height, layout or "mono", projection or "flat", half), 4)
 
 
 def stereo_fields(media_path: str, layout: str | None, files: dict | None = None) -> dict:
@@ -614,6 +623,7 @@ def _image_entry(
     layout: str = "mono",
     files: dict | None = None,
     projection: str | None = "flat",
+    half: bool | None = None,
 ) -> dict:
     """One image of an image post as the player needs it.
 
@@ -664,7 +674,7 @@ def _image_entry(
         "vr_url": renditions.get("vr") or display_url,
         "width": width,
         "height": height,
-        "aspect": post_aspect(width, height, stereo["stereo_layout"], projection),
+        "aspect": post_aspect(width, height, stereo["stereo_layout"], projection, half),
         "stereo_layout": stereo["stereo_layout"],
         "stereo_url": stereo["stereo_url"],
         "stereo_crop": stereo["stereo_crop"],
@@ -683,10 +693,11 @@ def post_image_fields(post: Post, slides: list | None = None) -> dict:
         return {"images": [], "dwell_ms": None}
     layout = post.stereo_layout or "mono"
     files = post.media_files
-    images = [_image_entry(post.media_path, post.width, post.height, layout, files, post.projection)]
+    half = getattr(post, "stereo_half", None)
+    images = [_image_entry(post.media_path, post.width, post.height, layout, files, post.projection, half)]
     slides = post.slides if slides is None else slides
     images.extend(
-        _image_entry(slide.media_path, slide.width, slide.height, layout, files, post.projection) for slide in slides
+        _image_entry(slide.media_path, slide.width, slide.height, layout, files, post.projection, half) for slide in slides
     )
     return {"images": images, "dwell_ms": int(post.dwell_ms or IMAGE_POST_DWELL_MS)}
 
@@ -920,6 +931,7 @@ def create_or_update_post(
     stable_legacy_id: bool = False,
     slide_paths: list[str] | None = None,
     stereo_layout: str | None = None,
+    stereo_half: bool | None = None,
     visibility: str | None = None,
     projection: str | None = None,
 ) -> Post:
@@ -962,6 +974,9 @@ def create_or_update_post(
         post.projection = projection
     elif not post.projection:
         post.projection = "flat"
+    if stereo_layout is not None:
+        # The half / full call travels with the layout it describes.
+        post.stereo_half = stereo_half_for(stereo_half, post.stereo_layout, post.projection)
     apply_media_info(post)
     post.legacy_like_count = max(0, int(legacy_likes or 0))
     post.legacy_view_count = max(0, int(legacy_views or 0))
@@ -1080,7 +1095,8 @@ def post_card(
         "duration_ms": post.duration_ms,
         "width": post.width,
         "height": post.height,
-        "aspect": post_aspect(post.width, post.height, post.stereo_layout, post.projection),
+        "aspect": post_aspect(post.width, post.height, post.stereo_layout, post.projection, post.stereo_half),
+        "stereo_half": post.stereo_half,
         **post_image_fields(post),
         "author_name": post.owner.username,
         "creator": creator,

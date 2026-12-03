@@ -159,8 +159,8 @@ describe('stereo helpers', () => {
 });
 
 describe('eyeAspect', () => {
-  it.each(vectors.cases)('$note: $w x $h $layout $projection', ({ w, h, layout, projection, aspect }) => {
-    expect(eyeAspect(w, h, layout, projection)).toBeCloseTo(aspect, 4);
+  it.each(vectors.cases)('$note: $w x $h $layout $projection', ({ w, h, layout, projection, half, aspect }) => {
+    expect(eyeAspect(w, h, layout, projection, half ?? null)).toBeCloseTo(aspect, 4);
   });
 
   it('treats a missing layout and projection as flat mono', () => {
@@ -169,8 +169,8 @@ describe('eyeAspect', () => {
 });
 
 describe('leftEyeSize', () => {
-  it.each(vectors.left_eye)('$note: $w x $h $layout $projection', ({ w, h, layout, projection, eye }) => {
-    expect(leftEyeSize(layout, w, h, projection)).toEqual({ width: eye[0], height: eye[1] });
+  it.each(vectors.left_eye)('$note: $w x $h $layout $projection', ({ w, h, layout, projection, half, eye }) => {
+    expect(leftEyeSize(layout, w, h, projection, half ?? null)).toEqual({ width: eye[0], height: eye[1] });
   });
 });
 

@@ -1120,3 +1120,62 @@ def _png_bytes(img):
     buf = io.BytesIO()
     img.save(buf, "PNG")
     return buf.getvalue()
+
+
+# ─── Half / full width: the uploader's call beats the frame rule ───────────
+
+
+def _mono_size(post) -> tuple[int, int]:
+    with Image.open(media.mono_sibling_path(str(Path("output") / post.media_path))) as img:
+        return img.size
+
+
+def test_a_scope_half_sbs_still_marked_half_shows_its_eye_at_the_frame_shape(client, tmp_path):
+    owner = _register(client, "half_scope")
+    stage = _stage_image(tmp_path, owner, "scope", _halves_still(480, 200))
+    response = _publish(client, {"kind": "image", "title": "Scope", "stage_id": stage, "stereo_layout": "sbs", "stereo_half": True})
+    assert response.status_code == 200, response.text
+    with client.testing_session() as db:
+        post = db.query(Post).one()
+        assert post.stereo_half is True
+        width, height = _mono_size(post)
+        post_id = post.id
+    assert abs(width / height - 2.4) < 0.02
+    card = client.get(f"/api/posts/{post_id}").json()
+    card = card.get("post", card)
+    assert card["aspect"] == 2.4 and card["stereo_half"] is True
+
+    # Back to the frame rule: a 2.4:1 frame is full width, each eye 1.2:1.
+    response = _patch_post(client, post_id, {"stereo_half": "auto"})
+    assert response.status_code == 200, response.text
+    assert response.json()["post"]["aspect"] == 1.2
+    with client.testing_session() as db:
+        post = db.query(Post).one()
+        assert post.stereo_half is None
+        width, height = _mono_size(post)
+    assert abs(width / height - 1.2) < 0.02
+
+
+def test_a_16_9_full_sbs_marked_full_keeps_its_narrow_eye(client, tmp_path):
+    owner = _register(client, "full_wide")
+    stage = _stage_image(tmp_path, owner, "pair", _halves_still(320, 180))
+    response = _publish(client, {"kind": "image", "title": "Pair", "stage_id": stage, "stereo_layout": "sbs", "stereo_half": False})
+    assert response.status_code == 200, response.text
+    with client.testing_session() as db:
+        post = db.query(Post).one()
+        width, height = _mono_size(post)
+    assert (width, height) == (160, 180)
+
+
+def test_the_half_call_is_dropped_off_flat_stereo(client, tmp_path):
+    owner = _register(client, "half_mono")
+    stage = _stage_image(tmp_path, owner, "plain", _halves_still(320, 180))
+    response = _publish(client, {"kind": "image", "title": "Plain", "stage_id": stage, "stereo_half": True})
+    assert response.status_code == 200, response.text
+    with client.testing_session() as db:
+        post_id = db.query(Post).one().id
+        assert db.query(Post).one().stereo_half is None
+    response = _patch_post(client, post_id, {"stereo_layout": "sbs", "projection": "equirect180", "stereo_half": "half"})
+    assert response.status_code == 200, response.text
+    with client.testing_session() as db:
+        assert db.query(Post).one().stereo_half is None

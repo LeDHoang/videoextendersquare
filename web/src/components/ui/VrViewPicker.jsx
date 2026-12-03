@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { MIN_EYE_SIDE, eyeTooSmall } from '../../utils/mediaFormat.js';
+import { MIN_EYE_SIDE, eyeTooSmall, isHalfFrame } from '../../utils/mediaFormat.js';
 import { tabStop } from './roving.js';
 
 // How a post shows in VR, picked in two rows of segmented choices: VIEW (a flat
@@ -7,6 +7,7 @@ import { tabStop } from './roving.js';
 // pair side by side or stacked). Value: { projection, stereo_layout }.
 export const VR_PROJECTIONS = { flat: 'FLAT', equirect180: '180°', equirect360: '360°' };
 export const VR_LAYOUTS = { mono: '2D', sbs: 'SBS', tb: 'TB' };
+export const VR_EYE_WIDTHS = { full: 'FULL', half: 'HALF' };
 const PAIR_WORDS = { sbs: 'side by side', tb: 'stacked top over bottom' };
 
 /** Why `layout` cannot be picked for these frames ({ width, height }), or ''. `noStereo` blocks SBS and TB. */
@@ -84,7 +85,20 @@ function Row({ label, options, value, onPick, blocks = {}, reasonId, tagged }) {
   );
 }
 
-// `onChange` gets the row that changed: { projection } or { stereo_layout }.
+/** The half / full call shown for a flat 3D pick: the stored one, else the frame rule. */
+export function eyeWidthOf(value, frame) {
+  if (value.stereo_half === true || value.stereo_half === false) return value.stereo_half ? 'half' : 'full';
+  return frame?.width && frame?.height && isHalfFrame(frame.width, frame.height) ? 'half' : 'full';
+}
+
+function eyeWidthNote(width) {
+  return width === 'half'
+    ? 'HALF: each eye was squeezed into half the frame and is shown stretched back to the whole frame\'s shape.'
+    : 'FULL: each eye keeps its own shape (half the frame).';
+}
+
+// `onChange` gets the row that changed: { projection }, { stereo_layout } or
+// { stereo_half } (true / false, or null when it matches the frame rule).
 // `frames`: the sizes the pick applies to (every image of a post); SBS or TB is
 // off when any of them would give an eye under 64×64. `suggested`: the layout
 // the file suggests for the picked view, tagged in the 3D row.
@@ -115,7 +129,19 @@ export default function VrViewPicker({ value, onChange, frames = [], noStereo = 
         reasonId={reasonId}
         tagged={suggested !== 'mono' ? suggested : null}
       />
+      {value.projection === 'flat' && value.stereo_layout !== 'mono' ? (
+        <Row
+          label="EYES"
+          options={VR_EYE_WIDTHS}
+          value={eyeWidthOf(value, frames[0])}
+          onPick={(width) => onChange({ stereo_half: width === eyeWidthOf({}, frames[0]) ? null : width === 'half' })}
+          reasonId={reasonId}
+        />
+      ) : null}
       <p className="sx-studio-note">{viewNote(value.projection, value.stereo_layout)}</p>
+      {value.projection === 'flat' && value.stereo_layout !== 'mono'
+        ? <p className="sx-studio-note">{eyeWidthNote(eyeWidthOf(value, frames[0]))}</p>
+        : null}
       {reasons.map((reason, index) => (
         <p key={reason} id={`${id}-${index}`} className="sx-studio-note">{reason}</p>
       ))}

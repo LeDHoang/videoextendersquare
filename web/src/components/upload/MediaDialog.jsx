@@ -99,7 +99,7 @@ export default function MediaDialog({
   // One VR view for the whole post: a VIEW row (FLAT / 180° / 360°) and a 3D row (2D / SBS / TB).
   const vrChoice = !posted && !working && convert?.status !== 'ready';
   const projection = projectionOf(cover);
-  const vrValue = { projection, stereo_layout: stereo || 'mono' };
+  const vrValue = { projection, stereo_layout: stereo || 'mono', stereo_half: cover.stereoHalf ?? null };
   // An upscaled 3D file stays in its layout; any other made file is 2D.
   const locked = render?.status === 'ready' && stereo ? 'This upscale keeps its 3D layout.' : '';
   const noStereo = !locked && items.some((item) => !item.live || item.render?.status === 'ready') ? 'Only a file posted as it is or upscaled can be 3D.' : '';
@@ -153,6 +153,7 @@ export default function MediaDialog({
             pickError=""
             extendPath={makeMode || !!render}
             stereo={stereo}
+            stereoHalf={cover.stereoHalf ?? null}
             projection={projectionOf(cover)}
             upscaleOnly={cfg.upscaleOnly}
             targetLabel={targetLabel}
@@ -171,6 +172,7 @@ export default function MediaDialog({
                   onChange={(change) => onStereo({
                     ...('projection' in change ? { projectionPick: change.projection } : {}),
                     ...('stereo_layout' in change ? { stereoPick: change.stereo_layout } : {}),
+                    ...('stereo_half' in change ? { stereoHalf: change.stereo_half } : {}),
                     fisheye: false,
                   })}
                   frames={items.map((item) => item.meta).filter(Boolean)}

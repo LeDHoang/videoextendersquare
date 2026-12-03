@@ -1,0 +1,195 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import test from 'node:test';
+import vm from 'node:vm';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const html = readFileSync(join(here, '..', '..', 'ui', 'assets', 'reels.html'), 'utf-8');
+
+function block(name) {
+  const match = html.match(new RegExp(`// <${name}>\\n([\\s\\S]*?)// </${name}>`));
+  assert.ok(match, `${name} markers present`);
+  return match[1];
+}
+
+function pair() {
+  return { x: 0, y: 0, set(x, y) { this.x = x; this.y = y; } };
+}
+
+// Just enough three.js to build the sphere and record what it was given.
+function fakeThree() {
+  class Texture {
+    constructor(source) { this.source = source; this.repeat = pair(); this.repeat.set(1, 1); this.offset = pair(); this.colorSpace = ''; }
+    dispose() { this.disposed = true; }
+  }
+  return {
+    SRGBColorSpace: 'srgb',
+    LinearFilter: 'linear',
+    MathUtils: { degToRad: (d) => (d * Math.PI) / 180, radToDeg: (r) => (r * 180) / Math.PI },
+    Vector2: class { constructor() { this.x = 0; this.y = 0; } },
+    Texture,
+    VideoTexture: class extends Texture {},
+    SphereGeometry: class {
+      constructor(radius, w, h, phiStart, phiLength) { this.phiStart = phiStart; this.phiLength = phiLength; }
+      scale(x, y, z) { this.scaled = [x, y, z]; }
+      dispose() {}
+    },
+    MeshBasicMaterial: class { constructor(opts) { Object.assign(this, opts); } dispose() {} },
+    Mesh: class { constructor(geometry, material) { this.geometry = geometry; this.material = material; } },
+    Scene: class { add(mesh) { this.mesh = mesh; } },
+    PerspectiveCamera: class {
+      constructor(fov, aspect) { this.fov = fov; this.aspect = aspect; }
+      updateProjectionMatrix() {}
+      lookAt() {}
+    },
+    WebGLRenderer: class {
+      constructor() { this.size = { x: 0, y: 0 }; }
+      setPixelRatio() {}
+      getSize(v) { v.x = this.size.x; v.y = this.size.y; return v; }
+      setSize(x, y) { this.size = { x, y }; }
+      render() {}
+      dispose() { this.disposed = true; }
+    },
+  };
+}
+
+function fakeElement() {
+  const listeners = {};
+  return {
+    hidden: true,
+    attributes: {},
+    clientWidth: 400,
+    clientHeight: 800,
+    removed: false,
+    classList: { add() {}, remove() {} },
+    setAttribute(name, value) { this.attributes[name] = String(value); },
+    getAttribute(name) { return this.attributes[name] ?? null; },
+    addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },
+    fire(type, event = {}) { (listeners[type] || []).forEach((fn) => fn({ stopPropagation() {}, preventDefault() {}, ...event })); },
+    getContext: () => ({}),
+    setPointerCapture() {},
+    remove() { this.removed = true; },
+  };
+}
+
+function loadLook(items) {
+  const button = fakeElement();
+  const canvases = [];
+  const calls = { cleared: 0, armed: 0 };
+  const context = {
+    console,
+    THREE: fakeThree(),
+    WebXRVR: { presenting: false, isPresenting() { return this.presenting; } },
+    document: {
+      getElementById: (id) => (id === 'lookAroundBtn' ? button : null),
+      createElement: () => { const canvas = fakeElement(); canvases.push(canvas); return canvas; },
+    },
+    window: { devicePixelRatio: 1 },
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame: () => {},
+    Image: class { set src(value) { this.url = value; } },
+    videoWrap: { appendChild() {} },
+    video: {},
+    reelsImage: { currentSrc: '/media/uploads/pano.jpg' },
+    videoData: items,
+    idx: 0,
+    imageTimer: null,
+    screenKey: (item) => item.post_id,
+    isImageItem: (item) => !!item && item.media_type === 'image',
+    clearImageTimer() { calls.cleared += 1; context.imageTimer = null; },
+    armImageTimer() { calls.armed += 1; context.imageTimer = 7; },
+  };
+  vm.createContext(context);
+  vm.runInContext(`${block('reels-look-around')}
+    this.api = { look, syncLookAround, startLookAround, stopLookAround, clampLook };`, context);
+  return { ...context.api, context, button, canvases, calls };
+}
+
+const pano360 = { post_id: 'a', media_type: 'video', projection: 'equirect360', url: '/a.mp4' };
+const pano180 = { post_id: 'b', media_type: 'image', projection: 'equirect180', url: '/b.jpg' };
+const flat = { post_id: 'c', media_type: 'video', projection: 'flat', url: '/c.mp4' };
+
+test('LOOK AROUND shows on 180° and 360° posts in 2D only', () => {
+  const { syncLookAround, button, context } = loadLook([pano360]);
+  syncLookAround({ url: pano360.url }, pano360);
+  assert.equal(button.hidden, false);
+  syncLookAround({ url: flat.url }, flat);
+  assert.equal(button.hidden, true);
+  syncLookAround({ url: pano180.url }, pano180);
+  assert.equal(button.hidden, false);
+  // Older payloads without the field are flat.
+  syncLookAround({ url: '/d.mp4' }, { post_id: 'd' });
+  assert.equal(button.hidden, true);
+  context.WebXRVR.presenting = true;
+  syncLookAround({ url: pano360.url }, pano360);
+  assert.equal(button.hidden, true);
+});
+
+test('a 180° stereo frame wraps half a sphere from its left eye', () => {
+  const { syncLookAround, look, button } = loadLook([pano180]);
+  syncLookAround({ url: pano180.url, crop: 'sbs' }, pano180);
+  button.fire('click');
+  assert.equal(look.on, true);
+  assert.equal(button.getAttribute('aria-pressed'), 'true');
+  assert.equal(look.mesh.geometry.phiLength, Math.PI);
+  assert.deepEqual(look.mesh.geometry.scaled, [-1, 1, 1]);
+  assert.deepEqual([look.texture.repeat.x, look.texture.repeat.y], [0.5, 1]);
+  assert.equal(look.texture.source.url, '/media/uploads/pano.jpg');
+});
+
+test('a 360° top-bottom frame samples its top half on a full sphere', () => {
+  const { syncLookAround, look, button } = loadLook([{ ...pano360, stereo_layout: 'tb' }]);
+  syncLookAround({ url: pano360.url, crop: 'tb' }, pano360);
+  button.fire('click');
+  assert.equal(look.mesh.geometry.phiLength, Math.PI * 2);
+  assert.deepEqual([look.texture.repeat.y, look.texture.offset.y], [0.5, 0.5]);
+});
+
+test('the view cannot turn past the edge of a 180° frame', () => {
+  const { syncLookAround, look, button, clampLook } = loadLook([pano180]);
+  syncLookAround({ url: pano180.url }, pano180);
+  button.fire('click');
+  look.camera.aspect = 1;
+  look.fov = 60;
+  look.lon = 170;
+  look.lat = 120;
+  clampLook();
+  // Half of a 60° view is 30°, so the middle may turn 60° each way.
+  assert.ok(Math.abs(look.lon - 60) < 1e-9);
+  assert.equal(look.lat, 85);
+});
+
+test('look mode ends with its post and frees the canvas', () => {
+  const { syncLookAround, look, button, canvases } = loadLook([pano360]);
+  syncLookAround({ url: pano360.url }, pano360);
+  button.fire('click');
+  assert.equal(canvases.at(-1).removed, false);
+  syncLookAround({ url: pano360.url }, pano360);
+  assert.equal(look.on, true, 'the same entry again keeps it on');
+  syncLookAround({ url: flat.url }, flat);
+  assert.equal(look.on, false);
+  assert.equal(canvases.at(-1).removed, true);
+  assert.equal(button.getAttribute('aria-pressed'), 'false');
+});
+
+test('a photo holds its dwell while looking around and resumes after', () => {
+  const { syncLookAround, look, button, calls, context } = loadLook([pano180]);
+  context.imageTimer = 5;
+  syncLookAround({ url: pano180.url }, pano180);
+  button.fire('click');
+  assert.equal(calls.cleared, 1);
+  assert.equal(look.held, true);
+  button.fire('click');
+  assert.equal(look.on, false);
+  assert.equal(calls.armed, 1);
+});
+
+test('a paused photo stays paused after looking around', () => {
+  const { syncLookAround, button, calls } = loadLook([pano180]);
+  syncLookAround({ url: pano180.url }, pano180);
+  button.fire('click');
+  button.fire('click');
+  assert.deepEqual(calls, { cleared: 0, armed: 0 });
+});

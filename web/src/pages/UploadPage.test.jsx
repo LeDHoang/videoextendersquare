@@ -1389,6 +1389,18 @@ describe('UploadPage — 180°/360° video', () => {
     expect(mocks.post.mock.calls[0][1]).toMatchObject({ stage_id: 'st-pano-tb.mp4', stereo_layout: 'tb', projection: 'equirect360' });
   });
 
+  it('puts a Cloud AI pick back on Fast when a 3D file is opened', async () => {
+    renderPage();
+    await pick(['portrait.mp4']);
+    await waitFor(() => radio('Upscale Engine', 'Cloud AI'));
+    fireEvent.click(radio('Upscale Engine', 'Cloud AI'));
+    expect(radio('Upscale Engine', 'Cloud AI')).toHaveAttribute('aria-checked', 'true');
+    await pick(['sbs.mp4']);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open sbs.mp4' }));
+    await waitFor(() => expect(radio('Upscale Engine', 'Fast')).toHaveAttribute('aria-checked', 'true'));
+    expect(within(screen.getByRole('radiogroup', { name: 'Upscale Engine' })).queryByRole('radio', { name: 'Cloud AI' })).toBeNull();
+  });
+
   it('upscales a 360 eye pair whole and posts the result in its layout', async () => {
     mocks.form.mockResolvedValue({ job_id: 'job-up-tb' });
     mocks.post.mockResolvedValue({ meta: { title: 'pano-tb' }, rel_path: 'uploads/p.mp4', media_url: '/m' });

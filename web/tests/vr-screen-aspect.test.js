@@ -286,7 +286,7 @@ test('a 1:1 lock keeps the screen at the set distance', () => {
 test('the engine shows each eye at the shared eye_aspect vectors', () => {
   const api = loadEngine().__test;
   for (const c of eyeVectors.cases) {
-    closeTo(api.eyeAspect(c.w, c.h, c.layout, c.projection), c.aspect, 1e-4, c.note);
+    closeTo(api.eyeAspect(c.w, c.h, c.layout, c.projection, c.half ?? null), c.aspect, 1e-4, c.note);
   }
   // Colour+depth ('sbsd') is never half-width: the colour is the left half as stored.
   closeTo(api.eyeAspect(2048, 1024, 'sbsd', 'flat'), 1, 1e-12, 'sbsd 2:1');
