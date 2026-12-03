@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  emptyDraft, formatLeft, groupProblem, mergeServerRenders, postSource, projectionOf, publishBody, restoredItem, shelfOf, sortItems,
+  emptyDraft, flatMeta, formatLeft, groupProblem, mergeServerRenders, postSource, projectionOf, publishBody, metaOf, restoredItem, shelfOf, sortItems,
   spatialOf, stagedItem, stereoOf, storedItem, suggestedStereoOf, timeLeft,
 } from './mediaItems.js';
 
@@ -286,5 +286,34 @@ describe('sorting and time left', () => {
     expect(formatLeft(27 * 86400 * 1000)).toBe('27 days left');
     expect(formatLeft((5 * 60 + 12) * 60000)).toBe('5 h 12 min left');
     expect(formatLeft(12 * 60000 + 59000)).toBe('12 min left');
+  });
+});
+
+describe('Apple spatial video', () => {
+  // Staged as its left | right copy; spatial.base is the file as uploaded, one eye.
+  const base = { width: 1920, height: 1080, padding: { top: 420, bottom: 420, left: 0, right: 0 } };
+  const spatial = () => item('spatial.mp4', 3840, 1080, {
+    stereo: { candidate: 'sbs', detected: true, method: 'metadata' },
+    spatial: { converted: true, reason: null, base },
+  });
+
+  it('reads the uploaded frame for 2D and the left | right copy for 3D', () => {
+    const flat = flatMeta(spatial().meta);
+    expect([flat.width, flat.height, flat.orientation, flat.padding]).toEqual([1920, 1080, 'LANDSCAPE', base.padding]);
+    expect(metaOf(spatial()).width).toBe(3840);
+    expect(metaOf({ ...spatial(), stereoPick: 'mono' }).width).toBe(1920);
+    // Not converted, or not spatial: the meta as it is.
+    const plain = item('plain.mp4', 1920, 1080);
+    expect(flatMeta(plain.meta)).toBe(plain.meta);
+    const kept = item('kept.mp4', 1920, 1080, { spatial: { converted: false, reason: 'too long' } });
+    expect(flatMeta(kept.meta)).toBe(kept.meta);
+  });
+
+  it('posts the 16:9 upload as it is in 2D, with no Extend', () => {
+    const flat = { ...spatial(), stereoPick: 'mono' };
+    expect(postSource(flat, '16:9')).toEqual({ stage_id: 'st-spatial.mp4' });
+    expect(shelfOf(flat, '16:9')).toBe('ready');
+    expect(shelfOf(flat, '1:1')).toBe('needs');
+    expect(postSource(spatial(), '1:1')).toEqual({ stage_id: 'st-spatial.mp4' });
   });
 });

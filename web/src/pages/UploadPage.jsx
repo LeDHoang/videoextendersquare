@@ -21,7 +21,7 @@ import MediaTile from '../components/upload/MediaTile.jsx';
 import MediaDialog from '../components/upload/MediaDialog.jsx';
 import OptionsPanel from '../components/upload/OptionsPanel.jsx';
 import {
-  ACCEPT, asIsTargetOf, groupProblem, isSpherical, kindOf, postSource, publishBody, shelfOf, sortItems, spatialOf, spatialSource, stagedItem, stereoOf,
+  ACCEPT, asIsTargetOf, flatMeta, groupProblem, isSpherical, kindOf, postSource, publishBody, shelfOf, sortItems, spatialOf, spatialSource, stagedItem, stereoOf,
 } from '../components/upload/mediaItems.js';
 
 // Upload: the person's media, grouped by what each file needs next. Files that
@@ -94,7 +94,7 @@ export default function UploadPage() {
     if (sphereCover && !cfgs.video.upscaleOnly) cfgs.video.setMode(MODES[1]);
   }, [sphereCover, cfgs.video.upscaleOnly]); // eslint-disable-line react-hooks/exhaustive-deps
   const fundingOf = (kind) => ({
-    kind, items: targets.filter((item) => item.kind === kind).map((item) => item.meta), config: cfgs[kind], user, wallet, catalog, falKey,
+    kind, items: targets.filter((item) => item.kind === kind).map((item) => flatMeta(item.meta)), config: cfgs[kind], user, wallet, catalog, falKey,
   });
   const fundings = { image: useRenderFunding(fundingOf('image')), video: useRenderFunding(fundingOf('video')) };
   const targetKinds = KINDS.filter((kind) => targets.some((item) => item.kind === kind));
@@ -115,11 +115,11 @@ export default function UploadPage() {
   const fundingBlocked = targetKinds.some((kind) => fundings[kind].fundingBlocked);
   const quoteStale = targetKinds.some((kind) => fundings[kind].quoteStale);
   // Files that already have their shape have nothing to fill; with no upscale nothing would change.
-  const allMatch = targets.length > 0 && targets.every((item) => matchesTarget(item.meta, cfgs[item.kind].shapeFor(item.meta)));
+  const allMatch = targets.length > 0 && targets.every((item) => matchesTarget(flatMeta(item.meta), cfgs[item.kind].shapeFor(flatMeta(item.meta))));
   const nothingToDo = allMatch && targets.every((item) => cfgs[item.kind].noUpscale);
   // The shape the options show for a kind: the pick, else the one all its files share.
   const shownShape = (kind) => {
-    const shapes = new Set(targets.filter((item) => item.kind === kind).map((item) => cfgs[kind].shapeFor(item.meta)));
+    const shapes = new Set(targets.filter((item) => item.kind === kind).map((item) => cfgs[kind].shapeFor(flatMeta(item.meta))));
     return cfgs[kind].shape || (shapes.size === 1 ? [...shapes][0] : null);
   };
 
@@ -214,7 +214,7 @@ export default function UploadPage() {
         const quoteByStage = new Map(freshQuotes.map((quote) => [quote.stage_id, quote]));
         // One request per file; a failed one does not stop the rest.
         for (const item of targets.filter((entry) => entry.kind === kind)) {
-          const fd = processForm(kind, item.meta, quoteByStage, item.name);
+          const fd = processForm(kind, flatMeta(item.meta), quoteByStage, item.name);
           const started = { lastActionAt: Date.now(), convert: null, spatial: null, checked: false };
           try {
             const res = await api.form(`/api/${kind}/process`, fd);

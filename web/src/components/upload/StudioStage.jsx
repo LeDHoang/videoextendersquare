@@ -451,7 +451,7 @@ export default function StudioStage({
           {selected && !showExtended && selected.url ? (
             stereo ? (
               kind === 'video' ? (
-                <StageVideo src={selected.url} label="Left eye of the 3D source" onElement={setVideoEl} className={`sx-studio-fill sx-stereo-${stereo}`} />
+                <StageVideo src={selected.url} label="Left eye of the 3D source" onElement={setVideoEl} className={selected.oneEye ? 'sx-studio-fill' : `sx-studio-fill sx-stereo-${stereo}`} />
               ) : (
                 <img className={`sx-studio-fill sx-stereo-${stereo}`} src={selected.url} alt={`${selected.name} (left eye)`} />
               )

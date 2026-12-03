@@ -13,7 +13,7 @@ import StudioStage from './StudioStage.jsx';
 import { ModeChoice, QualityChoice, Step } from './OptionsPanel.jsx';
 import { MODES } from './useExtendConfig.js';
 import PostForm from './PostForm.jsx';
-import { asIsTargetOf, isSpherical, postSource, projectionOf, shelfOf, spatialOf, stereoOf, suggestedStereoOf } from './mediaItems.js';
+import { asIsTargetOf, isSpherical, metaOf, postSource, projectionOf, shelfOf, spatialOf, stereoOf, suggestedStereoOf } from './mediaItems.js';
 
 // A result made elsewhere has no upload here; its stage is the square master.
 const [MASTER_SIDE] = masterSize(1, 1, '1:1');
@@ -74,7 +74,7 @@ export default function MediaDialog({
   const navigate = useNavigate();
   const cover = items[0];
   const group = items.length > 1;
-  const meta = cover.meta || MASTER_META;
+  const meta = metaOf(cover) || MASTER_META;
   const shelf = shelfOf(cover, asIsTargetOf({ ...cover, meta }, cfg));
   const stereo = stereoOf(cover);
   const working = !group && shelf === 'working';
@@ -87,8 +87,10 @@ export default function MediaDialog({
       key: item.id,
       name: item.name,
       kind: item.kind,
-      meta: item.meta || MASTER_META,
+      meta: metaOf(item) || MASTER_META,
       sourceKnown: !!item.meta,
+      // An Apple spatial video plays here as uploaded: already one eye.
+      oneEye: !!item.meta?.spatial?.converted,
       url: group && made ? made.preview_url || made.download_url : item.url || item.thumb,
       result: group ? null : result,
     };
@@ -123,7 +125,7 @@ export default function MediaDialog({
     ? null
     : !cfg.noUpscale
       ? `${masterWidth}×${masterHeight}`
-      : cover.meta && matchesTarget(cover.meta, target) ? `${even(cover.meta.width)}×${even(cover.meta.height)}` : null;
+      : cover.meta && matchesTarget(meta, target) ? `${even(meta.width)}×${even(meta.height)}` : null;
 
   return (
     <Dialog className="sx-modal-backdrop" aria-label={title} onClose={onClose} busy={publishing}>
@@ -198,7 +200,7 @@ export default function MediaDialog({
                   <div className="sx-accent-block-body">
                     <p>{posted.meta?.title || draft.title}</p>
                     {/* A dual-fisheye post stays hidden until its conversion lands. */}
-                    {posted.processing ? <p>Converting — it appears on your profile when ready.</p> : null}
+                    {posted.processing ? <p>Converting — your profile lists it until it goes live.</p> : null}
                   </div>
                 </div>
                 <div className="sx-studio-actions">

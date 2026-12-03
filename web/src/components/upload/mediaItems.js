@@ -80,6 +80,18 @@ export function stereoOf(item) {
   return layout === 'sbs' || layout === 'tb' ? layout : null;
 }
 
+// An Apple spatial video is staged as its left | right copy (meta.width x height);
+// meta.spatial.base is the file as uploaded, one eye. Extend, upscale, the quote
+// and a 2D post use that file, so they read its frame.
+export function flatMeta(meta) {
+  const base = meta?.spatial?.converted ? meta.spatial.base : null;
+  if (!base) return meta;
+  const { width, height } = base;
+  return { ...meta, ...base, orientation: width > height ? 'LANDSCAPE' : height > width ? 'PORTRAIT' : 'SQUARE' };
+}
+// The frame `item` posts or is made from: its 3D frame, else the one a 2D post reads.
+export const metaOf = (item) => (item.meta && !stereoOf(item) ? flatMeta(item.meta) : item.meta);
+
 // How a file is shown in VR: the person's pick, else the file's spherical
 // metadata, else flat. A MAKE 3D result is always flat.
 export function projectionOf(item) {
@@ -91,7 +103,7 @@ export function projectionOf(item) {
 // is, or upscaled under Original. Extend, a depth version or MAKE 3D would break it.
 export const isSpherical = (item) => projectionOf(item) !== 'flat';
 // The shape `item` must already have to post as it is (see postSource), with its kind's options.
-export const asIsTargetOf = (item, cfg) => (isSpherical(item) ? (cfg.noUpscale ? null : false) : cfg.asIsShapeFor(item.meta));
+export const asIsTargetOf = (item, cfg) => (isSpherical(item) ? (cfg.noUpscale ? null : false) : cfg.asIsShapeFor(metaOf(item)));
 
 // What a post of this item points at, or null while it still needs to be made.
 // `target` is the shape a live upload must already have to post as it is
@@ -99,7 +111,7 @@ export const asIsTargetOf = (item, cfg) => (isSpherical(item) ? (cfg.noUpscale ?
 export function postSource(item, target = '1:1') {
   if (item.convert?.status === 'ready') return { job_id: item.convert.jobId, stereo_layout: item.convert.result?.stereo_layout };
   if (item.render?.status === 'ready') return { job_id: item.render.jobId };
-  if (item.live && item.meta && ((target !== false && metaMatches(item.meta, target)) || stereoOf(item))) return { stage_id: item.meta.stage_id };
+  if (item.live && item.meta && ((target !== false && metaMatches(metaOf(item), target)) || stereoOf(item))) return { stage_id: item.meta.stage_id };
   return null;
 }
 
