@@ -389,7 +389,7 @@ also uploaded live.
 
     Each post opened by link straight after posting (200 / 200). No
     Extend card was offered for any of them.
-  The eyes limit (20 levels) is set from synthetic drifts plus the eight
+  The eyes limit (20 levels) is set from synthetic drifts plus the seven
   real 3D passes.
   The billing stage keeps only one eye's fal request id. If one eye
   fails, the user is refunded but the platform has already paid fal for
