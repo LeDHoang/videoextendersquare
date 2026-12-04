@@ -23,7 +23,7 @@ from server.billing.parameters import LTX_NEGATIVE_PROMPT, model_defaults, video
 from server.billing.runtime import failure_callback, lifecycle_callback, resolve_fal_key, success_callback
 from server.billing.service import BillingError, create_billing_job, finalize_job_failure, require_billing_secrets, stage_fingerprint
 from pipeline.video_worker import process_video
-from pipeline.stereo_detect import detect_fisheye, detect_projection, detect_stereo, probe_metadata
+from pipeline.stereo_detect import detect_projection, detect_stereo, fisheye_verdict, probe_metadata
 from server import media as SM
 from server import mvhevc
 from server import upload_log
@@ -233,12 +233,9 @@ def upload_video(
         # VR180 / 360 metadata pre-selects the projection; outpainted
         # panoramas carry none, so the Upload Studio also offers it by hand.
         "projection": projection,
-        # Two raw fisheye circles holding the same scene: the Upload Studio
-        # pre-selects 180° and ticks the dual-fisheye conversion.
-        "fisheye": bool(
-            stereo["detected"] and stereo["candidate"] in ("sbs", "tb") and projection["projection"] == "flat"
-            and detect_fisheye(shown_path, shown_w, shown_h, stereo["candidate"], dur)
-        ),
+        # Raw fisheye (two circles of the same scene, or one in a 2D frame):
+        # the Upload Studio pre-selects 180° and ticks the conversion.
+        "fisheye": fisheye_verdict(shown_path, shown_w, shown_h, stereo, projection["projection"], kind="video", duration=dur),
         "spatial": _spatial_meta(spatial, dest_path),
         # A converted file: the browser plays this copy, not the one picked.
         **({"preview_url": f"/api/video/staged/{stage_id}"} if converted else {}),

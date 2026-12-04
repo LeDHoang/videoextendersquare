@@ -467,7 +467,7 @@ def test_owner_deletes_a_queued_conversion(client, tmp_path, monkeypatch):
 def test_owner_deletes_a_running_conversion(client, tmp_path, monkeypatch):
     user, body, dest, queued = _publish_queued(client, tmp_path, monkeypatch, "fisheye_stop")
 
-    def running(src, dst, *, cancelled):
+    def running(src, dst, *, layout=None, cancelled):
         Path(dst).write_bytes(b"half an mp4")
         # The owner deletes the post while ffmpeg runs.
         assert client.delete(f"/api/posts/{body['post_id']}", headers=_csrf(client)).status_code == 200
@@ -528,9 +528,8 @@ def test_upload_log_says_converting_not_published(client, tmp_path, monkeypatch)
 @needs_ffmpeg
 @pytest.mark.parametrize("change", [
     {"projection": "flat"},
-    {"stereo_layout": "mono"},
+    {"stereo_layout": "mono"},  # no single circle in the middle of a dual-fisheye frame
     {"stereo_layout": "tb"},
-    {"kind": "image"},
     {"stage_id": None, "job_id": "job-123"},
 ])
 def test_fisheye_needs_a_staged_180_side_by_side_video(client, tmp_path, change):
@@ -562,7 +561,11 @@ def test_stacked_fisheye_posts_as_180_top_bottom(client, tmp_path, monkeypatch):
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["processing"] is True
+    built = []
+    monkeypatch.setattr(uploads, "_build_stereo_video_assets", lambda dest, layout, **kw: built.append((layout, kw)))
     queued.pop()()
+    # The 2D view and posters come from the top (left) eye.
+    assert built == [("tb", {"projection": "equirect180"})]
 
     dest = Path("output") / body["rel_path"]
     _assert_stacked_eyes(_first_frame(dest, tmp_path / "out.png"))
@@ -580,15 +583,15 @@ def test_fisheye_rule_names_the_layout_it_needs(client):
     assert "equirect180" in response.json()["detail"] and "sbs" in response.json()["detail"]
 
 
-@pytest.mark.parametrize("change", [{"kind": "image"}, {"stage_id": None, "job_id": "job-123"}])
-def test_fisheye_rule_takes_staged_videos_only(change):
-    # Checked on its own: the projection and stereo rules that run first may
-    # come to allow 180° images.
-    req = uploads.PublishRequest(**{**FISHEYE_POST, "title": "Only video", "stage_id": "stage", **change})
+def test_fisheye_rule_takes_staged_videos_only():
+    req = uploads.PublishRequest(**{**FISHEYE_POST, "title": "Only video", "stage_id": None, "job_id": "job-123"})
     with pytest.raises(HTTPException) as caught:
         uploads._check_fisheye(req)
     assert caught.value.status_code == 422
     assert "staged video" in caught.value.detail
+    # A photo may come from its stage or from an upscale.
+    for pointer in ({"stage_id": "stage"}, {"stage_id": None, "job_id": "job-123"}):
+        uploads._check_fisheye(uploads.PublishRequest(**{**FISHEYE_POST, "title": "Photo", "kind": "image", **pointer}))
 
 
 @needs_ffmpeg
@@ -679,3 +682,162 @@ def test_boot_sweeps_raw_files_with_no_converting_post(client, tmp_path, monkeyp
     assert not stray_tries.exists()
     # The converting post keeps its raw file.
     assert fisheye.raw_path(dest).is_file()
+
+
+# ─── One circle (a circular fisheye lens) and fisheye photos ────────────────
+
+SINGLE = (768, 512)
+SINGLE_CIRCLE = (230, 140, 40)
+
+
+def _single_fisheye_frame(path: Path, size=SINGLE, share=0.97) -> None:
+    """One image circle in the middle of a 3:2 frame, a little smaller than
+    its height, with a white dot 45° right of centre (180° lens)."""
+    width, height = size
+    side = share * min(size)
+    img = Image.new("RGB", size, (0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    dot = (45 / (fisheye.FOV_SINGLE / 2)) * (side / 2)
+    cx, cy = width / 2, height / 2
+    draw.ellipse([cx - side / 2, cy - side / 2, cx + side / 2, cy + side / 2], fill=SINGLE_CIRCLE)
+    draw.ellipse([cx + dot - 6, cy - 6, cx + dot + 6, cy + 6], fill=(255, 255, 255))
+    img.save(path)
+
+
+def _assert_single_eye(img: Image.Image) -> None:
+    eye = img.size[0]
+    assert img.size == (eye, eye)
+    row = eye // 2
+    assert _close(img.getpixel((eye // 4, row)), SINGLE_CIRCLE)
+    # The measured circle is remapped at 180°: 45° right lands three quarters across,
+    # and the circle's rim meets the edge of the view (no black band).
+    brightest = max(range(eye), key=lambda x: sum(img.getpixel((x, row))))
+    assert abs(brightest - 3 * eye / 4) <= eye * 0.03, brightest
+    assert _close(img.getpixel((3, row)), SINGLE_CIRCLE, tol=70)
+
+
+def test_geometry_of_a_single_circle_frame():
+    assert fisheye.output_size(6000, 4000, layout="mono") == (2880, 2880)
+    assert fisheye.output_size(6000, 4000, layout="mono", eye_max=fisheye.EYE_MAX_PHOTO) == (4000, 4000)
+    graph = fisheye.filter_graph(6000, 4000, layout="mono", circle=0.97)
+    # The square around the middle; a black ring round the circle widens the crop's angle.
+    assert graph.startswith("[0:v]crop=4000:4000:1000:0,")
+    assert "ih_fov=185.57:iv_fov=185.57:w=2880:h=2880" in graph
+    assert fisheye.filter_graph(4000, 6000, layout="mono").startswith("[0:v]crop=4000:4000:0:1000,")
+
+
+@needs_ffmpeg
+def test_single_circle_photo_converts_to_a_180_eye(tmp_path):
+    src = tmp_path / "circle.jpg"
+    _single_fisheye_frame(src)
+    assert abs(fisheye.measure_circle(Image.open(src).convert("RGB")) - 0.97) < 0.02
+    out = tmp_path / "out.jpg"
+    fisheye.convert_image(src, out, "mono")
+    img = Image.open(out).convert("RGB")
+    assert img.size == (512, 512)
+    _assert_single_eye(img)
+
+
+@needs_ffmpeg
+def test_dual_fisheye_photos_convert_like_their_videos(tmp_path):
+    side, stacked = tmp_path / "pair.png", tmp_path / "stacked.png"
+    _dual_fisheye_frame(side)
+    _stacked_fisheye_frame(stacked)
+    fisheye.convert_image(side, tmp_path / "pair.jpg", "sbs")
+    fisheye.convert_image(stacked, tmp_path / "stacked.jpg", "tb")
+    _assert_eyes(Image.open(tmp_path / "pair.jpg").convert("RGB"))
+    _assert_stacked_eyes(Image.open(tmp_path / "stacked.jpg").convert("RGB"))
+    with pytest.raises(RuntimeError):
+        fisheye.convert_image(side, tmp_path / "bad.jpg", "tb")
+
+
+@needs_ffmpeg
+def test_single_circle_video_converts_to_a_180_eye(tmp_path):
+    frame, video = tmp_path / "circle.png", tmp_path / "circle.mp4"
+    _single_fisheye_frame(frame)
+    _dual_fisheye_video(video, frame)
+    out = tmp_path / "out.mp4"
+    fisheye.convert(video, out, layout="mono")
+    _assert_single_eye(_first_frame(out, tmp_path / "out.png"))
+
+
+@needs_ffmpeg
+def test_single_fisheye_photo_posts_as_180_now(client, tmp_path):
+    user = _register(client, "fisheye_photo")
+    src = tmp_path / "circle.jpg"
+    _single_fisheye_frame(src)
+    image_router.STAGED_UPLOADS["circle"] = (str(src), time.time(), f"user:{user['id']}")
+    body = {"kind": "image", "projection": "equirect180", "stereo_layout": "mono", "fisheye": True, "title": "Circle", "stage_id": "circle"}
+
+    response = _publish(client, body)
+    assert response.status_code == 200, response.text
+    stored = Path("output") / response.json()["rel_path"]
+    assert stored.suffix == ".jpg" and not response.json()["processing"]
+    _assert_single_eye(Image.open(stored).convert("RGB"))
+    with client.testing_session() as db:
+        post = db.query(Post).one()
+        assert (post.status, post.projection, post.stereo_layout or "mono") == ("published", "equirect180", "mono")
+    assert not list((Path("output") / "uploads").glob(".fisheye-*"))
+
+
+@needs_ffmpeg
+def test_a_photo_without_a_circle_is_not_posted_as_single_fisheye(client, tmp_path):
+    user = _register(client, "fisheye_plain")
+    src = tmp_path / "plain.jpg"
+    Image.new("RGB", SINGLE, (120, 160, 200)).save(src)
+    image_router.STAGED_UPLOADS["plain"] = (str(src), time.time(), f"user:{user['id']}")
+    body = {"kind": "image", "projection": "equirect180", "stereo_layout": "mono", "fisheye": True, "title": "Plain", "stage_id": "plain"}
+    response = _publish(client, body)
+    assert response.status_code == 422
+    assert "image circle" in response.json()["detail"]
+    with client.testing_session() as db:
+        assert db.query(Post).count() == 0
+
+
+@needs_ffmpeg
+def test_single_fisheye_video_converts_in_the_background_as_mono(client, tmp_path, monkeypatch):
+    queued, layouts = [], []
+    monkeypatch.setattr(uploads, "_submit_derived_assets", queued.append)
+    user = _register(client, "fisheye_single_video")
+    frame, video = tmp_path / "circle.png", tmp_path / "circle.mp4"
+    _single_fisheye_frame(frame)
+    _dual_fisheye_video(video, frame)
+    video_router.STAGED_UPLOADS["single"] = (str(video), time.time(), f"user:{user['id']}")
+
+    response = _publish(client, {**FISHEYE_POST, "stereo_layout": "mono", "title": "Single", "stage_id": "single"})
+    assert response.status_code == 200, response.text
+    assert response.json()["processing"]
+    convert = fisheye.convert
+    monkeypatch.setattr(fisheye, "convert", lambda src, dst, *, layout=None, cancelled=None: (layouts.append(layout), convert(src, dst, layout=layout, cancelled=cancelled)))
+    built = []
+    monkeypatch.setattr(uploads, "_build_stereo_video_assets", lambda *a, **kw: built.append("stereo"))
+    monkeypatch.setattr(uploads, "_build_video_assets", lambda *a, **kw: built.append("2d"))
+    queued.pop(0)()
+    assert layouts == ["mono"]
+    # One eye: its posters and previews are those of any 2D video.
+    assert built == ["2d"]
+    stored = Path("output") / response.json()["rel_path"]
+    _assert_single_eye(_first_frame(stored, tmp_path / "stored.png"))
+    with client.testing_session() as db:
+        assert db.query(Post).one().status == "published"
+
+
+@needs_ffmpeg
+def test_a_restart_reconverts_a_single_fisheye_video_as_mono(client, tmp_path, monkeypatch):
+    queued, layouts = [], []
+    monkeypatch.setattr(uploads, "_submit_derived_assets", queued.append)
+    user = _register(client, "fisheye_single_boot")
+    frame, video = tmp_path / "circle.png", tmp_path / "circle.mp4"
+    _single_fisheye_frame(frame)
+    _dual_fisheye_video(video, frame)
+    video_router.STAGED_UPLOADS["boot"] = (str(video), time.time(), f"user:{user['id']}")
+    response = _publish(client, {**FISHEYE_POST, "stereo_layout": "mono", "title": "Boot", "stage_id": "boot"})
+    assert response.status_code == 200, response.text
+    # The server stops before the job runs.
+    queued.clear()
+    media.clear_derived_pending(Path("output") / response.json()["rel_path"])
+
+    monkeypatch.setattr(fisheye, "convert", lambda src, dst, *, layout=None, cancelled=None: layouts.append(layout) or Path(dst).write_bytes(b"x"))
+    assert uploads.requeue_missing_derived() == 1
+    queued.pop(0)()
+    assert layouts == ["mono"]

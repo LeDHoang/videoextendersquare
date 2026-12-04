@@ -39,8 +39,13 @@ Depth must look right (near things in front, no eye swap).
       lenses sit about 2° apart in yaw, which the conversion does not undo.
       The lens field of view is assumed 190°: straight walls should look
       straight, not bowed.
-- [ ] Single-circle fisheye photo (`input/allformattest/images.jpg`): a flat
-      screen, circle and black surround shown as they are.
+- [ ] Single-circle fisheye photo (`input/allformattest/images.jpg`), posted
+      with "one fisheye circle" ticked: a 180° dome, no circle or black
+      surround, fence rails straight. A 180° lens is assumed: check the
+      scale looks natural, neither magnified nor shrunk.
+- [ ] A single-circle fisheye video (e.g. a short clip made from
+      `images.jpg`): once live, a 180° dome, as the photo.
+- [ ] A dual-fisheye photo, posted with the box ticked: a 180° 3D dome.
 
 ## 2. Every layout × view, shape on the VR screen
 

@@ -43,7 +43,8 @@ stereo layout. The app:
 | 6 | 360 stereo TB (1:1) / SBS (4:1) | Insta360 Pro, Kandao | spherical + st3d metadata; 1:1 / 4:1 shape suggests | equirect360 · tb/sbs | no | yes, layout kept (new) |
 | 7 | VR180 SBS (2:1) / TB | Canon, Lenovo Mirage, Calf | spherical (half equirect) + st3d | equirect180 · sbs/tb | no | yes, layout kept (new) |
 | 8 | VR180 mono / photo | VR180 photo apps | GPano XMP half-width crop (new) | equirect180 · mono | no | yes |
-| 9 | Dual fisheye 180 video: circles side by side, or **stacked top over bottom (new)** | Canon RF dual fisheye, QooCam EGO; "Q360" camera (3840×7680) | **two round, frame-filling image circles on flat black in a stereo pair (new)**, pre-ticked; else the uploader ticks DUAL FISHEYE | converted to equirect180 · sbs (side by side) or · tb (stacked) | no | no (posted as it is, then converted) |
+| 9 | Dual fisheye 180 video **or photo (new)**: circles side by side, or **stacked top over bottom (new)** | Canon RF dual fisheye, QooCam EGO; "Q360" camera (3840×7680) | **two round, frame-filling image circles on flat black in a stereo pair (new)**, pre-ticked; else the uploader ticks DUAL FISHEYE | converted to equirect180 · sbs (side by side) or · tb (stacked); a photo as it is posted | no | video: no (posted as it is, then converted); photo: yes, then converted |
+| 19 | Single-circle fisheye video or photo (**new**) | circular fisheye lens (e.g. 8 mm) on any camera | one round image circle on flat black, filling the middle of a 2D frame of any shape, pre-ticked | converted to equirect180 · mono (lens taken as 180°, circle size measured) | no | video: no; photo: yes, then converted |
 | 10 | EAC 360 video | YouTube 360 downloads ("mesh" formats) | the YouTube mesh (MP4 `ytmp`, WebM ProjectionType 3) lies on a cube (**new**) | re-encoded at stage to equirect360 (layout kept) | no | yes |
 | 16 | YouTube VR180 "mesh" video | YouTube VR180 downloads | the mesh maps the frame as half equirect (**new**) | equirect180 · sbs, no re-encode | no | yes |
 | 11 | MPO stereo photo | Fujifilm W3, Nintendo 3DS, some phones | file type (**new**) | flat · sbs (two frames joined) | no | yes |
@@ -56,9 +57,10 @@ stereo layout. The app:
 
 Out of scope for this pass: partial / cylindrical panoramas (shown flat), a
 plain cubemap (`cbmp`: spherical, no player path, the uploader is told),
-fisheye stills (a single-circle fisheye photo is posted flat, with Extend
-and upscale; its lens field of view is unknown, so it is not mapped to
-180°), 3D audio. (A 360° or 180° photo shot tilted is leveled at
+raw back-to-back 360° fisheye (two circles of different scenes, e.g. an
+Insta360 `.insv` or a Theta dual-fisheye file: no sample, and stitching
+without the camera's calibration shows seams; such a file stays 2D), 3D
+audio. (A 360° or 180° photo shot tilted is leveled at
 stage, see below.)
 
 ## Requirements
@@ -99,7 +101,20 @@ stage, see below.)
   (16 rays, spread ≤ 8 % of the radius after the four shortest) and fills
   the eye (radius 0.9–1.1 of half its shorter side). The stage response
   says `fisheye: true`; the picker starts on 180° with the conversion
-  ticked, which the uploader can untick.
+  ticked, which the uploader can untick. Photos take the same test
+  (**new**).
+- **Single-circle fisheye (video and photo, new)**: a 2D upload (no stereo
+  found, no spherical metadata) whose middle square, as wide as the
+  frame's shorter side, passes the same circle test (a lens flare past the
+  rim may lengthen one ray: the longest is not judged either). Stage
+  response `fisheye: true`; the picker starts on 180° 2D with the
+  conversion ticked. The server measures the circle again at publish and
+  refuses (422) a frame with none. Two circles of different scenes (a
+  back-to-back 360° camera) are neither kind.
+- The 2:1 panorama guard skips mostly black edge columns: side-by-side
+  fisheye circles touch the frame's sides at a few rows only, which read
+  as a meeting 360° seam before (**new**: such a pair was ruled
+  "panorama", so a Canon-style file was never pre-ticked).
 - The picker pre-selects what was detected and says how ("from the file's
   metadata" / "the two halves show one scene from two eyes" / "two fisheye
   circles straight from the camera").
@@ -111,10 +126,15 @@ stage, see below.)
 
 ### R4 Upscale
 - Offered for every projection and stereo layout, Cloud AI included,
-  except a raw dual-fisheye upload while its conversion is ticked: the
+  except a raw fisheye video while its conversion is ticked: the
   conversion reads the file as uploaded, and an upscaled copy would post
   the circles unconverted (**new**: the choice is hidden while ticked, and
-  the tick is hidden once an upscale is picked).
+  the tick is hidden once an upscale is picked). A fisheye photo keeps its
+  upscale: the upscaled circles are converted as the post is published
+  (**new**).
+- The Studio engine (VapourSynth znedi3 + Spline36, videos) resizes the
+  whole frame to the per-eye master like Fast, so SBS / TB eyes and a
+  sphere's edges stay in place (**new**: tested with real vspipe runs).
 - Cloud AI on an SBS / TB file runs one fal call per eye (left first, same
   model and arguments), joins the eyes back in their layout at the master
   size, and checks they still match (`pipeline/stereo_eyes.py`: 64×64 grey
@@ -183,9 +203,27 @@ also uploaded live.
     between the lenses, crossed), which the conversion keeps. The lens
     field of view is not known (the camera could not be identified): 190°
     is assumed, and the 3840 px crop is mapped as 186.09° of it.
-  - `images.jpg` (547×365, one fisheye circle on black): flat 2D, Extend
-    and upscale offered; upscaled (Fast) to 3068×2048 and posted
-    `flat · mono`; VR VIEW 180° and back saved.
+  - `images.jpg` (547×365, one fisheye circle on black, an 8 mm-style
+    lens with flare): shown raw on the 180° dome the circle bows straight
+    fence rails; remapped as a 180° lens they come out straight, and the
+    rim meets the dome's edge (170° leaves a black band, 200° cuts the
+    rim off). Now staged as 180° 2D with "one fisheye circle" pre-ticked
+    and upscale still offered; upscaled (Fast) then converted at publish
+    to a 2048×2048 `equirect180 · mono` JPEG; the VR preview shows the
+    dome with straight rails. A 2 s video of it: pre-ticked, upscale
+    hidden, converted in the background to 730×730 HEVC `equirect180 ·
+    mono`, `VR 180°` chip, dome in the VR preview.
+  - Fisheye detection sweep (2026-12-04): 1968 project images, only
+    `images.jpg` flagged; 225 local videos, none flagged (single or
+    dual); the Q360 file still flagged as stacked dual.
+  - A converted fisheye video's 2D assets now follow its converted frame:
+    left eye of a TB or SBS pair, the whole frame of a single circle
+    (**fix**: they were always cut as SBS, so a stacked or single-circle
+    post got a half-frame 2D copy and no poster).
+  - Studio engine: real vspipe upscales of a 180° TB clip (from the Q360
+    file) to 2048×4096 and of a 360° clip (from the YouTube EAC sample) to
+    4096×2048; the eyes stay top/bottom and the sphere seam stays closed
+    (edge columns differ 1.2 before, 1.3 after).
   - Dual-fisheye detection over the local videos (226 files, 87 found
     stereo by the content pass): only the Q360 file. An earlier
     corner-only rule also took 11 Quest headset recordings (lens-shaped
@@ -382,7 +420,12 @@ also uploaded live.
   height), not measured per file. A fisheye pair whose eyes sit far apart
   may miss the content pass (the fixed black round each circle weighs
   against the match): it then stays flat 3D and the uploader picks 180°
-  and ticks the box. Dual-fisheye photos are not converted (video only).
+  and ticks the box. Dual-fisheye photos: synthetic only, no camera still.
+- Single-circle fisheye: one real photo. The lens is taken as 180° (most
+  circular fisheyes); a 190°–220° lens shows a little magnified, with its
+  outer ring cut off. A round picture on black that fills the frame's
+  height (a circular crop, a round logo) also passes; the uploader
+  unticks it. A circle off the middle of the frame is not found.
 - Stereo photos of other shapes: 70 of 84 stereo stills found (frames of
   the local stereo clips); the rest stay 2D until the uploader picks SBS /
   TB. 0 of 1840 unique flat project photos were taken for 3D (2 flagged,

@@ -183,6 +183,18 @@ describe('publishBody', () => {
     expect(storedItem({ ...pair, fisheye: true }).fisheye).toBe(true);
   });
 
+  it('sends fisheye for one detected circle posted as 180° 2D, and for a photo upscaled or not, alone', () => {
+    const base = item('circle.jpg', 3000, 2000);
+    const circle = { ...base, kind: 'image', meta: { ...base.meta, fisheye: true }, projectionPick: 'equirect180', fisheye: true };
+    expect(publishBody([circle], draft, null)).toMatchObject({ projection: 'equirect180', fisheye: true });
+    expect(publishBody([circle], draft, null).stereo_layout).toBeUndefined();
+    // Not found by the server: never sent as one circle.
+    expect('fisheye' in publishBody([{ ...circle, meta: base.meta }], draft, null)).toBe(false);
+    // A photo converts from its upscale too, but only on its own.
+    expect(publishBody([{ ...circle, render: ready('j-up') }], draft, null)).toMatchObject({ fisheye: true });
+    expect('fisheye' in publishBody([circle, { ...circle, name: 'b.jpg', stageId: 'st-b' }], draft, null)).toBe(false);
+  });
+
   it('sends fisheye for stacked circles posted as 180° TB, and starts a detected one ticked on 180°', () => {
     const stacked = { ...item('q360.mp4', 3840, 7680), projectionPick: 'equirect180', stereoPick: 'tb', fisheye: true };
     expect(publishBody([stacked], draft, null))

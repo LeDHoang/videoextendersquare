@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse
 from sse_starlette.sse import EventSourceResponse
 
 from pipeline.image_worker import process_image
-from pipeline.stereo_detect import detect_image_projection, detect_stereo
+from pipeline.stereo_detect import detect_image_projection, detect_stereo, fisheye_verdict
 from core import models as _models
 from server.billing.parameters import image_parameters, model_defaults
 from server.billing.runtime import failure_callback, lifecycle_callback, resolve_fal_key, success_callback
@@ -111,6 +111,8 @@ def upload_image(
     )
     upload_log.attach(stage_id, "source", dest_path, filename=file.filename)
 
+    stereo = stage_convert.stereo_verdict(file_layout) if file_layout else detect_stereo(dest_path, shown_w, shown_h, kind="image")
+    projection = detect_image_projection(dest_path)
     return {
         "stage_id": stage_id,
         "filename": file.filename,
@@ -120,9 +122,11 @@ def upload_image(
         "orientation": orientation,
         "padding": {"top": top, "bottom": bottom, "left": left, "right": right},
         # See video.py: exact 2:1 / 1:2 stills may be SBS / top-bottom stereo.
-        "stereo": stage_convert.stereo_verdict(file_layout) if file_layout else detect_stereo(dest_path, shown_w, shown_h, kind="image"),
+        "stereo": stereo,
         # Photo Sphere / VR180 XMP pre-selects the projection, as for video.
-        "projection": detect_image_projection(dest_path),
+        "projection": projection,
+        # Raw fisheye, as for video: converted into 180° as it is posted.
+        "fisheye": fisheye_verdict(dest_path, shown_w, shown_h, stereo, projection["projection"], kind="image"),
         # A converted file: the browser shows this copy, not the one picked.
         **({"preview_url": f"/api/image/staged/{stage_id}"} if converted else {}),
     }

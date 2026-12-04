@@ -64,7 +64,7 @@ export function stagedItem(file, meta, kind, now) {
     url: null,
     thumb: null,
     stereoPick: null,
-    // Raw dual-fisheye circles start on 180° with the conversion ticked.
+    // Raw fisheye circles start on 180° with the conversion ticked.
     projectionPick: meta.fisheye ? 'equirect180' : null,
     fisheye: !!meta.fisheye,
     checked: true,
@@ -179,8 +179,11 @@ export function publishBody(items, draft, spatialJobIds) {
     ...(stereo && projection === 'flat' && (cover.stereoHalf === true || cover.stereoHalf === false) && (source.stage_id || source.job_id === cover.render?.jobId)
       ? { stereo_half: cover.stereoHalf } : {}),
     ...(projection !== 'flat' ? { projection } : {}),
-    // A raw dual-fisheye 180° SBS or TB file, sent only when ticked.
-    ...(cover.fisheye && projection === 'equirect180' && source.stage_id && fisheyeFrameOk(cover.meta?.width, cover.meta?.height, stereo) ? { fisheye: true } : {}),
+    // A raw fisheye file (two circles, SBS or TB; or one the server found, 2D),
+    // sent only when ticked: a video as uploaded, a photo as uploaded or
+    // upscaled, on its own.
+    ...(cover.fisheye && projection === 'equirect180' && !extras.length && (source.stage_id || (cover.kind === 'image' && source.job_id))
+      && (stereo || cover.meta?.fisheye) && fisheyeFrameOk(cover.meta?.width, cover.meta?.height, stereo || 'mono') ? { fisheye: true } : {}),
     // All slides or none: a failed spatial job publishes the post 2D only.
     ...(spatialJobIds ? { spatial_job_ids: spatialJobIds } : {}),
   };

@@ -621,3 +621,36 @@ def test_a_16_9_split_screen_of_one_clip_is_not_3d(tmp_path, variant):
 def test_a_windows_media_stereo_layout_left_eye_first(monkeypatch, value, layout):
     fake_ffprobe(monkeypatch, {"streams": [{}], "format": {"tags": {"StereoscopicLayout": value}}})
     assert sd.probe_metadata("x.wmv") == meta(layout=layout)
+
+
+def _single(eye: Image.Image, size=(384, 256)) -> Image.Image:
+    frame = Image.new("RGB", size, (0, 0, 0))
+    frame.paste(eye, ((size[0] - eye.width) // 2, (size[1] - eye.height) // 2))
+    return frame
+
+
+def test_one_fisheye_circle_in_a_2d_frame_is_found_flare_and_all(tmp_path):
+    circle = _single(_circled(scene(256, 256, 5)))
+    flare = circle.copy()
+    # A lens flare streaks past the rim towards one corner (up to 1.2 radii
+    # along the 45° ray), short of the corner itself.
+    cx, cy, r = 191.5, 127.5, 127.5
+    ImageDraw.Draw(flare).line(
+        (cx + 0.9 * r * 0.7071, cy - 0.9 * r * 0.7071, cx + 1.2 * r * 0.7071, cy - 1.2 * r * 0.7071),
+        fill=(255, 255, 230), width=5,
+    )
+    for name, img in (("circle", circle), ("flare", flare)):
+        path = tmp_path / f"{name}.png"
+        img.save(path)
+        assert sd.detect_single_fisheye(str(path), *img.size, kind="image"), name
+    assert abs(sd.circle_radius(sd.centre_square(circle)) - 1.0) < 0.03
+
+
+def test_a_soft_vignette_is_not_a_fisheye_circle(tmp_path):
+    base = scene(384, 256, 5)
+    mask = Image.new("L", base.size, 0)
+    ImageDraw.Draw(mask).ellipse((40, 0, 344, 255), fill=255)
+    vignette = Image.composite(base, Image.new("RGB", base.size), mask.filter(ImageFilter.GaussianBlur(40)))
+    path = tmp_path / "vignette.png"
+    vignette.save(path)
+    assert not sd.detect_single_fisheye(str(path), *vignette.size, kind="image")

@@ -208,4 +208,10 @@ describe('fisheyeFrameOk', () => {
     expect(fisheyeFrameOk(63, 200, 'tb')).toBe(false);
     expect(fisheyeFrameOk(3840, 7680, null)).toBe(false);
   });
+
+  it('accepts one circle in a frame of any shape', () => {
+    for (const [w, h] of [[3000, 2000], [2000, 3000], [1080, 1080], [64, 200]]) expect(fisheyeFrameOk(w, h, 'mono')).toBe(true);
+    expect(fisheyeFrameOk(200, 63, 'mono')).toBe(false);
+    expect(fisheyeFrameOk(0, 100, 'mono')).toBe(false);
+  });
 });

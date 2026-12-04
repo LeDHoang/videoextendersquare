@@ -518,7 +518,9 @@ def _wraps_around(frames: list[Image.Image]) -> bool:
     two edge columns differ about as little as neighbouring columns do. The
     outer edges of an SBS pair are two sides of the view, and differ a lot
     (2026-12-04: panoramas 0.1-1.7 vs 0.3-0.8 between neighbours; 2:1 stereo
-    clips 11-65 vs 1.2-3.7). Black (masked) edges decide nothing.
+    clips 11-65 vs 1.2-3.7). Black (masked) edges decide nothing, nor do
+    mostly black ones: two fisheye circles that reach the frame's sides
+    touch them at a few rows only.
     """
     votes = 0
     for frame in frames:
@@ -529,6 +531,8 @@ def _wraps_around(frames: list[Image.Image]) -> bool:
         column = lambda x: gray.crop((x, 0, x + 1, h))
         left, right = column(0), column(w - 1)
         if min(ImageStat.Stat(left).stddev[0], ImageStat.Stat(right).stddev[0]) < 3:
+            continue
+        if min(sum(v > FISHEYE_BLACK for v in col.getdata()) for col in (left, right)) * 2 < h:
             continue
         xs = range(10, w - 10, max(1, w // 28))
         inner = sum(ImageStat.Stat(ImageChops.difference(column(x), column(x + 1))).mean[0] for x in xs) / len(xs)
@@ -579,6 +583,12 @@ def _rim(gray: Image.Image, limit: float, angle: float) -> tuple[float, bool]:
 def _one_circle(eye: Image.Image) -> bool:
     """True when *eye* is one fisheye image circle: flat black corners, lit
     sides, and a round rim."""
+    return circle_radius(eye) is not None
+
+
+def circle_radius(eye: Image.Image) -> float | None:
+    """The radius of the fisheye image circle centred in *eye*, in half its
+    shorter side, or None when *eye* is not one (see _one_circle)."""
     gray = ImageOps.grayscale(eye)
     w, h = gray.size
     p = max(2, round(FISHEYE_PATCH * min(w, h)))
@@ -586,34 +596,85 @@ def _one_circle(eye: Image.Image) -> bool:
     corners = [stat(0, 0), stat(w - p, 0), stat(0, h - p), stat(w - p, h - p)]
     black = max(c.mean[0] for c in corners)
     if black > FISHEYE_BLACK or max(c.stddev[0] for c in corners) > FISHEYE_FLAT:
-        return False
+        return None
     sides = [stat((w - p) // 2, p), stat((w - p) // 2, h - 2 * p), stat(p, (h - p) // 2), stat(w - 2 * p, (h - p) // 2)]
     if sum(side.mean[0] >= black + FISHEYE_LIT for side in sides) < 3:
-        return False
+        return None
     soft = gray.filter(ImageFilter.BoxBlur(1))
     rims = [_rim(soft, black + FISHEYE_LIT, 2 * math.pi * k / FISHEYE_RAYS) for k in range(FISHEYE_RAYS)]
-    # Dark picture at the rim only ever shortens a ray: the four shortest are not judged.
-    inside = sorted(r for r, cut in rims if not cut)[4:]
+    # Dark picture at the rim only ever shortens a ray: the four shortest are
+    # not judged. A lens flare past the rim lengthens one: neither is the longest.
+    inside = sorted(r for r, cut in rims if not cut)[4:-1]
     if len(inside) < 4:
-        return False
+        return None
     radius = median(inside)
-    return (
+    round_rim = (
         FISHEYE_FILL[0] <= radius <= FISHEYE_FILL[1]
         and inside[-1] - inside[0] <= FISHEYE_ROUND * radius
         and all(r <= radius * (1 + FISHEYE_ROUND) for r, cut in rims if cut)
     )
+    return radius if round_rim else None
 
 
-def detect_fisheye(src: str, width: int, height: int, layout: str, duration: float | None = None) -> bool:
-    """True when a stereo video in *layout* is raw dual-fisheye: both eyes are
-    image circles in at least two of the sampled frames (all of them when
-    fewer than two were read). A dark scene fails the lit-sides test, so it
-    stays a plain flat 3D file."""
+def _photo(src: str) -> list[Image.Image]:
+    """The photo *src* upright, at most 1024 px on its longer side; none when unreadable."""
+    try:
+        with Image.open(src) as img:
+            frame = ImageOps.exif_transpose(img).convert("RGB")
+    except OSError:
+        return []
+    frame.thumbnail((1024, 1024))
+    return [frame]
+
+
+def detect_fisheye(
+    src: str, width: int, height: int, layout: str, duration: float | None = None, *, kind: str = "video",
+) -> bool:
+    """True when a stereo video or photo in *layout* is raw dual-fisheye: both
+    eyes are image circles in at least two of the sampled frames (all of them
+    when fewer than two were read). A dark scene fails the lit-sides test, so
+    it stays a plain flat 3D file."""
     # Sampled at the eye's own shape, so a circle stays round.
     aspect = (width / 2) / height if layout == "sbs" else width / (height / 2)
-    frames = _video_frames(src, duration, layout, aspect)
+    frames = _photo(src) if kind == "image" else _video_frames(src, duration, layout, aspect)
     votes = sum(all(_one_circle(eye) for eye in eye_halves(frame, layout)) for frame in frames)
     return bool(frames) and votes >= min(2, len(frames))
+
+
+def centre_square(image: Image.Image) -> Image.Image:
+    """The square around the middle of *image*, as wide as its shorter side."""
+    w, h = image.size
+    side = min(w, h)
+    x, y = (w - side) // 2, (h - side) // 2
+    return image.crop((x, y, x + side, y + side))
+
+
+def detect_single_fisheye(src: str, width: int, height: int, *, kind: str, duration: float | None = None) -> bool:
+    """True when a flat (2D) picture is one fisheye image circle centred in its
+    frame, as a circular fisheye lens records it: the square around the
+    frame's middle passes the same circle test as a dual-fisheye eye, in at
+    least two of the sampled video frames (all of them when fewer were read)."""
+    # A video frame is sampled whole at its own shape: two "eyes" side by side of half its width.
+    frames = _photo(src) if kind == "image" else _video_frames(src, duration, "sbs", (width / 2) / height)
+    votes = sum(_one_circle(centre_square(frame)) for frame in frames)
+    return bool(frames) and votes >= min(2, len(frames))
+
+
+def fisheye_verdict(
+    src: str, width: int, height: int, stereo: dict, projection: str, *, kind: str, duration: float | None = None,
+) -> bool:
+    """True when a staged flat upload is raw fisheye to convert into 180°: two
+    image circles holding the same scene (a dual-fisheye VR180 camera; *stereo*
+    detected them as a pair), or one circle in the middle of a 2D frame (a
+    circular fisheye lens). Two circles of different scenes (a back-to-back
+    360° camera) are neither."""
+    if projection != "flat" or not width or not height:
+        return False
+    if stereo["detected"]:
+        return stereo["candidate"] in ("sbs", "tb") and detect_fisheye(
+            src, width, height, stereo["candidate"], duration, kind=kind,
+        )
+    return detect_single_fisheye(src, width, height, kind=kind, duration=duration)
 
 
 def detect_stereo(

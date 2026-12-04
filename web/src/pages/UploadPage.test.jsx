@@ -148,6 +148,8 @@ const META = {
   'pano-sbs.mp4': meta('pano-sbs.mp4', 4096, 1024, { duration: 4, projection: { projection: 'equirect360', method: 'metadata' } }),
   'portrait180.mp4': meta('portrait180.mp4', 1080, 1920, { duration: 4 }),
   'q360.mp4': meta('q360.mp4', 3840, 7680, { duration: 4, fisheye: true, stereo: { candidate: 'tb', detected: true, method: 'content', score: 0.9 } }),
+  'circle.jpg': meta('circle.jpg', 3000, 2000, { fisheye: true }),
+  'circle.mp4': meta('circle.mp4', 1920, 1080, { duration: 4, fisheye: true }),
 };
 
 const fileOf = (name) => new File(['x'], name, { type: name.endsWith('.mp4') ? 'video/mp4' : 'image/png' });
@@ -1102,6 +1104,7 @@ describe('UploadPage — gallery and saved results', () => {
 describe('UploadPage — 3D stereo posts', () => {
   const checked = isView;
   const fisheyeBox = () => screen.queryByRole('checkbox', { name: /Raw dual-fisheye file/ });
+  const circleBox = () => screen.queryByRole('checkbox', { name: /Raw fisheye circle/ });
 
   it('shows a half-SBS 16:9 eye at the 16:9 shape its 2D view posts at', async () => {
     renderPage();
@@ -1263,6 +1266,38 @@ describe('UploadPage — 3D stereo posts', () => {
     });
   });
 
+  it('starts a detected single fisheye photo on 180° 2D, ticked, with its upscale kept', async () => {
+    mocks.post.mockResolvedValue({ meta: { title: 'c' }, post_id: 'p-c', rel_path: 'uploads/c.jpg', media_url: '/m' });
+    renderPage();
+    await pick(['circle.jpg']);
+    await waitFor(() => checked('180° 2D'));
+    expect(screen.getByText(/Detected: one fisheye circle/)).toBeInTheDocument();
+    expect(circleBox()).toBeChecked();
+    expect(screen.getByText('Converted to 180° as it is posted.')).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Fast' })).toBeInTheDocument();
+    fireEvent.click(postButton());
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(1));
+    expect(mocks.post.mock.calls[0][1]).toMatchObject({ stage_id: 'st-circle.jpg', projection: 'equirect180', fisheye: true });
+    expect(mocks.post.mock.calls[0][1].stereo_layout).toBeUndefined();
+  });
+
+  it('starts a detected single fisheye video ticked, without an upscale', async () => {
+    renderPage();
+    await pick(['circle.mp4']);
+    await waitFor(() => checked('180° 2D'));
+    expect(circleBox()).toBeChecked();
+    expect(screen.getByText('Posted as it is, then converted: no upscale.')).toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: 'Fast' })).toBeNull();
+  });
+
+  it('offers the single-circle choice only for a detected circle', async () => {
+    renderPage();
+    await pick(['wide.png']);
+    fireEvent.click(await screen.findByRole('radio', { name: '180°' }));
+    checked('180° 2D');
+    expect(circleBox()).toBeNull();
+  });
+
   it('lets a detected fisheye pre-tick be undone, and offers an upscale only then', async () => {
     mocks.post.mockResolvedValue({ meta: { title: 'q' }, rel_path: 'uploads/q.mp4', media_url: '/m' });
     renderPage();
@@ -1288,13 +1323,16 @@ describe('UploadPage — 3D stereo posts', () => {
     expect(fisheyeBox()).toBeNull();
   });
 
-  it('does not offer the raw dual-fisheye choice for an image', async () => {
+  it('offers the raw dual-fisheye choice for an image, and keeps its upscale', async () => {
     renderPage();
     await pick(['wide.png']);
     fireEvent.click(await screen.findByRole('radio', { name: '180°' }));
     fireEvent.click(layoutOpt('SBS'));
     checked('180° SBS');
-    expect(fisheyeBox()).toBeNull();
+    fireEvent.click(fisheyeBox());
+    expect(screen.getByText('Converted to 180° as it is posted.')).toBeTruthy();
+    expect(screen.queryByText('Posted as it is, then converted: no upscale.')).toBeNull();
+    expect(screen.getByText('Quality')).toBeTruthy();
   });
 
   it('turns 3D off for a made result', async () => {

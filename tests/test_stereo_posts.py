@@ -1139,6 +1139,57 @@ def test_stacked_fisheye_circles_stage_as_fisheye(client, tmp_path):
     assert plain["stereo"]["detected"] and plain["fisheye"] is False
 
 
+def _single_circle_frame(size=(384, 256)):
+    """One fisheye circle of textured picture in the middle of a 3:2 frame."""
+    from test_stereo_detect import _circled, scene
+
+    side = min(size)
+    frame = Image.new("RGB", size, (0, 0, 0))
+    frame.paste(_circled(scene(side, side, 5)), ((size[0] - side) // 2, (size[1] - side) // 2))
+    return frame
+
+
+def _png(img: Image.Image) -> bytes:
+    import io
+
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    return buf.getvalue()
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg not installed")
+def test_a_single_fisheye_circle_stages_as_fisheye(client, tmp_path):
+    from test_stereo_detect import scene
+
+    _register(client, "single_fish_stager")
+    photo = _upload(client, "image", "circle.png", _png(_single_circle_frame()), "image/png").json()
+    assert not photo["stereo"]["detected"] and photo["fisheye"] is True
+    plain = _upload(client, "image", "plain.png", _png(scene(384, 256, 5)), "image/png").json()
+    assert plain["fisheye"] is False
+    # A small round picture on black (a moon, a logo) does not fill the frame's height.
+    small = Image.new("RGB", (384, 256))
+    small.paste(_single_circle_frame((128, 128)), (128, 64))
+    assert _upload(client, "image", "small.png", _png(small), "image/png").json()["fisheye"] is False
+
+    frame = tmp_path / "circle.png"
+    _single_circle_frame().save(frame)
+    src = tmp_path / "circle.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-loop", "1", "-i", str(frame), "-t", "1", "-r", "10",
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", str(src)], check=True)
+    video = _upload(client, "video", "circle.mp4", src.read_bytes(), "video/mp4").json()
+    assert not video["stereo"]["detected"] and video["fisheye"] is True
+
+
+def test_dual_fisheye_photo_stages_as_fisheye(client):
+    from test_stereo_detect import _circled, pack, stereo_pair
+
+    _register(client, "dual_photo_stager")
+    left, right = stereo_pair(256, 6)
+    meta = _upload(client, "image", "pair.png", _png(pack("sbs", _circled(left), _circled(right))), "image/png").json()
+    assert meta["stereo"]["candidate"] == "sbs" and meta["stereo"]["detected"]
+    assert meta["fisheye"] is True
+
+
 def test_an_unreadable_heic_is_refused(client):
     _register(client, "heic_stager")
     staged = _upload(client, "image", "broken.heic", b"not a photo", "image/heic")

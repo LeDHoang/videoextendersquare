@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from PIL import Image, ImageOps
 from pydantic import BaseModel, field_validator
 from sqlalchemy.orm import Session
 
@@ -94,10 +95,12 @@ class PublishRequest(BaseModel):
     # panorama on a sphere around the viewer. Picked by hand, since
     # outpainted panoramas carry no spherical metadata.
     projection: Literal["flat", "equirect180", "equirect360"] = "flat"
-    # A raw dual-fisheye camera file (e.g. Canon RF 5.2mm Dual Fisheye): two
-    # image circles side by side. It is converted in the background into a
-    # standard 180° side-by-side video, so it needs equirect180 + sbs; the
-    # post stays hidden ("processing") until then.
+    # A raw fisheye picture: two image circles side by side or stacked (a
+    # dual-fisheye VR180 camera, e.g. Canon RF 5.2mm Dual Fisheye), or one
+    # circle (a circular fisheye lens). It is converted into a standard 180°
+    # picture, so it needs equirect180 + sbs / tb (two circles) or mono (one).
+    # A photo converts as it is published; a video in the background, its
+    # post hidden ("processing") until then.
     fisheye: bool = False
 
     def extras(self) -> list[SlideSource]:
@@ -250,24 +253,53 @@ def check_stereo_frame(layout: str, projection: str, width: int | None, height: 
 
 
 def _check_fisheye(req: "PublishRequest") -> None:
-    """A dual-fisheye upload is a staged video, converted into 180° 3D (side-by-side or top-bottom)."""
+    """A fisheye upload is one staged video, or one photo (staged or upscaled),
+    converted into 180°: 3D (side-by-side or top-bottom) from two circles, 2D
+    from one."""
     if not req.fisheye:
         return
-    if req.projection != "equirect180" or req.stereo_layout not in ("sbs", "tb"):
+    if req.projection != "equirect180":
         raise HTTPException(
             status_code=422,
-            detail="A dual-fisheye upload is published as 180° 3D (projection equirect180, stereo_layout sbs or tb).",
+            detail="A fisheye upload is published as 180° (projection equirect180; stereo_layout sbs or tb for two circles, mono for one).",
         )
-    if req.kind != "video" or req.job_id or not req.stage_id:
-        raise HTTPException(status_code=422, detail="Only a staged video upload can be converted from dual fisheye.")
+    if req.kind == "video" and (req.job_id or not req.stage_id):
+        raise HTTPException(status_code=422, detail="Only a staged video upload can be converted from fisheye.")
+    if req.extras():
+        raise HTTPException(status_code=422, detail="A fisheye photo is converted on its own: post it without other photos.")
 
 
-def _check_fisheye_frame(source: str, layout: str) -> None:
+def _upright_size(source: str, kind: str) -> tuple[int | None, int | None]:
+    if kind == "image":
+        try:
+            with Image.open(source) as img:
+                return ImageOps.exif_transpose(img).size
+        except OSError:
+            return None, None
+    info = SM.probe_media_info(source) or {}
+    return info.get("width"), info.get("height")
+
+
+def _check_fisheye_frame(source: str, layout: str, kind: str = "video") -> None:
     """A dual-fisheye frame holds two circles side by side (a wide frame, posted
     as SBS) or stacked (a tall one, posted as TB); its conversion is what must
-    pass as 180° 3D."""
-    info = SM.probe_media_info(source) or {}
-    width, height = info.get("width"), info.get("height")
+    pass as 180° 3D. A single circle may sit in a frame of any shape."""
+    width, height = _upright_size(source, kind)
+    if layout == "mono":
+        if kind == "image":
+            try:
+                with Image.open(source) as img:
+                    circle = fisheye.measure_circle(ImageOps.exif_transpose(img).convert("RGB"))
+            except OSError:
+                circle = None
+        else:
+            circle = fisheye.video_circle(source, (SM.probe_media_info(source) or {}).get("duration_ms"))
+        if circle is None:
+            raise HTTPException(
+                status_code=422,
+                detail="A single-fisheye upload holds one round image circle on black in the middle of its frame; none was found.",
+            )
+        return
     if not width or not height or width == height or fisheye.layout_of(width, height) != layout:
         where = "side by side" if layout == "sbs" else "stacked top over bottom"
         raise HTTPException(
@@ -415,11 +447,11 @@ def requeue_missing_derived(limit: int = REQUEUE_MAX_PER_BOOT) -> int:
 
     queued = 0
     with SessionLocal() as db:
-        processing = [
-            rel for (rel,) in db.query(Post.media_path)
+        processing = {
+            rel: layout or "mono" for rel, layout in db.query(Post.media_path, Post.stereo_layout)
             .filter(Post.media_type == "video", Post.status == "processing", Post.deleted_at.is_(None))
             .all()
-        ]
+        }
         rows = (
             db.query(Post.media_path, Post.stereo_layout, Post.media_files, Post.projection, Post.stereo_half)
             .filter(Post.media_type == "video", Post.status == "published", Post.deleted_at.is_(None))
@@ -441,7 +473,7 @@ def requeue_missing_derived(limit: int = REQUEUE_MAX_PER_BOOT) -> int:
             logger.warning("The dual-fisheye conversion of %s ran out of attempts; failing its post", dest.name)
             _fail_fisheye(dest, rel, raw, None, f"{FISHEYE_MAX_ATTEMPTS} attempts did not finish")
             continue
-        if not _queue_fisheye(dest, rel, raw):
+        if not _queue_fisheye(dest, rel, raw, layout=processing[rel]):
             return queued
         queued += 1
     _sweep_fisheye_orphans(set(processing))
@@ -736,11 +768,12 @@ def _queue_derived_assets(dest: Path, rel: str, build, trace_id: str | None = No
     return True
 
 
-def _queue_fisheye(dest: Path, rel: str, raw: Path, trace_id: str | None = None) -> bool:
-    """Queue the conversion of a dual-fisheye upload on the derived worker."""
+def _queue_fisheye(dest: Path, rel: str, raw: Path, trace_id: str | None = None, layout: str | None = None) -> bool:
+    """Queue the conversion of a fisheye video on the derived worker; *layout*
+    is "sbs" / "tb" (two circles, None: from the frame's shape) or "mono"."""
     SM.mark_derived_pending(dest)
     try:
-        _submit_derived_assets(lambda: _run_fisheye_job(dest, rel, raw, trace_id))
+        _submit_derived_assets(lambda: _run_fisheye_job(dest, rel, raw, trace_id, layout))
     except RuntimeError:
         # Shutting down; the next boot queues it again from the raw file.
         SM.clear_derived_pending(dest)
@@ -844,8 +877,8 @@ def _commit_fisheye(part: Path, dest: Path) -> bool:
     return False
 
 
-def _run_fisheye_job(dest: Path, rel: str, raw: Path, trace_id: str | None = None) -> None:
-    """Background: convert a dual-fisheye upload into *dest*, show its post, then build the rest."""
+def _run_fisheye_job(dest: Path, rel: str, raw: Path, trace_id: str | None = None, layout: str | None = None) -> None:
+    """Background: convert a fisheye video into *dest*, show its post, then build the rest."""
     started = time.monotonic()
     part = SM._part_path(dest)
     if not raw.is_file():
@@ -856,7 +889,7 @@ def _run_fisheye_job(dest: Path, rel: str, raw: Path, trace_id: str | None = Non
     # retried forever (requeue_missing_derived stops at FISHEYE_MAX_ATTEMPTS).
     fisheye.tries_path(raw).write_text(str(_fisheye_attempts(raw) + 1))
     try:
-        fisheye.convert(raw, part, cancelled=lambda: not raw.exists())
+        fisheye.convert(raw, part, layout=layout, cancelled=lambda: not raw.exists())
         SM.add_silent_audio(part, "mp4")
     except Exception as ex:
         part.unlink(missing_ok=True)
@@ -895,7 +928,16 @@ def _run_fisheye_job(dest: Path, rel: str, raw: Path, trace_id: str | None = Non
         SM.clear_derived_pending(dest)
         _discard_stored([dest])
         return
-    _run_derived_job(dest, rel, lambda: _build_stereo_video_assets(dest, "sbs", projection="equirect180"), trace_id)
+    # The converted frame says how it holds its eyes: two side by side (2:1),
+    # stacked (1:2), or one (square).
+    info = SM.probe_media_info(str(dest)) or {}
+    width, height = info.get("width") or 0, info.get("height") or 0
+    shape = "sbs" if width > height else "tb" if height > width else "mono"
+    if shape == "mono":
+        build = lambda: _build_video_assets(dest)
+    else:
+        build = lambda: _build_stereo_video_assets(dest, shape, projection="equirect180")
+    _run_derived_job(dest, rel, build, trace_id)
 
 
 def _slugify(text: str, fallback: str = "upload") -> str:
@@ -1102,7 +1144,7 @@ def publish_upload(
     )
     upload_log.record(
         # A dual-fisheye post is not published until its conversion lands.
-        trace_id, "fisheye_queued" if req.fisheye else "publish", post_id=body["post_id"], user_id=context.user.id, kind=req.kind,
+        trace_id, "fisheye_queued" if req.fisheye and req.kind == "video" else "publish", post_id=body["post_id"], user_id=context.user.id, kind=req.kind,
         job_id=req.job_id, rel_path=body["rel_path"], ms=round((time.monotonic() - started) * 1000),
         spatial=spatial,
     )
@@ -1132,23 +1174,35 @@ def _publish_upload(
         src_path = staged_sbs_path(req.stage_id) or src_path
     extra_sources = _resolve_extra_images(req, request, context)
     if req.fisheye:
-        # A video alone: _resolve_extra_images refused any extras.
-        _check_fisheye_frame(src_path, req.stereo_layout)
+        # Alone: _check_fisheye refused any extras.
+        _check_fisheye_frame(src_path, req.stereo_layout, req.kind)
     else:
         _check_stereo_sources(req, [src_path, *extra_sources])
     spatial_sources = _resolve_spatial_sources(req, request, context, 1 + len(extra_sources))
     stereo = req.stereo_layout if req.stereo_layout != "mono" else None
     half = stereo_half_for(req.stereo_half, req.stereo_layout, req.projection)
     src_ext = Path(src_path).suffix.lstrip(".").lower() or ("png" if req.kind == "image" else "mp4")
-    if req.fisheye:
+    converted: Path | None = None
+    if req.fisheye and req.kind == "image":
+        # A photo converts now (one frame, seconds) and is stored as any 180° photo.
+        UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+        converted = UPLOAD_DIR / f".fisheye-{uuid.uuid4().hex}.jpg"
+        try:
+            fisheye.convert_image(src_path, converted, req.stereo_layout)
+        except RuntimeError as ex:
+            converted.unlink(missing_ok=True)
+            logger.warning("The fisheye photo conversion failed: %s", ex)
+            raise HTTPException(status_code=422, detail="This fisheye photo could not be converted to 180°.") from ex
+        src_path, src_ext = str(converted), "jpg"
+    elif req.fisheye:
         src_ext = "mp4"
 
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     base_name = f"{_slugify(req.title)}-{stamp}-{uuid.uuid4().hex[:6]}"
     dest = UPLOAD_DIR / f"{base_name}.{src_ext}"
-    # A dual-fisheye upload waits here, raw, until the background job writes dest.
-    raw = fisheye.raw_path(dest) if req.fisheye else None
+    # A fisheye video waits here, raw, until the background job writes dest.
+    raw = fisheye.raw_path(dest) if req.fisheye and req.kind == "video" else None
     extra_dests = [
         UPLOAD_DIR / f"{base_name}-{index}.{Path(extra).suffix.lstrip('.').lower() or 'png'}"
         for index, extra in enumerate(extra_sources, start=2)
@@ -1194,6 +1248,9 @@ def _publish_upload(
         if raw is not None:
             raw.unlink(missing_ok=True)
         raise HTTPException(status_code=500, detail=f"Could not store upload: {ex}") from ex
+    finally:
+        if converted is not None:
+            converted.unlink(missing_ok=True)
 
     # Stereo stills: every 2D surface shows the left-eye rendition, so the
     # post is only created once each stored image has one (a fast PIL crop).
@@ -1310,7 +1367,7 @@ def _publish_upload(
         raise
 
     if raw is not None:
-        _queue_fisheye(dest, rel, raw, trace_id)
+        _queue_fisheye(dest, rel, raw, trace_id, req.stereo_layout)
     elif stereo_video:
         _queue_derived_assets(
             dest, rel, lambda: _build_stereo_video_assets(dest, stereo, projection=req.projection, half=half), trace_id
