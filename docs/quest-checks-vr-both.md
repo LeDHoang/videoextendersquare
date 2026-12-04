@@ -66,9 +66,10 @@ Depth must look right (near things in front, no eye swap).
 - [~] Tilted 360° photo (GPano roll / pitch set): horizon level in VR.
       Quest: only the Lenovo VR180 pitch-roll photo (above) was checked; no
       tilted 360° photo was posted.
-- [x] Dual-fisheye video, posted with the dual-fisheye box ticked: once live,
+- [~] Dual-fisheye video, posted with the dual-fisheye box ticked: once live,
       a 180° SBS dome, no circles.
-      Quest: the Q360 file (below) and a generated fisheye video. A real
+      Quest: no side-by-side dual-fisheye video was posted; the stacked
+      Q360 video (TB, below) is the only dual-fisheye video checked. A real
       Canon R5 dual-fisheye still is **not** auto-detected (it stages as
       flat 2D with Extend preselected); posted by hand as 180° + SBS +
       "Raw dual-fisheye", it becomes an 8020×4010 equirect180 SBS dome, no
@@ -146,7 +147,8 @@ Each was run on real fal and checked in the desktop preview (PRD,
 "Cloud AI upscale for 3D"). Re-run one per row, or reuse posts, and look in
 the headset: eyes not swapped, no seam or black bars on the sphere.
 
-Not run on the Quest: each re-run costs fal credits.
+Not run on the Quest. The upscaled files from the desktop runs are no
+longer on disk, so each row needs a new paid fal run.
 
 - [ ] SBS photo (flat), HALF-SBS video (flat, 16:9)
 - [ ] TB photo (flat), TB video (flat)
