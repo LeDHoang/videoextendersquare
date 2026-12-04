@@ -891,3 +891,207 @@ def test_a_single_fisheye_video_with_a_dark_middle_still_posts(client, tmp_path,
     video_router.STAGED_UPLOADS["dark"] = (str(video), time.time(), f"user:{user['id']}")
     response = _publish(client, {**FISHEYE_POST, "stereo_layout": "mono", "title": "Dark", "stage_id": "dark"})
     assert response.status_code == 200, response.text
+
+
+# A back-to-back 360° camera: two circles of different scenes, each lens
+# FOV_360 wide, made from a known 360° picture with ffmpeg's own dual-fisheye
+# output (so it proves the plumbing, not a real camera's lens model).
+B2B = (512, 256)
+
+
+def _sphere(path: Path) -> Image.Image:
+    from test_stereo_detect import scene
+
+    img = scene(*B2B, 3)
+    img.save(path)
+    return img
+
+
+def _back_to_back_frame(path: Path, sphere: Path, layout: str = "sbs") -> None:
+    """The 360° picture *sphere* as two back-to-back circles on black,
+    side by side ("sbs") or stacked ("tb")."""
+    raw = path.with_name(f"{path.stem}-raw.png")
+    fov = fisheye.FOV_360
+    subprocess.run(
+        ["ffmpeg", "-y", "-v", "error", "-i", str(sphere),
+         "-vf", f"v360=e:dfisheye:h_fov={fov}:v_fov={fov}:w={B2B[0]}:h={B2B[1]}", "-frames:v", "1", str(raw)],
+        check=True,
+    )
+    side = B2B[1]
+    frame = Image.open(raw).convert("RGB")
+    mask = Image.new("L", (side, side), 0)
+    ImageDraw.Draw(mask).ellipse((0, 0, side - 1, side - 1), fill=255)
+    out = Image.new("RGB", (2 * side, side) if layout == "sbs" else (side, 2 * side))
+    for index in range(2):
+        circle = frame.crop((index * side, 0, (index + 1) * side, side))
+        out.paste(circle, (index * side, 0) if layout == "sbs" else (0, index * side), mask)
+    out.save(path)
+
+
+def _sphere_gap(img: Image.Image, sphere: Image.Image) -> float:
+    """Mean grey-level difference of *img* from the 360° picture it was made from."""
+    from PIL import ImageChops, ImageStat
+
+    grey = lambda im: im.convert("L").resize(B2B)
+    return ImageStat.Stat(ImageChops.difference(grey(img), grey(sphere))).mean[0]
+
+
+def _assert_sphere(img: Image.Image, sphere: Image.Image) -> None:
+    assert img.size[0] == 2 * img.size[1]
+    gap = _sphere_gap(img, sphere)
+    # Turned half a turn or mirrored, the picture is far off.
+    from PIL import ImageChops
+
+    assert gap < 6, gap
+    assert _sphere_gap(ImageChops.offset(img, img.size[0] // 2, 0), sphere) > 3 * gap
+    assert _sphere_gap(img.transpose(Image.FLIP_LEFT_RIGHT), sphere) > 3 * gap
+
+
+def test_geometry_of_a_back_to_back_frame():
+    assert fisheye.output_size(6080, 3040, layout="360") == (5760, 2880)
+    assert fisheye.output_size(6080, 3040, layout="360", eye_max=fisheye.EYE_MAX_PHOTO) == (6080, 3040)
+    assert fisheye.output_size(1440, 2880, layout="360") == (2880, 1440)
+    graph = fisheye.filter_graph(1920, 960, layout="360")
+    assert "[a]crop=960:960:0:0[first];[b]crop=960:960:960:0[second]" in graph
+    assert "v360=input=dfisheye:output=equirect:ih_fov=190:iv_fov=190:w=1920:h=960" in graph
+    # Stacked: the bottom circle is the second; a smaller circle is cropped close.
+    graph = fisheye.filter_graph(960, 1920, layout="360", circle=0.9)
+    assert "[b]crop=864:864:48:1008[second]" in graph and "ih_fov=190" in graph
+    with pytest.raises(RuntimeError):
+        fisheye._check_frame(960, 960, "360")
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("layout", ["sbs", "tb"])
+def test_back_to_back_photos_and_videos_convert_to_360(tmp_path, layout):
+    sphere = _sphere(tmp_path / "sphere.png")
+    frame = tmp_path / "b2b.png"
+    _back_to_back_frame(frame, tmp_path / "sphere.png", layout)
+    out = tmp_path / "photo.jpg"
+    fisheye.convert_image(frame, out, "360")
+    _assert_sphere(Image.open(out).convert("RGB"), sphere)
+    video, converted = tmp_path / "b2b.mp4", tmp_path / "out.mp4"
+    _dual_fisheye_video(video, frame)
+    fisheye.convert(video, converted, layout="360")
+    _assert_sphere(_first_frame(converted, tmp_path / "out.png"), sphere)
+
+
+@needs_ffmpeg
+def test_back_to_back_circles_are_told_from_a_3d_pair(tmp_path):
+    from pipeline import stereo_detect
+    from test_stereo_detect import _circled, pack, stereo_pair
+
+    _sphere(tmp_path / "sphere.png")
+    for layout in ("sbs", "tb"):
+        frame = tmp_path / f"{layout}.png"
+        _back_to_back_frame(frame, tmp_path / "sphere.png", layout)
+        w, h = Image.open(frame).size
+        stereo = stereo_detect.detect_stereo(str(frame), w, h, kind="image")
+        assert not stereo["detected"]
+        assert stereo_detect.fisheye360_verdict(str(frame), w, h, stereo, "flat", kind="image")
+        assert not stereo_detect.fisheye_verdict(str(frame), w, h, stereo, "flat", kind="image")
+    # Two circles of one scene (a VR180 pair) are not; nor are flat circles with nothing to compare.
+    pair = tmp_path / "pair.png"
+    pack("sbs", *(_circled(eye) for eye in stereo_pair(256, 6))).save(pair)
+    assert not stereo_detect.detect_back_to_back(str(pair), 512, 256, kind="image")
+    flat = tmp_path / "flat.png"
+    _dual_fisheye_frame(flat)
+    assert not stereo_detect.detect_back_to_back(str(flat), *FRAME, kind="image")
+
+
+@needs_ffmpeg
+def test_back_to_back_photo_posts_as_360_now(client, tmp_path):
+    user = _register(client, "b2b_photo")
+    sphere = _sphere(tmp_path / "sphere.png")
+    src = tmp_path / "b2b.jpg"
+    _back_to_back_frame(src, tmp_path / "sphere.png")
+    image_router.STAGED_UPLOADS["b2b"] = (str(src), time.time(), f"user:{user['id']}")
+    body = {"kind": "image", "projection": "equirect360", "stereo_layout": "mono", "fisheye": True, "title": "B2B", "stage_id": "b2b"}
+
+    response = _publish(client, body)
+    assert response.status_code == 200, response.text
+    stored = Path("output") / response.json()["rel_path"]
+    assert stored.suffix == ".jpg" and not response.json()["processing"]
+    _assert_sphere(Image.open(stored).convert("RGB"), sphere)
+    with client.testing_session() as db:
+        post = db.query(Post).one()
+        assert (post.status, post.projection, post.stereo_layout or "mono") == ("published", "equirect360", "mono")
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("change", [{"stereo_layout": "sbs"}, {"projection": "flat"}])
+def test_back_to_back_needs_360_2d(client, tmp_path, change):
+    user = _register(client, "b2b_rules")
+    src = tmp_path / "b2b.png"
+    _sphere(tmp_path / "sphere.png")
+    _back_to_back_frame(src, tmp_path / "sphere.png")
+    image_router.STAGED_UPLOADS["rules"] = (str(src), time.time(), f"user:{user['id']}")
+    body = {"kind": "image", "projection": "equirect360", "stereo_layout": "mono", "fisheye": True, "title": "R", "stage_id": "rules"}
+    assert _publish(client, {**body, **change}).status_code == 422
+
+
+@needs_ffmpeg
+def test_a_frame_without_back_to_back_circles_is_not_posted_as_360_fisheye(client, tmp_path):
+    user = _register(client, "b2b_plain")
+    src = tmp_path / "sphere.png"
+    _sphere(src)
+    image_router.STAGED_UPLOADS["plain"] = (str(src), time.time(), f"user:{user['id']}")
+    body = {"kind": "image", "projection": "equirect360", "stereo_layout": "mono", "fisheye": True, "title": "P", "stage_id": "plain"}
+    response = _publish(client, body)
+    assert response.status_code == 422
+    assert "back-to-back" in response.json()["detail"]
+    with client.testing_session() as db:
+        assert db.query(Post).count() == 0
+
+
+@needs_ffmpeg
+def test_back_to_back_video_converts_in_the_background_as_360(client, tmp_path, monkeypatch):
+    queued, layouts, built = [], [], []
+    monkeypatch.setattr(uploads, "_submit_derived_assets", queued.append)
+    user = _register(client, "b2b_video")
+    sphere = _sphere(tmp_path / "sphere.png")
+    frame, video = tmp_path / "b2b.png", tmp_path / "b2b.mp4"
+    _back_to_back_frame(frame, tmp_path / "sphere.png")
+    _dual_fisheye_video(video, frame)
+    video_router.STAGED_UPLOADS["b2b"] = (str(video), time.time(), f"user:{user['id']}")
+
+    body = {**FISHEYE_POST, "projection": "equirect360", "stereo_layout": "mono", "title": "B2B", "stage_id": "b2b"}
+    response = _publish(client, body)
+    assert response.status_code == 200, response.text
+    assert response.json()["processing"]
+    convert = fisheye.convert
+    monkeypatch.setattr(fisheye, "convert", lambda src, dst, *, layout=None, cancelled=None: (layouts.append(layout), convert(src, dst, layout=layout, cancelled=cancelled)))
+    monkeypatch.setattr(uploads, "_build_stereo_video_assets", lambda *a, **kw: built.append("stereo"))
+    monkeypatch.setattr(uploads, "_build_video_assets", lambda *a, **kw: built.append("2d"))
+    queued.pop(0)()
+    assert layouts == ["360"]
+    # One 2:1 picture, not a side-by-side pair: the assets of any 2D video.
+    assert built == ["2d"]
+    stored = Path("output") / response.json()["rel_path"]
+    _assert_sphere(_first_frame(stored, tmp_path / "stored.png"), sphere)
+    with client.testing_session() as db:
+        post = db.query(Post).one()
+        assert (post.status, post.projection, post.stereo_layout or "mono") == ("published", "equirect360", "mono")
+
+
+
+@needs_ffmpeg
+def test_a_restart_reconverts_a_back_to_back_video_as_360(client, tmp_path, monkeypatch):
+    queued, layouts = [], []
+    monkeypatch.setattr(uploads, "_submit_derived_assets", queued.append)
+    user = _register(client, "b2b_boot")
+    _sphere(tmp_path / "sphere.png")
+    frame, video = tmp_path / "b2b.png", tmp_path / "b2b.mp4"
+    _back_to_back_frame(frame, tmp_path / "sphere.png")
+    _dual_fisheye_video(video, frame)
+    video_router.STAGED_UPLOADS["boot"] = (str(video), time.time(), f"user:{user['id']}")
+    body = {**FISHEYE_POST, "projection": "equirect360", "stereo_layout": "mono", "title": "Boot", "stage_id": "boot"}
+    again = _publish(client, body)
+    assert again.status_code == 200, again.text
+    # The server stops before the job runs; it is converted as 360 again, not as one circle.
+    queued.clear()
+    media.clear_derived_pending(Path("output") / again.json()["rel_path"])
+    monkeypatch.setattr(fisheye, "convert", lambda src, dst, *, layout=None, cancelled=None: layouts.append(layout) or Path(dst).write_bytes(b"x"))
+    assert uploads.requeue_missing_derived() == 1
+    queued.pop(0)()
+    assert layouts == ["360"]

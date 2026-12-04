@@ -21,11 +21,21 @@ middle of the frame (any frame shape). Its size is measured from the frame
 the common circular fisheye: the circle's rim then meets the edge of the 180°
 view, with no black band and nothing cut off.
 
+A back-to-back 360° camera (Ricoh Theta, Insta360, Samsung Gear 360 raw
+files) records two circles of different scenes, side by side or stacked,
+each lens facing away from the other ("360" here). Each circle is measured
+from the frame and its lens taken as 190°, like the dual VR180 lenses.
+ffmpeg's v360 "dfisheye" input joins them into one 360° equirect picture,
+the second circle (right, or bottom) ahead of the viewer: its convention,
+not checked against which lens a real camera calls its front. Without the camera's own
+calibration the join can show a seam, and near things can double there.
+
 The conversion crops a square around each circle, remaps it with v360 to a
 half-equirect eye, and stacks the eyes the way the frame held them:
 left-then-right for side-by-side circles, top-over-bottom for stacked ones.
-The result plays like any equirect180 + sbs (or tb, or mono) upload. Photos
-take the same filter graph for one frame (convert_image).
+The result plays like any equirect180 + sbs (or tb, or mono) upload; a
+back-to-back pair plays like any equirect360 mono one. Photos take the same
+filter graph for one frame (convert_image).
 """
 
 from __future__ import annotations
@@ -49,11 +59,14 @@ CIRCLE_TB = 1.021
 """Image-circle diameter as a share of half the height of a stacked frame (Q360 sample: 3920 / 3840)."""
 FOV_SINGLE = 180
 """Field of view taken for a single circle, degrees (the common circular fisheye)."""
+FOV_360 = 190
+"""Field of view taken for each lens of a back-to-back 360° camera, degrees (not measured on a real camera)."""
 EYE_MAX = 2880
 """Largest output eye of a video, px square. 2 x 2880 x 2880 is the common VR180 delivery size."""
 EYE_MAX_PHOTO = 4096
 """Largest output eye of a photo, px square."""
-LAYOUTS = ("sbs", "tb", "mono")
+LAYOUTS = ("sbs", "tb", "mono", "360")
+"""Two circles of one scene side by side or stacked, one circle, or two back-to-back circles (either way)."""
 
 
 def raw_path(dest: Path) -> Path:
@@ -105,15 +118,23 @@ def _geometry(width: int, height: int, layout: str, circle: float | None, eye_ma
     return side, x, y, _even(min(eye_max, side)), diameter
 
 
+def _arrangement(width: int, height: int, layout: str) -> str:
+    """How the circles sit in the frame: "sbs", "tb" or "mono" (one)."""
+    return layout_of(width, height) if layout == "360" else layout
+
+
 def output_size(
     width: int, height: int, *, layout: str | None = None, circle: float | None = None, eye_max: int = EYE_MAX,
 ) -> tuple[int, int]:
-    """Width and height of the 180° frame a fisheye frame becomes: side-by-side
+    """Width and height of the frame a fisheye frame becomes: side-by-side
     eyes for side-by-side circles, stacked eyes for stacked ones, one square
-    eye for a single circle. *layout* defaults to the frame's shape (layout_of)."""
+    eye for a single circle, a 2:1 360° picture (one circle side tall) for a
+    back-to-back pair. *layout* defaults to the frame's shape (layout_of)."""
     layout = layout or layout_of(width, height)
-    eye = _geometry(width, height, layout, circle, eye_max)[3]
-    return {"sbs": (2 * eye, eye), "tb": (eye, 2 * eye), "mono": (eye, eye)}[layout]
+    if layout == "360" and circle is None:
+        circle = 1.0
+    eye = _geometry(width, height, _arrangement(width, height, layout), circle, eye_max)[3]
+    return {"sbs": (2 * eye, eye), "tb": (eye, 2 * eye), "mono": (eye, eye), "360": (2 * eye, eye)}[layout]
 
 
 def filter_graph(
@@ -123,12 +144,26 @@ def filter_graph(
     """ffmpeg filter_complex that maps input 0's fisheye picture to ``[v]``."""
     layout = layout or layout_of(width, height)
     if fov is None:
-        fov = FOV_SINGLE if layout == "mono" else FOV
-    side, x, y, eye, diameter = _geometry(width, height, layout, circle, eye_max)
+        fov = {"mono": FOV_SINGLE, "360": FOV_360}.get(layout, FOV)
+    if layout == "360" and circle is None:
+        # An unmeasured back-to-back circle is taken to fill its half.
+        circle = 1.0
+    side, x, y, eye, diameter = _geometry(width, height, _arrangement(width, height, layout), circle, eye_max)
     # The crop spans the lens's field of view scaled by crop / circle: less
     # when the frame clips the circle, more when a black ring surrounds it.
     if layout == "mono" or side < round(diameter):
         fov = round(fov * side / diameter, 2)
+    if layout == "360":
+        # Both circles in one frame, side by side as ffmpeg's dual-fisheye
+        # input reads them; the second ends up ahead of the viewer.
+        second = f"{width // 2 + x}:{y}" if width > height else f"{x}:{height // 2 + y}"
+        return (
+            f"[0:v]split[a][b];"
+            f"[a]crop={side}:{side}:{x}:{y}[first];"
+            f"[b]crop={side}:{side}:{second}[second];"
+            f"[first][second]hstack,"
+            f"v360=input=dfisheye:output=equirect:ih_fov={fov}:iv_fov={fov}:w={2 * eye}:h={eye},setsar=1[v]"
+        )
     remap = f"v360=input=fisheye:output=hequirect:ih_fov={fov}:iv_fov={fov}:w={eye}:h={eye}"
     if layout == "mono":
         return f"[0:v]crop={side}:{side}:{x}:{y},{remap},setsar=1[v]"
@@ -158,26 +193,46 @@ def measure_circle(frame: Image.Image) -> float | None:
     return stereo_detect.circle_radius(stereo_detect.centre_square(frame))
 
 
+def frame_circle(frame: Image.Image, layout: str) -> float | None:
+    """filter_graph's *circle* measured on *frame*: the single circle ("mono"),
+    or the first of a back-to-back pair ("360"), as a share of its half's
+    length along the pair. None for the other layouts (their lenses are
+    known) and when no round circle is found."""
+    if layout == "mono":
+        return measure_circle(frame)
+    if layout != "360":
+        return None
+    width, height = frame.size
+    arrangement = layout_of(width, height)
+    first = stereo_detect.eye_halves(frame, arrangement)[0]
+    share = measure_circle(first)
+    if share is None:
+        return None
+    half = width / 2 if arrangement == "sbs" else height / 2
+    return share * min(first.size) / half
+
+
 def _check_frame(width: int | None, height: int | None, layout: str) -> None:
     if layout not in LAYOUTS:
         raise RuntimeError(f"unknown fisheye layout: {layout}")
     two_circles = layout != "mono"
-    if not width or not height or (two_circles and (width == height or layout_of(width, height) != layout)):
+    if not width or not height or (two_circles and (width == height or layout_of(width, height) != _arrangement(width, height, layout))):
         raise RuntimeError(f"not a {layout} fisheye frame: {width}x{height}")
 
 
 def convert_image(src: str | Path, dst: str | Path, layout: str) -> None:
-    """Write the 180° conversion of the fisheye photo *src* to *dst* (a JPEG; see filter_graph).
+    """Write the 180° (or 360°, for "360") conversion of the fisheye photo
+    *src* to *dst* (a JPEG; see filter_graph).
 
-    The photo is read upright (EXIF orientation applied). A single circle is
-    measured first; one that cannot be measured is taken to fill the
-    shorter side. Raises RuntimeError when ffmpeg fails.
+    The photo is read upright (EXIF orientation applied). A single circle, or
+    the first of a back-to-back pair, is measured first; one that cannot be
+    measured is taken to fill its square. Raises RuntimeError when ffmpeg fails.
     """
     with Image.open(src) as img:
         upright = ImageOps.exif_transpose(img).convert("RGB")
     width, height = upright.size
     _check_frame(width, height, layout)
-    circle = measure_circle(upright.copy()) if layout == "mono" else None
+    circle = frame_circle(upright.copy(), layout)
     flat = Path(dst).with_name(f".{Path(dst).stem}.upright.png")
     try:
         upright.save(flat)
@@ -196,8 +251,8 @@ def convert_image(src: str | Path, dst: str | Path, layout: str) -> None:
         raise RuntimeError(f"ffmpeg fisheye photo conversion failed ({proc.returncode}): {proc.stderr.decode(errors='replace')[-500:]}")
 
 
-def video_circle(src: str | Path, duration_ms: int | None) -> float | None:
-    """The single circle's diameter measured on a middle frame of the video *src*."""
+def video_circle(src: str | Path, duration_ms: int | None, layout: str = "mono") -> float | None:
+    """frame_circle measured on a middle frame of the video *src*."""
     seek = ["-ss", f"{(duration_ms or 0) / 2000:.3f}"] if duration_ms else []
     cmd = ["ffmpeg", "-v", "error", *seek, "-i", str(src), "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "-"]
     try:
@@ -205,7 +260,7 @@ def video_circle(src: str | Path, duration_ms: int | None) -> float | None:
         if proc.returncode != 0 or not proc.stdout:
             return None
         with Image.open(io.BytesIO(proc.stdout)) as img:
-            return measure_circle(img.convert("RGB"))
+            return frame_circle(img.convert("RGB"), layout)
     except (OSError, subprocess.SubprocessError):
         return None
 
@@ -217,10 +272,12 @@ class Cancelled(RuntimeError):
 def convert(
     src: str | Path, dst: str | Path, *, layout: str | None = None, cancelled: Callable[[], bool] | None = None,
 ) -> None:
-    """Write the 180° conversion of the fisheye video *src* to *dst* (see filter_graph).
+    """Write the 180° (or 360°, for "360") conversion of the fisheye video
+    *src* to *dst* (see filter_graph).
 
-    *layout* is "sbs", "tb" or "mono" (one circle); it defaults to the
-    frame's shape, two circles side by side or stacked.
+    *layout* is "sbs", "tb", "mono" (one circle) or "360" (a back-to-back
+    pair); it defaults to the frame's shape, two circles of one scene side
+    by side or stacked.
 
     HEVC (hvc1) CRF 20, faststart MP4, audio re-encoded to AAC when present.
     *cancelled* is polled about once a second; when it returns True ffmpeg is
@@ -231,7 +288,7 @@ def convert(
     width, height = info.get("width"), info.get("height")
     _check_frame(width, height, layout or layout_of(width or 0, height or 0))
     layout = layout or layout_of(width, height)
-    circle = video_circle(src, info.get("duration_ms")) if layout == "mono" else None
+    circle = video_circle(src, info.get("duration_ms"), layout) if layout in ("mono", "360") else None
     cmd = [
         "ffmpeg", "-y", "-hide_banner", "-v", "error", "-i", str(src),
         "-filter_complex", filter_graph(width, height, layout=layout, circle=circle), "-map", "[v]", "-map", "0:a?",

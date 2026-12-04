@@ -45,6 +45,7 @@ stereo layout. The app:
 | 8 | VR180 mono / photo | VR180 photo apps | GPano XMP half-width crop (new) | equirect180 · mono | no | yes |
 | 9 | Dual fisheye 180 video **or photo (new)**: circles side by side, or **stacked top over bottom (new)** | Canon RF dual fisheye, QooCam EGO; "Q360" camera (3840×7680) | **two round, frame-filling image circles on flat black in a stereo pair (new)**, pre-ticked; else the uploader ticks DUAL FISHEYE | converted to equirect180 · sbs (side by side) or · tb (stacked); a photo as it is posted | no | video: no (posted as it is, then converted); photo: yes, then converted |
 | 19 | Single-circle fisheye video or photo (**new**) | circular fisheye lens (e.g. 8 mm) on any camera | one round image circle on flat black, filling the middle of a 2D frame of any shape, pre-ticked | converted to equirect180 · mono (lens taken as 180°, circle size measured) | no | video: no; photo: yes, then converted |
+| 20 | Back-to-back 360° fisheye video or photo (**new**) | dual-lens 360° cameras' raw files: Ricoh Theta dual-fisheye, Insta360 `.insv` / `.insp`, Samsung Gear 360 | two round image circles on flat black, side by side or stacked, whose middles do **not** match (different scenes), pre-ticked on 360° 2D | converted to equirect360 · mono (each lens taken as 190°, circle size measured) | no | video: no; photo: yes, then converted |
 | 10 | EAC 360 video | YouTube 360 downloads ("mesh" formats) | the YouTube mesh (MP4 `ytmp`, WebM ProjectionType 3) lies on a cube (**new**) | re-encoded at stage to equirect360 (layout kept) | no | yes |
 | 16 | YouTube VR180 "mesh" video | YouTube VR180 downloads | the mesh maps the frame as half equirect (**new**) | equirect180 · sbs, no re-encode | no | yes |
 | 11 | MPO stereo photo | Fujifilm W3, Nintendo 3DS, some phones | file type (**new**) | flat · sbs (two frames joined) | no | yes |
@@ -57,10 +58,9 @@ stereo layout. The app:
 
 Out of scope for this pass: partial / cylindrical panoramas (shown flat), a
 plain cubemap (`cbmp`: spherical, no player path, the uploader is told),
-raw back-to-back 360° fisheye (two circles of different scenes, e.g. an
-Insta360 `.insv` or a Theta dual-fisheye file: no sample, and stitching
-without the camera's calibration shows seams; such a file stays 2D), 3D
-audio. (A 360° or 180° photo shot tilted is leveled at
+an Insta360 recording split into one file per lens, or one `.insv` holding
+each lens as its own video track (only the first track is kept, so one
+lens posts), 3D audio. (A 360° or 180° photo shot tilted is leveled at
 stage, see below.)
 
 ## Requirements
@@ -111,6 +111,23 @@ stage, see below.)
   conversion ticked. The server measures the circle again at publish and
   refuses (422) a frame with none. Two circles of different scenes (a
   back-to-back 360° camera) are neither kind.
+- **Back-to-back 360° fisheye (video and photo, new)**: a 2D upload (no
+  stereo found, no spherical metadata), wider or taller than square, whose
+  two halves each pass the circle test and whose circles' middles (the
+  inner 60% of each circle's square) match below 0.4. Measured: synthetic
+  back-to-back frames 0.10-0.13, the real Q360 VR180 pair 0.78; too little
+  detail to compare is not a mismatch, so a dark 3D pair is never taken
+  for one. Stage response `fisheye360: true`; the picker starts on 360° 2D
+  with "Raw 360° camera file" ticked. Publish (`fisheye: true`,
+  `equirect360`, mono) runs the stage's vote again and refuses (422) a
+  frame without such a pair. The conversion measures the first circle,
+  crops both, and joins them with ffmpeg's v360 `dfisheye` input at 190°
+  per lens into a 2:1 equirect (video eye up to 2880, so 5760×2880;
+  photo up to 4096, 8192×4096); the second circle (right, or bottom) faces
+  the viewer, ffmpeg's convention. A video posts hidden and converts in
+  the background (restart-safe: the boot requeue reads equirect360 + mono
+  as this kind), then gets the assets of any 2D video. `.insp` / `.insv`
+  are taken as the JPEG / MP4 they are.
 - The 2:1 panorama guard skips mostly black edge columns: side-by-side
   fisheye circles touch the frame's sides at a few rows only, which read
   as a meeting 360° seam before (**new**: such a pair was ruled
@@ -429,6 +446,14 @@ also uploaded live.
   proven.
 
 ### Not done / not verified
+- Back-to-back 360° fisheye: **synthetic only** (frames made from a 360°
+  clip with ffmpeg's own dual-fisheye output, circles masked on black). No
+  real Theta, Insta360 or Gear 360 file was tried: each lens's field of
+  view (190° assumed), a lens turned or mirrored on the sensor, which
+  circle a camera calls its front, and its stitch quality are unproven.
+  Without the camera's calibration the join can show a seam and doubled
+  near things; the camera maker's own stitched export (equirect 360°)
+  stays the better upload.
 - Stacked dual fisheye: one real file (the Q360 camera). Its 190° field of
   view is assumed, its ~2° lens yaw is kept, and circle size is a constant
   per layout (Canon 0.979 of half the width, stacked 1.021 of half the

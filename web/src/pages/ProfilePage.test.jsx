@@ -312,7 +312,7 @@ describe('ProfilePage posts not published yet', () => {
     expect(within(list).getByText('Canon trip')).toBeInTheDocument();
     expect(within(list).getByText('CONVERTING')).toBeInTheDocument();
     expect(within(list).getByText('CONVERSION FAILED')).toBeInTheDocument();
-    expect(within(list).getByText(/could not be turned into 180° 3D/)).toBeInTheDocument();
+    expect(within(list).getByText(/raw fisheye video could not be converted/)).toBeInTheDocument();
   });
 
   it('deletes a failed post from the list', async () => {

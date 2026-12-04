@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse
 from sse_starlette.sse import EventSourceResponse
 
 from pipeline.image_worker import process_image
-from pipeline.stereo_detect import detect_image_projection, detect_stereo, fisheye_verdict
+from pipeline.stereo_detect import detect_image_projection, detect_stereo, fisheye360_verdict, fisheye_verdict
 from core import models as _models
 from server.billing.parameters import image_parameters, model_defaults
 from server.billing.runtime import failure_callback, lifecycle_callback, resolve_fal_key, success_callback
@@ -127,6 +127,8 @@ def upload_image(
         "projection": projection,
         # Raw fisheye, as for video: converted into 180° as it is posted.
         "fisheye": fisheye_verdict(dest_path, shown_w, shown_h, stereo, projection["projection"], kind="image"),
+        # A back-to-back 360° camera photo, as for video: converted into 360°.
+        "fisheye360": fisheye360_verdict(dest_path, shown_w, shown_h, stereo, projection["projection"], kind="image"),
         # A converted file: the browser shows this copy, not the one picked.
         **({"preview_url": f"/api/image/staged/{stage_id}"} if converted else {}),
     }

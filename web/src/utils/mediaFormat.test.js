@@ -214,4 +214,9 @@ describe('fisheyeFrameOk', () => {
     expect(fisheyeFrameOk(200, 63, 'mono')).toBe(false);
     expect(fisheyeFrameOk(0, 100, 'mono')).toBe(false);
   });
+
+  it('accepts two back-to-back circles side by side or stacked, each 64 px or more', () => {
+    for (const [w, h] of [[6080, 3040], [1440, 2880], [128, 64], [64, 128]]) expect(fisheyeFrameOk(w, h, '360')).toBe(true);
+    for (const [w, h] of [[2000, 2000], [126, 63], [63, 126], [0, 64]]) expect(fisheyeFrameOk(w, h, '360')).toBe(false);
+  });
 });

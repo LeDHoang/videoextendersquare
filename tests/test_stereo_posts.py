@@ -1180,6 +1180,28 @@ def test_a_single_fisheye_circle_stages_as_fisheye(client, tmp_path):
     assert not video["stereo"]["detected"] and video["fisheye"] is True
 
 
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg not installed")
+def test_back_to_back_circles_stage_as_360_fisheye(client, tmp_path):
+    from test_stereo_detect import _circled, pack, scene
+
+    _register(client, "b2b_stager")
+    # Two circles of different scenes: a back-to-back 360° camera.
+    frame = pack("sbs", _circled(scene(256, 256, 5)), _circled(scene(256, 256, 11)))
+    photo = _upload(client, "image", "b2b.png", _png(frame), "image/png").json()
+    assert not photo["stereo"]["detected"]
+    assert photo["fisheye360"] is True and photo["fisheye"] is False
+    still = tmp_path / "b2b.png"
+    pack("tb", _circled(scene(256, 256, 5)), _circled(scene(256, 256, 11))).save(still)
+    src = tmp_path / "b2b.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-loop", "1", "-i", str(still), "-t", "1", "-r", "10",
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", str(src)], check=True)
+    video = _upload(client, "video", "b2b.mp4", src.read_bytes(), "video/mp4").json()
+    assert video["fisheye360"] is True and video["fisheye"] is False
+    # A plain 2:1 picture is neither.
+    plain = _upload(client, "image", "pano.png", _png(scene(512, 256, 5)), "image/png").json()
+    assert plain["fisheye360"] is False and plain["fisheye"] is False
+
+
 def test_dual_fisheye_photo_stages_as_fisheye(client):
     from test_stereo_detect import _circled, pack, stereo_pair
 
@@ -1196,6 +1218,7 @@ def test_dual_fisheye_photo_stages_as_fisheye(client):
     canon.paste(_circled(right), (512 + (512 - side) // 2, (683 - side) // 2))
     meta = _upload(client, "image", "canon.png", _png(canon), "image/png").json()
     assert meta["stereo"]["detected"] and meta["fisheye"] is True
+    assert meta["fisheye360"] is False
 
 
 def test_an_unreadable_heic_is_refused(client):

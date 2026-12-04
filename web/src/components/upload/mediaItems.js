@@ -15,13 +15,13 @@ export const CAPTION_MAX = 2200;
 export const TAGS_MAX = 5;
 // One post is either a single video or 1–10 images, never both.
 export const MAX_POST_IMAGES = 10;
-// HEIC / HEIF, MPO, JPS, MKV and WMV are converted when staged (server/stage_convert.py).
+// HEIC / HEIF, MPO, JPS, MKV, WMV and Insta360 INSP / INSV are converted when staged (server/stage_convert.py).
 // HEIC stays out of the picker's list, so an iPhone keeps handing over a JPEG;
 // a HEIC dropped from a computer is still taken (kindOf).
-export const ACCEPT = '.png,.jpg,.jpeg,.webp,.mpo,.jps,.mp4,.mov,.avi,.webm,.mkv,.wmv';
+export const ACCEPT = '.png,.jpg,.jpeg,.webp,.mpo,.jps,.insp,.mp4,.mov,.avi,.webm,.mkv,.wmv,.insv';
 
-const IMAGE_EXTS = ['png', 'jpg', 'jpeg', 'webp', 'heic', 'heif', 'mpo', 'jps'];
-const VIDEO_EXTS = ['mp4', 'mov', 'avi', 'webm', 'mkv', 'wmv'];
+const IMAGE_EXTS = ['png', 'jpg', 'jpeg', 'webp', 'heic', 'heif', 'mpo', 'jps', 'insp'];
+const VIDEO_EXTS = ['mp4', 'mov', 'avi', 'webm', 'mkv', 'wmv', 'insv'];
 
 export function kindOf(name) {
   const ext = (name || '').split('.').pop().toLowerCase();
@@ -64,9 +64,10 @@ export function stagedItem(file, meta, kind, now) {
     url: null,
     thumb: null,
     stereoPick: null,
-    // Raw fisheye circles start on 180° with the conversion ticked.
-    projectionPick: meta.fisheye ? 'equirect180' : null,
-    fisheye: !!meta.fisheye,
+    // Raw fisheye circles start on 180° (360° for a back-to-back camera
+    // pair) with the conversion ticked.
+    projectionPick: meta.fisheye360 ? 'equirect360' : meta.fisheye ? 'equirect180' : null,
+    fisheye: !!(meta.fisheye || meta.fisheye360),
     checked: true,
     draft: emptyDraft(titleFromName(file.name)),
     render: null,
@@ -142,8 +143,9 @@ export function groupProblem(items) {
   if (videos) return 'A video can only be posted on its own.';
   if (items.length > MAX_POST_IMAGES) return `A post holds at most ${MAX_POST_IMAGES} images (you picked ${items.length}).`;
   if (items.some((item) => item.convert)) return 'An image made 3D is posted on its own.';
-  // Converted alone (server/routers/uploads.py _check_fisheye); its circles must not post raw as 180°.
-  if (items.length > 1 && items.some((item) => item.fisheye && projectionOf(item) === 'equirect180')) return 'A fisheye photo is converted to 180° on its own: post it without other photos, or untick it.';
+  // Converted alone (server/routers/uploads.py _check_fisheye); its circles must not post raw as 180° / 360°.
+  const fisheyeItem = items.length > 1 && items.find((item) => item.fisheye && ['equirect180', 'equirect360'].includes(projectionOf(item)));
+  if (fisheyeItem) return `A fisheye photo is converted to ${projectionOf(fisheyeItem) === 'equirect360' ? '360°' : '180°'} on its own: post it without other photos, or untick it.`;
   if (new Set(items.map((item) => `${projectionOf(item)} ${stereoOf(item) || 'mono'}`)).size > 1) return 'Images in one post need the same VR view.';
   return '';
 }
@@ -181,11 +183,14 @@ export function publishBody(items, draft, spatialJobIds) {
     ...(stereo && projection === 'flat' && (cover.stereoHalf === true || cover.stereoHalf === false) && (source.stage_id || source.job_id === cover.render?.jobId)
       ? { stereo_half: cover.stereoHalf } : {}),
     ...(projection !== 'flat' ? { projection } : {}),
-    // A raw fisheye file (two circles, SBS or TB; or one the server found, 2D),
-    // sent only when ticked: a video as uploaded, a photo as uploaded or
-    // upscaled, on its own.
-    ...(cover.fisheye && projection === 'equirect180' && !extras.length && (source.stage_id || (cover.kind === 'image' && source.job_id))
-      && (stereo || cover.meta?.fisheye) && fisheyeFrameOk(cover.meta?.width, cover.meta?.height, stereo || 'mono') ? { fisheye: true } : {}),
+    // A raw fisheye file (two circles, SBS or TB; or one the server found, 2D;
+    // or a back-to-back pair the server found, as 360° 2D), sent only when
+    // ticked: a video as uploaded, a photo as uploaded or upscaled, on its own.
+    ...(cover.fisheye && !extras.length && (source.stage_id || (cover.kind === 'image' && source.job_id)) && (
+      projection === 'equirect180'
+        ? (stereo || cover.meta?.fisheye) && fisheyeFrameOk(cover.meta?.width, cover.meta?.height, stereo || 'mono')
+        : projection === 'equirect360' && !stereo && cover.meta?.fisheye360 && fisheyeFrameOk(cover.meta?.width, cover.meta?.height, '360')
+    ) ? { fisheye: true } : {}),
     // All slides or none: a failed spatial job publishes the post 2D only.
     ...(spatialJobIds ? { spatial_job_ids: spatialJobIds } : {}),
   };

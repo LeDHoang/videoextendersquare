@@ -192,6 +192,21 @@ describe('publishBody', () => {
     expect(groupProblem([circle])).toBe('');
   });
 
+  it('starts a detected back-to-back pair on 360°, ticked, and sends it only as 360° 2D', () => {
+    const pair = item('b2b.mp4', 3840, 1920, { fisheye360: true, stereo: { candidate: 'sbs', detected: false, method: null, score: 0.6 } });
+    const base = pair;
+    expect(pair.projectionPick).toBe('equirect360');
+    expect(pair.fisheye).toBe(true);
+    expect(publishBody([pair], draft, null)).toMatchObject({ stage_id: base.meta.stage_id, projection: 'equirect360', fisheye: true });
+    expect(publishBody([pair], draft, null).stereo_layout).toBeUndefined();
+    for (const change of [{ stereoPick: 'sbs' }, { projectionPick: 'equirect180' }, { projectionPick: 'flat' }, { meta: { ...pair.meta, fisheye360: false } }]) {
+      expect('fisheye' in publishBody([{ ...pair, ...change }], draft, null)).toBe(false);
+    }
+    const photo = { ...pair, kind: 'image' };
+    const other = { ...item('b.jpg', 3840, 1920), kind: 'image', projectionPick: 'equirect360' };
+    expect(groupProblem([photo, other])).toMatch(/fisheye photo is converted to 360° on its own/);
+  });
+
   it('sends fisheye for one detected circle posted as 180° 2D, and for a photo upscaled or not, alone', () => {
     const base = item('circle.jpg', 3000, 2000);
     const circle = { ...base, kind: 'image', meta: { ...base.meta, fisheye: true }, projectionPick: 'equirect180', fisheye: true };

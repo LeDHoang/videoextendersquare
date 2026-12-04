@@ -118,6 +118,12 @@ FISHEYE_PATCH = 0.06
 FISHEYE_ROUND = 0.08
 FISHEYE_FILL = (0.9, 1.1)
 FISHEYE_RAYS = 16
+# Two circles whose middles (the inner B2B_INNER of each circle's square)
+# match below B2B_MISMATCH hold different scenes: a back-to-back 360°
+# camera, not a 3D pair. Measured 2026-12-05: synthetic back-to-back
+# frames 0.10-0.13; the real stacked VR180 pair (Q360) 0.78.
+B2B_INNER = 0.6
+B2B_MISMATCH = 0.4
 
 _NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
 
@@ -627,6 +633,12 @@ def _photo(src: str) -> list[Image.Image]:
     return [frame]
 
 
+def _pair_frames(src: str, width: int, height: int, layout: str, duration: float | None, kind: str) -> list[Image.Image]:
+    # Sampled at the eye's own shape, so a circle stays round.
+    aspect = (width / 2) / height if layout == "sbs" else width / (height / 2)
+    return _photo(src) if kind == "image" else _video_frames(src, duration, layout, aspect)
+
+
 def detect_fisheye(
     src: str, width: int, height: int, layout: str, duration: float | None = None, *, kind: str = "video",
 ) -> bool:
@@ -634,9 +646,7 @@ def detect_fisheye(
     eyes are image circles in at least two of the sampled frames (all of them
     when fewer than two were read). A dark scene fails the lit-sides test, so
     it stays a plain flat 3D file."""
-    # Sampled at the eye's own shape, so a circle stays round.
-    aspect = (width / 2) / height if layout == "sbs" else width / (height / 2)
-    frames = _photo(src) if kind == "image" else _video_frames(src, duration, layout, aspect)
+    frames = _pair_frames(src, width, height, layout, duration, kind)
     # Each eye's middle square: a Canon still (3:2) has tall eyes, black above and below the circle.
     votes = sum(all(_one_circle(centre_square(eye)) for eye in eye_halves(frame, layout)) for frame in frames)
     return bool(frames) and votes >= min(2, len(frames))
@@ -661,6 +671,47 @@ def detect_single_fisheye(src: str, width: int, height: int, *, kind: str, durat
     return bool(frames) and votes >= min(2, len(frames))
 
 
+def _circle_middle(eye: Image.Image) -> Image.Image:
+    """The middle of the circle centred in *eye*: the inner B2B_INNER of its square."""
+    square = centre_square(eye)
+    side = square.size[0]
+    cut = round(side * (1 - B2B_INNER) / 2)
+    return square.crop((cut, cut, side - cut, side - cut))
+
+
+def detect_back_to_back(src: str, width: int, height: int, *, kind: str, duration: float | None = None) -> bool:
+    """True when a picture holds two fisheye image circles of different scenes,
+    side by side (a wide frame) or stacked (a tall one), as a back-to-back 360°
+    camera records them (Ricoh Theta, Insta360, Samsung Gear 360 raw files):
+    both halves pass the circle test and the middles of the circles do not
+    match (below B2B_MISMATCH), in at least two of the sampled video frames
+    (all of them when fewer were read). Too little detail to compare is not
+    a mismatch, so a dark 3D dual-fisheye file is never taken for one."""
+    if not width or not height or width == height:
+        return False
+    layout = "sbs" if width > height else "tb"
+    frames = _pair_frames(src, width, height, layout, duration, kind)
+    votes = 0
+    for frame in frames:
+        first, second = eye_halves(frame, layout)
+        if not (_one_circle(centre_square(first)) and _one_circle(centre_square(second))):
+            continue
+        match = pair_match(_circle_middle(first), _circle_middle(second))
+        votes += match is not None and match[0] < B2B_MISMATCH
+    return bool(frames) and votes >= min(2, len(frames))
+
+
+def fisheye360_verdict(
+    src: str, width: int, height: int, stereo: dict, projection: str, *, kind: str, duration: float | None = None,
+) -> bool:
+    """True when a staged flat upload is a raw back-to-back 360° camera file
+    to convert into a 360° picture (detect_back_to_back). A 3D pair (*stereo*
+    detected) never is."""
+    if projection != "flat" or stereo["detected"]:
+        return False
+    return detect_back_to_back(src, width, height, kind=kind, duration=duration)
+
+
 def fisheye_verdict(
     src: str, width: int, height: int, stereo: dict, projection: str, *, kind: str, duration: float | None = None,
 ) -> bool:
@@ -668,7 +719,7 @@ def fisheye_verdict(
     image circles holding the same scene (a dual-fisheye VR180 camera; *stereo*
     detected them as a pair), or one circle in the middle of a 2D frame (a
     circular fisheye lens). Two circles of different scenes (a back-to-back
-    360° camera) are neither."""
+    360° camera) are fisheye360_verdict's."""
     if projection != "flat" or not width or not height:
         return False
     if stereo["detected"]:

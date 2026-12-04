@@ -23,6 +23,7 @@ const even = (n) => n + (n % 2);
 // How the server found the cover's 3D layout, or null.
 function detectedNote(meta) {
   const method = meta?.stereo?.method;
+  if (meta?.fisheye360) return 'Detected: two back-to-back fisheye circles (a 360° camera). Posted as 360° once converted; each lens is taken as 190°, so the join may show a seam.';
   if (meta?.fisheye && meta?.stereo?.detected) return 'Detected: two fisheye circles straight from the camera. Posted as 180° 3D once converted.';
   if (meta?.fisheye) return 'Detected: one fisheye circle (a circular fisheye lens). Posted as 180° once converted; the lens is taken as 180°.';
   if (method === 'metadata') return 'Detected from the file\'s stereo metadata.';
@@ -103,6 +104,12 @@ export default function MediaDialog({
   const vrChoice = !posted && !working && convert?.status !== 'ready';
   const projection = projectionOf(cover);
   const vrValue = { projection, stereo_layout: stereo || 'mono', stereo_half: cover.stereoHalf ?? null };
+  // The fisheye conversion this view offers (server/fisheye.py layouts): two
+  // circles as 180° 3D, one the server found as 180° 2D, or a back-to-back
+  // pair the server found as 360° 2D.
+  const fisheyeLayout = projection === 'equirect180' && (vrValue.stereo_layout !== 'mono' || cover.meta?.fisheye)
+    ? vrValue.stereo_layout
+    : projection === 'equirect360' && vrValue.stereo_layout === 'mono' && cover.meta?.fisheye360 ? '360' : null;
   // An upscaled 3D file stays in its layout; any other made file is 2D.
   const locked = render?.status === 'ready' && stereo ? 'This upscale keeps its 3D layout.' : '';
   const noStereo = !locked && items.some((item) => !item.live || item.render?.status === 'ready') ? 'Only a file posted as it is or upscaled can be 3D.' : '';
@@ -187,18 +194,19 @@ export default function MediaDialog({
                   {makeIn2d ? <p className="sx-studio-note">SBS and TB keep the frame: no Extend, and an upscale keeps both eyes.</p> : null}
                   {/* A video converts from the file as uploaded (an upscale would post the
                       circles unconverted); a photo converts as posted, upscaled or not. */}
-                  {!makeMode && items.length === 1 && (cover.kind === 'image' || !render) && vrValue.projection === 'equirect180' && (vrValue.stereo_layout !== 'mono' || cover.meta?.fisheye) && fisheyeFrameOk(cover.meta?.width, cover.meta?.height, vrValue.stereo_layout) ? (
+                  {!makeMode && items.length === 1 && (cover.kind === 'image' || !render) && fisheyeLayout && fisheyeFrameOk(cover.meta?.width, cover.meta?.height, fisheyeLayout) ? (
                     <>
                       <ToggleRow
-                        label={vrValue.stereo_layout === 'mono'
-                          ? 'Raw fisheye circle (a circular fisheye lens)'
-                          : 'Raw dual-fisheye file (two circles, straight from the camera)'}
+                        label={{
+                          mono: 'Raw fisheye circle (a circular fisheye lens)',
+                          360: 'Raw 360° camera file (two back-to-back fisheye circles)',
+                        }[fisheyeLayout] || 'Raw dual-fisheye file (two circles, straight from the camera)'}
                         checked={!!cover.fisheye}
                         onChange={(on) => onStereo({ fisheye: on })}
                       />
                       {cover.fisheye ? (
                         <p className="sx-studio-note">
-                          {cover.kind === 'video' ? 'Posted as it is, then converted: no upscale.' : 'Converted to 180° as it is posted.'}
+                          {cover.kind === 'video' ? 'Posted as it is, then converted: no upscale.' : `Converted to ${fisheyeLayout === '360' ? '360°' : '180°'} as it is posted.`}
                         </p>
                       ) : null}
                     </>

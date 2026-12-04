@@ -150,6 +150,8 @@ const META = {
   'q360.mp4': meta('q360.mp4', 3840, 7680, { duration: 4, fisheye: true, stereo: { candidate: 'tb', detected: true, method: 'content', score: 0.9 } }),
   'circle.jpg': meta('circle.jpg', 3000, 2000, { fisheye: true }),
   'circle.mp4': meta('circle.mp4', 1920, 1080, { duration: 4, fisheye: true }),
+  'b2b.jpg': meta('b2b.jpg', 6080, 3040, { fisheye360: true, stereo: { candidate: 'sbs', detected: false, method: null, score: 0.6 } }),
+  'b2b.mp4': meta('b2b.mp4', 5760, 2880, { duration: 4, fisheye360: true, stereo: { candidate: 'sbs', detected: false, method: null, score: 0.6 } }),
 };
 
 const fileOf = (name) => new File(['x'], name, { type: name.endsWith('.mp4') ? 'video/mp4' : 'image/png' });
@@ -1105,6 +1107,7 @@ describe('UploadPage — 3D stereo posts', () => {
   const checked = isView;
   const fisheyeBox = () => screen.queryByRole('checkbox', { name: /Raw dual-fisheye file/ });
   const circleBox = () => screen.queryByRole('checkbox', { name: /Raw fisheye circle/ });
+  const b2bBox = () => screen.queryByRole('checkbox', { name: /Raw 360° camera file/ });
 
   it('shows a half-SBS 16:9 eye at the 16:9 shape its 2D view posts at', async () => {
     renderPage();
@@ -1279,6 +1282,32 @@ describe('UploadPage — 3D stereo posts', () => {
     await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(1));
     expect(mocks.post.mock.calls[0][1]).toMatchObject({ stage_id: 'st-circle.jpg', projection: 'equirect180', fisheye: true });
     expect(mocks.post.mock.calls[0][1].stereo_layout).toBeUndefined();
+  });
+
+  it('starts a detected back-to-back 360° camera photo on 360° 2D, ticked, and posts it so', async () => {
+    mocks.post.mockResolvedValue({ meta: { title: 'b' }, post_id: 'p-b', rel_path: 'uploads/b.jpg', media_url: '/m' });
+    renderPage();
+    await pick(['b2b.jpg']);
+    await waitFor(() => checked('360° 2D'));
+    expect(screen.getByText(/Detected: two back-to-back fisheye circles/)).toBeInTheDocument();
+    expect(b2bBox()).toBeChecked();
+    expect(screen.getByText('Converted to 360° as it is posted.')).toBeInTheDocument();
+    fireEvent.click(postButton());
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(1));
+    expect(mocks.post.mock.calls[0][1]).toMatchObject({ stage_id: 'st-b2b.jpg', projection: 'equirect360', fisheye: true });
+    expect(mocks.post.mock.calls[0][1].stereo_layout).toBeUndefined();
+  });
+
+  it('starts a back-to-back video ticked, without an upscale; on 180° the choice goes', async () => {
+    renderPage();
+    await pick(['b2b.mp4']);
+    await waitFor(() => checked('360° 2D'));
+    expect(b2bBox()).toBeChecked();
+    expect(screen.getByText('Posted as it is, then converted: no upscale.')).toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: 'Fast' })).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: '180°' }));
+    await waitFor(() => expect(b2bBox()).toBeNull());
+    expect(screen.getByRole('radio', { name: 'Fast' })).toBeInTheDocument();
   });
 
   it('starts a detected single fisheye video ticked, without an upscale', async () => {

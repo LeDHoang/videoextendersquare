@@ -572,8 +572,8 @@ export default function ProfilePage() {
                   <strong>{post.title || 'Untitled'}</strong>
                   <span className="sx-pf-pending-note">
                     {post.processing
-                      ? 'Turning the dual-fisheye video into 180° 3D. Only you see it until it goes live.'
-                      : 'The dual-fisheye video could not be turned into 180° 3D. Delete it and upload it again.'}
+                      ? 'Converting the raw fisheye video. Only you see it until it goes live.'
+                      : 'The raw fisheye video could not be converted. Delete it and upload it again.'}
                   </span>
                   <Button onClick={() => deletePending(post)} disabled={actionBusy === post.id} aria-label={`Delete ${post.title || 'Untitled'}`}>DELETE</Button>
                 </li>

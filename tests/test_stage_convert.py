@@ -273,6 +273,26 @@ def test_an_mkv_becomes_an_mp4_after_its_stereo_mode_is_read(tmp_path):
     assert codecs == ["h264", "aac"]
 
 
+@needs_ffmpeg
+def test_insta360_files_stage_as_the_jpeg_and_mp4_they_hold(tmp_path):
+    photo = tmp_path / "IMG_20261205_0001.insp"
+    Image.new("RGB", (128, 64), (10, 120, 200)).save(photo, "JPEG")
+    assert stage_convert.needs_convert(photo)
+    out, layout = stage_convert.convert_still(photo)
+    assert Path(out).suffix == ".jpg" and layout is None and not photo.exists()
+    assert Image.open(out).size == (128, 64)
+    video = tmp_path / "VID_20261205_0001.insv"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=256x128:d=0.5:r=10",
+                    "-c:v", "libx264", "-f", "mp4", str(video)], check=True)
+    out = stage_convert.convert_video(video)
+    assert Path(out).suffix == ".mp4" and not video.exists()
+    # Not a JPEG inside: refused, not passed on as one.
+    fake = tmp_path / "fake.insp"
+    Image.new("RGB", (8, 8)).save(fake, "PNG")
+    with pytest.raises(stage_convert.ConvertFailed, match="insp"):
+        stage_convert.convert_still(fake)
+
+
 @pytest.mark.skipif(not _heif_decodes(), reason="ffmpeg cannot read HEIF (needs 7.1+)")
 @pytest.mark.parametrize("stored", [None, (4032, 3024)])
 def test_a_heic_that_comes_out_as_one_tile_is_refused(tmp_path, monkeypatch, stored):

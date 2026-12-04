@@ -20,6 +20,7 @@ import base64
 import io
 import json
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -28,8 +29,9 @@ from pathlib import Path
 
 from PIL import Image, ImageChops, ImageFilter, ImageOps, ImageStat
 
-STILL_EXTS = {"heic", "heif", "mpo", "jps"}
-VIDEO_EXTS = {"mkv", "wmv"}
+# .insp / .insv: Insta360's raw 360° photo / video, a JPEG / MP4 inside.
+STILL_EXTS = {"heic", "heif", "mpo", "jps", "insp"}
+VIDEO_EXTS = {"mkv", "wmv", "insv"}
 # Codecs every browser and the Quest play; others are re-encoded to H.264.
 _PLAYABLE_CODECS = {"h264", "hevc", "vp9", "av1"}
 
@@ -653,7 +655,7 @@ def _jps_eyes(path: Path) -> tuple[Image.Image, str]:
 
 def convert_still(path: str | Path) -> tuple[str, str | None]:
     """Turn a staged HEIC / MPO / JPS / Google VR photo, or a tilted 360° /
-    180° JPEG, into a JPEG beside it.
+    180° JPEG, into a JPEG beside it; an Insta360 .insp (a JPEG) is renamed.
 
     Returns (jpeg path, stereo layout or None). The original is removed.
     """
@@ -676,6 +678,15 @@ def convert_still(path: str | Path) -> tuple[str, str | None]:
             dest.unlink(missing_ok=True)
             raise ConvertFailed("This VR photo could not be read.") from ex
         return _replace(src, dest), "sbs"
+    if ext == "insp":
+        try:
+            with Image.open(src) as img:
+                if img.format != "JPEG":
+                    raise ValueError(img.format)
+        except (OSError, ValueError) as ex:
+            raise ConvertFailed("This .insp photo could not be read.") from ex
+        shutil.copyfile(src, dest)
+        return _replace(src, dest), None
     if ext in ("heic", "heif"):
         _heic_to_jpeg(src, dest)
         # An Apple spatial photo: both eyes, left | right, like a stereo MPO.
@@ -703,7 +714,9 @@ def convert_still(path: str | Path) -> tuple[str, str | None]:
 
 
 def convert_video(path: str | Path) -> str:
-    """Turn a staged MKV / WMV into an MP4 beside it; the original is removed.
+    """Turn a staged MKV / WMV / Insta360 .insv into an MP4 beside it; the
+    original is removed. Only the first video track is kept: an .insv that
+    stores each lens as its own track posts one lens.
 
     Video the player can show is copied (HEVC tagged hvc1 so Apple and Quest
     players accept it); any other (VC-1, WMV, MPEG-2...) is re-encoded to

@@ -25,7 +25,7 @@ from PIL import Image, ImageOps
 from pydantic import BaseModel, field_validator
 from sqlalchemy.orm import Session
 
-from pipeline.stereo_detect import detect_single_fisheye, eye_size
+from pipeline.stereo_detect import detect_back_to_back, detect_single_fisheye, eye_size
 from server import media as SM
 from server import fisheye, kill_switch, media_store, metrics, output, quotas, render_index, trust, upload_log
 from server.jobs import JobStatus, job_manager, job_retention_seconds
@@ -99,6 +99,8 @@ class PublishRequest(BaseModel):
     # dual-fisheye VR180 camera, e.g. Canon RF 5.2mm Dual Fisheye), or one
     # circle (a circular fisheye lens). It is converted into a standard 180°
     # picture, so it needs equirect180 + sbs / tb (two circles) or mono (one).
+    # Two circles of different scenes (a back-to-back 360° camera) become a
+    # 360° picture: equirect360 + mono.
     # A photo converts as it is published; a video in the background, its
     # post hidden ("processing") until then.
     fisheye: bool = False
@@ -252,16 +254,25 @@ def check_stereo_frame(layout: str, projection: str, width: int | None, height: 
         raise HTTPException(status_code=422, detail="3D stereo frames need at least 64x64 per eye.")
 
 
+def _fisheye_layout(req: "PublishRequest") -> str:
+    """server.fisheye's layout for a fisheye post: "360" for a back-to-back
+    pair posted as 360°, else its stereo layout."""
+    return "360" if req.projection == "equirect360" else req.stereo_layout
+
+
 def _check_fisheye(req: "PublishRequest") -> None:
     """A fisheye upload is one staged video, or one photo (staged or upscaled),
     converted into 180°: 3D (side-by-side or top-bottom) from two circles, 2D
-    from one."""
+    from one; or into a 2D 360° picture from a back-to-back pair."""
     if not req.fisheye:
         return
-    if req.projection != "equirect180":
+    if not (req.projection == "equirect180" or (req.projection == "equirect360" and req.stereo_layout == "mono")):
         raise HTTPException(
             status_code=422,
-            detail="A fisheye upload is published as 180° (projection equirect180; stereo_layout sbs or tb for two circles, mono for one).",
+            detail=(
+                "A fisheye upload is published as 180° (projection equirect180; stereo_layout sbs or tb for two "
+                "circles, mono for one) or, from a back-to-back 360° camera, as 360° (equirect360, mono)."
+            ),
         )
     if req.kind == "video" and (req.job_id or not req.stage_id):
         raise HTTPException(status_code=422, detail="Only a staged video upload can be converted from fisheye.")
@@ -285,6 +296,18 @@ def _check_fisheye_frame(source: str, layout: str, kind: str = "video") -> None:
     as SBS) or stacked (a tall one, posted as TB); its conversion is what must
     pass as 180° 3D. A single circle may sit in a frame of any shape."""
     width, height = _upright_size(source, kind)
+    if layout == "360":
+        # The same vote the stage ran (two of three frames of a video).
+        duration = None if kind == "image" else ((SM.probe_media_info(source) or {}).get("duration_ms") or 0) / 1000
+        if not width or not height or not detect_back_to_back(source, width, height, kind=kind, duration=duration):
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "A 360° fisheye upload holds two round image circles of different scenes, side by side or "
+                    "stacked (a back-to-back 360° camera); none were found."
+                ),
+            )
+        return
     if layout == "mono":
         # The same vote the stage ran (two of three frames of a video).
         duration = None if kind == "image" else ((SM.probe_media_info(source) or {}).get("duration_ms") or 0) / 1000
@@ -442,7 +465,9 @@ def requeue_missing_derived(limit: int = REQUEUE_MAX_PER_BOOT) -> int:
     queued = 0
     with SessionLocal() as db:
         processing = {
-            rel: layout or "mono" for rel, layout in db.query(Post.media_path, Post.stereo_layout)
+            # A back-to-back pair posts as 360° mono; one circle as 180° mono.
+            rel: "360" if projection == "equirect360" else (layout or "mono")
+            for rel, layout, projection in db.query(Post.media_path, Post.stereo_layout, Post.projection)
             .filter(Post.media_type == "video", Post.status == "processing", Post.deleted_at.is_(None))
             .all()
         }
@@ -764,7 +789,8 @@ def _queue_derived_assets(dest: Path, rel: str, build, trace_id: str | None = No
 
 def _queue_fisheye(dest: Path, rel: str, raw: Path, trace_id: str | None = None, layout: str | None = None) -> bool:
     """Queue the conversion of a fisheye video on the derived worker; *layout*
-    is "sbs" / "tb" (two circles, None: from the frame's shape) or "mono"."""
+    is "sbs" / "tb" (two circles, None: from the frame's shape), "mono" or
+    "360" (a back-to-back pair)."""
     SM.mark_derived_pending(dest)
     try:
         _submit_derived_assets(lambda: _run_fisheye_job(dest, rel, raw, trace_id, layout))
@@ -923,11 +949,12 @@ def _run_fisheye_job(dest: Path, rel: str, raw: Path, trace_id: str | None = Non
         _discard_stored([dest])
         return
     # The converted frame says how it holds its eyes: two side by side (2:1),
-    # stacked (1:2), or one (square).
+    # stacked (1:2), or one (square). A back-to-back pair became one 2:1
+    # 360° picture, a single eye.
     info = SM.probe_media_info(str(dest)) or {}
     width, height = info.get("width") or 0, info.get("height") or 0
     shape = "sbs" if width > height else "tb" if height > width else "mono"
-    if shape == "mono":
+    if layout == "360" or shape == "mono":
         build = lambda: _build_video_assets(dest)
     else:
         build = lambda: _build_stereo_video_assets(dest, shape, projection="equirect180")
@@ -1169,7 +1196,7 @@ def _publish_upload(
     extra_sources = _resolve_extra_images(req, request, context)
     if req.fisheye:
         # Alone: _check_fisheye refused any extras.
-        _check_fisheye_frame(src_path, req.stereo_layout, req.kind)
+        _check_fisheye_frame(src_path, _fisheye_layout(req), req.kind)
     else:
         _check_stereo_sources(req, [src_path, *extra_sources])
     spatial_sources = _resolve_spatial_sources(req, request, context, 1 + len(extra_sources))
@@ -1182,11 +1209,11 @@ def _publish_upload(
         UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
         converted = UPLOAD_DIR / f".fisheye-{uuid.uuid4().hex}.jpg"
         try:
-            fisheye.convert_image(src_path, converted, req.stereo_layout)
+            fisheye.convert_image(src_path, converted, _fisheye_layout(req))
         except RuntimeError as ex:
             converted.unlink(missing_ok=True)
             logger.warning("The fisheye photo conversion failed: %s", ex)
-            raise HTTPException(status_code=422, detail="This fisheye photo could not be converted to 180°.") from ex
+            raise HTTPException(status_code=422, detail="This fisheye photo could not be converted to 180° or 360°.") from ex
         src_path, src_ext = str(converted), "jpg"
     elif req.fisheye:
         src_ext = "mp4"
@@ -1361,7 +1388,7 @@ def _publish_upload(
         raise
 
     if raw is not None:
-        _queue_fisheye(dest, rel, raw, trace_id, req.stereo_layout)
+        _queue_fisheye(dest, rel, raw, trace_id, _fisheye_layout(req))
     elif stereo_video:
         _queue_derived_assets(
             dest, rel, lambda: _build_stereo_video_assets(dest, stereo, projection=req.projection, half=half), trace_id

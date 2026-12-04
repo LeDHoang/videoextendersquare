@@ -46,6 +46,12 @@ Depth must look right (near things in front, no eye swap).
 - [ ] A single-circle fisheye video (e.g. a short clip made from
       `images.jpg`): once live, a 180° dome, as the photo.
 - [ ] A dual-fisheye photo, posted with the box ticked: a 180° 3D dome.
+- [ ] A back-to-back 360° camera file (real Theta / Insta360 / Gear 360
+      raw photo and video; `.insp` / `.insv` too), staged with "Raw 360°
+      camera file" pre-ticked: once live, a full 360° sphere, no circles.
+      Check the two lenses' join (seam, doubled near things), that the
+      floor is down and nothing is mirrored, and that 190° per lens looks
+      right. Only synthetic files were tried.
 
 ## 2. Every layout × view, shape on the VR screen
 
