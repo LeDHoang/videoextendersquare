@@ -14,6 +14,7 @@ import fal_client
 import pytest
 from PIL import Image, ImageChops, ImageFilter
 
+from core import tooling
 from core.pricing import quote_image, quote_video
 from pipeline import image_worker, stereo_eyes, video_worker
 
@@ -257,6 +258,39 @@ def test_video_cloud_upscale_whose_eyes_drift_fails_and_releases_the_stage(tmp_p
             target_aspect="16:9", stereo_layout="sbs", billing_callback=billing,
         )
     assert events == [("submitted", "upscale"), ("submitted", "upscale"), ("failed", "upscale")]
+
+
+def _studio_ready() -> bool:
+    try:
+        tooling.find_vspipe()
+    except RuntimeError:
+        return False
+    return tooling.vapoursynth_available()
+
+
+needs_studio = pytest.mark.skipif(not (shutil.which("ffmpeg") and _studio_ready()), reason="VapourSynth (vspipe) not installed")
+
+
+@needs_studio
+@pytest.mark.parametrize(("layout", "kept", "master", "right_at"), [
+    ("sbs", "sbs", (4096, 2048), (3072, 1024)),
+    ("tb", "tb", (2048, 4096), (1024, 3072)),
+    # A 2:1 360 sphere is one picture: upscaled whole, edge to edge, no bars.
+    ("sbs", "mono", (4096, 2048), (4090, 1024)),
+])
+def test_studio_upscale_keeps_3d_eyes_and_sphere_edges_in_place(tmp_path, layout, kept, master, right_at):
+    src = _clip(tmp_path / "pair.mp4", layout)
+    (_url, out), _metrics = video_worker.process_video(
+        str(src), "", upscale_only=True, upscale_engine="studio", target_aspect="16:9", stereo_layout=kept,
+    )
+    try:
+        frame = _frame(out)
+        assert frame.size == master
+        left_at = (5, 1024) if kept == "mono" else (1024, 1024)
+        assert _near(frame.getpixel(left_at), RED) and _near(frame.getpixel(right_at), BLUE)
+        assert _near(frame.getpixel((master[0] // 4, 3)), RED)  # top row filled, not padded
+    finally:
+        Path(out).unlink(missing_ok=True)
 
 
 # ─── Price: both eyes ────────────────────────────────────────────────────────

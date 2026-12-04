@@ -638,7 +638,8 @@ def test_stereo_image_master_keeps_both_eyes(tmp_path):
 
 
 @needs_ffmpeg
-def test_a_sphere_upscale_records_its_projection_for_the_upload_list(app, tmp_path, monkeypatch):
+@pytest.mark.parametrize("engine", ["fast", "studio"])
+def test_a_sphere_upscale_records_its_projection_for_the_upload_list(app, tmp_path, monkeypatch, engine):
     from server import render_index
 
     clip = _stereo_clip(tmp_path / "pano.mp4", "256x128")
@@ -653,7 +654,7 @@ def test_a_sphere_upscale_records_its_projection_for_the_upload_list(app, tmp_pa
         video_router.STAGED_UPLOADS["pano"] = (str(clip), time.time(), owner)
         image_router.STAGED_UPLOADS["pano"] = (str(still), time.time(), owner)
         form = {"stage_id": "pano", "upscale_engine": "fast", "upscale_only": "true", "target_aspect": "16:9"}
-        video = client.post("/api/video/process", data={**form, "projection": "equirect360"}, headers=_csrf(client))
+        video = client.post("/api/video/process", data={**form, "upscale_engine": engine, "projection": "equirect360"}, headers=_csrf(client))
         image = client.post("/api/image/process", data={**form, "projection": "equirect180", "stereo_layout": "tb"}, headers=_csrf(client))
         bad = client.post("/api/video/process", data={**form, "projection": "cubemap"}, headers=_csrf(client))
     assert video.status_code == 200 and image.status_code == 200, (video.text, image.text)
