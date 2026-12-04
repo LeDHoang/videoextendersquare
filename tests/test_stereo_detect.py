@@ -261,6 +261,9 @@ def test_flat_projection_tag_is_not_spherical(monkeypatch):
     ({"streams": [{"side_data_list": [{"side_data_type": "Stereo 3D", "type": "side by side", "inverted": 1}]}]}, "sbs"),
     ({"streams": [{"tags": {"stereo_mode": "right_left"}}]}, "sbs"),
     ({"streams": [{"tags": {"STEREO_MODE": "bottom_top"}}]}, "tb"),
+    # Windows Media: the camera's right eye first, as 3D WMV movies are made.
+    ({"streams": [{}], "format": {"tags": {"Stereoscopic": "1", "StereoscopicLayout": "SideBySideRF"}}}, "sbs"),
+    ({"streams": [{}], "format": {"tags": {"StereoscopicLayout": "OverUnderRT"}}}, "tb"),
 ])
 def test_inverted_layout_skips_the_content_pass(monkeypatch, payload, swapped):
     fake_ffprobe(monkeypatch, payload)
@@ -545,3 +548,9 @@ def test_a_16_9_split_screen_of_one_clip_is_not_3d(tmp_path, variant):
     video = _still_video(tmp_path, pack("sbs", half, other), variant)
     result = sd.detect_stereo(str(video), 640, 360, kind="video", duration=1.0)
     assert result["detected"] is False and result["candidate"] is None
+
+
+@pytest.mark.parametrize("value, layout", [("SideBySideLF", "sbs"), ("OverUnderLT", "tb"), ("DualStream", None)])
+def test_a_windows_media_stereo_layout_left_eye_first(monkeypatch, value, layout):
+    fake_ffprobe(monkeypatch, {"streams": [{}], "format": {"tags": {"StereoscopicLayout": value}}})
+    assert sd.probe_metadata("x.wmv") == meta(layout=layout)

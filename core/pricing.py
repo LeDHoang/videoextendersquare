@@ -5,11 +5,12 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal, ROUND_CEILING, ROUND_HALF_UP
 from typing import Any
 
 from core import models
+from pipeline.stereo_detect import eye_size
 from pipeline.utils import aspect_canvas, aspect_matches, needs_extend
 
 CREDIT_USD = Decimal("0.01")
@@ -157,6 +158,22 @@ def _stage(stage: str, entry: dict, cost: Decimal, **details: Any) -> StageCost:
         rounding_rule=str(entry.get("rounding_rule") or "final credit charge rounds up"),
         constraints=dict(entry.get("constraints") or {}),
         details=details,
+    )
+
+
+def stereo_layout(params: dict[str, Any]) -> str:
+    """The 3D layout a job is made in: "sbs", "tb", or "mono" for a flat file."""
+    layout = str(params.get("stereo_layout") or "mono")
+    return layout if layout in ("sbs", "tb") else "mono"
+
+
+def _both_eyes(stage: StageCost) -> StageCost:
+    """A 3D Cloud AI upscale runs one call per eye: twice one eye's price."""
+    return replace(
+        stage,
+        provider_cost_usd=stage.provider_cost_usd * 2,
+        credits=stage.credits * 2,
+        details={**stage.details, "eyes": 2},
     )
 
 
@@ -323,8 +340,9 @@ def quote_video(
                 if chained:
                     # Estimate only: assume the reframe model returns the source frame rate.
                     seedvr_approximate = True
-            # After an extend the upscaler gets the target canvas, else the source shape.
-            shape = _ratio_shape(target) if extend else (int(width), int(height))
+            # After an extend the upscaler gets the target canvas, else the source
+            # shape: one eye of a 3D frame.
+            shape = _ratio_shape(target) if extend else eye_size(stereo_layout(params), int(width), int(height))
             out_w, out_h = models.short_side_dims(side, *shape)
             generated_mp = _decimal(out_w * out_h * frame_count) / MICRO_USD
             cost = _decimal(entry["unit_price_usd"]) * generated_mp
@@ -345,6 +363,8 @@ def quote_video(
             )
         else:
             raise PricingError("This video upscaling model requires a personal Fal key.")
+        if stereo_layout(params) != "mono":
+            stages[-1] = _both_eyes(stages[-1])
 
     return _quote_payload(
         "video", stages, effective_duration=float(effective), square_input=is_square,
@@ -417,7 +437,8 @@ def quote_image(*, width: int, height: int, params: dict[str, Any]) -> dict[str,
         if extend:
             input_w, input_h = canvas_w, canvas_h
         else:
-            input_w, input_h = int(width), int(height)
+            # A 3D frame is upscaled one eye at a time.
+            input_w, input_h = eye_size(stereo_layout(params), int(width), int(height))
         output_mp = _decimal(input_w * input_h) * factor * factor / MICRO_USD
         cost = _decimal(entry["unit_price_usd"]) * output_mp
         stages.append(
@@ -431,6 +452,8 @@ def quote_image(*, width: int, height: int, params: dict[str, Any]) -> dict[str,
                 output_megapixels=float(output_mp),
             )
         )
+        if stereo_layout(params) != "mono":
+            stages[-1] = _both_eyes(stages[-1])
 
     return _quote_payload("image", stages, square_input=is_square, target_aspect=target, extend=extend)
 

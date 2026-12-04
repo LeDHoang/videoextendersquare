@@ -94,14 +94,11 @@ export default function UploadPage() {
   useEffect(() => {
     if (shapeKept && !cfgs[shapeKept].upscaleOnly) cfgs[shapeKept].setMode(MODES[1]);
   }, [shapeKept, shapeKept && cfgs[shapeKept].upscaleOnly]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Cloud AI is not offered for 3D yet: a pick made before a 3D file joined goes back to Fast.
-  const stereoIn = (kind) => targets.some((item) => item.kind === kind && !!stereoOf(item));
-  const cloudOff = ['image', 'video'].filter((kind) => stereoIn(kind) && cfgs[kind].engine === 'FAL AI').join();
-  useEffect(() => {
-    if (cloudOff) cloudOff.split(',').forEach((kind) => cfgs[kind].setEngine('FAST'));
-  }, [cloudOff]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A 3D file is quoted in its layout, from the frame it is made from (as processForm sends it):
+  // Cloud AI upscales and prices it one eye at a time.
+  const quotedMeta = (item) => (stereoOf(item) ? { ...metaOf(item), stereo_layout: stereoOf(item) } : metaOf(item));
   const fundingOf = (kind) => ({
-    kind, items: targets.filter((item) => item.kind === kind).map((item) => flatMeta(item.meta)), config: cfgs[kind], user, wallet, catalog, falKey,
+    kind, items: targets.filter((item) => item.kind === kind).map(quotedMeta), config: cfgs[kind], user, wallet, catalog, falKey,
   });
   const fundings = { image: useRenderFunding(fundingOf('image')), video: useRenderFunding(fundingOf('video')) };
   const targetKinds = KINDS.filter((kind) => targets.some((item) => item.kind === kind));
@@ -137,7 +134,7 @@ export default function UploadPage() {
     setPickError('');
     const unsupported = list.find((entry) => !kindOf(entry.name));
     if (unsupported) {
-      setPickError(`Unsupported file type: ${unsupported.name}. Use PNG/JPG/WEBP/HEIC/MPO/JPS or MP4/MOV/AVI/WEBM/MKV.`);
+      setPickError(`Unsupported file type: ${unsupported.name}. Use PNG/JPG/WEBP/HEIC/MPO/JPS or MP4/MOV/AVI/WEBM/MKV/WMV.`);
       return;
     }
     setStaging((count) => count + list.length);
@@ -396,7 +393,6 @@ export default function UploadPage() {
         studioOk={studioOk}
         allMatch={allMatch}
         shape={shownShape(kind)}
-        stereo={stereoIn(kind)}
       />
       {makeButton}
       {makeErrorBox}

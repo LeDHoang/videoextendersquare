@@ -228,16 +228,14 @@ def check_projection_kind(projection: str, kind: str) -> None:
         raise HTTPException(status_code=422, detail="Only videos and photos can be published as 180° or 360°.")
 
 
-def check_stereo_make(stereo_layout: str, upscale_only: bool, upscale_engine: str = "fast") -> None:
+def check_stereo_make(stereo_layout: str, upscale_only: bool) -> None:
     """A 3D upload is made only as an upscale of its whole frame, so both eyes
     keep their place; Extend would paint new picture across one eye's edge.
-    Cloud AI is held back for 3D: its eyes are not yet checked to match."""
+    Cloud AI upscales it one eye per call and checks the eyes still match."""
     if stereo_layout not in ("mono", "sbs", "tb"):
         raise HTTPException(status_code=400, detail="Invalid stereo_layout")
     if stereo_layout != "mono" and not upscale_only:
         raise HTTPException(status_code=400, detail="A 3D upload keeps its shape: Extend would break its eyes. Upscale it instead.")
-    if stereo_layout != "mono" and upscale_engine.casefold() == "fal":
-        raise HTTPException(status_code=400, detail="Cloud AI upscale is not available for 3D yet.")
 
 
 def check_stereo_frame(layout: str, projection: str, width: int | None, height: int | None) -> None:

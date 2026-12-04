@@ -2,11 +2,13 @@
 
 HEIC / HEIF photos and MPO / JPS stereo photos become a JPEG (an Apple
 spatial photo, a HEIC with two eyes, a left | right one); an MKV video
-becomes an MP4 (stream copy, audio to AAC). The rest of the pipeline only
+becomes an MP4 (stream copy, audio to AAC); a WMV (VC-1 / WMV video no
+browser plays) is re-encoded to an H.264 MP4. The rest of the pipeline only
 ever sees the converted file. MPO and JPS hold two eyes: they come out as a
 left | right (or top / bottom) frame and say which layout they hold. So does
 a Google VR photo (VR180 / Cardboard Camera ".vr.jpg"): a JPEG of the left
-eye that keeps the right eye in its extended XMP.
+eye that keeps the right eye in its extended XMP. A 360° / 180° JPEG shot
+tilted (GPano PoseRoll / PosePitch) is turned level.
 
 Two video layouts the player cannot show are re-encoded: a right-eye-first
 file gets its eyes swapped back to left first, and a cubemap 360 (YouTube's
@@ -26,7 +28,9 @@ from pathlib import Path
 from PIL import Image, ImageChops, ImageFilter, ImageOps, ImageStat
 
 STILL_EXTS = {"heic", "heif", "mpo", "jps"}
-VIDEO_EXTS = {"mkv"}
+VIDEO_EXTS = {"mkv", "wmv"}
+# Codecs every browser and the Quest play; others are re-encoded to H.264.
+_PLAYABLE_CODECS = {"h264", "hevc", "vp9", "av1"}
 
 _NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
 _JPEG_QUALITY = 95
@@ -42,7 +46,9 @@ def _ext(path: str | Path) -> str:
 
 def needs_convert(path: str | Path) -> bool:
     ext = _ext(path)
-    return ext in STILL_EXTS | VIDEO_EXTS or (ext in ("jpg", "jpeg") and _vr_photo_right(Path(path)) is not None)
+    if ext in ("jpg", "jpeg"):
+        return _vr_photo_right(Path(path)) is not None or _tilted_pano(Path(path))
+    return ext in STILL_EXTS | VIDEO_EXTS
 
 
 _XMP_MAIN = b"http://ns.adobe.com/xap/1.0/\x00"
@@ -59,6 +65,24 @@ def _jpeg_app1(data: bytes):
         if marker == 0xE1:
             yield data[at + 4:at + 2 + size]
         at += 2 + size
+
+
+def _main_xmp(path: Path) -> bytes:
+    """The main XMP packet of a JPEG, or b"" (none, or unreadable)."""
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return b""
+    for payload in _jpeg_app1(data):
+        if payload.startswith(_XMP_MAIN):
+            return payload[len(_XMP_MAIN):]
+    return b""
+
+
+def _tilted_pano(path: Path) -> bool:
+    """True for a 360° / 180° JPEG whose GPano says it was shot tilted."""
+    xmp = _main_xmp(path)
+    return _sphere_span(xmp) is not None and _tilt(xmp) is not None
 
 
 def _vr_photo_right(path: Path) -> bytes | None:
@@ -106,11 +130,18 @@ def _vr_photo(src: Path, dest: Path) -> None:
     if isinstance(xmp, str):
         xmp = xmp.encode("utf-8")
     xmp = re.sub(rb'\s(GImage:\w+|xmpNote:HasExtendedXMP)\s*=\s*"[^"]*"', b"", xmp)
-    frame = _joined(left, right, "sbs")
-    leveled = _leveled_180(frame, xmp)
-    if leveled is not None:
-        frame = leveled
-        xmp = re.sub(rb'\sGPano:Pose(Roll|Pitch)Degrees\s*=\s*"[^"]*"', b"", xmp)
+    frame, xmp = _leveled(_joined(left, right, "sbs"), xmp, "sbs")
+    frame.save(dest, "JPEG", quality=_JPEG_QUALITY, xmp=xmp)
+
+
+def _level_pano(src: Path, dest: Path) -> None:
+    """A 360° / 180° JPEG shot tilted, turned level; its XMP keeps all but the pose."""
+    with Image.open(src) as img:
+        frame = ImageOps.exif_transpose(img).convert("RGB")
+        xmp = img.info.get("xmp") or b""
+    if isinstance(xmp, str):
+        xmp = xmp.encode("utf-8")
+    frame, xmp = _leveled(frame, xmp, None)
     frame.save(dest, "JPEG", quality=_JPEG_QUALITY, xmp=xmp)
 
 
@@ -123,17 +154,36 @@ def _gpano(xmp: bytes, name: str) -> float:
         return 0.0
 
 
-def _leveled_180(frame: Image.Image, xmp: bytes) -> Image.Image | None:
-    """A left | right 180° photo shot tilted (GPano PoseRoll / PosePitch),
-    turned so its horizon is level, as a viewer would show it; None when it
-    is level already or is not a 180° photo. The part the camera did not
-    see comes out black."""
-    roll, pitch = _gpano(xmp, "PoseRollDegrees"), _gpano(xmp, "PosePitchDegrees")
+def _sphere_span(xmp: bytes) -> int | None:
+    """360 or 180 for a GPano frame that covers the whole sphere or its front
+    half (full height either way), else None."""
     full_w, full_h = _gpano(xmp, "FullPanoWidthPixels"), _gpano(xmp, "FullPanoHeightPixels")
     crop_w, crop_h = _gpano(xmp, "CroppedAreaImageWidthPixels"), _gpano(xmp, "CroppedAreaImageHeightPixels")
-    half = full_w and abs(2 * crop_w - full_w) <= 0.01 * full_w and abs(crop_h - full_h) <= 0.01 * full_h
-    if not half or max(abs(roll), abs(pitch)) < 1:
+    if not full_w or abs(crop_h - full_h) > 0.01 * full_h:
         return None
+    if abs(crop_w - full_w) <= 0.01 * full_w:
+        return 360
+    if abs(2 * crop_w - full_w) <= 0.01 * full_w:
+        return 180
+    return None
+
+
+def _tilt(xmp: bytes) -> tuple[float, float] | None:
+    """(roll, pitch) in degrees when the camera was tilted by a degree or more."""
+    roll, pitch = _gpano(xmp, "PoseRollDegrees"), _gpano(xmp, "PosePitchDegrees")
+    return (roll, pitch) if max(abs(roll), abs(pitch)) >= 1 else None
+
+
+def _leveled(frame: Image.Image, xmp: bytes, stereo: str | None) -> tuple[Image.Image, bytes]:
+    """A 360° / 180° frame shot tilted (GPano PoseRoll / PosePitch), turned so
+    its horizon is level, as a viewer would show it, and its XMP without the
+    pose it no longer has. Anything else comes back as it was. *stereo* is
+    "sbs" for a left | right pair. Where a 180° camera saw nothing, black."""
+    span, tilt = _sphere_span(xmp), _tilt(xmp)
+    if span is None or tilt is None:
+        return frame, xmp
+    roll, pitch = tilt
+    kind = "equirect" if span == 360 else "hequirect"
     w, h = frame.size
     try:
         with tempfile.TemporaryDirectory() as tmp:
@@ -141,16 +191,16 @@ def _leveled_180(frame: Image.Image, xmp: bytes) -> Image.Image | None:
             frame.save(src)
             subprocess.run(
                 ["ffmpeg", "-y", "-hide_banner", "-v", "error", "-i", str(src), "-vf",
-                 f"v360=input=hequirect:output=hequirect:in_stereo=sbs:out_stereo=sbs"
-                 f":roll={-roll:.4f}:pitch={-pitch:.4f}:w={w // 2}:h={h}:alpha_mask=1", str(out)],
+                 f"v360=input={kind}:output={kind}:in_stereo={stereo or '2d'}:out_stereo={stereo or '2d'}"
+                 f":roll={-roll:.4f}:pitch={-pitch:.4f}:w={w // 2 if stereo else w}:h={h}:alpha_mask=1", str(out)],
                 capture_output=True, timeout=120, check=True, creationflags=_NO_WINDOW,
             )
             with Image.open(out) as img:
                 leveled = Image.new("RGB", img.size)
                 leveled.paste(img.convert("RGB"), mask=img.convert("RGBA").getchannel("A"))
-                return leveled
     except (OSError, subprocess.SubprocessError):
-        return None
+        return frame, xmp
+    return leveled, re.sub(rb'\sGPano:Pose(Roll|Pitch)Degrees\s*=\s*"[^"]*"', b"", xmp)
 
 
 def _replace(src: Path, dest: Path) -> str:
@@ -601,13 +651,22 @@ def _jps_eyes(path: Path) -> tuple[Image.Image, str]:
 
 
 def convert_still(path: str | Path) -> tuple[str, str | None]:
-    """Turn a staged HEIC / MPO / JPS / Google VR photo into a JPEG beside it.
+    """Turn a staged HEIC / MPO / JPS / Google VR photo, or a tilted 360° /
+    180° JPEG, into a JPEG beside it.
 
     Returns (jpeg path, stereo layout or None). The original is removed.
     """
     src = Path(path)
     dest = src.with_suffix(".jpg")
     ext = _ext(src)
+    if ext in ("jpg", "jpeg") and _vr_photo_right(src) is None:
+        dest = src.with_name(f"{src.stem}-level.jpg")
+        try:
+            _level_pano(src, dest)
+        except (OSError, ValueError) as ex:
+            dest.unlink(missing_ok=True)
+            raise ConvertFailed("This 360° photo could not be read.") from ex
+        return _replace(src, dest), None
     if ext in ("jpg", "jpeg"):
         dest = src.with_name(f"{src.stem}-3d.jpg")
         try:
@@ -643,30 +702,36 @@ def convert_still(path: str | Path) -> tuple[str, str | None]:
 
 
 def convert_video(path: str | Path) -> str:
-    """Remux a staged MKV into an MP4 beside it; the original is removed.
+    """Turn a staged MKV / WMV into an MP4 beside it; the original is removed.
 
-    Video is copied (HEVC tagged hvc1 so Apple and Quest players accept it);
-    the first audio track becomes AAC, which every browser plays.
+    Video the player can show is copied (HEVC tagged hvc1 so Apple and Quest
+    players accept it); any other (VC-1, WMV, MPEG-2...) is re-encoded to
+    H.264. The first audio track becomes AAC, which every browser plays.
     """
     src = Path(path)
     dest = src.with_suffix(".mp4")
+    failed = f"This {_ext(src).upper()} could not be read. Export it as MP4 and try again."
     codec = subprocess.run(
         ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name", "-of", "csv=p=0", str(src)],
         capture_output=True, text=True, timeout=60, creationflags=_NO_WINDOW,
     ).stdout.strip()
+    if codec in _PLAYABLE_CODECS:
+        video = ["-c:v", "copy", *(["-tag:v", "hvc1"] if codec == "hevc" else [])]
+    else:
+        video = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p"]
     cmd = [
         "ffmpeg", "-y", "-hide_banner", "-v", "error", "-i", str(src),
-        "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "copy", *(["-tag:v", "hvc1"] if codec == "hevc" else []),
+        "-map", "0:v:0", "-map", "0:a:0?", *video,
         "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(dest),
     ]
     try:
-        p = subprocess.run(cmd, capture_output=True, timeout=1800, creationflags=_NO_WINDOW)
+        p = subprocess.run(cmd, capture_output=True, timeout=3600, creationflags=_NO_WINDOW)
     except (OSError, subprocess.SubprocessError) as ex:
         dest.unlink(missing_ok=True)
-        raise ConvertFailed("This MKV could not be read. Export it as MP4 and try again.") from ex
+        raise ConvertFailed(failed) from ex
     if p.returncode != 0 or not dest.is_file() or dest.stat().st_size == 0:
         dest.unlink(missing_ok=True)
-        raise ConvertFailed("This MKV could not be read. Export it as MP4 and try again.")
+        raise ConvertFailed(failed)
     return _replace(src, dest)
 
 

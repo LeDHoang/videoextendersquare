@@ -50,23 +50,26 @@ stereo layout. The app:
 | 12 | JPS stereo photo | stereo JPEG, cross-eyed | extension (**new**) | flat · sbs (halves swapped to LR) | no | yes |
 | 13 | HEIC / HEIF photo, Apple spatial photo | iPhone, Vision Pro | file type; a spatial photo by its HEIF stereo pair group (`grpl` › `ster`), whether the primary is one eye or a separate 2D photo (iPhone camera) (**new**) | flat · mono; a spatial photo flat · sbs (both eyes, left first) | flat mono: yes | yes |
 | 14 | Inverted (RL / BT) metadata video | MKV `StereoMode` right_left / bottom_top | metadata says inverted | re-encoded at stage, eyes swapped to LR / TB | no | yes |
+| 17 | Windows Media video (`.wmv`), stereo or not | 3dtv.at stereo clips, older 3D players | the ASF `StereoscopicLayout` attribute: SideBySideRF / SideBySideLF, OverUnderRT / OverUnderLT (**new**) | re-encoded at stage to an H.264 MP4, eyes swapped to LR / TB when the right eye is first | flat mono: yes | yes |
 | 15 | Google VR photo (`.vr.jpg`: VR180, Cardboard Camera) | Lenovo Mirage, VR180 apps | JPEG whose XMP keeps the right eye (`GImage:Data`, extended XMP) (**new**) | left \| right JPEG, GPano kept: equirect180 · sbs for VR180 | no | yes |
 
 Out of scope for this pass: partial / cylindrical panoramas (shown flat), a
 plain cubemap (`cbmp`: spherical, no player path, the uploader is told),
-fisheye stills, 3D audio, the camera pose of a 360° photo (a 180° VR photo
-shot tilted is leveled at stage, see below).
+fisheye stills, 3D audio. (A 360° or 180° photo shot tilted is leveled at
+stage, see below.)
 
 ## Requirements
 
 ### R1 Accept
 - Upload accepts `.png .jpg .jpeg .webp .heic .heif .mpo .jps` and
-  `.mp4 .mov .avi .webm .mkv`. The file picker lists every type except HEIC:
+  `.mp4 .mov .avi .webm .mkv .wmv`. The file picker lists every type except HEIC:
   naming HEIC there stops iOS Safari from handing over a JPEG. A dropped
   HEIC is still converted.
 - Formats the browser cannot show (HEIC, MPO, JPS) are converted at stage
   time to a JPEG the rest of the pipeline uses; the stage response describes
-  the converted file, like the Apple spatial video copy.
+  the converted file, like the Apple spatial video copy. MKV and WMV become
+  an MP4: the video stream is copied when the browser plays its codec
+  (H.264, HEVC, VP9, AV1), else re-encoded to H.264.
 
 ### R2 Detect
 - Video: container metadata first (projection, stereo, inverted), then the
@@ -95,10 +98,17 @@ shot tilted is leveled at stage, see below).
   with a note saying why.
 
 ### R4 Upscale
-- Offered for every projection and stereo layout. Cloud AI is not offered
-  for SBS / TB yet (client hides it, server answers 400): its two eyes are
-  not checked to match, and a spatial job is quoted on one eye.
-- A stereo upload is upscaled as one frame, so both eyes keep their place;
+- Offered for every projection and stereo layout, Cloud AI included.
+- Cloud AI on an SBS / TB file runs one fal call per eye (left first, same
+  model and arguments), joins the eyes back in their layout at the master
+  size, and checks they still match (`pipeline/stereo_eyes.py`: 64×64 grey
+  copies of each eye against the source, and the two eyes against each
+  other, mean drift ≤ 20 levels). A mismatch fails the job and releases
+  the hold, like a failed fal call. The quote names the layout and prices
+  one eye twice (`details.eyes = 2`); an Apple spatial file is priced on
+  its left | right copy. A quote made without the layout cannot fund a 3D
+  job (409).
+- The other engines upscale a stereo upload as one frame, so both eyes keep their place;
   the job result carries `stereo_layout` and `projection`, and the post keeps
   them.
 - Output size: the master rule on the eye (short side 2048, long side
@@ -173,8 +183,18 @@ also uploaded live.
   - Upscale list (`/api/uploads/mine`): a 360 TB photo upscaled in the UI
     lists `equirect360 · tb`; with this browser's upload list cleared (a
     second device), the tile opens as 360° TB and posts as `equirect360 · tb`.
-- The Cloud AI → Fast reset when a 3D file is opened has a test (and the
-  test fails with the reset removed).
+- Cloud AI for 3D (tests with a fake fal client, no real fal call): image
+  and video, SBS and TB, run one call per eye, left first, and post the
+  eyes back in place at the master size; an eye brightened or negated by
+  the "upscaler" fails the job and releases the hold; the 3D quote is one
+  eye's price twice, and a flat quote is refused for a 3D job. The upload
+  page keeps a Cloud AI pick when a 3D file is opened and sends the layout
+  in the quote and the job.
+- WMV: VideoLAN's `Katana_720p.wmv` (CGI, tagged `StereoscopicLayout:
+  SideBySideRF`; first 6 MB) reads as swapped SBS, converts to an H.264
+  MP4 and is re-encoded with the eyes in LR order.
+  A generated WMV (wmv2 + wmav2) picked in the upload UI staged as an MP4,
+  played in the preview, and posted `flat · mono` 640×360.
 - Deploy proxy: Caddy sets no response timeout, so the in-request
   re-encode of an inverted / cubemap video is not cut there.
 - Inverted MKV (right_left / bottom_top) and cubemap 360: re-encoded at stage
@@ -240,6 +260,13 @@ also uploaded live.
   rendition (texture `sbs`, `equirect180`) and the 2D view plays one eye.
   Tests build the boxes as YouTube writes them (ffprobe gives the same
   warning) and fail without the mesh reader.
+- Tilted 360° photo (new): a plain JPEG whose GPano covers the whole
+  sphere (or a 180° half) with PoseRoll / PosePitch of 1° or more is
+  leveled at stage (ffmpeg v360, pose removed from the XMP), mono stays
+  mono. A real 360° panorama tilted 25° roll / 20° pitch comes back
+  within 4.4 / 3.8 mean of the level original (38.5 / 26.1 tilted);
+  uploaded in the UI it staged and posted `equirect360 · mono`, the stored
+  file level. A level panorama (or one under 1°) is not touched.
 - Real iPhone 15 Pro spatial photo (wakufactory/stereo `IMG_4541.HEIC`,
   `ster` items 122 / 95, a separate 2D primary): 3D SBS 5376×2016.
 - Real device files from steren/stereo-img (Apache-2.0):
@@ -306,9 +333,17 @@ also uploaded live.
 - JPS files are not cropped like MPOs (the real ones tested were already
   aligned, far scene ≤ 2.2% apart).
 - 360 XMP inside a HEIC is lost on conversion.
-- Camera pose (GPano PoseRoll / PosePitch) is applied only to 180° VR
-  photos; a tilted 360° photo shows as stored.
-- Cloud AI upscale for 3D: held back (see R4).
+- Tilted 360° photos are leveled from GPano PoseRoll / PosePitch, but no
+  real tilted 360° photo was found: checked on a real 360° panorama tilted
+  with ffmpeg (roll 25°, pitch 20° each) and tagged with that pose. The
+  sign is the one checked on the real tilted Lenovo VR180 photos. A pose
+  with both roll and pitch is undone in ffmpeg's order, unproven on a real
+  file. Video pose is not applied.
+- Cloud AI upscale for 3D was not run against real fal (tests use a fake
+  client). The eyes limit (20 levels) is set from synthetic drifts only.
+  The billing stage keeps only one eye's fal request id. If one eye
+  fails, the user is refunded but the platform has already paid fal for
+  the other.
 - VR plays the stereo preview rendition (≤ 4096 wide), not the 3D master.
 - Half SBS in a frame that is not 16:9 / 9:16 is still read as full until
   the uploader picks HALF: the frame alone cannot tell the two apart.
@@ -319,9 +354,11 @@ also uploaded live.
   files only; EAC is tested on real YouTube downloads (above).
 - LOOK AROUND on a phone was checked in a 375×812 browser with dispatched
   touch events, not on a real phone.
-- No real right-eye-first video from a camera was found. The only public
-  one, poe-code's `stereo-right_left.mkv`, is a 64×32 Lavc test file: it
-  reads as swapped SBS, but its 32×32 eyes are below the upload floor.
+- Right-eye-first video from a camera is not tested. The MKV one found,
+  poe-code's `stereo-right_left.mkv`, is a 64×32 Lavc test file below the
+  upload floor; the WMV one tested (Katana) is CGI. 3dtv.at has camera-shot
+  SideBySideRF WMVs (125–182 MB) that were not downloaded; they carry the
+  same tag Katana does.
 - Plain cubemap (`cbmp`): the one public file (VideoLAN
   `motherboard-cube-v2-metadata.mp4`, layout 0) does not follow the spec's
   face order (its bottom row is three upright side faces), so it is left

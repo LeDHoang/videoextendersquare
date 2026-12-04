@@ -7,6 +7,7 @@ from typing import Any, Mapping
 from sqlalchemy.orm import Session
 
 from core import models
+from core.pricing import stereo_layout
 from pipeline.utils import TARGET_ASPECTS
 from server.social.models import AppSetting
 
@@ -68,6 +69,8 @@ def image_parameters(raw: Mapping[str, Any], defaults: Mapping[str, str] = CATAL
         "outpaint_model": _model(raw, "outpaint_model", defaults["outpaint_img"]),
         "custom_outpaint_args": dict(raw.get("custom_outpaint_args") or {}),
         "custom_upscale_args": dict(raw.get("custom_upscale_args") or {}),
+        # A 3D job is priced and upscaled per eye: a flat quote cannot fund it.
+        "stereo_layout": stereo_layout(raw),
     }
 
 
@@ -104,4 +107,6 @@ def video_parameters(raw: Mapping[str, Any], defaults: Mapping[str, str] = CATAL
         "trim_duration": _float(raw.get("trim_duration"), 15.0),
         "custom_outpaint_args": dict(raw.get("custom_outpaint_args") or {}),
         "custom_upscale_args": dict(raw.get("custom_upscale_args") or {}),
+        # A 3D job is priced and upscaled per eye: a flat quote cannot fund it.
+        "stereo_layout": stereo_layout(raw),
     }

@@ -247,6 +247,19 @@ def test_an_unreadable_still_is_refused_with_a_reason(tmp_path):
 
 
 @needs_ffmpeg
+def test_a_wmv_is_re_encoded_to_an_mp4_the_browser_plays(tmp_path):
+    src = tmp_path / "movie.wmv"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=256x72:d=0.5:r=10",
+                    "-f", "lavfi", "-i", "sine=d=0.5", "-c:v", "wmv2", "-c:a", "wmav2", str(src)], check=True)
+    assert stage_convert.needs_convert(src)
+    out = stage_convert.convert_video(src)
+    assert Path(out).suffix == ".mp4" and not src.exists()
+    codecs = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name", "-of", "csv=p=0", out],
+                            capture_output=True, text=True).stdout.split()
+    assert codecs == ["h264", "aac"]
+
+
+@needs_ffmpeg
 def test_an_mkv_becomes_an_mp4_after_its_stereo_mode_is_read(tmp_path):
     src = tmp_path / "movie.mkv"
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=256x72:d=0.5:r=10",
@@ -388,6 +401,49 @@ def test_a_vr180_photo_shot_tilted_is_leveled(tmp_path):
     left, right = _pixel(out, (100, 160)), _pixel(out, (220, 160))
     assert abs(top[0] - bottom[0]) > 150, (top, bottom)
     assert abs(left[0] - right[0]) < 60, (left, right)
+
+
+def _pano(path, frame, pose=""):
+    """A 360° photo as phone and 360 cameras write it: GPano naming the
+    whole sphere, with the camera's pose when it was tilted."""
+    w, h = frame.size
+    xmp = (
+        '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+        '<rdf:Description xmlns:GPano="http://ns.google.com/photos/1.0/panorama/" '
+        'GPano:ProjectionType="equirectangular" GPano:CroppedAreaLeftPixels="0" GPano:CroppedAreaTopPixels="0" '
+        f'GPano:CroppedAreaImageWidthPixels="{w}" GPano:CroppedAreaImageHeightPixels="{h}" '
+        f'GPano:FullPanoWidthPixels="{w}" GPano:FullPanoHeightPixels="{h}" {pose}/></rdf:RDF></x:xmpmeta>'
+    ).encode()
+    frame.save(path, "JPEG", xmp=xmp)
+    return path
+
+
+@needs_ffmpeg
+def test_a_360_photo_shot_tilted_is_leveled(tmp_path):
+    from pipeline.stereo_detect import detect_image_projection
+
+    # Rolled 90°, the horizon runs through the poles: sky fills one half of
+    # the panorama's width, ground the other. Leveled, sky is on top all round.
+    frame = Image.new("RGB", (640, 320), (230, 230, 230))
+    frame.paste((20, 20, 20), (320, 0, 640, 320))
+    src = _pano(tmp_path / "PANO_1.jpg", frame, pose='GPano:PoseRollDegrees="90"')
+    assert stage_convert.needs_convert(src)
+    out, layout = stage_convert.convert_still(src)
+    assert layout is None and not src.exists()
+    with Image.open(out) as img:
+        assert img.size == (640, 320)
+        assert b"PoseRoll" not in (img.info.get("xmp") or b"")
+    for x in (160, 480):
+        top, bottom = _pixel(out, (x, 60)), _pixel(out, (x, 260))
+        assert abs(top[0] - bottom[0]) > 150, (x, top, bottom)
+    assert abs(_pixel(out, (160, 60))[0] - _pixel(out, (480, 60))[0]) < 60
+    assert detect_image_projection(out) == {"projection": "equirect360", "method": "metadata"}
+
+
+def test_a_level_360_photo_is_not_converted(tmp_path):
+    frame = Image.new("RGB", (640, 320), (90, 120, 200))
+    assert not stage_convert.needs_convert(_pano(tmp_path / "level.jpg", frame))
+    assert not stage_convert.needs_convert(_pano(tmp_path / "nearly.jpg", frame, pose='GPano:PoseRollDegrees="0.4"'))
 
 
 def test_a_plain_jpeg_is_not_converted(tmp_path):

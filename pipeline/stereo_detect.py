@@ -12,8 +12,9 @@ By shape, detection proposes 2:1, 32:9, 1:2 and 9:32. Other frames 0.4 to
 
 Detection runs in two passes:
 
-1. Container metadata: the ffprobe "Stereo 3D" stream side data (MP4 ``st3d``)
-   or the Matroska/WebM ``stereo_mode`` tag. Inverted layouts (right eye
+1. Container metadata: the ffprobe "Stereo 3D" stream side data (MP4 ``st3d``),
+   the Matroska/WebM ``stereo_mode`` tag or the Windows Media
+   ``StereoscopicLayout`` attribute. Inverted layouts (right eye
    first) are not supported: they never count as detected and skip the
    content pass. Spherical files (360 / VR180: "Spherical Mapping" side
    data, a projection tag, or GPano XMP on stills) count as stereo only when
@@ -113,6 +114,13 @@ _MKV_STEREO_MODES = {
 # Matroska right-eye-first modes (by name and StereoMode number).
 _MKV_INVERTED_MODES = {"right_left", "11", "bottom_top", "2"}
 _MKV_INVERTED_LAYOUTS = {"right_left": "sbs", "11": "sbs", "bottom_top": "tb", "2": "tb"}
+# Windows Media (ASF) StereoscopicLayout: (layout, right eye first).
+_ASF_LAYOUTS = {
+    "sidebysidelf": ("sbs", False),
+    "sidebysiderf": ("sbs", True),
+    "overunderlt": ("tb", False),
+    "overunderrt": ("tb", True),
+}
 
 
 def _frame_holds(layout: str, eye: str, w: int, h: int) -> bool:
@@ -224,11 +232,15 @@ def probe_metadata(src: str) -> dict:
     if any(_is_projection_tag(k, v) for k, v in tags.items()):
         found["spherical"] = True
     mode = tags.get("stereo_mode", "")
+    asf_layout, asf_swapped = _ASF_LAYOUTS.get(tags.get("stereoscopiclayout", ""), (None, False))
     if mode in _MKV_INVERTED_MODES:
         found["inverted"] = True
         found["swapped"] = found["swapped"] or _MKV_INVERTED_LAYOUTS[mode]
+    elif asf_swapped:
+        found["inverted"] = True
+        found["swapped"] = found["swapped"] or asf_layout
     elif not found["layout"]:
-        found["layout"] = _MKV_STEREO_MODES.get(mode)
+        found["layout"] = _MKV_STEREO_MODES.get(mode) or asf_layout
     if found["inverted"]:
         found["layout"] = None
     return found

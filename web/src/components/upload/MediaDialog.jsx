@@ -196,7 +196,7 @@ export default function MediaDialog({
             {modeChoice ? <ModeChoice value={shownMode} onChange={pickMode} isVideo={cover.kind === 'video'} originalOnly={isSpherical(cover) || !!stereo} /> : null}
             {asIsChoice && !makeMode ? (
               <Step title="Quality">
-                <QualityChoice engines={cfg.engines} stereo={!!stereo} value="" onChange={(engine) => onPick(shownMode, engine)} />
+                <QualityChoice engines={cfg.engines} value="" onChange={(engine) => onPick(shownMode, engine)} />
               </Step>
             ) : null}
 

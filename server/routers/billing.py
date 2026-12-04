@@ -119,6 +119,19 @@ def _staged_metadata(kind: str, stage_id: str, request: Request, context: AuthCo
     raise HTTPException(status_code=422, detail={"code": "INVALID_KIND", "message": "kind must be image or video."})
 
 
+def _priced_size(kind: str, stage_id: str, params: dict, width: int, height: int) -> tuple[int, int]:
+    """The frame a job upscales. An Apple spatial video made in 3D is upscaled
+    from its left | right copy, so it is priced on that frame, both eyes; the
+    fingerprint stays on the upload as staged."""
+    from server.routers.uploads import staged_sbs_path
+
+    sbs_path = staged_sbs_path(stage_id) if kind == "video" and params.get("stereo_layout") == "sbs" else None
+    if not sbs_path:
+        return width, height
+    sbs_w, sbs_h, _duration = _cached_probe(f"sbs:{stage_id}", sbs_path, lambda: get_video_dimensions_and_duration(sbs_path, display=True))
+    return sbs_w, sbs_h
+
+
 @router.get("/api/billing/catalog")
 def billing_catalog():
     defaults = {
@@ -185,14 +198,15 @@ def quote(
     parameters = (
         image_parameters(body.parameters, defaults) if kind == "image" else video_parameters(body.parameters, defaults)
     )
+    priced_w, priced_h = _priced_size(kind, body.stage_id, parameters, width, height)
     try:
         row = create_quote(
             db,
             user_id=context.user.id,
             kind=kind,
             stage_id=body.stage_id,
-            width=width,
-            height=height,
+            width=priced_w,
+            height=priced_h,
             duration=duration,
             params=parameters,
             source_fps=source_fps,
@@ -230,11 +244,12 @@ def estimate(
     parameters = (
         image_parameters(body.parameters, defaults) if kind == "image" else video_parameters(body.parameters, defaults)
     )
+    priced_w, priced_h = _priced_size(kind, body.stage_id, parameters, width, height)
     try:
         snapshot = price_job(
             kind=kind,
-            width=width,
-            height=height,
+            width=priced_w,
+            height=priced_h,
             duration=duration,
             params=parameters,
             source_fps=source_fps,

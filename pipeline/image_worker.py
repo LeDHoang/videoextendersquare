@@ -13,7 +13,9 @@ from pipeline.utils import (
     get_image_dimensions,
     needs_extend,
 )
-from pipeline.video_worker import SQUARE_UPSCALE_VF, master_dims, poll_job_status, scale_vf
+from pipeline import stereo_eyes
+from pipeline.stereo_detect import eye_size
+from pipeline.video_worker import SQUARE_UPSCALE_VF, master_dims, poll_job_status, scale_vf, upscale_eyes
 
 def extract_image_url(result):
     """
@@ -37,6 +39,56 @@ def extract_image_url(result):
             return value
 
     raise ValueError(f"Could not find output URL in result: {result}")
+
+
+def _upscale_image_eyes(fal, model, arguments, source, layout, eye_master, uid, status_callback=None, billing_callback=None):
+    """Upscale a 3D image one eye per fal call and return the path of the eyes
+    joined back in *layout*, each scaled to *eye_master* (width, height).
+
+    The eyes are checked for drifting apart (pipeline/stereo_eyes.py). Any
+    failure, a mismatch included, fails the billing stage as a failed fal
+    call does; it is captured only once the eyes are checked.
+    """
+    eye_files = []
+    try:
+        with Image.open(source) as frame:
+            frame = frame.convert("RGB")
+        eye_urls = []
+        for eye, image in zip(("left", "right"), stereo_eyes.split(frame, layout)):
+            eye_path = os.path.join(tempfile.gettempdir(), f"eye_{eye}_{uid}.png")
+            eye_files.append(eye_path)
+            image.save(eye_path, "PNG")
+            eye_urls.append(fal.upload_file(eye_path))
+        try:
+            results = upscale_eyes(
+                fal, model, [{**arguments, "image_url": url} for url in eye_urls],
+                "Image Upscaling", status_callback, billing_callback,
+            )
+            if status_callback:
+                status_callback("Downloading upscaled eyes from fal.ai...")
+            upscaled = []
+            for eye, result in zip(("left", "right"), results):
+                path = os.path.join(tempfile.gettempdir(), f"fal_upscaled_{eye}_{uid}.png")
+                eye_files.append(path)
+                fetch_fal_result(extract_image_url(result), path)
+                with Image.open(path) as image:
+                    upscaled.append(image.convert("RGB"))
+            joined = stereo_eyes.join(*upscaled, layout, eye_master)
+            stereo_eyes.check_eyes(frame, joined, layout)
+        except Exception:
+            if billing_callback:
+                billing_callback("failed", "upscale", None)
+            raise
+        if billing_callback:
+            billing_callback("completed", "upscale", None)
+        joined_path = os.path.join(tempfile.gettempdir(), f"fal_upscaled_img_{uid}.png")
+        joined.save(joined_path, "PNG")
+        return joined_path
+    finally:
+        for path in eye_files:
+            if os.path.exists(path):
+                os.unlink(path)
+
 
 def process_image(image_source, prompt, fal_key=None, status_callback=None, upscale_only=False, sharpening=0.0, upscale_engine="fast", upscale_model="fal-ai/clarity-upscaler", outpaint_model="fal-ai/image-apps-v2/outpaint", custom_outpaint_args=None, custom_upscale_args=None, billing_callback=None, target_aspect=None, stereo_layout="mono"):
     """
@@ -184,7 +236,18 @@ def process_image(image_source, prompt, fal_key=None, status_callback=None, upsc
         if os.path.exists(output_image_path):
             os.unlink(output_image_path)
 
-        if upscale_engine == "fal":
+        if upscale_engine == "fal" and stereo_layout != "mono":
+            # A 3D frame is upscaled one eye per call, so the two eyes can be checked to match.
+            if not fal_key and not os.environ.get("FAL_KEY"):
+                raise ValueError("A Fal API key is required for cloud upscaling.")
+            if status_callback:
+                status_callback(f"Upscaling each 3D eye with {upscale_model}...")
+            master = master_dims(*get_image_dimensions(image_to_process), extend_aspect, keep_shape, stereo_layout=stereo_layout)
+            temp_outpaint_path = _upscale_image_eyes(
+                fal, upscale_model, dict(use_extra_up), temp_outpaint_path, stereo_layout,
+                eye_size(stereo_layout, *master), uid, status_callback, billing_callback,
+            )
+        elif upscale_engine == "fal":
             if not fal_key and not os.environ.get("FAL_KEY"):
                 raise ValueError("A Fal API key is required for cloud upscaling.")
             if status_callback:

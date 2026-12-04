@@ -384,7 +384,8 @@ describe('accepted files', () => {
   it('takes a dropped HEIC but leaves it out of the picker, so an iPhone hands over a JPEG', () => {
     for (const name of ['a.heic', 'b.HEIF', 'c.mpo', 'd.jps']) expect(kindOf(name)).toBe('image');
     expect(kindOf('movie.mkv')).toBe('video');
+    expect(kindOf('clip.wmv')).toBe('video');
     expect(ACCEPT.split(',')).not.toContain('.heic');
-    expect(ACCEPT.split(',')).toEqual(expect.arrayContaining(['.mpo', '.jps', '.mkv']));
+    expect(ACCEPT.split(',')).toEqual(expect.arrayContaining(['.mpo', '.jps', '.mkv', '.wmv']));
   });
 });

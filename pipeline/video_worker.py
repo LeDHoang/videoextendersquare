@@ -6,6 +6,7 @@ import tempfile
 import uuid
 import subprocess
 import fal_client
+from PIL import Image
 from core import models as _models
 from core.tooling import (
     ffms2_load_lines,
@@ -30,6 +31,8 @@ from pipeline.utils import (
     parse_aspect,
     stream_rotation,
 )
+from pipeline import stereo_eyes
+from pipeline.stereo_detect import eye_size
 
 # Final 2K square scale. setsar=1 makes the pixels square too: scale alone
 # records a stretched source's old shape as the sample aspect ratio, so a
@@ -158,6 +161,108 @@ def poll_job_status(
     if billing_callback and billing_stage:
         billing_callback("completed", billing_stage, getattr(handler, "request_id", None))
     return result
+
+
+def upscale_eyes(fal, model, eye_arguments, status_prefix, status_callback=None, billing_callback=None):
+    """Run one fal upscale per eye of a 3D frame (left first) and return both results.
+
+    Both calls share the job's one "upscale" billing stage: it is marked
+    submitted here and settled by the caller, after the eyes are checked.
+    """
+    handlers = []
+    for arguments in eye_arguments:
+        handler = fal.submit(model, arguments=arguments)
+        if billing_callback:
+            billing_callback("submitted", "upscale", getattr(handler, "request_id", None))
+        handlers.append(handler)
+    return [
+        poll_job_status(handler, f"{status_prefix} ({eye} eye)", status_callback)
+        for handler, eye in zip(handlers, ("left", "right"))
+    ]
+
+
+def _eye_crops(width: int, height: int, layout: str) -> list[str]:
+    """ffmpeg crops of the left and right eye of a width x height frame, even-sized for the encoder."""
+    eye_w, eye_h = eye_size(layout, width, height)
+    crop_w, crop_h = eye_w - eye_w % 2, eye_h - eye_h % 2
+    x, y = (eye_w, 0) if layout == "sbs" else (0, eye_h)
+    return [f"crop={crop_w}:{crop_h}:0:0", f"crop={crop_w}:{crop_h}:{x}:{y}"]
+
+
+def _frame_at(video: str, at: float) -> Image.Image:
+    """The frame shown *at* seconds into *video*."""
+    dest = os.path.join(tempfile.gettempdir(), f"frame_{uuid.uuid4().hex[:8]}.png")
+    try:
+        subprocess.run(
+            ["ffmpeg", "-y", "-ss", f"{max(0.0, at):.3f}", "-i", video, "-frames:v", "1", dest],
+            check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        with Image.open(dest) as frame:
+            return frame.convert("RGB")
+    finally:
+        if os.path.exists(dest):
+            os.unlink(dest)
+
+
+def _upscale_video_eyes(
+    fal, model, arguments, source, layout, eye_master, uid, temp_paths,
+    status_callback=None, billing_callback=None,
+):
+    """Upscale a 3D video one eye per fal call and return the eyes joined back
+    in *layout*, each scaled to *eye_master* (width, height).
+
+    A middle frame is checked for eyes that drifted apart (pipeline/stereo_eyes.py).
+    Any failure, a mismatch included, fails the billing stage as a failed fal
+    call does; it is captured only once the eyes are checked.
+    """
+    width, height, duration = get_video_dimensions_and_duration(source, display=True)
+    eye_files = []
+    try:
+        eye_urls = []
+        for eye, crop in zip(("left", "right"), _eye_crops(width, height, layout)):
+            eye_path = os.path.join(tempfile.gettempdir(), f"eye_{eye}_{uid}.mp4")
+            eye_files.append(eye_path)
+            subprocess.run(
+                ["ffmpeg", "-y", "-i", source, "-vf", crop, "-an",
+                 "-c:v", "libx264", "-preset", "fast", "-crf", "17", "-pix_fmt", "yuv420p", eye_path],
+                check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            )
+            eye_urls.append(fal.upload_file(eye_path))
+        joined = os.path.join(tempfile.gettempdir(), f"fal_upscaled_vid_{uid}.mp4")
+        temp_paths.append(joined)
+        try:
+            results = upscale_eyes(
+                fal, model, [{**arguments, "video_url": url} for url in eye_urls],
+                "Video Upscaling (FAL AI)", status_callback, billing_callback,
+            )
+            if status_callback:
+                status_callback("Downloading upscaled eyes from fal.ai...")
+            upscaled = []
+            for eye, result in zip(("left", "right"), results):
+                path = os.path.join(tempfile.gettempdir(), f"fal_upscaled_{eye}_{uid}.mp4")
+                eye_files.append(path)
+                fetch_fal_result(extract_video_url(result), path)
+                upscaled.append(path)
+            scale = scale_vf(*eye_master)
+            stack = "hstack" if layout == "sbs" else "vstack"
+            subprocess.run(
+                ["ffmpeg", "-y", "-i", upscaled[0], "-i", upscaled[1],
+                 "-filter_complex", f"[0:v]{scale}[l];[1:v]{scale}[r];[l][r]{stack}=inputs=2:shortest=1",
+                 "-an", "-c:v", "libx264", "-preset", "fast", "-crf", "17", "-pix_fmt", "yuv420p", joined],
+                check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            )
+            stereo_eyes.check_eyes(_frame_at(source, duration / 2), _frame_at(joined, duration / 2), layout)
+        except Exception:
+            if billing_callback:
+                billing_callback("failed", "upscale", None)
+            raise
+        if billing_callback:
+            billing_callback("completed", "upscale", None)
+        return joined
+    finally:
+        for path in eye_files:
+            if os.path.exists(path):
+                os.unlink(path)
 
 
 def _is_already_square(path: str, target=MASTER_SIDE) -> bool:
@@ -568,7 +673,8 @@ def _process_video_impl(
     if os.path.exists(output_video_path):
         os.unlink(output_video_path)
     # The 2K master size of the upscale engines (fal and studio).
-    master_w, master_h = master_dims(width, height, extend_aspect, keep_shape, stereo_layout=kwargs.get("stereo_layout", "mono"))
+    stereo_layout = kwargs.get("stereo_layout", "mono")
+    master_w, master_h = master_dims(width, height, extend_aspect, keep_shape, stereo_layout=stereo_layout)
 
     t_up_stage_start = time.time()
     if upscale_engine == "fal":
@@ -577,7 +683,9 @@ def _process_video_impl(
         if status_callback:
             status_callback("Uploading video file to fal.ai CDN for cloud upscale...")
 
-        if upscale_only or not outpaint_url:
+        if stereo_layout != "mono":
+            video_url_to_upscale = None  # A 3D frame is uploaded one eye at a time (_upscale_video_eyes).
+        elif upscale_only or not outpaint_url:
             video_url_to_upscale = fal.upload_file(temp_outpaint_path)
         else:
             video_url_to_upscale = outpaint_url
@@ -601,7 +709,7 @@ def _process_video_impl(
                 upscale_model, duration=duration,
                 seedvr_target=kwargs.get("seedvr_target", "1080p"),
                 # The outpainted canvas has the target shape, else the source shape.
-                shape=(master_w, master_h) if outpaint_url else (width, height),
+                shape=(master_w, master_h) if outpaint_url else eye_size(stereo_layout, width, height),
             )
         elif "bytedance" in upscale_lower:
             arguments = {
@@ -622,27 +730,36 @@ def _process_video_impl(
         else:
             arguments = {"video_url": video_url_to_upscale}
             _, upscale_cost = _models.estimate_upscale_cost(upscale_model, duration=duration)
+        if stereo_layout != "mono":
+            upscale_cost *= 2  # One call per eye.
 
         if use_extra_up:
             arguments.update(use_extra_up)
             if status_callback:
                 status_callback(f"Custom upscale args applied: {sorted(use_extra_up)}")
 
-        handler = fal.submit(upscale_model, arguments=arguments)
-        if billing_callback:
-            billing_callback("submitted", "upscale", getattr(handler, "request_id", None))
-        result = poll_job_status(
-            handler, "Video Upscaling (FAL AI)", status_callback,
-            billing_callback=billing_callback, billing_stage="upscale",
-        )
-        upscaled_video_url = extract_video_url(result)
+        if stereo_layout != "mono":
+            temp_fal_vid = _upscale_video_eyes(
+                fal, upscale_model, arguments, temp_outpaint_path, stereo_layout,
+                eye_size(stereo_layout, master_w, master_h), uid, temp_paths,
+                status_callback=status_callback, billing_callback=billing_callback,
+            )
+        else:
+            handler = fal.submit(upscale_model, arguments=arguments)
+            if billing_callback:
+                billing_callback("submitted", "upscale", getattr(handler, "request_id", None))
+            result = poll_job_status(
+                handler, "Video Upscaling (FAL AI)", status_callback,
+                billing_callback=billing_callback, billing_stage="upscale",
+            )
+            upscaled_video_url = extract_video_url(result)
 
-        if status_callback:
-            status_callback("Downloading upscaled video from fal.ai...")
+            if status_callback:
+                status_callback("Downloading upscaled video from fal.ai...")
 
-        temp_fal_vid = os.path.join(tempfile.gettempdir(), f"fal_upscaled_vid_{uid}.mp4")
-        temp_paths.append(temp_fal_vid)
-        fetch_fal_result(upscaled_video_url, temp_fal_vid)
+            temp_fal_vid = os.path.join(tempfile.gettempdir(), f"fal_upscaled_vid_{uid}.mp4")
+            temp_paths.append(temp_fal_vid)
+            fetch_fal_result(upscaled_video_url, temp_fal_vid)
 
         # Probe for a working encoder
         encoder, encoder_opts = pick_encoder()

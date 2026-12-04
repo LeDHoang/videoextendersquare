@@ -14,7 +14,11 @@ export function useRenderFunding({ kind, items, config, user, wallet, catalog, f
 
   const quoteItems = useMemo(
     () => items
-      .map((item) => ({ stage_id: item.stage_id, parameters: config.parametersFor(item) }))
+      // A 3D file's quote carries its layout, so it prices (and funds) both eyes.
+      .map((item) => ({
+        stage_id: item.stage_id,
+        parameters: item.stereo_layout ? { ...config.parametersFor(item), stereo_layout: item.stereo_layout } : config.parametersFor(item),
+      }))
       .filter((item, index) => stagedItemNeedsCloud(items[index], item.parameters)),
     [items, parameters], // eslint-disable-line react-hooks/exhaustive-deps
   );

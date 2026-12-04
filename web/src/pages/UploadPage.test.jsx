@@ -1389,16 +1389,26 @@ describe('UploadPage — 180°/360° video', () => {
     expect(mocks.post.mock.calls[0][1]).toMatchObject({ stage_id: 'st-pano-tb.mp4', stereo_layout: 'tb', projection: 'equirect360' });
   });
 
-  it('puts a Cloud AI pick back on Fast when a 3D file is opened', async () => {
+  it('keeps a Cloud AI pick for a 3D file and quotes and makes it in its layout', async () => {
+    mocks.form.mockResolvedValue({ job_id: 'job-up-sbs' });
     renderPage();
     await pick(['portrait.mp4']);
     await waitFor(() => radio('Upscale Engine', 'Cloud AI'));
     fireEvent.click(radio('Upscale Engine', 'Cloud AI'));
-    expect(radio('Upscale Engine', 'Cloud AI')).toHaveAttribute('aria-checked', 'true');
     await pick(['sbs.mp4']);
     fireEvent.click(await screen.findByRole('button', { name: 'Open sbs.mp4' }));
-    await waitFor(() => expect(radio('Upscale Engine', 'Fast')).toHaveAttribute('aria-checked', 'true'));
-    expect(within(screen.getByRole('radiogroup', { name: 'Upscale Engine' })).queryByRole('radio', { name: 'Cloud AI' })).toBeNull();
+    await waitFor(() => isView('FLAT SBS'));
+    expect(radio('Upscale Engine', 'Cloud AI')).toHaveAttribute('aria-checked', 'true');
+    // The quote names the layout, so the server prices both eyes.
+    await waitFor(() => expect(mocks.quote.mock.calls.some(([, stageId]) => stageId === 'st-sbs.mp4')).toBe(true));
+    const [kind, , parameters] = mocks.quote.mock.calls.filter(([, stageId]) => stageId === 'st-sbs.mp4').at(-1);
+    expect([kind, parameters.stereo_layout, parameters.upscale_engine, parameters.upscale_only]).toEqual(['video', 'sbs', 'fal', true]);
+    fireEvent.click(renderButton());
+    await waitFor(() => expect(mocks.form).toHaveBeenCalledTimes(1));
+    expect(formObject(mocks.form.mock.calls[0][1])).toMatchObject({
+      stage_id: 'st-sbs.mp4', upscale_engine: 'fal', upscale_only: 'true', stereo_layout: 'sbs',
+      payment_source: 'credits', quote_id: 'q-st-sbs.mp4',
+    });
   });
 
   it('upscales a 360 eye pair whole and posts the result in its layout', async () => {
@@ -1407,7 +1417,7 @@ describe('UploadPage — 180°/360° video', () => {
     renderPage();
     await pick(['pano-tb.mp4']);
     await waitFor(() => isView('360° TB'));
-    expect(within(screen.getByRole('radiogroup', { name: 'Upscale Engine' })).queryByRole('radio', { name: 'Cloud AI' })).toBeNull();
+    expect(radio('Upscale Engine', 'Cloud AI')).toBeInTheDocument();
     fireEvent.click(radio('Upscale Engine', 'Fast'));
     expect(extendCard()).toBeNull();
     fireEvent.click(renderButton());

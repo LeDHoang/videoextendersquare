@@ -526,8 +526,6 @@ def test_stereo_video_upscales_whole_and_never_extends(app, tmp_path, monkeypatc
         assert "Extend" in extend.json()["detail"]
         bad = client.post("/api/video/process", data={**form, "stage_id": "pair", "upscale_only": "true", "stereo_layout": "rl"}, headers=_csrf(client))
         assert bad.status_code == 400
-        cloud = client.post("/api/video/process", data={**form, "stage_id": "pair", "upscale_only": "true", "upscale_engine": "fal"}, headers=_csrf(client))
-        assert cloud.status_code == 400 and "Cloud AI" in cloud.json()["detail"]
         for stage in ("pair", "spatial"):
             response = client.post("/api/video/process", data={**form, "stage_id": stage, "upscale_only": "true"}, headers=_csrf(client))
             assert response.status_code == 200, response.text
@@ -544,11 +542,83 @@ def test_stereo_image_upscales_whole_and_never_extends(app, tmp_path, monkeypatc
         image_router.STAGED_UPLOADS["pair"] = (str(pair), time.time(), f"user:{user['id']}")
         form = {"stage_id": "pair", "upscale_engine": "fast", "target_aspect": "16:9", "stereo_layout": "tb"}
         assert client.post("/api/image/process", data={**form, "upscale_only": "false"}, headers=_csrf(client)).status_code == 400
-        cloud = client.post("/api/image/process", data={**form, "upscale_only": "true", "upscale_engine": "fal"}, headers=_csrf(client))
-        assert cloud.status_code == 400 and "Cloud AI" in cloud.json()["detail"]
         response = client.post("/api/image/process", data={**form, "upscale_only": "true"}, headers=_csrf(client))
         assert response.status_code == 200, response.text
     assert submitted[0]["stereo_layout"] == "tb"
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize(("kind", "layout", "size"), [
+    ("video", "sbs", "256x64"), ("video", "tb", "128x128"), ("image", "sbs", (256, 64)), ("image", "tb", (128, 128)),
+])
+def test_stereo_cloud_upscale_is_charged_as_quoted_for_both_eyes(app, tmp_path, monkeypatch, kind, layout, size):
+    from server.social.models import CloudGenerationBilling
+
+    monkeypatch.setenv("SX_CREDITS_ENABLED", "1")
+    monkeypatch.setenv("FAL_KEY", "platform-fal-key")
+    if kind == "video":
+        source, staged, model = _stereo_clip(tmp_path / "pair.mp4", size), video_router.STAGED_UPLOADS, SEEDVR
+    else:
+        source, staged, model = tmp_path / "pair.png", image_router.STAGED_UPLOADS, "fal-ai/clarity-upscaler"
+        Image.new("RGB", size).save(source)
+    params = {"upscale_only": True, "upscale_engine": "fal", "upscale_model": model, "target_aspect": "16:9"}
+    submitted = []
+    monkeypatch.setattr(job_manager, "submit", lambda job_id, fn, kwargs, **_k: submitted.append(kwargs))
+    with TestClient(app) as client:
+        user = _register(client, f"stereo_cloud_{kind}_{layout}")
+        staged["pair"] = (str(source), time.time(), f"user:{user['id']}")
+        with app.state.testing_session() as db:
+            grant_credits(db, user["id"], 5000, source="purchase", idempotency_key=f"purchase:stereo-cloud-{kind}-{layout}")
+            db.commit()
+
+        def quote(parameters):
+            response = client.post(
+                "/api/billing/quote", json={"kind": kind, "stage_id": "pair", "parameters": parameters}, headers=_csrf(client),
+            )
+            assert response.status_code == 200, response.text
+            return response.json()
+
+        def process(quote_id):
+            form = {
+                "stage_id": "pair", "upscale_only": "true", "upscale_engine": "fal", "upscale_model": model,
+                "target_aspect": "16:9", "stereo_layout": layout, "payment_source": "credits", "quote_id": quote_id,
+            }
+            return client.post(f"/api/{kind}/process", data=form, headers=_csrf(client))
+
+        flat, stereo = quote(params), quote({**params, "stereo_layout": layout})
+        assert stereo["stages"][0]["details"]["eyes"] == 2
+        # A quote made for a flat file prices the frame once: it cannot fund the 3D job.
+        refused = process(flat["quote_id"])
+        assert refused.status_code == 409, refused.text
+        response = process(stereo["quote_id"])
+        assert response.status_code == 200, response.text
+        with app.state.testing_session() as db:
+            billing_row = db.query(CloudGenerationBilling).filter_by(job_id=response.json()["job_id"]).one()
+    assert billing_row.reserved_credits == stereo["credits"]
+    assert len(submitted) == 1 and submitted[0]["stereo_layout"] == layout
+
+
+@needs_ffmpeg
+def test_apple_spatial_cloud_quote_prices_both_eyes_of_its_left_right_copy(app, tmp_path, monkeypatch):
+    monkeypatch.setenv("SX_CREDITS_ENABLED", "1")
+    monkeypatch.setenv("FAL_KEY", "platform-fal-key")
+    # The upload as staged is one eye (128x64); the job upscales its left | right copy.
+    original, copy = _stereo_clip(tmp_path / "spatial.mov", "128x64"), _stereo_clip(tmp_path / "spatial-sbs.mp4", "256x64")
+    params = {"upscale_only": True, "upscale_engine": "fal", "upscale_model": SEEDVR, "target_aspect": "16:9"}
+    with TestClient(app) as client:
+        user = _register(client, "spatial_cloud_quote")
+        video_router.STAGED_UPLOADS["spatial"] = (str(original), time.time(), f"user:{user['id']}", "spatial.mov", str(copy))
+        quotes = [
+            client.post(
+                "/api/billing/quote", json={"kind": "video", "stage_id": "spatial", "parameters": parameters}, headers=_csrf(client),
+            ).json()
+            for parameters in (params, {**params, "stereo_layout": "sbs"})
+        ]
+    flat, stereo = (quote["stages"][0] for quote in quotes)
+    # Each eye of the copy is the original's frame: same upscale, twice.
+    assert (stereo["details"]["output_width"], stereo["details"]["output_height"]) == (flat["details"]["output_width"], flat["details"]["output_height"])
+    assert stereo["provider_cost_microusd"] >= 2 * flat["provider_cost_microusd"] - 1
+    assert stereo["credits"] == 2 * flat["credits"]
 
 
 def test_stereo_image_master_keeps_both_eyes(tmp_path):
