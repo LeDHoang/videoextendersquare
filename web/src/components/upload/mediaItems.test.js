@@ -85,6 +85,7 @@ describe('shelves', () => {
     expect(suggestedStereoOf(frame(4096, 4096, { candidate: null }), 'flat')).toBeNull();
     // The halves were compared: one picture twice, or a plain panorama, stays 2D.
     expect(suggestedStereoOf(frame(3840, 1920, { candidate: 'sbs', method: 'no_parallax', score: 0.97 }), 'flat')).toBeNull();
+    expect(suggestedStereoOf(frame(3840, 1920, { candidate: 'sbs', method: 'panorama', score: 0.75 }), 'flat')).toBeNull();
     expect(suggestedStereoOf(frame(2048, 1024, { candidate: 'sbs', method: 'spherical' }), 'equirect360')).toBeNull();
   });
 

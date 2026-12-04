@@ -186,9 +186,12 @@ also uploaded live.
   1920×1080); the half SBS clips still read as SBS.
 - All 555 local clips with no stereo name (aspect 0.95–4.8), with the half
   TB pass: none read as TB. 16 read as SBS: 15 are real stereo (pairs,
-  metadata, headset two-lens captures); 1 is a false positive (a dark 360°
-  panorama with no metadata, score 0.729 against a 0.72 threshold). The
-  uploader can switch it to 2D.
+  metadata, headset two-lens captures); the 16th, a dark 360° panorama with
+  no metadata (score 0.729), now stays 2D: a 2:1 frame whose left and right
+  edges meet (edge columns differ about as little as neighbouring ones) is
+  one panorama, not two eyes (method `panorama`; the upload note says to
+  pick 360° if it is one). The 42 stereo clips are all still found; black
+  (fisheye-masked) edges decide nothing.
 - Full TB in a tall frame of another eye shape (0.4–0.95): 24/24 found
   (local stereo clips restacked); 0 of 83 flat clips and 0 of 112 flat
   photos that tall taken for 3D. Three 1:2 restacks of square eyes (the

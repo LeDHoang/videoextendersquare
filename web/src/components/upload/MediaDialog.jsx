@@ -26,6 +26,7 @@ function detectedNote(meta) {
   if (method === 'metadata') return 'Detected from the file\'s stereo metadata.';
   if (method === 'content') return 'Detected: the two halves show the same scene from two eyes.';
   if (method === 'no_parallax') return 'The two halves are the same picture with no depth offset (a split-screen copy), so it starts in 2D.';
+  if (method === 'panorama') return 'Its left and right edges meet like a 360° panorama, so it starts in 2D. Pick 360° under VIEW if it is one.';
   return meta?.projection?.method === 'metadata' ? 'VR view detected from the file\'s spherical metadata.' : null;
 }
 

@@ -465,6 +465,32 @@ def _eye_bands(image: Image.Image, layout: str, count: int = 3) -> list[Image.Im
     return frames
 
 
+def _wraps_around(frames: list[Image.Image]) -> bool:
+    """True when most frames' left and right edges meet like one 360° panorama.
+
+    A 360° equirect frame continues from its right edge to its left one: the
+    two edge columns differ about as little as neighbouring columns do. The
+    outer edges of an SBS pair are two sides of the view, and differ a lot
+    (2026-12-04: panoramas 0.1-1.7 vs 0.3-0.8 between neighbours; 2:1 stereo
+    clips 11-65 vs 1.2-3.7). Black (masked) edges decide nothing.
+    """
+    votes = 0
+    for frame in frames:
+        gray = ImageOps.grayscale(frame)
+        w, h = gray.size
+        if w < 64:
+            continue
+        column = lambda x: gray.crop((x, 0, x + 1, h))
+        left, right = column(0), column(w - 1)
+        if min(ImageStat.Stat(left).stddev[0], ImageStat.Stat(right).stddev[0]) < 3:
+            continue
+        xs = range(10, w - 10, max(1, w // 28))
+        inner = sum(ImageStat.Stat(ImageChops.difference(column(x), column(x + 1))).mean[0] for x in xs) / len(xs)
+        edge = ImageStat.Stat(ImageChops.difference(left, right)).mean[0]
+        votes += edge <= 2 * inner + 1
+    return votes * 2 > len(frames)
+
+
 def _video_frames(src: str, duration: float | None, layout: str, eye: str = "1:1") -> list[Image.Image]:
     """Grab up to three small frames (15/50/85% through the clip)."""
     points = [0.15, 0.5, 0.85] if duration and duration > 0 else [None]
@@ -511,7 +537,8 @@ def detect_stereo(
       declared layout) or "inverted" when metadata rules stereo out (no
       content pass);
       "no_parallax" when the halves match but never with a horizontal
-      offset (one picture twice); else None.
+      offset (one picture twice); "panorama" when a 2:1 frame's halves
+      match but its outer edges meet (a 360° picture); else None.
     * score     — content similarity (median over frames), or None.
 
     *meta* is the container metadata (probe_metadata) when it was read from
@@ -604,6 +631,10 @@ def detect_stereo(
                 # Split the still as shown, like the left-eye crop does.
                 frames = [ImageOps.exif_transpose(img).convert("RGB")]
         result = compare(candidate, eye, frames)
+        # A 2:1 frame whose left and right edges meet is one 360° panorama
+        # (with no metadata to say so), not two eyes.
+        if result["detected"] and candidate == "sbs" and eye == "1:1" and _wraps_around(frames):
+            result.update(detected=False, method="panorama")
         # Not an SBS pair: the same frames may hold a half top-bottom one,
         # two eyes squeezed to half height (a 16:9 YouTube 3D upload).
         if any_eye and candidate == "sbs" and not result["detected"]:

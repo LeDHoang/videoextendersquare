@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageOps
 
 from pipeline import stereo_detect as sd
 
@@ -481,6 +481,28 @@ def test_a_plain_photo_of_another_shape_says_nothing_about_3d(tmp_path, size):
     scene(*size, 3).save(path)
     result = sd.detect_stereo(str(path), *size, kind="image")
     assert (result["candidate"], result["detected"], result["method"]) == (None, False, None)
+
+
+def test_a_frame_whose_edges_meet_wraps_around_like_a_panorama():
+    half = scene(256, 256, 4)
+    panorama = Image.new("RGB", (512, 256))
+    panorama.paste(half, (0, 0))
+    panorama.paste(ImageOps.mirror(half), (256, 0))  # column 511 continues column 0
+    assert sd._wraps_around([panorama] * 3)
+    assert not sd._wraps_around([pack("sbs", *_eye_pair(256, 256, 6))] * 3)
+    black_edges = panorama.copy()
+    black_edges.paste((0, 0, 0), (0, 0, 8, 256))
+    black_edges.paste((0, 0, 0), (504, 0, 512, 256))
+    assert not sd._wraps_around([black_edges] * 3)
+
+
+def test_a_2_1_frame_that_wraps_around_is_a_panorama_not_a_pair(monkeypatch):
+    monkeypatch.setattr(sd, "probe_metadata", lambda src: meta())
+    monkeypatch.setattr(sd, "_video_frames", lambda *a, **k: [pack("sbs", *_eye_pair(256, 256, 6))] * 3)
+    assert sd.detect_stereo("pair.mp4", 4096, 2048, kind="video", duration=3.0)["detected"]
+    monkeypatch.setattr(sd, "_wraps_around", lambda frames: True)
+    result = sd.detect_stereo("pano.mp4", 4096, 2048, kind="video", duration=3.0)
+    assert (result["detected"], result["method"]) == (False, "panorama")
 
 def test_a_wide_sphere_without_a_declared_layout_keeps_its_shape_suggestion(monkeypatch):
     monkeypatch.setattr(sd, "probe_metadata", lambda src: meta(spherical=True, projection="equirect360"))
