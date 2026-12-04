@@ -328,7 +328,9 @@ def detect_image_projection(src: str) -> dict:
     if b"GPano:" not in xmp:
         return {"projection": "flat", "method": None}
     unsupported = {"projection": "flat", "method": "unsupported"}
-    if (_gpano_field(xmp, "ProjectionType") or "").lower() != "equirectangular":
+    # VR180 cameras (e.g. Lenovo Mirage) leave ProjectionType out; the
+    # pixel fields below still say what the frame covers.
+    if (_gpano_field(xmp, "ProjectionType") or "equirectangular").lower() != "equirectangular":
         return unsupported
     try:
         full_w, full_h, crop_w, crop_h = (

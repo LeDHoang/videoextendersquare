@@ -77,7 +77,8 @@ def upload_image(
         raise HTTPException(status_code=400, detail=str(ex)) from ex
     except SM.StagingFull as ex:
         raise quotas.storage_full_error(str(ex)) from ex
-    # HEIC, MPO and JPS become a JPEG; MPO and JPS name the eyes they hold.
+    # HEIC, MPO, JPS and Google VR photos become a JPEG; the stereo ones
+    # name the eyes they hold.
     converted, file_layout = stage_convert.needs_convert(dest_path), None
     if converted:
         try:

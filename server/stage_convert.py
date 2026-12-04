@@ -4,7 +4,9 @@ HEIC / HEIF photos and MPO / JPS stereo photos become a JPEG (an Apple
 spatial photo, a HEIC with two eyes, a left | right one); an MKV video
 becomes an MP4 (stream copy, audio to AAC). The rest of the pipeline only
 ever sees the converted file. MPO and JPS hold two eyes: they come out as a
-left | right (or top / bottom) frame and say which layout they hold.
+left | right (or top / bottom) frame and say which layout they hold. So does
+a Google VR photo (VR180 / Cardboard Camera ".vr.jpg"): a JPEG of the left
+eye that keeps the right eye in its extended XMP.
 
 Two video layouts the player cannot show are re-encoded: a right-eye-first
 file gets its eyes swapped back to left first, and a cubemap 360 (YouTube's
@@ -12,7 +14,10 @@ equi-angular cubemap) becomes an equirectangular one.
 """
 from __future__ import annotations
 
+import base64
+import io
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -36,7 +41,72 @@ def _ext(path: str | Path) -> str:
 
 
 def needs_convert(path: str | Path) -> bool:
-    return _ext(path) in STILL_EXTS | VIDEO_EXTS
+    ext = _ext(path)
+    return ext in STILL_EXTS | VIDEO_EXTS or (ext in ("jpg", "jpeg") and _vr_photo_right(Path(path)) is not None)
+
+
+_XMP_MAIN = b"http://ns.adobe.com/xap/1.0/\x00"
+_XMP_EXTENSION = b"http://ns.adobe.com/xmp/extension/\x00"
+
+
+def _jpeg_app1(data: bytes):
+    """The payload of each APP1 segment of a JPEG, up to its image data."""
+    at = 2 if data[:2] == b"\xff\xd8" else len(data)
+    while at + 4 <= len(data) and data[at] == 0xFF:
+        marker, size = data[at + 1], int.from_bytes(data[at + 2:at + 4], "big")
+        if marker == 0xDA or size < 2:
+            return
+        if marker == 0xE1:
+            yield data[at + 4:at + 2 + size]
+        at += 2 + size
+
+
+def _vr_photo_right(path: Path) -> bytes | None:
+    """The right eye (JPEG bytes) of a Google VR photo, else None.
+
+    The left eye is the JPEG itself; the right one is base64 in GImage:Data,
+    in the extended XMP the main XMP names (xmpNote:HasExtendedXMP), split
+    across APP1 segments by offset.
+    """
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return None
+    main, parts = b"", {}
+    for payload in _jpeg_app1(data):
+        if payload.startswith(_XMP_MAIN):
+            main = payload[len(_XMP_MAIN):]
+        elif payload.startswith(_XMP_EXTENSION):
+            body = payload[len(_XMP_EXTENSION):]
+            parts.setdefault(body[:32], {})[int.from_bytes(body[36:40], "big")] = body[40:]
+    guid = re.search(rb'HasExtendedXMP\s*=\s*"(\w{32})"', main) or re.search(rb"HasExtendedXMP>(\w{32})<", main)
+    if b"GImage:Mime" not in main or not guid:
+        return None
+    extended = b"".join(chunk for _offset, chunk in sorted(parts.get(guid.group(1), {}).items()))
+    found = re.search(rb'GImage:Data\s*=\s*"([^"]+)"', extended) or re.search(rb"<GImage:Data>([^<]+)<", extended)
+    if not found:
+        return None
+    data = re.sub(rb"\s", b"", found.group(1))
+    try:
+        # Some cameras leave out the "=" padding.
+        return base64.b64decode(data + b"=" * (-len(data) % 4))
+    except ValueError:
+        return None
+
+
+def _vr_photo(src: Path, dest: Path) -> None:
+    """A Google VR photo as one left | right JPEG. Its GPano XMP (the view it
+    covers) is kept; the right eye it carried is now in the frame."""
+    with Image.open(src) as img, Image.open(io.BytesIO(_vr_photo_right(src) or b"")) as other:
+        left = ImageOps.exif_transpose(img).convert("RGB")
+        right = other.convert("RGB")
+        xmp = img.info.get("xmp") or b""
+    if right.size != left.size:
+        right = right.resize(left.size)
+    if isinstance(xmp, str):
+        xmp = xmp.encode("utf-8")
+    xmp = re.sub(rb'\s(GImage:\w+|xmpNote:HasExtendedXMP)\s*=\s*"[^"]*"', b"", xmp)
+    _joined(left, right, "sbs").save(dest, "JPEG", quality=_JPEG_QUALITY, xmp=xmp)
 
 
 def _replace(src: Path, dest: Path) -> str:
@@ -52,12 +122,13 @@ def _heic_images(src: Path) -> list[dict] | None:
     no grid uses (a single-tile image or a thumbnail).
 
     An image is {"size": (w, h), "tiles": [(stream, x, y)], "crop": (x, y),
-    "default": primary or not}. None when ffprobe cannot read the file.
+    "default": primary or not, "item": HEIF item id or None}. None when
+    ffprobe cannot read the file.
     """
     try:
         p = subprocess.run(
             ["ffprobe", "-v", "error", "-show_entries",
-             "stream=index,width,height:stream_disposition=default,dependent:stream_group=type"
+             "stream=index,id,width,height:stream_disposition=default,dependent:stream_group=type,id"
              ":stream_group_disposition=default:stream_group_stream=index",
              "-show_stream_groups", "-of", "json", str(src)],
             capture_output=True, text=True, timeout=60, creationflags=_NO_WINDOW,
@@ -82,6 +153,7 @@ def _heic_images(src: Path) -> list[dict] | None:
             "size": (int(grid["width"]), int(grid["height"])), "tiles": tiles,
             "crop": (int(grid.get("horizontal_offset", 0)), int(grid.get("vertical_offset", 0))),
             "default": bool((group.get("disposition") or {}).get("default")),
+            "item": _item_id(group.get("id")),
         })
     grids = bool(images)
     for stream in info.get("streams") or []:
@@ -90,8 +162,18 @@ def _heic_images(src: Path) -> list[dict] | None:
         images.append({
             "size": (int(stream["width"]), int(stream["height"])), "tiles": [(int(stream["index"]), 0, 0)],
             "crop": (0, 0), "default": not grids and bool((stream.get("disposition") or {}).get("default")),
+            "item": _item_id(stream.get("id")),
         })
     return images
+
+
+def _item_id(value) -> int | None:
+    """A HEIF item id as ffprobe gives it (a grid's group id, a lone image's
+    stream id, e.g. "0x2e")."""
+    try:
+        return int(str(value), 0)
+    except ValueError:
+        return None
 
 
 def _heic_primary(images: list[dict]) -> dict | None:
@@ -139,7 +221,9 @@ def _heic_stereo_ids(src: Path) -> tuple[int, int, int] | None:
     """(left item, right item, primary item) of a HEIF stereo pair group, else None.
 
     An Apple spatial photo stores its two eyes as two images and names them
-    in a "ster" entity group (grpl box) inside the file's meta box.
+    in a "ster" entity group (grpl box) inside the file's meta box, left eye
+    first. The primary may be one eye (Apple's ImageIO) or a separate 2D
+    photo (an iPhone camera's spatial photo).
     """
     try:
         data = src.read_bytes()
@@ -158,7 +242,7 @@ def _heic_stereo_ids(src: Path) -> tuple[int, int, int] | None:
                     count = int.from_bytes(data[at + 8:at + 12], "big") if group == b"ster" else 0
                     if count == 2:
                         pair = (int.from_bytes(data[at + 12:at + 16], "big"), int.from_bytes(data[at + 16:at + 20], "big"))
-        return (*pair, primary) if pair and primary in pair else None
+        return (*pair, primary) if pair and primary is not None else None
     return None
 
 
@@ -208,6 +292,8 @@ def _heic_pair(src: Path, shown_path: Path) -> tuple[Image.Image, Image.Image] |
     primary = _heic_primary(images)
     if not ids or primary is None:
         return None
+    if ids[2] not in ids[:2]:
+        return _heic_eye_items(src, images, ids[0], ids[1])
     others = [image for image in images if image is not primary and image["size"] == primary["size"]]
     if len(others) != 1:
         return None
@@ -229,9 +315,37 @@ def _heic_pair(src: Path, shown_path: Path) -> tuple[Image.Image, Image.Image] |
     return (first, second) if left_id == primary_id else (second, first)
 
 
-def _heic_transforms(src: Path) -> list[tuple[str, int]]:
-    """The primary image's turns and flips, in the order the file lists them:
-    ("irot", degrees counter-clockwise) / ("imir", 0 left-right, 1 top-bottom)."""
+def _heic_eye_items(src: Path, images: list[dict], left_id: int, right_id: int) -> tuple[Image.Image, Image.Image] | None:
+    """Eyes stored apart from the primary, each turned as its own item says."""
+    by_item = {image.get("item"): image for image in images}
+    eyes = [by_item.get(left_id), by_item.get(right_id)]
+    if None in eyes or eyes[0]["size"] != eyes[1]["size"]:
+        return None
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            out = []
+            for n, (eye, item) in enumerate(zip(eyes, (left_id, right_id))):
+                work = Path(tmp) / str(n)
+                work.mkdir()
+                out.append(_transformed(_heic_image(src, eye, work), _heic_transforms(src, item)))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    return out[0], out[1]
+
+
+def _transformed(image: Image.Image, steps: list[tuple[str, int]]) -> Image.Image:
+    for step, value in steps:
+        if step == "irot":
+            image = image.rotate(value, expand=True)
+        else:
+            image = ImageOps.mirror(image) if value == 1 else ImageOps.flip(image)
+    return image
+
+
+def _heic_transforms(src: Path, target: int | None = None) -> list[tuple[str, int]]:
+    """An image's turns and flips (the primary's unless *target* names one), in
+    the order the file lists them: ("irot", degrees counter-clockwise) /
+    ("imir", 0 left-right, 1 top-bottom)."""
     try:
         data = src.read_bytes()
     except OSError:
@@ -262,7 +376,7 @@ def _heic_transforms(src: Path) -> list[tuple[str, int]]:
                                            for i in range(n)]
                             pos += n * size
         steps = []
-        for index in assoc.get(primary, []):
+        for index in assoc.get(primary if target is None else target, []):
             if 0 < index <= len(props):
                 prop, payload = props[index - 1]
                 if prop == b"irot" and payload:
@@ -285,11 +399,7 @@ def _heic_composed(src: Path, dest: Path) -> bool:
             image = _heic_image(src, primary, Path(tmp))
     except (OSError, ValueError, subprocess.SubprocessError):
         return False
-    for step, value in _heic_transforms(src):
-        if step == "irot":
-            image = image.rotate(value, expand=True)
-        else:
-            image = ImageOps.mirror(image) if value == 1 else ImageOps.flip(image)
+    image = _transformed(image, _heic_transforms(src))
     image.save(dest, "JPEG", quality=_JPEG_QUALITY)
     return True
 
@@ -447,13 +557,21 @@ def _jps_eyes(path: Path) -> tuple[Image.Image, str]:
 
 
 def convert_still(path: str | Path) -> tuple[str, str | None]:
-    """Turn a staged HEIC / MPO / JPS into a JPEG beside it.
+    """Turn a staged HEIC / MPO / JPS / Google VR photo into a JPEG beside it.
 
     Returns (jpeg path, stereo layout or None). The original is removed.
     """
     src = Path(path)
     dest = src.with_suffix(".jpg")
     ext = _ext(src)
+    if ext in ("jpg", "jpeg"):
+        dest = src.with_name(f"{src.stem}-3d.jpg")
+        try:
+            _vr_photo(src, dest)
+        except (OSError, ValueError) as ex:
+            dest.unlink(missing_ok=True)
+            raise ConvertFailed("This VR photo could not be read.") from ex
+        return _replace(src, dest), "sbs"
     if ext in ("heic", "heif"):
         _heic_to_jpeg(src, dest)
         # An Apple spatial photo: both eyes, left | right, like a stereo MPO.

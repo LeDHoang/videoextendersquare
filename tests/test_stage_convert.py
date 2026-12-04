@@ -172,6 +172,23 @@ def test_a_spatial_photo_written_by_apple_image_io_keeps_both_eyes(tmp_path):
     assert diff < 4 and diff < swapped / 2, (diff, swapped)
 
 @needs_heif
+def test_a_spatial_photo_with_a_separate_2d_primary_keeps_both_eyes(tmp_path):
+    # Laid out like an iPhone camera's spatial photo: the primary (item 1, a
+    # 640x480 green 2D photo) is not one of the eyes; the "ster" group names
+    # items 2 (left, red) and 3 (right, blue), 320x240 each. Written on macOS
+    # 15 by ImageIO. A white mark sits in each image's top-left corner.
+    src = tmp_path / "IMG_7.HEIC"
+    shutil.copy(FIXTURES / "spatial_separate_primary.heic", src)
+    out, layout = stage_convert.convert_still(src)
+    assert layout == "sbs"
+    with Image.open(out) as img:
+        assert img.size == (640, 240)
+    left, right = _pixel(out, (200, 180)), _pixel(out, (520, 180))
+    assert left[0] > left[2] + 100 and right[2] > right[0] + 100, (left, right)
+    assert min(_pixel(out, (20, 20))) > 200 and min(_pixel(out, (340, 20))) > 200
+
+
+@needs_heif
 def test_a_spatial_heic_stored_as_tile_grids_keeps_both_eyes(tmp_path):
     # Two 256x192 grids of 64x64 tiles (red-tinted item 1, blue-tinted item 14).
     src = tmp_path / "IMG_5.HEIC"
@@ -300,3 +317,62 @@ def test_a_file_the_player_shows_is_left_alone(tmp_path):
     src.write_bytes(b"x")
     meta = {"layout": "sbs", "inverted": False, "spherical": False, "projection": None, "swapped": None, "cubemap": False}
     assert stage_convert.fix_video(src, meta, 64) == (str(src), meta)
+
+
+def _vr_photo(path, chunk=4000):
+    """A Google VR photo as VR180 cameras write it: a red 320x320 left eye,
+    GPano naming half of a 640-wide sphere, and a blue right eye kept base64
+    (no "=" padding, as the Lenovo Mirage writes it) in extended XMP split
+    across APP1 segments."""
+    import base64
+    import io
+    guid = "785fd3237ece4c30278cc2fc7a98e3dc"
+    right = io.BytesIO()
+    Image.new("RGB", (320, 320), (30, 40, 220)).save(right, "JPEG")
+    data = base64.b64encode(right.getvalue()).rstrip(b"=")
+    main = (
+        '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+        '<rdf:Description xmlns:GPano="http://ns.google.com/photos/1.0/panorama/" '
+        'xmlns:GImage="http://ns.google.com/photos/1.0/image/" xmlns:xmpNote="http://ns.adobe.com/xmp/note/" '
+        'GPano:CroppedAreaLeftPixels="160" GPano:CroppedAreaTopPixels="0" GPano:CroppedAreaImageWidthPixels="320" '
+        'GPano:CroppedAreaImageHeightPixels="320" GPano:FullPanoWidthPixels="640" GPano:FullPanoHeightPixels="320" '
+        f'GImage:Mime="image/jpeg" xmpNote:HasExtendedXMP="{guid}"/></rdf:RDF></x:xmpmeta>'
+    ).encode()
+    extended = (
+        b'<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+        b'<rdf:Description xmlns:GImage="http://ns.google.com/photos/1.0/image/" GImage:Data="' + data
+        + b'"/></rdf:RDF></x:xmpmeta>'
+    )
+    left = io.BytesIO()
+    Image.new("RGB", (320, 320), (220, 40, 30)).save(left, "JPEG", xmp=main)
+    jpeg = left.getvalue()
+    segments = b""
+    for offset in range(0, len(extended), chunk):
+        body = (b"http://ns.adobe.com/xmp/extension/\x00" + guid.encode() + len(extended).to_bytes(4, "big")
+                + offset.to_bytes(4, "big") + extended[offset:offset + chunk])
+        segments += b"\xff\xe1" + (len(body) + 2).to_bytes(2, "big") + body
+    path.write_bytes(jpeg[:2] + segments + jpeg[2:])
+    return path
+
+
+def test_a_google_vr_photo_keeps_both_eyes_and_its_view(tmp_path):
+    from pipeline.stereo_detect import detect_image_projection
+
+    src = _vr_photo(tmp_path / "PXL_1.vr.jpg")
+    assert stage_convert.needs_convert(src)
+    out, layout = stage_convert.convert_still(src)
+    assert layout == "sbs" and not src.exists()
+    with Image.open(out) as img:
+        assert img.size == (640, 320)
+        xmp = img.info.get("xmp") or b""
+        assert b"GImage:Mime" not in xmp and b"HasExtendedXMP" not in xmp
+    left, right = _pixel(out, (160, 160)), _pixel(out, (480, 160))
+    assert left[0] > left[2] + 100 and right[2] > right[0] + 100, (left, right)
+    # GPano without ProjectionType (as VR180 cameras write it): half the sphere.
+    assert detect_image_projection(out) == {"projection": "equirect180", "method": "metadata"}
+
+
+def test_a_plain_jpeg_is_not_converted(tmp_path):
+    src = tmp_path / "plain.jpg"
+    Image.new("RGB", (64, 48), (200, 10, 10)).save(src, "JPEG")
+    assert not stage_convert.needs_convert(src)

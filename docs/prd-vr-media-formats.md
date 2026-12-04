@@ -47,12 +47,13 @@ stereo layout. The app:
 | 10 | EAC / cubemap 360 video | YouTube 360 downloads | spherical side data `cubemap` | re-encoded at stage to equirect360 (layout kept) | no | yes |
 | 11 | MPO stereo photo | Fujifilm W3, Nintendo 3DS, some phones | file type (**new**) | flat · sbs (two frames joined) | no | yes |
 | 12 | JPS stereo photo | stereo JPEG, cross-eyed | extension (**new**) | flat · sbs (halves swapped to LR) | no | yes |
-| 13 | HEIC / HEIF photo, Apple spatial photo | iPhone | file type; a spatial photo by its HEIF stereo pair group (`grpl` › `ster`) (**new**) | flat · mono; a spatial photo flat · sbs (both eyes, left first) | flat mono: yes | yes |
+| 13 | HEIC / HEIF photo, Apple spatial photo | iPhone, Vision Pro | file type; a spatial photo by its HEIF stereo pair group (`grpl` › `ster`), whether the primary is one eye or a separate 2D photo (iPhone camera) (**new**) | flat · mono; a spatial photo flat · sbs (both eyes, left first) | flat mono: yes | yes |
 | 14 | Inverted (RL / BT) metadata video | MKV `StereoMode` right_left / bottom_top | metadata says inverted | re-encoded at stage, eyes swapped to LR / TB | no | yes |
+| 15 | Google VR photo (`.vr.jpg`: VR180, Cardboard Camera) | Lenovo Mirage, VR180 apps | JPEG whose XMP keeps the right eye (`GImage:Data`, extended XMP) (**new**) | left \| right JPEG, GPano kept: equirect180 · sbs for VR180 | no | yes |
 
-Out of scope for this pass: Google VR180 photos that hide the right eye in
-extended XMP (`GImage:Data`), partial / cylindrical panoramas (shown flat),
-fisheye stills, 3D audio.
+Out of scope for this pass: partial / cylindrical panoramas (shown flat),
+fisheye stills, 3D audio, a VR photo's camera pose (GPano roll / pitch:
+the sphere is shown as stored).
 
 ## Requirements
 
@@ -223,6 +224,25 @@ also uploaded live.
   rendition, texture `tb`, `equirect360`, each eye its own half of the
   sphere. YouTube's flat 2D fallbacks of the same video (424×240,
   1176×660, no projection data) stay 2D.
+- Real device files from steren/stereo-img (Apache-2.0):
+  - iPhone spatial photo (`iphone-spatial.HEIC`): its primary is a separate
+    5712×4284 2D photo and the `ster` group names two 2688×2016 grids, so
+    the old converter kept it 2D. Now staged 3D SBS 5376×2016 from
+    metadata (eyes by item id, each turned by its own `irot` / `imir`),
+    posted `flat · sbs`, aspect 1.333; near ground sits 9 px apart, far
+    buildings 7 px (left eye first). Same output in the app image
+    (ffmpeg 7.1.5, mean diff 0.48). A 1.4 KB ImageIO fixture with that
+    layout is a test (fails on the old code).
+  - Vision Pro spatial photo: 3D SBS 5120×2560.
+  - Lenovo Mirage VR180 photo (`.vr.jpg`): was posted with the left eye
+    only. Now the right eye is read from the extended XMP (base64 without
+    "=" padding), staged 3D SBS 6032×3016, 180° from GPano (which names no
+    ProjectionType: the pixel fields decide), posted `equirect180 · sbs`.
+  - Split-eye VR preview: the iPhone photo shows SBS on a 1.333 screen,
+    the VR180 photo on the 180° dome, each eye its own view.
+  - Panasonic GX8 half SBS (960×720) and a 4096×4096 360 TB still without
+    GPano: the first stays 2D (score 0.66, the uploader picks SBS + HALF),
+    the second is found TB by content (the uploader picks 360°).
 
 ### Detection numbers (`detect_stereo` end to end, video, this commit)
 - 42/42 local stereo files found (13 eye shapes, vertical reels, 6 half SBS).
@@ -262,10 +282,9 @@ also uploaded live.
   flat photos read as 3D, so the uploader picks SBS / TB for them.
 - JPS files are not cropped like MPOs (the real ones tested were already
   aligned, far scene ≤ 2.2% apart).
-- Apple spatial photo HEIC: tested on files written by Apple's own encoder
-  (macOS 15 ImageIO, as in Apple's "Writing spatial photos" sample), not
-  on one shot by an iPhone camera. 360 XMP inside a HEIC is lost on
-  conversion.
+- 360 XMP inside a HEIC is lost on conversion.
+- A VR photo shot tilted (GPano PoseRollDegrees / PosePitchDegrees) shows
+  tilted: the pose is not applied to the sphere.
 - Cloud AI upscale for 3D: held back (see R4).
 - VR plays the stereo preview rendition (≤ 4096 wide), not the 3D master.
 - Half SBS in a frame that is not 16:9 / 9:16 is still read as full until
@@ -278,9 +297,9 @@ also uploaded live.
   generated files only.
 - LOOK AROUND on a phone was checked in a 375×812 browser with dispatched
   touch events, not on a real phone.
-- No real iPhone-camera spatial HEIC, right-eye-first video or EAC file
-  was found in public sample sets (PhotoPrism samples, libwebm test data,
-  Bill-Costa 3D test images, YouTube formats of a 360 3D video).
+- No real right-eye-first video or EAC file was found in public sample
+  sets (PhotoPrism samples, libwebm test data, Bill-Costa 3D test images,
+  steren/stereo-img examples, YouTube formats of a 360 3D video).
 
 ### Quest checks still to run (headset off USB at the end of this pass)
 1. Real camera JPS (Bill-Costa `JPS/ti1-0720-hd.jps`): SBS on a 0.725
@@ -291,5 +310,7 @@ also uploaded live.
    each eye its own half, depth not inverted.
 4. VR SCREEN override on a 3D photo: 2D / SBS / TB and FLAT / 180° / 360°
    apply, RESET returns to the stored view.
-5. An iPhone-camera spatial photo (shot on iPhone 15 Pro or later), if one
-   is at hand: staged SBS from metadata, Quest shows 3D.
+5. Real iPhone spatial photo (steren/stereo-img `examples/iphone-spatial.HEIC`):
+   SBS on a 1.333 screen, depth right.
+6. Lenovo VR180 photo (steren/stereo-img `examples/vr180-lenovo-mirage.vr.jpg`,
+   a level one): 180° dome, each eye its own view, depth right.
