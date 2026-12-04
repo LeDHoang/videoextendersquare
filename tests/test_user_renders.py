@@ -226,3 +226,13 @@ def test_only_the_callers_live_staged_uploads_are_listed(app, tmp_path):
 def test_the_list_needs_a_session(app):
     with TestClient(app) as client:
         assert client.get("/api/uploads/mine").status_code == 401
+
+
+def test_an_upscaled_sphere_keeps_its_projection_in_the_list(app):
+    with TestClient(app) as client:
+        user = register(client, "renders_sphere")
+        sphere = run_job(app, user["id"], stage_id="stage-pano", stereo_layout="tb", projection="equirect360")
+        plain = run_job(app, user["id"], stage_id="stage-flat")
+        rows = {item["job_id"]: item for item in mine(client)["items"]}
+    assert (rows[sphere]["projection"], rows[sphere]["stereo_layout"]) == ("equirect360", "tb")
+    assert (rows[plain]["projection"], rows[plain]["stereo_layout"]) == ("flat", None)

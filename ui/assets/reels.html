@@ -3192,7 +3192,7 @@
     // stereo file cropped to its left eye until that rendition exists). It
     // turns off on every new post and never runs in VR.
     const lookBtn = document.getElementById('lookAroundBtn');
-    const look = { on: false, held: false, key: '', projection: '', crop: '', canvas: null, renderer: null, scene: null, camera: null, mesh: null, texture: null, raf: 0, lon: 0, lat: 0, fov: 75, drag: null };
+    const look = { on: false, held: '', key: '', projection: '', crop: '', canvas: null, renderer: null, scene: null, camera: null, mesh: null, texture: null, raf: 0, lon: 0, lat: 0, fov: 75, drag: null };
     let lookGl = null;
 
     function lookGlOk() {
@@ -3209,15 +3209,20 @@
       try { return typeof WebXRVR !== 'undefined' && !!(WebXRVR.isPresenting && WebXRVR.isPresenting()); } catch (e) { return false; }
     }
 
+    // Ends look mode however it ends (button, new post, VR, a failed load).
+    // A photo it held resumes its dwell if it is still the one on screen.
     function stopLookAround() {
+      const held = look.held;
       if (look.raf) cancelAnimationFrame(look.raf);
       look.raf = 0;
       if (look.texture) look.texture.dispose();
       if (look.mesh) { look.mesh.geometry.dispose(); look.mesh.material.dispose(); }
       if (look.renderer) look.renderer.dispose();
       if (look.canvas) look.canvas.remove();
-      Object.assign(look, { on: false, held: false, canvas: null, renderer: null, scene: null, camera: null, mesh: null, texture: null, drag: null });
+      Object.assign(look, { on: false, held: '', canvas: null, renderer: null, scene: null, camera: null, mesh: null, texture: null, drag: null });
       if (lookBtn) lookBtn.setAttribute('aria-pressed', 'false');
+      const current = videoData[idx];
+      if (held && current && screenKey(current) === held) armImageTimer();
     }
 
     // How far the view may turn: all the way round on 360°, inside the half
@@ -3331,7 +3336,7 @@
       };
       canvas.addEventListener('pointerup', endDrag);
       canvas.addEventListener('pointercancel', endDrag);
-      for (const name of ['touchstart', 'touchmove', 'click', 'dblclick']) {
+      for (const name of ['touchstart', 'touchmove', 'touchend', 'touchcancel', 'click', 'dblclick']) {
         canvas.addEventListener(name, (event) => event.stopPropagation(), { passive: true });
       }
       canvas.addEventListener('wheel', (event) => {
@@ -3342,7 +3347,7 @@
       // A photo holds its dwell while the viewer looks around.
       if (isImageItem(item) && imageTimer) {
         clearImageTimer();
-        look.held = true;
+        look.held = screenKey(item);
       }
       lookBtn.setAttribute('aria-pressed', 'true');
       drawLook();
@@ -3365,11 +3370,8 @@
     if (lookBtn) {
       lookBtn.addEventListener('click', (event) => {
         event.stopPropagation();
-        if (look.on) {
-          const held = look.held;
-          stopLookAround();
-          if (held) armImageTimer();
-        } else startLookAround(videoData[idx]);
+        if (look.on) stopLookAround();
+        else startLookAround(videoData[idx]);
       });
     }
     // </reels-look-around>

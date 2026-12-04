@@ -565,3 +565,27 @@ def test_stereo_image_master_keeps_both_eyes(tmp_path):
             assert img.getpixel((1024, 1024))[0] > 200 and img.getpixel((3072, 1024))[2] > 200
     finally:
         Path(out).unlink(missing_ok=True)
+
+
+@needs_ffmpeg
+def test_a_sphere_upscale_records_its_projection_for_the_upload_list(app, tmp_path, monkeypatch):
+    from server import render_index
+
+    clip = _stereo_clip(tmp_path / "pano.mp4", "256x128")
+    still = tmp_path / "pano.png"
+    Image.new("RGB", (256, 256)).save(still)
+    started = []
+    monkeypatch.setattr(job_manager, "submit", lambda *a, **k: None)
+    monkeypatch.setattr(render_index, "started", lambda job_id, **kw: started.append(kw))
+    with TestClient(app) as client:
+        user = _register(client, "sphere_upscaler")
+        owner = f"user:{user['id']}"
+        video_router.STAGED_UPLOADS["pano"] = (str(clip), time.time(), owner)
+        image_router.STAGED_UPLOADS["pano"] = (str(still), time.time(), owner)
+        form = {"stage_id": "pano", "upscale_engine": "fast", "upscale_only": "true", "target_aspect": "16:9"}
+        video = client.post("/api/video/process", data={**form, "projection": "equirect360"}, headers=_csrf(client))
+        image = client.post("/api/image/process", data={**form, "projection": "equirect180", "stereo_layout": "tb"}, headers=_csrf(client))
+        bad = client.post("/api/video/process", data={**form, "projection": "cubemap"}, headers=_csrf(client))
+    assert video.status_code == 200 and image.status_code == 200, (video.text, image.text)
+    assert bad.status_code == 422
+    assert [(kw["projection"], kw["stereo_layout"]) for kw in started] == [("equirect360", "mono"), ("equirect180", "tb")]

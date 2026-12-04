@@ -4,6 +4,7 @@ import os
 import time
 import uuid
 from pathlib import Path
+from typing import Literal
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from sse_starlette.sse import EventSourceResponse
@@ -161,6 +162,8 @@ def start_image_process(
     quote_id: str | None = Form(None),
     # "sbs" / "tb": a 3D upload, upscaled whole so its eyes stay in place.
     stereo_layout: str = Form("mono"),
+    # A 180° / 360° upload: the view its result keeps (listed in /api/uploads/mine).
+    projection: Literal["flat", "equirect180", "equirect360"] = Form("flat"),
     context: AuthContext = Depends(require_auth_csrf),
     db: Session = Depends(get_db),
 ):
@@ -296,6 +299,7 @@ def start_image_process(
     render_index.started(
         job_id, user_id=owner_id, kind="image", stage_id=stage_id,
         filename=staged[3] if len(staged) > 3 else None, stereo_layout=stereo_layout,
+        projection=projection,
     )
     upload_log.record(
         stage_id, "process_queued", kind="image", job_id=job_id, user_id=owner_id,

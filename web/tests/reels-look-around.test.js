@@ -67,7 +67,11 @@ function fakeElement() {
     setAttribute(name, value) { this.attributes[name] = String(value); },
     getAttribute(name) { return this.attributes[name] ?? null; },
     addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },
-    fire(type, event = {}) { (listeners[type] || []).forEach((fn) => fn({ stopPropagation() {}, preventDefault() {}, ...event })); },
+    fire(type, event = {}) {
+      const record = { stopped: false };
+      (listeners[type] || []).forEach((fn) => fn({ stopPropagation() { record.stopped = true; }, preventDefault() {}, ...event }));
+      return record;
+    },
     getContext: () => ({}),
     setPointerCapture() {},
     remove() { this.removed = true; },
@@ -180,10 +184,40 @@ test('a photo holds its dwell while looking around and resumes after', () => {
   syncLookAround({ url: pano180.url }, pano180);
   button.fire('click');
   assert.equal(calls.cleared, 1);
-  assert.equal(look.held, true);
+  assert.equal(look.held, 'b');
   button.fire('click');
   assert.equal(look.on, false);
   assert.equal(calls.armed, 1);
+});
+
+test('a held photo resumes when look mode ends another way on the same post', () => {
+  const { syncLookAround, button, calls, context } = loadLook([pano180]);
+  context.imageTimer = 5;
+  syncLookAround({ url: pano180.url }, pano180);
+  button.fire('click');
+  // The same post with another file (e.g. its 2D rendition arrived).
+  syncLookAround({ url: '/b-2d.webp' }, pano180);
+  assert.equal(calls.armed, 1);
+});
+
+test('a held photo does not arm the dwell of the next post', () => {
+  const { syncLookAround, button, calls, context } = loadLook([pano180, flat]);
+  context.imageTimer = 5;
+  syncLookAround({ url: pano180.url }, pano180);
+  button.fire('click');
+  context.idx = 1;
+  syncLookAround({ url: flat.url }, flat);
+  assert.equal(calls.armed, 0);
+});
+
+test('no touch on the look canvas reaches the feed swipe', () => {
+  const { syncLookAround, button, canvases } = loadLook([pano360]);
+  syncLookAround({ url: pano360.url }, pano360);
+  button.fire('click');
+  const canvas = canvases.at(-1);
+  for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel', 'wheel', 'pointerdown']) {
+    assert.equal(canvas.fire(type, { clientX: 0, clientY: 0, pointerId: 1, deltaY: 0 }).stopped, true, type);
+  }
 });
 
 test('a paused photo stays paused after looking around', () => {

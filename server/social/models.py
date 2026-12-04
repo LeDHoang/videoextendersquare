@@ -925,6 +925,8 @@ class UserRender(Base):
     post_id = Column(String(36), nullable=True)
     # The 3D layout an upscaled 3D upload keeps ("sbs" / "tb"); None for 2D results.
     stereo_layout = Column(String(8), nullable=True)
+    # The projection an upscaled 180° / 360° upload keeps; None is flat.
+    projection = Column(String(16), nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
     updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
     finished_at = Column(DateTime(timezone=True), nullable=True)

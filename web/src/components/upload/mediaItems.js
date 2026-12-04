@@ -256,6 +256,8 @@ export function mergeServerRenders(items, rows, stages) {
       thumb: null,
       checked: false,
       draft: emptyDraft(titleFromName(row.filename || '')),
+      // A 180° / 360° upscale made on another device keeps its view.
+      projectionPick: row.projection && row.projection !== 'flat' ? row.projection : null,
       render: null,
       convert: null,
       spatial: null,

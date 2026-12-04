@@ -34,9 +34,11 @@ def started(
     source_job_id: str | None = None,
     filename: str | None = None,
     stereo_layout: str = "mono",
+    projection: str = "flat",
 ) -> None:
     """Add the row of a job that was just queued. *stereo_layout* names the 3D
-    layout an upscaled 3D upload keeps ("sbs" / "tb"); "mono" stores None."""
+    layout an upscaled 3D upload keeps ("sbs" / "tb"); "mono" stores None.
+    *projection* is the 180° / 360° view it keeps; "flat" stores None."""
     from server.social.models import UserRender
 
     try:
@@ -51,6 +53,7 @@ def started(
                 source_job_id=source_job_id, filename=(filename or "")[:255] or None,
                 status="working", kept=False, created_at=now, updated_at=now,
                 stereo_layout=stereo_layout if stereo_layout in ("sbs", "tb") else None,
+                projection=projection if projection in ("equirect180", "equirect360") else None,
             ))
             db.commit()
         finally:

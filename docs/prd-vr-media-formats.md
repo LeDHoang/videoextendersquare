@@ -117,6 +117,8 @@ also uploaded live.
 ## Status (2026-12-04)
 
 ### Done and checked
+- `user_renders.projection` (migration 0031): an upscale job records the
+  180° / 360° view it keeps, so its result shows in that view on any device.
 - Rows 1–8, 11–13 by automated tests (server and web), `make test` green.
 - Live on the local rig (browser + Quest 3S):
   - MKV (Owl3D, 1152×694 full SBS of a 576×694 eye): staged as MP4,
@@ -135,10 +137,21 @@ also uploaded live.
   - Right-eye-first MKV (`owl_rl.mkv`, StereoMode right_left): detected SBS
     from metadata, stored left eye first (left-eye diff 2.6 against the LR
     original vs 7.0 for the right eye), Quest screen 0.83.
-  - LOOK AROUND (browser, desktop and 375×812): 360 photo, 180 SBS photo
-    (left eye only, stops at the frame edge), 180 clip. Centred on the
-    middle of the frame, not mirrored; drag does not move the feed; wheel /
-    touch swipe moves the feed again once it is off; hidden on flat posts.
+  - LOOK AROUND (browser, desktop and 375×812): 360 photo, 360 TB photo
+    (top eye; the bottom eye of the test file was colour-inverted), 180 SBS
+    photo (left eye only, stops at the frame edge), 180 clip. Centred on the
+    middle of the frame, not mirrored; hidden on flat posts. Touch swipes
+    (dispatched TouchEvents) on the canvas do not move the feed, and do once
+    it is off; before the `touchend` fix the same swipe skipped a post. On
+    the Quest: entering VR ends look mode and the photo's dwell runs again.
+  - EYES in the upload UI: a staged 1920×800 SBS shows FULL (frame rule);
+    picking HALF redraws the stage at 1920×800 and the publish body carries
+    `stereo_half: true`. Profile edit HALF to FULL sends `auto`, stores NULL,
+    rebuilds the 2D rendition at 960×800 (aspect 1.2). A Fast upscale of a
+    HALF file posts 4916×2048 with the flag kept (aspect 2.4).
+  - Upscale list (`/api/uploads/mine`): a 360 TB photo upscaled in the UI
+    lists `equirect360 · tb`; with this browser's upload list cleared (a
+    second device), the tile opens as 360° TB and posts as `equirect360 · tb`.
 - The Cloud AI → Fast reset when a 3D file is opened has a test (and the
   test fails with the reset removed).
 - Deploy proxy: Caddy sets no response timeout, so the in-request
@@ -171,8 +184,6 @@ also uploaded live.
 - Apple spatial photo HEIC: only the primary (left) image is kept, posted
   as 2D. 360 XMP inside a HEIC is lost on conversion.
 - Cloud AI upscale for 3D: held back (see R4).
-- A tile made only on the server (no local record) does not keep its
-  projection: `UserRender` has no projection column.
 - VR plays the stereo preview rendition (≤ 4096 wide), not the 3D master.
 - Half SBS in a frame that is not 16:9 / 9:16 is still read as full until
   the uploader picks HALF: the frame alone cannot tell the two apart.
@@ -181,5 +192,5 @@ also uploaded live.
   in front of Caddy with its own limit (e.g. 100 s) would cut it. A sweep of
   900 local videos found no real RL or cubemap file; a real YouTube EAC
   download and a real RL file are still needed.
-- LOOK AROUND on a phone was checked in a 375×812 browser, not on a real
-  phone; a 360 TB post was covered by a test only (no such post on the rig).
+- LOOK AROUND on a phone was checked in a 375×812 browser with dispatched
+  touch events, not on a real phone.

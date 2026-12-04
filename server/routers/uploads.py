@@ -1015,6 +1015,7 @@ def _render_item(row, expires_at: datetime | None) -> dict:
         "kept": bool(row.kept),
         "post_id": row.post_id,
         "stereo_layout": row.stereo_layout,
+        "projection": row.projection or "flat",
         "created_at": aware(row.created_at).isoformat(),
         "updated_at": aware(row.updated_at).isoformat(),
         "expires_at": expires_at.isoformat() if expires_at else None,

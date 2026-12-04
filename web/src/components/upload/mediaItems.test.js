@@ -226,6 +226,16 @@ describe('mergeServerRenders', () => {
     expect(made.draft.title).toBe('beach');
   });
 
+  it('shows a 180° / 360° result made elsewhere in its view', () => {
+    const [pano, plain] = mergeServerRenders([], [
+      row('j1', { projection: 'equirect360', stereo_layout: 'tb' }),
+      row('j2', { projection: 'flat', created_at: '2026-11-15T11:00:00+00:00' }),
+    ], []);
+    expect(projectionOf(pano)).toBe('equirect360');
+    expect(pano.render.result).toMatchObject({ stereo_layout: 'tb', upscaled: true });
+    expect(projectionOf(plain)).toBe('flat');
+  });
+
   it('keeps one tile per upload: a redo replaces the earlier result', () => {
     const wide = item('wide.png', 1600, 900);
     const merged = mergeServerRenders([wide], [

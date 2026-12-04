@@ -1413,7 +1413,7 @@ describe('UploadPage — 180°/360° video', () => {
     fireEvent.click(renderButton());
     await waitFor(() => expect(mocks.form).toHaveBeenCalledTimes(1));
     expect(formObject(mocks.form.mock.calls[0][1]))
-      .toMatchObject({ stage_id: 'st-pano-tb.mp4', upscale_engine: 'fast', upscale_only: 'true', stereo_layout: 'tb' });
+      .toMatchObject({ stage_id: 'st-pano-tb.mp4', upscale_engine: 'fast', upscale_only: 'true', stereo_layout: 'tb', projection: 'equirect360' });
     fireEvent.click(await screen.findByRole('button', { name: 'FINISH job-up-tb' }));
     await waitFor(() => isView('360° TB'));
     for (const name of ['2D', 'SBS']) {
