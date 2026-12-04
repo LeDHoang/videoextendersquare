@@ -54,11 +54,14 @@ Depth must look right (near things in front, no eye swap).
       Quest: the full format-303 file stages 180° SBS, equirect180 SBS,
       preview 3840×1080. A clip cut with yt-dlp `--download-sections` loses
       the mesh box and stages flat: use the whole file.
-- [~] Right-eye-first WMV (3dtv.at "Skydiving", `SideBySideRF`): eyes swapped
+- [x] Right-eye-first WMV (3dtv.at "Skydiving", `SideBySideRF`): eyes swapped
       at stage, so depth is right; 16:9 eyes, not squeezed.
-      Quest: only a 64×32 right-left MKV was at hand. It stages as 2D, as it
-      should ("SBS gives each eye 32×32 px. 3D needs at least 64×64."), and
-      staging it starts no job. The real WMV is still to do.
+      Quest: the first 6 s of the real 480p WMV (1440×480, 32:27 pixels, its
+      ASF tags kept; the 125 MB zip downloads at ~9 KB/s) staged SBS FULL
+      from its metadata and posted as 1704×480. The stored left eye matches
+      the source's right half (4.4 vs 6.2), so the eyes were swapped.
+      Played in the headset: not done (privacy lock, see the end). A 64×32
+      right-left MKV stages as 2D, as it should.
 - [x] Camcorder file with non-square pixels (DV / HDV, e.g. 1440×480 SBS):
       shown at its display shape (16:9 eyes), not 3:2.
       Quest: a generated 1440×480 SAR 32:27 SBS clip is stored 1706×480,
@@ -66,14 +69,22 @@ Depth must look right (near things in front, no eye swap).
 - [~] Tilted 360° photo (GPano roll / pitch set): horizon level in VR.
       Quest: only the Lenovo VR180 pitch-roll photo (above) was checked; no
       tilted 360° photo was posted.
-- [~] Dual-fisheye video, posted with the dual-fisheye box ticked: once live,
+- [x] Dual-fisheye video, posted with the dual-fisheye box ticked: once live,
       a 180° SBS dome, no circles.
-      Quest: no side-by-side dual-fisheye video was posted; the stacked
-      Q360 video (TB, below) is the only dual-fisheye video checked. A real
-      Canon R5 dual-fisheye still is **not** auto-detected (it stages as
-      flat 2D with Extend preselected); posted by hand as 180° + SBS +
-      "Raw dual-fisheye", it becomes an 8020×4010 equirect180 SBS dome, no
-      circles, upright. *Wearer*: depth.
+      Quest: a 4096×2732 video made from the real Canon R5 still stages 180°
+      SBS with the box pre-ticked and converts to 4008×2004 equirect180 SBS,
+      no circles, upright (frame checked on disk). The Canon still itself
+      was not auto-detected at first (flat 2D, Extend preselected); fixed
+      (PRD R2, `fisheye_pair_stereo`): it now stages 180° SBS with the box
+      pre-ticked from the Quest and posts as 8020×4010 equirect180 SBS.
+      Played in the headset: the hand-picked still earlier (a dome, no
+      circles, upright); the new posts not (privacy lock). *Wearer*: depth.
+- [x] 360° files without metadata (new): a 2:1 picture per eye whose edges
+      meet starts on 360°, with a note saying why.
+      Quest: steren `walrus-360.top-bottom.jpg` starts on 360° TB; a resized
+      MADV360 stitch with no XMP and a Gear 360 clip with its metadata
+      stripped start on 360° 2D. Each posted as equirect360. Played in the
+      headset: not done (privacy lock).
 - [x] Stacked dual-fisheye video (`input/allformattest/Q360_19691231_205402_000001.MP4`,
       3840×7680): staged as 180° TB with the box pre-ticked; once live, a
       180° TB dome, no circles. Near people in front, far wall behind (top
@@ -196,3 +207,14 @@ longer on disk, so each row needs a new paid fal run.
       3054×1526, TB HEVC 2048×4096 and the Q360 180° TB preview.
 - [x] An 8192×2048 360° SBS photo loads without a crash or a blank sphere.
       Quest: posted from the Quest, loads as equirect360 SBS, no crash, sphere drawn.
+
+## 7. Second round, after the fixes (2026-12-05)
+
+The new detection was checked from the Quest's own `/upload` (no hand
+picks; see rows above). Viewing those posts in the headset could not be
+done: after the Quest had slept, it showed its privacy lock ("Press the
+power button to enable cameras and microphones"), which only a person
+clears. Each post's API fields match a layout the Quest rendered earlier
+in this pass. Still open: the fal rows (paid calls, not approved), the
+SCREEN picker in the headset (hit areas unit-tested in
+`web/tests/vr-screen-picker.test.js`), and a real Insta360 file.

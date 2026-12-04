@@ -150,9 +150,42 @@ stage, see below.)
   fisheye circles touch the frame's sides at a few rows only, which read
   as a meeting 360° seam before (**new**: such a pair was ruled
   "panorama", so a Canon-style file was never pre-ticked).
+- **Dual-fisheye pair the content pass misses (video and photo, new,
+  2026-12-05)**: a flat upload with no pair found and no spherical
+  metadata, wider or taller than square, whose two halves each hold an
+  image circle in their centred square and whose circles' middles match at
+  0.5 or better (`fisheye_pair_stereo`, `DUAL_FISHEYE_MATCH`), is a 3D pair:
+  stereo `{detected: true, method: "fisheye"}`, then `fisheye: true`.
+  The real Canon R5 + RF 5.2 mm still (8192×5464, 3:2, black above and
+  below each circle) scores 0.73 here but 0.675 in the content pass (under
+  0.72), so it used to stage flat 2D with Extend preselected. Back-to-back
+  circles match below 0.25 and are not touched.
+- **360° from the picture (video and photo, new, 2026-12-05)**: when no
+  metadata names a view (projection method null) and no fisheye was found,
+  an eye that is 2:1 (the whole frame when no pair was found; each eye of a
+  square TB or 4:1 SBS pair) whose left and right edges meet
+  (`_wraps_around`, the panorama guard's test) starts on 360°: projection
+  `{"projection": "equirect360", "method": "content"}`
+  (`content_projection`). The picker says "Its left and right edges meet
+  like a 360° panorama, so it starts on 360° [3D]. Pick FLAT under VIEW if
+  it is not one." This covers a panorama whose GPano XMP was dropped
+  (resized, re-saved) and 3D 360° stills shared without metadata (steren
+  `walrus-360.top-bottom.jpg`). Real files: walrus, a resized MADV360
+  stitch and a metadata-stripped Gear 360 clip start on 360°; the YouTube
+  EAC 360 and Gear 360 clips would too. A synthetic 8K test chart with
+  unrelated edges stays flat.
+- **180° is not read from the picture.** Its edges are two sides of the
+  view, so the wrap test does not apply. The other cue tried, how much
+  rows near the top and bottom are stretched sideways (horizontal against
+  vertical detail 4% and 10% from each edge), did not separate real VR180
+  frames (YouTube VR180, Lenovo, Q360) from flat 3D and 2D clips (dark or
+  letterboxed ones score like poles): no threshold was safe. A VR180 file
+  that lost its metadata (a clip cut with yt-dlp `--download-sections`,
+  which drops the mesh box) is staged as 3D SBS with 1:1 eyes; the
+  uploader picks 180°.
 - The picker pre-selects what was detected and says how ("from the file's
   metadata" / "the two halves show one scene from two eyes" / "two fisheye
-  circles straight from the camera").
+  circles straight from the camera" / "edges meet like a 360° panorama").
 
 ### R3 Extend
 - Offered only for flat mono (including the 2D pick of a stereo or spatial
@@ -623,14 +656,39 @@ the Quest's own `/upload`; the headset was not worn. Results per row are in
   seam behind the viewer, sharpness, facing kept across slides. No real
   Insta360 file was at hand.
 
-Gaps the pass found (not fixed):
-- A real Canon R5 dual-fisheye still (two circles side by side, 8192×5464)
-  is not auto-detected: it stages flat 2D with Extend preselected. Posted
-  by hand (180° + SBS + "Raw dual-fisheye") it converts correctly to an
-  8020×4010 equirect180 SBS dome.
-- A 360° TB photo with no metadata (steren `walrus`) is detected as flat
-  TB; nothing suggests 360°.
-- A 360° photo resized before upload loses its GPano metadata, so it
-  stages flat; picking 360° by hand is needed.
-- A YouTube VR180 clip cut with yt-dlp `--download-sections` loses its
-  mesh box and stages flat; the whole file stages 180° SBS.
+Gaps the pass found, and what became of them (2026-12-05, second round):
+- A real Canon R5 dual-fisheye still was not auto-detected (it staged flat
+  2D with Extend preselected). **Fixed** (`fisheye_pair_stereo`, R2):
+  posted from the Quest with no hand pick, it stages 180° SBS with "Raw
+  dual-fisheye" ticked and posts as an 8020×4010 equirect180 SBS photo; a
+  video made from it (4096×2732) also posts as 4008×2004 equirect180 SBS,
+  no circles, upright.
+- A 360° TB photo with no metadata (steren `walrus`) staged as flat TB.
+  **Fixed** (`content_projection`, R2): from the Quest it starts on 360°
+  TB with the new note and posts as equirect360 TB 4096×4096.
+- A 360° photo or video whose metadata was dropped staged flat. **Fixed**
+  the same way: a resized MADV360 stitch (2048×1024, `-map_metadata -1`)
+  and a stripped Gear 360 clip (1920×960) start on 360° from the Quest and
+  post as equirect360 mono.
+- A YouTube VR180 clip cut with yt-dlp loses its mesh box. **Not
+  detectable** from the picture (R2, "180° is not read from the
+  picture"); the uploader picks 180°.
+- The real 3dtv.at "Skydiving" WMV (`SideBySideRF`, 1440×480, 32:27
+  pixels): the server sends the 125 MB zip at about 9 KB/s, so the first
+  3.4 MB were decoded into a 6 s clip that keeps the file's ASF tags.
+  From the Quest it stages SBS FULL "from the file's stereo metadata" and
+  posts as 1704×480 (16:9 eyes, square pixels). After the file's 5 s title
+  card (`StereoscopicSkip`), the stored left eye matches the source's
+  right half (mean difference 4.4 against 6.2 for its left half), so the
+  eyes were swapped as they should be.
+- Viewing these new posts in the headset was not done: once the Quest had
+  slept, it showed its privacy lock ("Press the power button to enable
+  cameras and microphones"), which only a person may clear. Each post's API
+  fields (projection, layout, size) match a shape the Quest already
+  rendered earlier in this pass (equirect180 SBS photo and video,
+  equirect360 TB photo, equirect360 mono photo and video, flat SBS FULL).
+- Still not run: the fal upscale re-runs (each is a paid fal call, and
+  the user has not said to spend on them); the SCREEN picker in the
+  headset (its hit areas are unit-tested in `vr-screen-picker.test.js`;
+  aiming the real ray needs a wearer); a real Insta360 file (none with a
+  licence that allows testing was found).
