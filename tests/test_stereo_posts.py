@@ -1101,6 +1101,20 @@ def test_a_right_eye_first_mkv_is_staged_left_eye_first(client, tmp_path):
     assert video_router.STAGED_UPLOADS[meta["stage_id"]][0].endswith("-fixed.mp4")
 
 
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg not installed")
+def test_a_video_of_wide_pixels_is_staged_at_its_shown_shape(client, tmp_path):
+    _register(client, "sar_stager")
+    src = tmp_path / "dv.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=128x96:d=0.5:r=10",
+                    "-vf", "setsar=2/1", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(src)], check=True)
+    staged = _upload(client, "video", "dv.mp4", src.read_bytes(), "video/mp4")
+    assert staged.status_code == 200, staged.text
+    meta = staged.json()
+    assert (meta["width"], meta["height"]) == (256, 96)
+    assert meta["preview_url"] == f"/api/video/staged/{meta['stage_id']}"
+    assert video_router.STAGED_UPLOADS[meta["stage_id"]][0].endswith("-fixed.mp4")
+
+
 def test_an_unreadable_heic_is_refused(client):
     _register(client, "heic_stager")
     staged = _upload(client, "image", "broken.heic", b"not a photo", "image/heic")

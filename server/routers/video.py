@@ -171,13 +171,14 @@ def upload_video(
     # the remux does not carry Matroska's StereoMode over.
     converted = stage_convert.needs_convert(dest_path)
     file_meta, projection = probe_metadata(dest_path), None
-    # A right-eye-first file or a cubemap 360 is re-encoded into a layout the
-    # player shows; the response then describes the new file.
-    fix = bool(file_meta["swapped"] or file_meta["cubemap"])
+    # A right-eye-first file, a cubemap 360 or one of non-square pixels is
+    # re-encoded into a frame the player shows as it is; the response then
+    # describes the new file.
     try:
         if converted:
             projection = detect_projection(dest_path)
             dest_path = stage_convert.convert_video(dest_path)
+        fix = bool(file_meta["swapped"] or file_meta["cubemap"] or stage_convert.pixel_aspect(dest_path) != 1)
         if fix:
             _w, raw_h, _d = get_video_dimensions_and_duration(dest_path)
             dest_path, file_meta = stage_convert.fix_video(dest_path, file_meta, raw_h)

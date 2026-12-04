@@ -51,6 +51,7 @@ stereo layout. The app:
 | 13 | HEIC / HEIF photo, Apple spatial photo | iPhone, Vision Pro | file type; a spatial photo by its HEIF stereo pair group (`grpl` › `ster`), whether the primary is one eye or a separate 2D photo (iPhone camera) (**new**) | flat · mono; a spatial photo flat · sbs (both eyes, left first) | flat mono: yes | yes |
 | 14 | Inverted (RL / BT) metadata video | MKV `StereoMode` right_left / bottom_top | metadata says inverted | re-encoded at stage, eyes swapped to LR / TB | no | yes |
 | 17 | Windows Media video (`.wmv`), stereo or not | 3dtv.at stereo clips, older 3D players | the ASF `StereoscopicLayout` attribute: SideBySideRF / SideBySideLF, OverUnderRT / OverUnderLT (**new**) | re-encoded at stage to an H.264 MP4, eyes swapped to LR / TB when the right eye is first | flat mono: yes | yes |
+| 18 | Video of non-square pixels (sample aspect ratio ≠ 1) | DV / HDV camcorders (e.g. 1440×480 holding two 16:9 eyes) | ffprobe `sample_aspect_ratio` (**new**) | re-encoded at stage to square pixels at the shape it is shown (wide pixels widen the frame, tall ones heighten it), with any swap / cubemap fix in the same pass | as its shape | yes |
 | 15 | Google VR photo (`.vr.jpg`: VR180, Cardboard Camera) | Lenovo Mirage, VR180 apps | JPEG whose XMP keeps the right eye (`GImage:Data`, extended XMP) (**new**) | left \| right JPEG, GPano kept: equirect180 · sbs for VR180 | no | yes |
 
 Out of scope for this pass: partial / cylindrical panoramas (shown flat), a
@@ -195,6 +196,17 @@ also uploaded live.
   MP4 and is re-encoded with the eyes in LR order.
   A generated WMV (wmv2 + wmav2) picked in the upload UI staged as an MP4,
   played in the preview, and posted `flat · mono` 640×360.
+- Real camera, right eye first: 3dtv.at's "Skydiving 480p" (two Sony HC5
+  helmet cameras, VC-1 1440×480 with 32:27 pixels, `StereoscopicLayout:
+  SideBySideRF`, 165 s, 125 MB) picked in the upload UI: detected SBS from
+  the metadata, staged 1704×480 (two 852×480 eyes, 16:9), posted
+  `flat · sbs` with aspect 1.775, and the desktop VR preview plays it as
+  SBS. Eye order: the far ground (filmed from 4,500 m) sits 2–12 px behind
+  the screen in the stored post (left eye's match left of the right eye's,
+  in 42–78 of 78 blocks per frame), and in front of it read as uploaded, so
+  the swap is right. Before the pixel fix this file was stored 1440×480
+  (aspect 1.5) and its 2D left-eye view was 720×480, a 16:9 eye squeezed
+  to 3:2.
 - Deploy proxy: Caddy sets no response timeout, so the in-request
   re-encode of an inverted / cubemap video is not cut there.
 - Inverted MKV (right_left / bottom_top) and cubemap 360: re-encoded at stage
@@ -354,11 +366,6 @@ also uploaded live.
   files only; EAC is tested on real YouTube downloads (above).
 - LOOK AROUND on a phone was checked in a 375×812 browser with dispatched
   touch events, not on a real phone.
-- Right-eye-first video from a camera is not tested. The MKV one found,
-  poe-code's `stereo-right_left.mkv`, is a 64×32 Lavc test file below the
-  upload floor; the WMV one tested (Katana) is CGI. 3dtv.at has camera-shot
-  SideBySideRF WMVs (125–182 MB) that were not downloaded; they carry the
-  same tag Katana does.
 - Plain cubemap (`cbmp`): the one public file (VideoLAN
   `motherboard-cube-v2-metadata.mp4`, layout 0) does not follow the spec's
   face order (its bottom row is three upright side faces), so it is left

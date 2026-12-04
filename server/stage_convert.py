@@ -23,6 +23,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from fractions import Fraction
 from pathlib import Path
 
 from PIL import Image, ImageChops, ImageFilter, ImageOps, ImageStat
@@ -778,22 +779,52 @@ def _cubemap_filter(height: int, layout: str | None) -> str:
     return f"v360=input=eac:output=e:in_stereo={stereo}:out_stereo={stereo}:w={w}:h={h}"
 
 
+def pixel_aspect(path: str | Path) -> Fraction:
+    """The pixel (sample) aspect ratio of the first video stream; 1 when the
+    pixels are square or ffprobe cannot tell."""
+    try:
+        sar = subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=sample_aspect_ratio",
+             "-of", "csv=p=0", str(path)],
+            capture_output=True, text=True, timeout=60, creationflags=_NO_WINDOW,
+        ).stdout.strip()
+        num, den = (int(n) for n in sar.split(":"))
+        return Fraction(num, den) if num > 0 and den > 0 else Fraction(1)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return Fraction(1)
+
+
+def _square_filter(sar: Fraction) -> str:
+    """Non-square pixels (DV / HDV camcorders) to square ones at the shape
+    they are shown: wide pixels widen the frame, tall ones heighten it."""
+    if sar > 1:
+        return f"scale=round(iw*{sar.numerator}/{sar.denominator}/2)*2:ih,setsar=1"
+    return f"scale=iw:round(ih*{sar.denominator}/{sar.numerator}/2)*2,setsar=1"
+
+
 def fix_video(path: str | Path, meta: dict, height: int) -> tuple[str, dict]:
     """Re-encode a staged video the player cannot show as it is.
 
     *meta* is ``probe_metadata`` of the file as uploaded. Returns (path,
     meta): a swapped file now declares its layout left eye first, a cubemap
-    one is an equirectangular 360. Other files come back untouched.
+    one is an equirectangular 360, and a file of non-square pixels is stored
+    at the shape it is shown. Other files come back untouched.
     """
     src = Path(path)
+    sar = pixel_aspect(src)
+    square = [_square_filter(sar)] if sar != 1 else []
+    if sar < 1:
+        height = round(height / sar / 2) * 2
     if meta.get("cubemap"):
         layout = meta.get("swapped") or meta.get("layout")
-        filters = [_swap_filter(layout)] if meta.get("swapped") else []
+        filters = square + ([_swap_filter(layout)] if meta.get("swapped") else [])
         out = _reencode(src, ",".join(filters + [_cubemap_filter(height, layout)]))
         return out, {**meta, "layout": layout, "inverted": False, "swapped": None, "cubemap": False, "projection": "equirect360"}
     if meta.get("swapped"):
-        out = _reencode(src, _swap_filter(meta["swapped"]))
+        out = _reencode(src, ",".join(square + [_swap_filter(meta["swapped"])]))
         return out, {**meta, "layout": meta["swapped"], "inverted": False, "swapped": None}
+    if square:
+        return _reencode(src, square[0]), meta
     return str(src), meta
 
 

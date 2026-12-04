@@ -325,6 +325,49 @@ def test_a_cubemap_360_becomes_equirectangular(tmp_path):
     assert _first_frame(Path(out), tmp_path).size == (512, 256)
 
 
+def _sar(path) -> str:
+    return subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=sample_aspect_ratio",
+                           "-of", "csv=p=0", str(path)], capture_output=True, text=True).stdout.strip()
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("sar, size", [("2/1", (128, 64)), ("1/2", (64, 128)), ("32/27", (76, 64))])
+def test_a_video_of_non_square_pixels_is_stored_at_its_shown_shape(tmp_path, sar, size):
+    # DV / HDV camcorders store 16:9 in a narrower frame of wide pixels.
+    src = tmp_path / "anamorphic.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=64x64:d=0.4:r=10",
+                    "-vf", f"setsar={sar}", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(src)], check=True)
+    assert stage_convert.pixel_aspect(src) != 1
+    meta = {"layout": None, "inverted": False, "spherical": False, "projection": None, "swapped": None, "cubemap": False}
+    out, fixed = stage_convert.fix_video(src, meta, 64)
+    assert fixed == meta and not src.exists()
+    assert _first_frame(Path(out), tmp_path).size == size
+    assert stage_convert.pixel_aspect(out) == 1 and _sar(out) in ("1:1", "N/A")
+
+
+@needs_ffmpeg
+def test_a_right_eye_first_camcorder_pair_is_squared_and_swapped(tmp_path):
+    # Two HDV camcorders side by side, right eye first, as 3dtv.at's clips are.
+    src = tmp_path / "rf.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=red:s=54x48:d=0.4:r=10",
+                    "-f", "lavfi", "-i", "color=c=blue:s=54x48:d=0.4:r=10",
+                    "-filter_complex", "[0:v][1:v]hstack,setsar=32/27", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(src)], check=True)
+    meta = {"layout": None, "inverted": True, "spherical": False, "projection": None, "swapped": "sbs", "cubemap": False}
+    out, fixed = stage_convert.fix_video(src, meta, 48)
+    assert fixed["layout"] == "sbs" and fixed["swapped"] is None
+    frame = _first_frame(Path(out), tmp_path)
+    assert frame.size == (128, 48)  # two 64x48 eyes: 54 wide pixels each, shown 64 wide
+    left, right = frame.getpixel((32, 24)), frame.getpixel((96, 24))
+    assert left[2] > 200 and left[0] < 60 and right[0] > 200 and right[2] < 60
+
+
+def test_pixel_aspect_is_one_when_square_or_unreadable(tmp_path):
+    bad = tmp_path / "bad.mp4"
+    bad.write_bytes(b"x")
+    assert stage_convert.pixel_aspect(bad) == 1
+    assert stage_convert.pixel_aspect(tmp_path / "missing.mp4") == 1
+
+
 def test_a_file_the_player_shows_is_left_alone(tmp_path):
     src = tmp_path / "plain.mp4"
     src.write_bytes(b"x")

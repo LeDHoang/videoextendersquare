@@ -24,6 +24,9 @@ The reels and VR players live in `ui/assets/` (`reels.html`,
   projection used to look flat. Now a YouTube 360 (cubemap) is converted to
   360° equirectangular at stage, and a YouTube VR180 opens as 180° SBS.
   Both show "VR view detected from the file's spherical metadata."
+- **[NEW] Camcorder video of non-square pixels** (DV / HDV, e.g. 1440×480
+  holding two 16:9 eyes) is stored at the shape it is shown. Before, its
+  eyes, 2D view and VR screen came out squeezed (16:9 shown as 3:2).
 - **[CHG] Conversion error** for MKV and WMV: "This MKV could not be read. Export
   it as MP4 and try again." (WMV reads "This WMV …"). A broken 360° photo:
   "This 360° photo could not be read."
