@@ -710,6 +710,9 @@ window.WebXRVR = window.WebXRVR || (function () {
   // (setSourceAspect); 0 = unknown. It takes effect at the first committed
   // frame of a new source (aspectAppliedFor), never mid-post.
   let sourceAspectHint = 0;
+  // The post's half / full call (Post.stereo_half, setSourceHalf); null
+  // leaves a flat SBS / TB eye to the frame rule (eyeAspect).
+  let sourceHalfCall = null;
   let aspectAppliedFor = null;
   const ASPECT_TOLERANCE = 0.01; // pipeline/utils.py, web/src/utils/aspect.js
   const VR_PROXY_LONG_MAX = 4096; // proxy long side; the short side keeps its cap
@@ -7900,6 +7903,12 @@ window.WebXRVR = window.WebXRVR || (function () {
     sourceAspectHint = Number.isFinite(a) && a > 0 ? a : 0;
   }
 
+  // Host call for the post being loaded: true (half-width eyes), false
+  // (whole eyes, even in a 16:9 frame) or null (the frame decides).
+  function setSourceHalf(half) {
+    sourceHalfCall = half === true || half === false ? half : null;
+  }
+
   // ─── 180°/360° sphere ───────────────────────────────────────────────
   // An equirect post plays on an inward sphere (360) or hemisphere (180)
   // centred on the head instead of the flat screen. It reuses the screen's
@@ -8038,7 +8047,7 @@ window.WebXRVR = window.WebXRVR || (function () {
   function intrinsicEyeAspect(el, layout) {
     const [w, h] = intrinsicSize(el);
     if (!(w > 0 && h > 0)) return 0;
-    return eyeAspect(w, h, layout, sourceProjection);
+    return eyeAspect(w, h, layout, sourceProjection, sourceHalfCall);
   }
 
   // Static cards are square; else the host hint, else the element's own
@@ -13463,6 +13472,8 @@ window.WebXRVR = window.WebXRVR || (function () {
     // Per-post screen aspect hint (eye width/height); applied at the first
     // committed frame of the next source.
     setSourceAspect,
+    // The post's half / full call for a flat SBS / TB eye (Post.stereo_half).
+    setSourceHalf,
     getScreenAspect() { return screenAspect; },
     // Projection of the loaded visual: 'flat' | 'equirect180' | 'equirect360'.
     setSourceProjection,

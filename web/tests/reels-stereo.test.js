@@ -62,6 +62,8 @@ function loadStereo(items, { presenting = false, hevc = false } = {}) {
     setSourceStereo(layout) { this.layouts.push(layout); },
     setSourceProjection(projection, key) { this.projections.push(projection); this.projectionKeys.push(key); },
     setSourceAspect(aspect) { this.aspects.push(aspect); },
+    halves: [],
+    setSourceHalf(half) { this.halves.push(half); },
   };
   const calls = { preload: 0, notify: 0, slides: [], viewTracking: 0, flashes: [], timers: [] };
   const context = {
@@ -637,6 +639,17 @@ test('a screen override on a 3D post plays its full stereo file, even as 2D', ()
   assert.deepEqual({ ...playbackFor(post, post) }, { url: post.stereo_url, layout: 'mono', crop: '', projection: 'flat' });
   setScreen({ stereo: 'tb' });
   assert.equal(playbackFor(post, post).url, post.stereo_url);
+});
+
+test('the post half / full call goes to the engine; an override leaves it to the frame', () => {
+  const post = { ...sbsPost, post_id: 'p-full', aspect: 0.889, stereo_half: false };
+  const { applyEntryStereo, playbackFor, setScreen, context, engine } = loadStereo([post], { presenting: true });
+  context.video.src = post.stereo_url;
+  applyEntryStereo(playbackFor(post, post), post);
+  assert.equal(engine.halves.at(-1), false);
+  setScreen({ projection: 'equirect180' });
+  assert.equal(engine.aspects.at(-1), 0);
+  assert.equal(engine.halves.at(-1), null);
 });
 
 test('a screen override skips the spatial version', () => {

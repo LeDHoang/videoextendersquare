@@ -68,6 +68,8 @@ export function stagedItem(file, meta, kind, now) {
     // pair) with the conversion ticked.
     projectionPick: meta.fisheye360 ? 'equirect360' : meta.fisheye ? 'equirect180' : null,
     fisheye: !!(meta.fisheye || meta.fisheye360),
+    // FULL from the stage when the eyes are whole photos (an MPO pair).
+    stereoHalf: meta.stereo_half ?? null,
     checked: true,
     draft: emptyDraft(titleFromName(file.name)),
     render: null,

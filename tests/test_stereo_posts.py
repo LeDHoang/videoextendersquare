@@ -1055,6 +1055,29 @@ def test_an_mpo_pair_stages_as_a_detected_sbs_jpeg_and_posts_in_3d(client, tmp_p
         assert db.query(Post).one().stereo_layout == "sbs"
 
 
+def test_an_mpo_pair_in_a_16_9_frame_keeps_whole_eyes(client, tmp_path):
+    # Two 8:9 photos side by side make a 16:9 frame, the shape of a half SBS;
+    # the eyes are whole photos, so the stage says so and the post keeps them.
+    _register(client, "mpo_whole")
+    src = tmp_path / "chart.mpo"
+    Image.new("RGB", (96, 108), LEFT).save(src, save_all=True, append_images=[Image.new("RGB", (96, 108), RIGHT)])
+    meta = _upload(client, "image", "chart.mpo", src.read_bytes(), "image/mpo").json()
+    assert (meta["width"], meta["height"]) == (192, 108)
+    assert meta["stereo_half"] is False
+    published = _publish(client, {
+        "kind": "image", "stage_id": meta["stage_id"], "title": "chart", "stereo_layout": "sbs", "stereo_half": False,
+    })
+    assert published.status_code == 200, published.text
+    with client.testing_session() as db:
+        assert db.query(Post).one().stereo_half is False
+
+
+def test_a_side_by_side_jpeg_leaves_the_eye_width_to_the_frame(client):
+    _register(client, "sbs_frame")
+    meta = _upload(client, "image", "pair.png", _png_bytes(Image.new("RGB", (192, 108))), "image/png").json()
+    assert "stereo_half" not in meta
+
+
 def test_a_staged_file_is_shown_only_to_its_uploader(client, tmp_path):
     _register(client, "jps_owner")
     frame = Image.new("RGB", (128, 48))

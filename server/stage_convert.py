@@ -31,6 +31,8 @@ from PIL import Image, ImageChops, ImageFilter, ImageOps, ImageStat
 
 # .insp / .insv: Insta360's raw 360° photo / video, a JPEG / MP4 inside.
 STILL_EXTS = {"heic", "heif", "mpo", "jps", "insp"}
+# Stereo stills whose eyes are two separate whole photos (never squeezed).
+WHOLE_EYE_EXTS = {"heic", "heif", "mpo"}
 VIDEO_EXTS = {"mkv", "wmv", "insv"}
 # Codecs every browser and the Quest play; others are re-encoded to H.264.
 _PLAYABLE_CODECS = {"h264", "hevc", "vp9", "av1"}

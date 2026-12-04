@@ -6659,6 +6659,31 @@ test('a flat SBS or TB file in a 16:9 frame is half-width: its screen keeps the 
   renderer.stopPreview();
 });
 
+test('a 16:9 SBS file the uploader called FULL fills each eye of the proxy, not letterboxed at 16:9', () => {
+  // Two 8:9 eyes in a 16:9 frame (an MPO pair): the frame rule would call it
+  // half-width and contain-fit a 16:9 eye into the 8:9 screen.
+  const draws = [];
+  const ctx = makeCanvas2dContext();
+  ctx.drawImage = (...args) => draws.push(args);
+  const gl = makeMockGl({ deleted: 0 });
+  const source = stereoVideo('full-169', 'sbs', 1920, 1080);
+  const renderer = loadRenderer({
+    gl, search: '?vrtex=canvas',
+    createElement: (kind) => (kind === 'canvas' ? { width: 0, height: 0, getContext: () => ctx } : null),
+  });
+  renderer.init(source.element, { getVisualSource: () => source, getPlaylist: () => [], getCurrentIndex: () => 0 });
+  renderer.startPreview(makePreviewCanvas(gl));
+  renderer.setSourceAspect(960 / 1080);
+  renderer.setSourceHalf(false);
+  renderer.setSourceStereo('sbs');
+  renderer.__runScheduledFrame(16);
+  closeTo(renderer.getScreenAspect(), 960 / 1080);
+  const eyeDraws = draws.filter((args) => args[0] === source.element);
+  assert.ok(eyeDraws.length > 0, 'the frame is drawn');
+  assert.equal(eyeDraws.at(-1).length, 5, 'drawn whole over the proxy, no per-eye contain-fit');
+  renderer.stopPreview();
+});
+
 test('a projection override of the same file re-measures the screen', () => {
   const source = stereoVideo('override-proj', 'sbs', 3840, 1920);
   const { renderer, frame } = stereoHarness(source);

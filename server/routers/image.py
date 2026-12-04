@@ -131,6 +131,9 @@ def upload_image(
         "fisheye360": fisheye360_verdict(dest_path, shown_w, shown_h, stereo, projection["projection"], kind="image"),
         # A converted file: the browser shows this copy, not the one picked.
         **({"preview_url": f"/api/image/staged/{stage_id}"} if converted else {}),
+        # An MPO or Apple spatial pair is two whole photos side by side, never
+        # squeezed: FULL even when the frame is 16:9, the shape of a half SBS.
+        **({"stereo_half": False} if file_layout and Path(file.filename or "").suffix.lstrip(".").lower() in stage_convert.WHOLE_EYE_EXTS else {}),
     }
 
 

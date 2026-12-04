@@ -3176,6 +3176,9 @@
       if (typeof WebXRVR !== 'undefined' && WebXRVR.setSourceAspect) {
         WebXRVR.setSourceAspect(playback.projection ? 0 : item && item.aspect);
       }
+      if (typeof WebXRVR !== 'undefined' && WebXRVR.setSourceHalf) {
+        WebXRVR.setSourceHalf(playback.projection ? null : item && item.stereo_half);
+      }
       // Every entry sets it, so a 180/360 post never leaves a flat one on the
       // sphere. A photo post's key keeps the sphere's yaw across its slides.
       if (typeof WebXRVR !== 'undefined' && WebXRVR.setSourceProjection) {

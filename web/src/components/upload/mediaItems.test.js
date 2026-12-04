@@ -135,6 +135,13 @@ describe('publishBody', () => {
     expect(restoredItem(storedItem({ ...scope, stereoHalf: true })).stereoHalf).toBe(true);
   });
 
+  it('starts FULL when the stage says the eyes are whole photos (an MPO in a 16:9 frame)', () => {
+    const chart = item('chart.mpo', 1920, 1080, { ...SBS, stereo_half: false });
+    expect(chart.stereoHalf).toBe(false);
+    expect(publishBody([chart], draft, null)).toMatchObject({ stereo_layout: 'sbs', stereo_half: false });
+    expect(item('frame.png', 1920, 1080, SBS).stereoHalf ?? null).toBeNull();
+  });
+
   it('sends the 3D layout only for an as-is upload', () => {
     const eyes = item('eyes.png', 800, 400, SBS);
     expect(publishBody([eyes], draft, null)).toMatchObject({ stage_id: 'st-eyes.png', stereo_layout: 'sbs' });
