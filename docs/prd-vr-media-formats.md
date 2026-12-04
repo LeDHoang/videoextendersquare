@@ -236,6 +236,14 @@ also uploaded live.
     panorama-edge and Canon-still changes (old vs new detector, same
     files): stereo verdicts unchanged (226 videos, 87 stereo; 1968 images,
     1 stereo), fisheye flags unchanged (Q360 and `images.jpg` only).
+  - Back-to-back 360° fisheye (2026-12-05): the same sweep flags none of
+    the 226 local videos or 1968 images (Quest recordings and the Q360
+    pair included). Live through the site with synthetic files: an
+    `.insp` photo detected, pre-ticked on 360° 2D, upscaled (Fast, 4096×2048)
+    and posted as `equirect360 · mono` 4096×2048; an `.insv` video posted,
+    converted in the background to 1920×960 HEVC `equirect360 · mono` with
+    poster and explore assets. Both show a 360° sphere, no circles, in the
+    VR preview (`VR 360°` chip).
   - A converted fisheye video's 2D assets now follow its converted frame:
     left eye of a TB or SBS pair, the whole frame of a single circle
     (**fix**: they were always cut as SBS, so a stacked or single-circle
