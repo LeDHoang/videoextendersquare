@@ -215,7 +215,10 @@ also uploaded live.
     mono`, `VR 180°` chip, dome in the VR preview.
   - Fisheye detection sweep (2026-12-04): 1968 project images, only
     `images.jpg` flagged; 225 local videos, none flagged (single or
-    dual); the Q360 file still flagged as stacked dual.
+    dual); the Q360 file still flagged as stacked dual. Re-run after the
+    panorama-edge and Canon-still changes (old vs new detector, same
+    files): stereo verdicts unchanged (226 videos, 87 stereo; 1968 images,
+    1 stereo), fisheye flags unchanged (Q360 and `images.jpg` only).
   - A converted fisheye video's 2D assets now follow its converted frame:
     left eye of a TB or SBS pair, the whole frame of a single circle
     (**fix**: they were always cut as SBS, so a stacked or single-circle
@@ -232,7 +235,10 @@ also uploaded live.
   - Studio engine: real vspipe upscales of a 180° TB clip (from the Q360
     file) to 2048×4096 and of a 360° clip (from the YouTube EAC sample) to
     4096×2048; the eyes stay top/bottom and the sphere seam stays closed
-    (edge columns differ 1.2 before, 1.3 after).
+    (edge columns differ 1.2 before, 1.3 after). Live through the site:
+    the TB clip, auto-detected TB, posted 180° with Studio; DB
+    `equirect180 · tb` 2048×4096, a 2048×2048 left-eye 2D copy, poster,
+    preview and explore assets; the VR preview shows a TB dome.
   - Dual-fisheye detection over the local videos (226 files, 87 found
     stereo by the content pass): only the Q360 file. An earlier
     corner-only rule also took 11 Quest headset recordings (lens-shaped
