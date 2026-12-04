@@ -211,6 +211,11 @@ also uploaded live.
   the local stereo clips); the rest stay 2D until the uploader picks SBS /
   TB. 0 of 1840 unique flat project photos were taken for 3D (2 flagged,
   both real stereo). Real camera stereo photos are not in the set.
+  The 14 misses: 6 are 2:1 VR180 frames whose two fisheye-warped eyes
+  score 0.39-0.61 (their videos are found by metadata, which a still loses);
+  4 have a black or sky band with no detail; 3 have one band at 0.65-0.69;
+  1 has no detail at all. Loosening the band rule would trade these for
+  flat photos read as 3D, so the uploader picks SBS / TB for them.
 - MPO / JPS from real cameras: tested on built files only. JPS descriptor
   byte order follows the spec reading, with a fallback. No such file was
   found on this machine; real samples are needed.
