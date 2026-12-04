@@ -351,13 +351,25 @@ also uploaded live.
   sign is the one checked on the real tilted Lenovo VR180 photos. A pose
   with both roll and pitch is undone in ffmpeg's order, unproven on a real
   file. Video pose is not applied.
-- Cloud AI upscale for 3D, real fal: one SBS photo (1280×360, two
-  640×360 eyes) through the upload UI with platform credits and
-  `fal-ai/clarity-upscaler`: quoted 8 credits ($0.055, both eyes), two fal
-  calls (left, then right), the eyes check passed, result 7280×2048 SBS
-  (two 3640×2048 eyes). Not yet done on real fal: posting that result, and
-  a 3D video upscale. The eyes limit (20 levels) is set from synthetic
-  drifts plus this one real pass.
+- Cloud AI upscale for 3D, real fal (platform credits, through the upload
+  UI, then posted and viewed):
+  - SBS photo 1280×360 (two 640×360 eyes), `fal-ai/clarity-upscaler`:
+    quoted 8 credits ($0.055, both eyes); left then right fal call, eyes
+    check passed; posted `flat · sbs` 7280×2048 (two 3640×2048 eyes,
+    aspect 1.777). Each stored eye is closest to its own source eye (grey
+    diff 3.6 / 3.3 vs 5.6 / 6.0 crossed). 2D shows the left eye
+    (`-mono-2d.webp`, 1920×1080); the desktop VR preview shows the stereo
+    PNG as SBS.
+  - Half-SBS video, 2 s, 1280×720, `bytedance-upscaler`: quoted 8 credits
+    ($0.058); both eyes upscaled, eyes check passed, HALF kept; posted
+    `flat · sbs` HEVC 4096×2304 (aspect 1.778). Eyes in place (diff 1.8
+    vs 5.7 / 6.4 crossed). 2D plays the 2880×1620 left eye; VR plays the
+    4096×2304 stereo preview as SBS with the HALF eyes stretched to 16:9.
+  - A post opened by link straight after posting can show "Reel not
+    available" or another post for a few seconds, until its renditions
+    are made; a reload then opens it.
+  The eyes limit (20 levels) is set from synthetic drifts plus these two
+  real passes.
   The billing stage keeps only one eye's fal request id. If one eye
   fails, the user is refunded but the platform has already paid fal for
   the other.
