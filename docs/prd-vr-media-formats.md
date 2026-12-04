@@ -383,11 +383,14 @@ also uploaded live.
     | 360° TB photo 1024×1024 | TB detected, 360° picked | clarity, 18 cr ($0.126) | `image · tb · equirect360` 4096×4096 (2:1 eyes), eyes in place | left eye 1920×960, LOOK AROUND | `tb · equirect360`, original on the sphere |
     | VR180 SBS video 1024×512 | SBS detected, 180° picked | bytedance, 8 cr ($0.058) | `video · sbs · equirect180` HEVC 4096×2048 (1:1 eyes), eyes in place | left eye 2048×2048, LOOK AROUND | `sbs · equirect180`, 4096×2048 preview |
     | TB video 640×720 | TB detected | bytedance, 8 cr ($0.058) | `video · tb · flat` HEVC 3640×4096, eyes in place | left eye 2878×1620 | `tb · flat`, 3640×4096 preview |
+    | 360° mono video 1024×512 | flat (no metadata), 360° picked | bytedance, 4 cr ($0.029) | `video · mono · equirect360` HEVC 4096×2048; fal's 32 px pad cropped back, no bars | whole frame, LOOK AROUND | `mono · equirect360` |
+    | 180° mono video 512×512 | flat, 180° picked | bytedance, 4 cr ($0.029) | `video · mono · equirect180` HEVC 2048×2048, no bars | whole frame, LOOK AROUND | `mono · equirect180` |
+    | 360° SBS photo 2048×512 | SBS detected, 360° picked | clarity, 18 cr ($0.126) | `image · sbs · equirect360` 8192×2048 (2:1 eyes), eyes in place | left eye 1920×960, LOOK AROUND | `sbs · equirect360`, original on the sphere |
 
     Each post opened by link straight after posting (200 / 200). No
     Extend card was offered for any of them.
-  The eyes limit (20 levels) is set from synthetic drifts plus these six
-  real passes.
+  The eyes limit (20 levels) is set from synthetic drifts plus the eight
+  real 3D passes.
   The billing stage keeps only one eye's fal request id. If one eye
   fails, the user is refunded but the platform has already paid fal for
   the other.
@@ -407,19 +410,8 @@ also uploaded live.
   unsupported rather than guessed. It used to be sent through the EAC
   re-encode, which scrambled it.
 
-### Quest checks still to run (headset off USB at the end of this pass)
-1. Real camera JPS (Bill-Costa `JPS/ti1-0720-hd.jps`): SBS on a 0.725
-   screen, depth looks right (no eye swap).
-2. Depth chart (`MPO/depth-bw-0960x1080.mpo`): near squares in front,
-   far behind; "LEFT" seen by the left eye.
-3. YouTube stereo 360 (`XZ_WeTGCU9o`, yt-dlp format 302 or 315): sphere,
-   each eye its own half, depth not inverted.
-4. VR SCREEN override on a 3D photo: 2D / SBS / TB and FLAT / 180° / 360°
-   apply, RESET returns to the stored view.
-5. Real iPhone spatial photo (steren/stereo-img `examples/iphone-spatial.HEIC`):
-   SBS on a 1.333 screen, depth right.
-6. Lenovo VR180 photo (steren/stereo-img `examples/vr180-lenovo-mirage.vr.jpg`,
-   a level one): 180° dome, each eye its own view, depth right.
-7. YouTube EAC 360 (`aosVhmSJy9o`, format 399) and VR180 mesh
-   (`SVCsxwbjddk`, format 303): sphere with straight walls; 180° dome in 3D,
-   depth not inverted.
+### Quest checks still to run (deferred)
+Every VR check in this pass ran in the desktop VR preview. The headset
+checks, real files, every layout × view, the Cloud AI results, the viewer
+mode picker and performance, are listed in
+[quest-checks-vr-both.md](quest-checks-vr-both.md).
