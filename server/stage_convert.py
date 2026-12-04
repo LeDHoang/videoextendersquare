@@ -1,6 +1,7 @@
 """Uploads the browser cannot show, turned at stage time into files it can.
 
-HEIC / HEIF photos and MPO / JPS stereo photos become a JPEG; an MKV video
+HEIC / HEIF photos and MPO / JPS stereo photos become a JPEG (an Apple
+spatial photo, a HEIC with two eyes, a left | right one); an MKV video
 becomes an MP4 (stream copy, audio to AAC). The rest of the pipeline only
 ever sees the converted file. MPO and JPS hold two eyes: they come out as a
 left | right (or top / bottom) frame and say which layout they hold.
@@ -14,9 +15,10 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageChops, ImageOps, ImageStat
 
 STILL_EXTS = {"heic", "heif", "mpo", "jps"}
 VIDEO_EXTS = {"mkv"}
@@ -45,27 +47,180 @@ def _replace(src: Path, dest: Path) -> str:
 _HEIC_FAILED = "This HEIC photo could not be read. Export it as JPEG and try again."
 
 
-def _heic_size(src: Path) -> tuple[int, int] | None:
-    """(width, height) the photo is stored at: its tile grid's, else its one image's.
+def _heic_images(src: Path) -> list[dict] | None:
+    """Every whole image ffprobe lists in a HEIF: each tile grid, and each stream
+    no grid uses (a single-tile image or a thumbnail).
 
-    None when it is stored as tiles this ffmpeg cannot put back together
-    (a build without HEIF grid support lists the tiles as separate streams).
+    An image is {"size": (w, h), "tiles": [(stream, x, y)], "crop": (x, y),
+    "default": primary or not}. None when ffprobe cannot read the file.
     """
     try:
         p = subprocess.run(
-            ["ffprobe", "-v", "error", "-show_entries", "stream=width,height:stream_group=type",
+            ["ffprobe", "-v", "error", "-show_entries",
+             "stream=index,width,height:stream_disposition=default,dependent:stream_group=type:stream_group_disposition=default",
              "-show_stream_groups", "-of", "json", str(src)],
             capture_output=True, text=True, timeout=60, creationflags=_NO_WINDOW,
         )
         info = json.loads(p.stdout or "{}")
     except (OSError, subprocess.SubprocessError, ValueError):
         return None
+    images, used = [], set()
     for group in info.get("stream_groups") or []:
         grid = (group.get("components") or [{}])[0]
-        if group.get("type") == "Tile Grid" and grid.get("width") and grid.get("height"):
-            return int(grid["width"]), int(grid["height"])
-    streams = [s for s in info.get("streams") or [] if s.get("width")]
-    return (int(streams[0]["width"]), int(streams[0]["height"])) if len(streams) == 1 else None
+        if group.get("type") != "Tile Grid" or not grid.get("width") or not grid.get("height"):
+            continue
+        tiles = [(int(t["stream_index"]), int(t.get("tile_horizontal_offset", 0)), int(t.get("tile_vertical_offset", 0)))
+                 for t in grid.get("subcomponents") or []]
+        used.update(tile[0] for tile in tiles)
+        images.append({
+            "size": (int(grid["width"]), int(grid["height"])), "tiles": tiles,
+            "crop": (int(grid.get("horizontal_offset", 0)), int(grid.get("vertical_offset", 0))),
+            "default": bool((group.get("disposition") or {}).get("default")),
+        })
+    grids = bool(images)
+    for stream in info.get("streams") or []:
+        if stream.get("index") in used or not stream.get("width"):
+            continue
+        images.append({
+            "size": (int(stream["width"]), int(stream["height"])), "tiles": [(int(stream["index"]), 0, 0)],
+            "crop": (0, 0), "default": not grids and bool((stream.get("disposition") or {}).get("default")),
+        })
+    return images
+
+
+def _heic_primary(images: list[dict]) -> dict | None:
+    """The image a viewer shows: the primary one, else the first."""
+    if not images:
+        return None
+    return next((image for image in images if image["default"]), images[0])
+
+
+def _heic_size(src: Path) -> tuple[int, int] | None:
+    """(width, height) the photo is stored at: its tile grid's, else its one image's.
+
+    None when it is stored as tiles this ffmpeg cannot put back together
+    (a build without HEIF grid support lists the tiles as separate streams):
+    with no grid, more than one image of the primary's size is read that way,
+    unless the file names the two as a stereo pair. A smaller thumbnail is fine.
+    """
+    images = _heic_images(src)
+    primary = _heic_primary(images or [])
+    if primary is None:
+        return None
+    same = [image for image in images if image["size"] == primary["size"]]
+    grids = any(len(image["tiles"]) > 1 for image in images)
+    if not grids and len(same) > 1 and not (len(same) == 2 and _heic_stereo_ids(src)):
+        return None
+    return primary["size"]
+
+
+def _boxes(data: bytes, start: int, end: int):
+    """(type, payload start, end) of each ISO BMFF box in data[start:end]."""
+    at = start
+    while at + 8 <= end:
+        size, kind, head = int.from_bytes(data[at:at + 4], "big"), data[at + 4:at + 8], 8
+        if size == 1:
+            size, head = int.from_bytes(data[at + 8:at + 16], "big"), 16
+        elif size == 0:
+            size = end - at
+        if size < head or at + size > end:
+            return
+        yield kind, at + head, at + size
+        at += size
+
+
+def _heic_stereo_ids(src: Path) -> tuple[int, int, int] | None:
+    """(left item, right item, primary item) of a HEIF stereo pair group, else None.
+
+    An Apple spatial photo stores its two eyes as two images and names them
+    in a "ster" entity group (grpl box) inside the file's meta box.
+    """
+    try:
+        data = src.read_bytes()
+    except OSError:
+        return None
+    for kind, body, end in _boxes(data, 0, len(data)):
+        if kind != b"meta":
+            continue
+        primary, pair = None, None
+        for child, start, stop in _boxes(data, body + 4, end):  # meta is a full box
+            if child == b"pitm":
+                wide = data[start] != 0
+                primary = int.from_bytes(data[start + 4:start + (8 if wide else 6)], "big")
+            elif child == b"grpl":
+                for group, at, _stop in _boxes(data, start, stop):
+                    count = int.from_bytes(data[at + 8:at + 12], "big") if group == b"ster" else 0
+                    if count == 2:
+                        pair = (int.from_bytes(data[at + 12:at + 16], "big"), int.from_bytes(data[at + 16:at + 20], "big"))
+        return (*pair, primary) if pair and primary in pair else None
+    return None
+
+
+def _heic_image(src: Path, image: dict, work: Path) -> Image.Image:
+    """One image of a HEIF, its tiles put together as stored (not rotated)."""
+    cmd = ["ffmpeg", "-y", "-hide_banner", "-v", "error", "-noautorotate", "-i", str(src)]
+    for n, (stream, _x, _y) in enumerate(image["tiles"]):
+        cmd += ["-map", f"0:{stream}", "-frames:v", "1", "-update", "1", str(work / f"tile{n}.png")]
+    subprocess.run(cmd, capture_output=True, timeout=120, check=True, creationflags=_NO_WINDOW)
+    parts = []
+    for n, (_stream, x, y) in enumerate(image["tiles"]):
+        with Image.open(work / f"tile{n}.png") as tile:
+            parts.append((tile.convert("RGB"), x, y))
+    width = max(x + tile.width for tile, x, _y in parts)
+    height = max(y + tile.height for tile, _x, y in parts)
+    canvas = Image.new("RGB", (width, height))
+    for tile, x, y in parts:
+        canvas.paste(tile, (x, y))
+    cx, cy = image["crop"]
+    return canvas.crop((cx, cy, cx + image["size"][0], cy + image["size"][1]))
+
+
+def _upright(raw: Image.Image, shown: Image.Image) -> int | None:
+    """The turn (degrees, counter-clockwise) that makes *raw* look like *shown*,
+    the primary as ffmpeg shows it; None when no turn matches."""
+    best = None
+    for turn in (0, 90, 180, 270):
+        turned = raw.rotate(turn, expand=True)
+        if turned.size != shown.size:
+            continue
+        a = turned.resize((64, 64)).convert("L")
+        b = shown.resize((64, 64)).convert("L")
+        diff = ImageStat.Stat(ImageChops.difference(a, b)).mean[0]
+        if best is None or diff < best[1]:
+            best = (turn, diff)
+    return best[0] if best and best[1] < 12 else None
+
+
+def _heic_pair(src: Path, shown_path: Path) -> tuple[Image.Image, Image.Image] | None:
+    """The (left, right) eyes of an Apple spatial photo, upright, else None.
+
+    The file must name the pair (see _heic_stereo_ids) and hold the other eye
+    at the primary's size. Anything unexpected keeps the photo 2D.
+    """
+    ids = _heic_stereo_ids(src)
+    images = _heic_images(src) or []
+    primary = _heic_primary(images)
+    if not ids or primary is None:
+        return None
+    others = [image for image in images if image is not primary and image["size"] == primary["size"]]
+    if len(others) != 1:
+        return None
+    left_id, _right_id, primary_id = ids
+    try:
+        with tempfile.TemporaryDirectory() as tmp, Image.open(shown_path) as shown_file:
+            shown = shown_file.convert("RGB")
+            work = Path(tmp)
+            (work / "a").mkdir()
+            (work / "b").mkdir()
+            first = _heic_image(src, primary, work / "a")
+            second = _heic_image(src, others[0], work / "b")
+            turn = _upright(first, shown)
+            if turn is None:
+                return None
+            first, second = first.rotate(turn, expand=True), second.rotate(turn, expand=True)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    return (first, second) if left_id == primary_id else (second, first)
 
 
 def _heic_to_jpeg(src: Path, dest: Path) -> None:
@@ -165,6 +320,11 @@ def convert_still(path: str | Path) -> tuple[str, str | None]:
     ext = _ext(src)
     if ext in ("heic", "heif"):
         _heic_to_jpeg(src, dest)
+        # An Apple spatial photo: both eyes, left | right, like a stereo MPO.
+        eyes = _heic_pair(src, dest)
+        if eyes:
+            _joined(*eyes, "sbs").save(dest, "JPEG", quality=_JPEG_QUALITY)
+            return _replace(src, dest), "sbs"
         return _replace(src, dest), None
     try:
         if ext == "mpo":

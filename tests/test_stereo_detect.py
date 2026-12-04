@@ -426,12 +426,45 @@ def test_a_wide_video_holding_two_eyes_of_any_shape_is_found(tmp_path, eye_w, ey
     assert (result["candidate"], result["detected"], result["method"]) == ("sbs", True, "content")
 
 
+
+@needs_ffmpeg
+def test_a_16_9_video_holding_two_squeezed_eyes_one_above_the_other_is_half_tb(tmp_path):
+    # A half top-bottom upload: two 16:9 eyes, each squeezed to half height.
+    left, right = (eye.resize((640, 180)) for eye in _eye_pair(640, 360, 12))
+    video = _still_video(tmp_path, pack("tb", left, right), "half_tb")
+    result = sd.detect_stereo(str(video), 640, 360, kind="video", duration=1.0)
+    assert (result["candidate"], result["detected"], result["method"]) == ("tb", True, "content")
+
 @needs_ffmpeg
 def test_a_plain_wide_video_says_nothing_about_3d(tmp_path):
     video = _still_video(tmp_path, scene(640, 360, 3), "flat")
     result = sd.detect_stereo(str(video), 640, 360, kind="video", duration=1.0)
     assert (result["candidate"], result["detected"], result["method"]) == (None, False, None)
 
+
+
+@pytest.mark.parametrize("layout, eye_w, eye_h, squeeze", [
+    ("sbs", 300, 200, None),        # 3:1 photo: two 3:2 eyes
+    ("sbs", 240, 320, None),        # 3:2 photo: two 3:4 eyes
+    ("tb", 640, 360, (640, 180)),   # 16:9 photo: two squeezed 16:9 eyes
+])
+def test_a_photo_holding_two_eyes_of_any_shape_is_found(tmp_path, layout, eye_w, eye_h, squeeze):
+    eyes = _eye_pair(eye_w, eye_h, 6)
+    if squeeze:
+        eyes = tuple(eye.resize(squeeze) for eye in eyes)
+    path = tmp_path / "pair.png"
+    pack(layout, *eyes).save(path)
+    w, h = Image.open(path).size
+    result = sd.detect_stereo(str(path), w, h, kind="image")
+    assert (result["candidate"], result["detected"], result["method"]) == (layout, True, "content")
+
+
+@pytest.mark.parametrize("size", [(640, 360), (600, 400), (500, 500)])
+def test_a_plain_photo_of_another_shape_says_nothing_about_3d(tmp_path, size):
+    path = tmp_path / "flat.png"
+    scene(*size, 3).save(path)
+    result = sd.detect_stereo(str(path), *size, kind="image")
+    assert (result["candidate"], result["detected"], result["method"]) == (None, False, None)
 
 def test_a_wide_sphere_without_a_declared_layout_keeps_its_shape_suggestion(monkeypatch):
     monkeypatch.setattr(sd, "probe_metadata", lambda src: meta(spherical=True, projection="equirect360"))

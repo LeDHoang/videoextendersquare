@@ -37,7 +37,7 @@ stereo layout. The app:
 |---|-------|----------------|--------|----------|--------|---------|
 | 1 | Flat 2D video / photo | phone, camera | default | flat · mono | yes | yes |
 | 2 | Full SBS / TB (2:1, 32:9, 1:2, 9:32) | 3D cameras, AI 3D | metadata (`st3d`, `stereo_mode`), content pass | flat · sbs/tb | no (2D pick only) | yes, layout kept |
-| 3 | Half SBS / TB (16:9 frame, or any frame marked HALF) | 3D movies, side-by-side TV files, scope (2.4:1) 3D | metadata; **content pass on 16:9 frames (new)**; EYES: FULL / HALF pick for other frames | flat · sbs/tb · `stereo_half` | no | yes, layout kept |
+| 3 | Half SBS / TB (16:9 frame, or any frame marked HALF) | 3D movies, side-by-side TV files, scope (2.4:1) 3D | metadata; **content pass on wide video frames, SBS then TB (new)**; EYES: FULL / HALF pick for other frames | flat · sbs/tb · `stereo_half` | no | yes, layout kept |
 | 4 | Apple spatial video (MV-HEVC) | iPhone 15 Pro+, Vision Pro | container (done) | flat · sbs (left \| right copy) or 2D original | 2D pick: yes, from the original | yes |
 | 5 | 360 mono equirect (2:1) | Insta360, Ricoh Theta, YouTube | spherical side data / GPano XMP (photos, new) | equirect360 · mono | no | yes |
 | 6 | 360 stereo TB (1:1) / SBS (4:1) | Insta360 Pro, Kandao | spherical + st3d metadata; 1:1 / 4:1 shape suggests | equirect360 · tb/sbs | no | yes, layout kept (new) |
@@ -47,7 +47,7 @@ stereo layout. The app:
 | 10 | EAC / cubemap 360 video | YouTube 360 downloads | spherical side data `cubemap` | re-encoded at stage to equirect360 (layout kept) | no | yes |
 | 11 | MPO stereo photo | Fujifilm W3, Nintendo 3DS, some phones | file type (**new**) | flat · sbs (two frames joined) | no | yes |
 | 12 | JPS stereo photo | stereo JPEG, cross-eyed | extension (**new**) | flat · sbs (halves swapped to LR) | no | yes |
-| 13 | HEIC / HEIF photo, Apple spatial photo | iPhone | file type (**new**) | flat · mono (a spatial photo keeps its primary image only) | flat mono: yes | yes |
+| 13 | HEIC / HEIF photo, Apple spatial photo | iPhone | file type; a spatial photo by its HEIF stereo pair group (`grpl` › `ster`) (**new**) | flat · mono; a spatial photo flat · sbs (both eyes, left first) | flat mono: yes | yes |
 | 14 | Inverted (RL / BT) metadata video | MKV `StereoMode` right_left / bottom_top | metadata says inverted | re-encoded at stage, eyes swapped to LR / TB | no | yes |
 
 Out of scope for this pass: Google VR180 photos that hide the right eye in
@@ -67,9 +67,15 @@ fisheye stills, 3D audio.
 
 ### R2 Detect
 - Video: container metadata first (projection, stereo, inverted), then the
-  content pass on 2:1, 32:9, 1:2, 9:32 **and 16:9 / 9:16 (half stereo)**.
+  content pass on 2:1, 32:9, 1:2, 9:32 **and other frames 0.95–4.8 wide
+  (half SBS, then half TB on the same frames)**.
 - Photo: GPano XMP names 360 or 180; MPO and JPS are SBS (JPS may be TB);
-  HEIC is read as one image.
+  the content pass runs on 2:1 / 32:9 / 1:2 / 9:32 photos and, **whole
+  and in three bands that must all match, on other photos 0.95–4.8 wide
+  (SBS, then half TB)**;
+  HEIC is read as one image, except an Apple spatial photo: its two eyes
+  (named by the HEIF stereo pair group) become a left | right JPEG, turned
+  like the primary image is shown. A smaller thumbnail is ignored.
 - The picker pre-selects what was detected and says how ("from the file's
   metadata" / "the two halves show one scene from two eyes").
 
@@ -128,6 +134,11 @@ also uploaded live.
     VR shows SBS on a 16:9 screen, one eye per view.
   - MPO: 2560×1200 SBS from metadata. HEIC: converted to JPEG; tiles and
     the stage survive a reload (drawn from the server copy).
+  - Apple spatial photo (built file, right eye primary): staged as
+    3D SBS 512×192 from metadata, EYES FULL; posted `flat · sbs`; the
+    stereo file is left (blue) | right (red), the 2D views the left eye;
+    Quest screen 1.333, SBS. A single-image HEIC with a smaller
+    thumbnail, refused before, now converts as one photo.
   - VR SCREEN: 2D / SBS / TB and FLAT / 180° / 360° overrides apply; RESET
     returns to the stored view.
   - `stereo_half` (migration 0030): a 1920×800 half SBS posted as HALF has
@@ -165,6 +176,13 @@ also uploaded live.
 
 ### Detection numbers (`detect_stereo` end to end, video, this commit)
 - 42/42 local stereo files found (13 eye shapes, vertical reels, 6 half SBS).
+- Half TB: 6/6 found (the 6 half SBS clips re-stacked top / bottom at
+  1920×1080); the half SBS clips still read as SBS.
+- All 555 local clips with no stereo name (aspect 0.95–4.8), with the half
+  TB pass: none read as TB. 16 read as SBS: 15 are real stereo (pairs,
+  metadata, headset two-lens captures); 1 is a false positive (a dark 360°
+  panorama with no metadata, score 0.729 against a 0.72 threshold). The
+  uploader can switch it to 2D.
 - 250 random clips with no stereo name (aspect 0.95–4.8): 5 flagged, all of
   them real stereo on inspection (SBS pairs, a headset two-lens capture, one
   metadata-declared). No flat clip was called 3D.
@@ -176,13 +194,17 @@ also uploaded live.
   proven.
 
 ### Not done / not verified
-- Half TB and still images of an unusual eye shape: not auto-detected; the
-  uploader picks TB / SBS.
+- Stereo photos of other shapes: 73 of 84 stereo stills found (frames of
+  the local stereo clips); the rest stay 2D until the uploader picks SBS /
+  TB. 0 of 1840 unique flat project photos were taken for 3D (2 flagged,
+  both real stereo). Real camera stereo photos are not in the set.
 - MPO / JPS from real cameras: tested on built files only. JPS descriptor
   byte order follows the spec reading, with a fallback. No such file was
   found on this machine; real samples are needed.
-- Apple spatial photo HEIC: only the primary (left) image is kept, posted
-  as 2D. 360 XMP inside a HEIC is lost on conversion.
+- Apple spatial photo HEIC: tested on built files (two images plus a
+  `ster` group written by a script, both eye orders), not on an iPhone
+  file; a real sample is needed. 360 XMP inside a HEIC is lost on
+  conversion.
 - Cloud AI upscale for 3D: held back (see R4).
 - VR plays the stereo preview rendition (≤ 4096 wide), not the 3D master.
 - Half SBS in a frame that is not 16:9 / 9:16 is still read as full until

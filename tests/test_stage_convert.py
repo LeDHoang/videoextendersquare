@@ -93,6 +93,54 @@ def test_a_heic_photo_becomes_a_jpeg(tmp_path):
         assert img.size == (96, 64)
 
 
+needs_heif = pytest.mark.skipif(not _heif_decodes(), reason="ffmpeg cannot read HEIF (needs 7.1+)")
+
+
+@needs_heif
+@pytest.mark.parametrize("fixture, left, right", [
+    ("spatial.heic", (255, 0, 0), (0, 0, 255)),     # left eye is the primary image
+    ("spatial_rl.heic", (0, 0, 255), (255, 0, 0)),  # right eye is the primary image
+])
+def test_an_apple_spatial_heic_keeps_both_eyes_left_first(tmp_path, fixture, left, right):
+    # Two 256x192 images (red item 1, blue item 2) named as a stereo pair.
+    src = tmp_path / "IMG_2.HEIC"
+    shutil.copy(FIXTURES / fixture, src)
+    out, layout = stage_convert.convert_still(src)
+    assert layout == "sbs"
+    with Image.open(out) as img:
+        assert img.size == (512, 192)
+    for xy, want in (((5, 96), left), ((507, 96), right)):
+        assert all(abs(a - b) < 8 for a, b in zip(_pixel(out, xy), want)), (xy, _pixel(out, xy))
+
+
+@needs_heif
+@pytest.mark.parametrize("fixture, size", [("heic_thumb.heic", (256, 192)), ("heic_grid.heic", (256, 192))])
+def test_a_heic_with_a_thumbnail_or_a_tile_grid_is_one_photo(tmp_path, fixture, size):
+    src = tmp_path / "IMG_3.HEIC"
+    shutil.copy(FIXTURES / fixture, src)
+    out, layout = stage_convert.convert_still(src)
+    assert layout is None
+    with Image.open(out) as img:
+        assert img.size == size
+
+
+@needs_heif
+def test_two_same_size_heic_images_without_a_stereo_group_are_refused(tmp_path):
+    # Read as tiles this ffmpeg did not put together: no guess at which is the photo.
+    src = tmp_path / "IMG_4.HEIC"
+    shutil.copy(FIXTURES / "heic_two_images.heic", src)
+    with pytest.raises(stage_convert.ConvertFailed, match="Export it as JPEG"):
+        stage_convert.convert_still(src)
+
+
+def test_a_stored_eye_is_turned_to_match_the_photo_as_shown():
+    raw = Image.new("RGB", (64, 32), "black")
+    raw.paste(Image.new("RGB", (16, 32), "white"), (0, 0))
+    assert stage_convert._upright(raw, raw.rotate(90, expand=True)) == 90
+    assert stage_convert._upright(raw, raw) == 0
+    assert stage_convert._upright(raw, Image.new("RGB", (64, 32), "red")) is None
+
+
 def test_an_unreadable_still_is_refused_with_a_reason(tmp_path):
     src = tmp_path / "broken.mpo"
     src.write_bytes(b"not an image")

@@ -61,14 +61,19 @@ _AUTO_SHAPES = (("sbs", "1:1"), ("sbs", "16:9"), ("tb", "1:1"), ("tb", "9:16"))
 # for 16:9 / 9:16 eyes, whose patch keeps the eye's shape).
 PATCH = 128
 EYE_PATCHES = {"1:1": (PATCH, PATCH), "16:9": (228, PATCH), "9:16": (PATCH, 228)}
-# A video frame this wide (w / h) that is not one of the shapes above may
-# still be a full SBS pair with eyes of any shape (vertical reels made 3D
-# come out near 1:1), or a half SBS: the content check runs on it too, and
-# reports the pair only when found: at least two frames, each a match, with
-# a small one-way offset (_parallax). 2026-12-04 calibration on local files:
-# every full SBS (eyes 0.55-2.1) and half SBS found; 0 of 105 flat 1.2-4.8
-# clips and 0 of 258 flat 0.95-1.2 clips taken for 3D. Most positives came
-# from one 2D-to-3D tool; camera-shot pairs of odd shapes are not proven.
+# A video frame or photo this wide (w / h) that is not one of the shapes
+# above may still be a full SBS pair with eyes of any shape (vertical reels
+# made 3D come out near 1:1), a half SBS, or a half TB (two eyes squeezed to
+# half height, tried on the same frames when no SBS pair is found): the
+# content check runs on it too, and reports the pair only when found: at
+# least two frames, each a match, with a small one-way offset (_parallax).
+# 2026-12-04 calibration on local files: every full SBS (eyes 0.55-2.1) and
+# half SBS found; 0 of 105 flat 1.2-4.8 clips and 0 of 258 flat 0.95-1.2
+# clips taken for 3D. Most positives came from one 2D-to-3D tool;
+# camera-shot pairs of odd shapes are not proven.
+# A photo has one frame: its eyes are compared whole and in three bands,
+# which must all match (84 stereo stills from those clips: 73 found; 0 of
+# 1840 flat project photos taken for 3D).
 ANY_EYE_SBS = (0.95, 4.8)
 # Horizontal shifts (in patch pixels) tried when aligning the two eyes.
 MAX_SHIFT = 12
@@ -438,6 +443,22 @@ def image_score(image: Image.Image, layout: str, eye: str = "1:1") -> float | No
     return None if match is None else match[0]
 
 
+def _eye_bands(image: Image.Image, layout: str, count: int = 3) -> list[Image.Image]:
+    """Each eye cut into *count* horizontal bands; band k of both eyes packed
+    back into a stereo frame of its own *layout*."""
+    left, right = eye_halves(image, layout)
+    w, h = left.size
+    frames = []
+    for k in range(count):
+        box = (0, k * h // count, w, (k + 1) * h // count)
+        a, b = left.crop(box), right.crop(box)
+        frame = Image.new("RGB", (2 * a.width, a.height) if layout == "sbs" else (a.width, 2 * a.height))
+        frame.paste(a, (0, 0))
+        frame.paste(b, (a.width, 0) if layout == "sbs" else (0, a.height))
+        frames.append(frame)
+    return frames
+
+
 def _video_frames(src: str, duration: float | None, layout: str, eye: str = "1:1") -> list[Image.Image]:
     """Grab up to three small frames (15/50/85% through the clip)."""
     points = [0.15, 0.5, 0.85] if duration and duration > 0 else [None]
@@ -493,7 +514,7 @@ def detect_stereo(
     result = {"candidate": candidate, "detected": False, "method": None, "score": None}
     # Another wide video frame: checked as an SBS pair of eyes of its own shape.
     any_eye = (
-        candidate is None and kind == "video" and bool(width and height)
+        candidate is None and bool(width and height)
         and ANY_EYE_SBS[0] <= int(width) / int(height) <= ANY_EYE_SBS[1]
     )
     if kind == "video":
@@ -531,8 +552,37 @@ def detect_stereo(
         result["method"] = "spherical"
         return finish(result)
 
-    scores: list[float] = []
-    shifts: list[int] = []
+    def compare(layout: str, eye_shape: str | float, frames: list[Image.Image]) -> dict:
+        scores: list[float] = []
+        shifts: list[int] = []
+        if any_eye and kind != "video":
+            # One still: its eyes compared whole and in bands, so the
+            # multi-frame rule below has several views to agree on.
+            frames = [frame for whole in frames for frame in (whole, *_eye_bands(whole, layout))]
+        for frame in frames:
+            if any_eye and kind != "video":
+                fw, fh = frame.size
+                eye_shape = (fw / 2) / fh if layout == "sbs" else fw / (fh / 2)
+            match = image_match(frame, layout, eye_shape)
+            if match is not None:
+                scores.append(match[0])
+                shifts.append(match[1])
+        found = {"candidate": layout, "detected": False, "method": None, "score": None}
+        if scores:
+            score = round(median(scores), 3)
+            found["score"] = score
+            # A shape that does not suggest 3D needs more: two frames or more,
+            # each a match, at a small one-way offset.
+            strict = not any_eye or (len(scores) >= 2 and min(scores) >= CONTENT_THRESHOLD and _parallax(shifts))
+            if score >= CONTENT_THRESHOLD:
+                # Real eyes differ by parallax somewhere; identical alignment in
+                # every frame is a duplicated (or re-graded) split screen.
+                if any(shifts) and strict:
+                    found.update(detected=True, method="content")
+                elif not any(shifts):
+                    found["method"] = "no_parallax"
+        return found
+
     try:
         if kind == "video":
             frames = _video_frames(src, duration, candidate, eye)
@@ -541,25 +591,13 @@ def detect_stereo(
                 img.draft("RGB", (PATCH * 4, PATCH * 4))
                 # Split the still as shown, like the left-eye crop does.
                 frames = [ImageOps.exif_transpose(img).convert("RGB")]
-        for frame in frames:
-            match = image_match(frame, candidate, eye)
-            if match is not None:
-                scores.append(match[0])
-                shifts.append(match[1])
+        result = compare(candidate, eye, frames)
+        # Not an SBS pair: the same frames may hold a half top-bottom one,
+        # two eyes squeezed to half height (a 16:9 YouTube 3D upload).
+        if any_eye and not result["detected"]:
+            stacked = compare("tb", 2 * int(width) / int(height), frames)
+            if stacked["detected"]:
+                return stacked
     except (OSError, ValueError):
-        scores, shifts = [], []
-
-    if scores:
-        score = round(median(scores), 3)
-        result["score"] = score
-        # A shape that does not suggest 3D needs more: two frames or more,
-        # each a match, at a small one-way offset.
-        strict = not any_eye or (len(scores) >= 2 and min(scores) >= CONTENT_THRESHOLD and _parallax(shifts))
-        if score >= CONTENT_THRESHOLD:
-            # Real eyes differ by parallax somewhere; identical alignment in
-            # every frame is a duplicated (or re-graded) split screen.
-            if any(shifts) and strict:
-                result.update(detected=True, method="content")
-            elif not any(shifts):
-                result["method"] = "no_parallax"
+        result = {"candidate": candidate, "detected": False, "method": None, "score": None}
     return finish(result)
