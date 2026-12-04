@@ -199,9 +199,11 @@ describe('publishBody', () => {
     expect(pair.fisheye).toBe(true);
     expect(publishBody([pair], draft, null)).toMatchObject({ stage_id: base.meta.stage_id, projection: 'equirect360', fisheye: true });
     expect(publishBody([pair], draft, null).stereo_layout).toBeUndefined();
-    for (const change of [{ stereoPick: 'sbs' }, { projectionPick: 'equirect180' }, { projectionPick: 'flat' }, { meta: { ...pair.meta, fisheye360: false } }]) {
+    for (const change of [{ stereoPick: 'sbs' }, { projectionPick: 'equirect180' }, { projectionPick: 'flat' }, { meta: { ...pair.meta, width: 1920, height: 1920 } }]) {
       expect('fisheye' in publishBody([{ ...pair, ...change }], draft, null)).toBe(false);
     }
+    // Ticked by hand when the server missed it: any wide or tall frame.
+    expect(publishBody([{ ...pair, meta: { ...pair.meta, fisheye360: false } }], draft, null).fisheye).toBe(true);
     const photo = { ...pair, kind: 'image' };
     const other = { ...item('b.jpg', 3840, 1920), kind: 'image', projectionPick: 'equirect360' };
     expect(groupProblem([photo, other])).toMatch(/fisheye photo is converted to 360° on its own/);

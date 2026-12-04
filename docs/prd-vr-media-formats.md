@@ -114,20 +114,27 @@ stage, see below.)
 - **Back-to-back 360° fisheye (video and photo, new)**: a 2D upload (no
   stereo found, no spherical metadata), wider or taller than square, whose
   two halves each pass the circle test and whose circles' middles (the
-  inner 60% of each circle's square) match below 0.4. Measured: synthetic
-  back-to-back frames 0.10-0.13, the real Q360 VR180 pair 0.78; too little
+  inner 60% of each circle's square) match below 0.25, over shifts wide
+  enough for a 3D pair up to ~22° apart. Measured: synthetic back-to-back
+  frames 0.08-0.13 (circles filling, smaller than or clipped by their half;
+  2:1 and 16:9), the real Q360 VR180 pair 0.78, synthetic 3D pairs 6-30 px
+  apart on a 256 px eye 0.92-0.98, 40 px (~30°) 0.35; too little
   detail to compare is not a mismatch, so a dark 3D pair is never taken
   for one. Stage response `fisheye360: true`; the picker starts on 360° 2D
-  with "Raw 360° camera file" ticked. Publish (`fisheye: true`,
-  `equirect360`, mono) runs the stage's vote again and refuses (422) a
-  frame without such a pair. The conversion measures the first circle,
+  with "Raw 360° camera file" ticked. On 360° 2D the uploader can tick it
+  by hand for any wide or tall frame the stage missed (a real camera may
+  differ from the synthetic files it was tuned on); publish (`fisheye:
+  true`, `equirect360`, mono) checks only that shape, as for a
+  dual-fisheye pair. The conversion measures the first circle,
   crops both, and joins them with ffmpeg's v360 `dfisheye` input at 190°
   per lens into a 2:1 equirect (video eye up to 2880, so 5760×2880;
   photo up to 4096, 8192×4096); the second circle (right, or bottom) faces
   the viewer, ffmpeg's convention. A video posts hidden and converts in
   the background (restart-safe: the boot requeue reads equirect360 + mono
   as this kind), then gets the assets of any 2D video. `.insp` / `.insv`
-  are taken as the JPEG / MP4 they are.
+  are taken as the JPEG / MP4 they are. The check adds 0.4-1 s to staging a wide or
+  tall flat video (3840×1080 clips, three sampled frames), about what the
+  single-circle check costs.
 - The 2:1 panorama guard skips mostly black edge columns: side-by-side
   fisheye circles touch the frame's sides at a few rows only, which read
   as a meeting 360° seam before (**new**: such a pair was ruled

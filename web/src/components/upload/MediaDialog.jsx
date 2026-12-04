@@ -106,10 +106,10 @@ export default function MediaDialog({
   const vrValue = { projection, stereo_layout: stereo || 'mono', stereo_half: cover.stereoHalf ?? null };
   // The fisheye conversion this view offers (server/fisheye.py layouts): two
   // circles as 180° 3D, one the server found as 180° 2D, or a back-to-back
-  // pair the server found as 360° 2D.
+  // pair as 360° 2D (pre-ticked when the server found it).
   const fisheyeLayout = projection === 'equirect180' && (vrValue.stereo_layout !== 'mono' || cover.meta?.fisheye)
     ? vrValue.stereo_layout
-    : projection === 'equirect360' && vrValue.stereo_layout === 'mono' && cover.meta?.fisheye360 ? '360' : null;
+    : projection === 'equirect360' && vrValue.stereo_layout === 'mono' ? '360' : null;
   // An upscaled 3D file stays in its layout; any other made file is 2D.
   const locked = render?.status === 'ready' && stereo ? 'This upscale keeps its 3D layout.' : '';
   const noStereo = !locked && items.some((item) => !item.live || item.render?.status === 'ready') ? 'Only a file posted as it is or upscaled can be 3D.' : '';

@@ -25,7 +25,7 @@ from PIL import Image, ImageOps
 from pydantic import BaseModel, field_validator
 from sqlalchemy.orm import Session
 
-from pipeline.stereo_detect import detect_back_to_back, detect_single_fisheye, eye_size
+from pipeline.stereo_detect import detect_single_fisheye, eye_size
 from server import media as SM
 from server import fisheye, kill_switch, media_store, metrics, output, quotas, render_index, trust, upload_log
 from server.jobs import JobStatus, job_manager, job_retention_seconds
@@ -297,14 +297,15 @@ def _check_fisheye_frame(source: str, layout: str, kind: str = "video") -> None:
     pass as 180° 3D. A single circle may sit in a frame of any shape."""
     width, height = _upright_size(source, kind)
     if layout == "360":
-        # The same vote the stage ran (two of three frames of a video).
-        duration = None if kind == "image" else ((SM.probe_media_info(source) or {}).get("duration_ms") or 0) / 1000
-        if not width or not height or not detect_back_to_back(source, width, height, kind=kind, duration=duration):
+        # Ticked by hand when the stage missed the circles (a camera unlike
+        # the synthetic files it was tuned on), as a dual-fisheye pair can
+        # be: only the frame's shape is checked.
+        if not width or not height or width == height or min(max(width, height) // 2, min(width, height)) < 64:
             raise HTTPException(
                 status_code=422,
                 detail=(
-                    "A 360° fisheye upload holds two round image circles of different scenes, side by side or "
-                    "stacked (a back-to-back 360° camera); none were found."
+                    "A back-to-back 360° fisheye frame holds two image circles side by side (a wide frame) or "
+                    f"stacked (a tall one), each at least 64 px; got {width or '?'}x{height or '?'}."
                 ),
             )
         return

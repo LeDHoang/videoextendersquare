@@ -1310,6 +1310,14 @@ describe('UploadPage — 3D stereo posts', () => {
     expect(screen.getByRole('radio', { name: 'Fast' })).toBeInTheDocument();
   });
 
+  it('offers the back-to-back choice unticked on any 2:1 360° 2D file the server did not flag', async () => {
+    renderPage();
+    await pick(['pano.mp4']);
+    await waitFor(() => checked('360° 2D'));
+    expect(b2bBox()).not.toBeChecked();
+    expect(screen.queryByText(/Detected: two back-to-back/)).toBeNull();
+  });
+
   it('starts a detected single fisheye video ticked, without an upscale', async () => {
     renderPage();
     await pick(['circle.mp4']);

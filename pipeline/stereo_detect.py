@@ -120,10 +120,16 @@ FISHEYE_FILL = (0.9, 1.1)
 FISHEYE_RAYS = 16
 # Two circles whose middles (the inner B2B_INNER of each circle's square)
 # match below B2B_MISMATCH hold different scenes: a back-to-back 360°
-# camera, not a 3D pair. Measured 2026-12-05: synthetic back-to-back
-# frames 0.10-0.13; the real stacked VR180 pair (Q360) 0.78.
+# camera, not a 3D pair. The middles are compared over shifts up to
+# B2B_MAX_SHIFT patch pixels, since the crop magnifies a 3D pair's parallax.
+# Measured 2026-12-05: synthetic back-to-back frames 0.08-0.13 (circles
+# filling, at 0.9 of or clipped by their half, 2:1 and 16:9); the real
+# stacked VR180 pair (Q360) 0.78; synthetic 3D pairs of a 256 px eye 0.92-0.98
+# at 6-30 px apart (up to ~22° on a 190° lens), 0.35 at 40 px (~30°, nearer
+# than a real pair is shot); 0.39 at 20 px with the stereo pass's MAX_SHIFT.
 B2B_INNER = 0.6
-B2B_MISMATCH = 0.4
+B2B_MISMATCH = 0.25
+B2B_MAX_SHIFT = 28
 
 _NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
 
@@ -467,7 +473,9 @@ def _parallax(shifts: list[int]) -> bool:
     return bool(moved) and all(abs(shift) < MAX_SHIFT for shift in shifts) and len({shift > 0 for shift in moved}) == 1
 
 
-def pair_match(left: Image.Image, right: Image.Image, eye: str | float = "1:1") -> tuple[float, int] | None:
+def pair_match(
+    left: Image.Image, right: Image.Image, eye: str | float = "1:1", max_shift: int = MAX_SHIFT,
+) -> tuple[float, int] | None:
     """(similarity in [0, 1], best shift) of two eye images; None when too flat.
 
     1.0 means the right eye is the left eye shifted horizontally; ~0 means
@@ -479,7 +487,7 @@ def pair_match(left: Image.Image, right: Image.Image, eye: str | float = "1:1") 
     spread = min(ImageStat.Stat(a).stddev[0], ImageStat.Stat(b).stddev[0])
     if spread < MIN_DETAIL:
         return None
-    diffs = {s: _shift_diff(a, b, s) for s in range(-MAX_SHIFT, MAX_SHIFT + 1)}
+    diffs = {s: _shift_diff(a, b, s) for s in range(-max_shift, max_shift + 1)}
     shift = min(diffs, key=diffs.get)
     # E|X - Y| of two independent equal-spread signals is ~1.13 * stddev.
     unrelated = 1.128 * spread
@@ -696,7 +704,7 @@ def detect_back_to_back(src: str, width: int, height: int, *, kind: str, duratio
         first, second = eye_halves(frame, layout)
         if not (_one_circle(centre_square(first)) and _one_circle(centre_square(second))):
             continue
-        match = pair_match(_circle_middle(first), _circle_middle(second))
+        match = pair_match(_circle_middle(first), _circle_middle(second), max_shift=B2B_MAX_SHIFT)
         votes += match is not None and match[0] < B2B_MISMATCH
     return bool(frames) and votes >= min(2, len(frames))
 

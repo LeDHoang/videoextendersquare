@@ -907,9 +907,11 @@ def _sphere(path: Path) -> Image.Image:
     return img
 
 
-def _back_to_back_frame(path: Path, sphere: Path, layout: str = "sbs") -> None:
+def _back_to_back_frame(path: Path, sphere: Path, layout: str = "sbs", share: float = 1.0, size=None) -> None:
     """The 360° picture *sphere* as two back-to-back circles on black,
-    side by side ("sbs") or stacked ("tb")."""
+    side by side ("sbs") or stacked ("tb"), each *share* of its half's
+    shorter side across (over 1: clipped by the frame), in a frame of
+    *size* (default 2:1 or 1:2)."""
     raw = path.with_name(f"{path.stem}-raw.png")
     fov = fisheye.FOV_360
     subprocess.run(
@@ -918,13 +920,17 @@ def _back_to_back_frame(path: Path, sphere: Path, layout: str = "sbs") -> None:
         check=True,
     )
     side = B2B[1]
+    width, height = size or ((2 * side, side) if layout == "sbs" else (side, 2 * side))
+    half = (width // 2, height) if layout == "sbs" else (width, height // 2)
+    across = round(share * min(half))
     frame = Image.open(raw).convert("RGB")
-    mask = Image.new("L", (side, side), 0)
-    ImageDraw.Draw(mask).ellipse((0, 0, side - 1, side - 1), fill=255)
-    out = Image.new("RGB", (2 * side, side) if layout == "sbs" else (side, 2 * side))
+    mask = Image.new("L", (across, across), 0)
+    ImageDraw.Draw(mask).ellipse((0, 0, across - 1, across - 1), fill=255)
+    out = Image.new("RGB", (width, height))
     for index in range(2):
-        circle = frame.crop((index * side, 0, (index + 1) * side, side))
-        out.paste(circle, (index * side, 0) if layout == "sbs" else (0, index * side), mask)
+        circle = frame.crop((index * side, 0, (index + 1) * side, side)).resize((across, across))
+        x, y = (half[0] - across) // 2, (half[1] - across) // 2
+        out.paste(circle, (index * half[0] + x, y) if layout == "sbs" else (x, index * half[1] + y), mask)
     out.save(path)
 
 
@@ -962,6 +968,18 @@ def test_geometry_of_a_back_to_back_frame():
 
 
 @needs_ffmpeg
+@pytest.mark.parametrize("share", [0.9, 1.05])
+def test_back_to_back_circles_of_another_size_are_measured(tmp_path, share):
+    # Smaller than their half (a black ring), or clipped by it (the crop
+    # spans less than the lens): both still land where the 360° picture had them.
+    sphere = _sphere(tmp_path / "sphere.png")
+    frame, out = tmp_path / "b2b.png", tmp_path / "out.jpg"
+    _back_to_back_frame(frame, tmp_path / "sphere.png", share=share)
+    fisheye.convert_image(frame, out, "360")
+    _assert_sphere(Image.open(out).convert("RGB"), sphere)
+
+
+@needs_ffmpeg
 @pytest.mark.parametrize("layout", ["sbs", "tb"])
 def test_back_to_back_photos_and_videos_convert_to_360(tmp_path, layout):
     sphere = _sphere(tmp_path / "sphere.png")
@@ -990,10 +1008,18 @@ def test_back_to_back_circles_are_told_from_a_3d_pair(tmp_path):
         assert not stereo["detected"]
         assert stereo_detect.fisheye360_verdict(str(frame), w, h, stereo, "flat", kind="image")
         assert not stereo_detect.fisheye_verdict(str(frame), w, h, stereo, "flat", kind="image")
-    # Two circles of one scene (a VR180 pair) are not; nor are flat circles with nothing to compare.
-    pair = tmp_path / "pair.png"
-    pack("sbs", *(_circled(eye) for eye in stereo_pair(256, 6))).save(pair)
-    assert not stereo_detect.detect_back_to_back(str(pair), 512, 256, kind="image")
+    # Circles smaller than their half, clipped by it, or in a 16:9 frame.
+    for name, share, size in (("small", 0.9, None), ("clipped", 1.05, None), ("wide", 1.0, (512, 288))):
+        frame = tmp_path / f"{name}.png"
+        _back_to_back_frame(frame, tmp_path / "sphere.png", share=share, size=size)
+        assert stereo_detect.detect_back_to_back(str(frame), *Image.open(frame).size, kind="image"), name
+    # Two circles of one scene (a VR180 pair) are not, even far apart (30 px
+    # of a 256 px eye, ~22°) where the 3D pass misses them; nor are flat
+    # circles with nothing to compare.
+    for disparity in (6, 20, 30):
+        pair = tmp_path / f"pair{disparity}.png"
+        pack("sbs", *(_circled(eye) for eye in stereo_pair(256, disparity))).save(pair)
+        assert not stereo_detect.detect_back_to_back(str(pair), 512, 256, kind="image"), disparity
     flat = tmp_path / "flat.png"
     _dual_fisheye_frame(flat)
     assert not stereo_detect.detect_back_to_back(str(flat), *FRAME, kind="image")
@@ -1031,12 +1057,13 @@ def test_back_to_back_needs_360_2d(client, tmp_path, change):
 
 
 @needs_ffmpeg
-def test_a_frame_without_back_to_back_circles_is_not_posted_as_360_fisheye(client, tmp_path):
-    user = _register(client, "b2b_plain")
-    src = tmp_path / "sphere.png"
-    _sphere(src)
-    image_router.STAGED_UPLOADS["plain"] = (str(src), time.time(), f"user:{user['id']}")
-    body = {"kind": "image", "projection": "equirect360", "stereo_layout": "mono", "fisheye": True, "title": "P", "stage_id": "plain"}
+def test_back_to_back_needs_a_wide_or_tall_frame(client, tmp_path):
+    # Ticked by hand when the stage missed it: only the frame's shape is checked.
+    user = _register(client, "b2b_square")
+    src = tmp_path / "square.png"
+    Image.new("RGB", (256, 256), (120, 160, 200)).save(src)
+    image_router.STAGED_UPLOADS["square"] = (str(src), time.time(), f"user:{user['id']}")
+    body = {"kind": "image", "projection": "equirect360", "stereo_layout": "mono", "fisheye": True, "title": "S", "stage_id": "square"}
     response = _publish(client, body)
     assert response.status_code == 422
     assert "back-to-back" in response.json()["detail"]
