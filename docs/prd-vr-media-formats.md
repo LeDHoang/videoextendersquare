@@ -52,8 +52,8 @@ stereo layout. The app:
 | 15 | Google VR photo (`.vr.jpg`: VR180, Cardboard Camera) | Lenovo Mirage, VR180 apps | JPEG whose XMP keeps the right eye (`GImage:Data`, extended XMP) (**new**) | left \| right JPEG, GPano kept: equirect180 · sbs for VR180 | no | yes |
 
 Out of scope for this pass: partial / cylindrical panoramas (shown flat),
-fisheye stills, 3D audio, a VR photo's camera pose (GPano roll / pitch:
-the sphere is shown as stored).
+fisheye stills, 3D audio, the camera pose of a 360° photo (a 180° VR photo
+shot tilted is leveled at stage, see below).
 
 ## Requirements
 
@@ -238,6 +238,11 @@ also uploaded live.
     only. Now the right eye is read from the extended XMP (base64 without
     "=" padding), staged 3D SBS 6032×3016, 180° from GPano (which names no
     ProjectionType: the pixel fields decide), posted `equirect180 · sbs`.
+  - Tilted VR180 photos (Lenovo `roll` 55°, `pitch` 47°): showed tilted.
+    Now leveled at stage (ffmpeg v360 on both eyes, roll / pitch undone,
+    the part the camera did not see black; pose removed from the XMP);
+    7.7 s for a 6032×3016 pair; the split-eye preview shows the horizon
+    level. Same output in the app image (mean diff 0.01).
   - Split-eye VR preview: the iPhone photo shows SBS on a 1.333 screen,
     the VR180 photo on the 180° dome, each eye its own view.
   - Panasonic GX8 half SBS (960×720) and a 4096×4096 360 TB still without
@@ -283,8 +288,8 @@ also uploaded live.
 - JPS files are not cropped like MPOs (the real ones tested were already
   aligned, far scene ≤ 2.2% apart).
 - 360 XMP inside a HEIC is lost on conversion.
-- A VR photo shot tilted (GPano PoseRollDegrees / PosePitchDegrees) shows
-  tilted: the pose is not applied to the sphere.
+- Camera pose (GPano PoseRoll / PosePitch) is applied only to 180° VR
+  photos; a tilted 360° photo shows as stored.
 - Cloud AI upscale for 3D: held back (see R4).
 - VR plays the stereo preview rendition (≤ 4096 wide), not the 3D master.
 - Half SBS in a frame that is not 16:9 / 9:16 is still read as full until

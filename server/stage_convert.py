@@ -106,7 +106,51 @@ def _vr_photo(src: Path, dest: Path) -> None:
     if isinstance(xmp, str):
         xmp = xmp.encode("utf-8")
     xmp = re.sub(rb'\s(GImage:\w+|xmpNote:HasExtendedXMP)\s*=\s*"[^"]*"', b"", xmp)
-    _joined(left, right, "sbs").save(dest, "JPEG", quality=_JPEG_QUALITY, xmp=xmp)
+    frame = _joined(left, right, "sbs")
+    leveled = _leveled_180(frame, xmp)
+    if leveled is not None:
+        frame = leveled
+        xmp = re.sub(rb'\sGPano:Pose(Roll|Pitch)Degrees\s*=\s*"[^"]*"', b"", xmp)
+    frame.save(dest, "JPEG", quality=_JPEG_QUALITY, xmp=xmp)
+
+
+def _gpano(xmp: bytes, name: str) -> float:
+    found = re.search(rb"GPano:" + name.encode() + rb'\s*=\s*"([^"]*)"', xmp) or re.search(
+        rb"<GPano:" + name.encode() + rb">([^<]*)<", xmp)
+    try:
+        return float(found.group(1)) if found else 0.0
+    except ValueError:
+        return 0.0
+
+
+def _leveled_180(frame: Image.Image, xmp: bytes) -> Image.Image | None:
+    """A left | right 180° photo shot tilted (GPano PoseRoll / PosePitch),
+    turned so its horizon is level, as a viewer would show it; None when it
+    is level already or is not a 180° photo. The part the camera did not
+    see comes out black."""
+    roll, pitch = _gpano(xmp, "PoseRollDegrees"), _gpano(xmp, "PosePitchDegrees")
+    full_w, full_h = _gpano(xmp, "FullPanoWidthPixels"), _gpano(xmp, "FullPanoHeightPixels")
+    crop_w, crop_h = _gpano(xmp, "CroppedAreaImageWidthPixels"), _gpano(xmp, "CroppedAreaImageHeightPixels")
+    half = full_w and abs(2 * crop_w - full_w) <= 0.01 * full_w and abs(crop_h - full_h) <= 0.01 * full_h
+    if not half or max(abs(roll), abs(pitch)) < 1:
+        return None
+    w, h = frame.size
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            src, out = Path(tmp) / "in.png", Path(tmp) / "out.png"
+            frame.save(src)
+            subprocess.run(
+                ["ffmpeg", "-y", "-hide_banner", "-v", "error", "-i", str(src), "-vf",
+                 f"v360=input=hequirect:output=hequirect:in_stereo=sbs:out_stereo=sbs"
+                 f":roll={-roll:.4f}:pitch={-pitch:.4f}:w={w // 2}:h={h}:alpha_mask=1", str(out)],
+                capture_output=True, timeout=120, check=True, creationflags=_NO_WINDOW,
+            )
+            with Image.open(out) as img:
+                leveled = Image.new("RGB", img.size)
+                leveled.paste(img.convert("RGB"), mask=img.convert("RGBA").getchannel("A"))
+                return leveled
+    except (OSError, subprocess.SubprocessError):
+        return None
 
 
 def _replace(src: Path, dest: Path) -> str:

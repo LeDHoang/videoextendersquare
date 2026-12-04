@@ -319,7 +319,7 @@ def test_a_file_the_player_shows_is_left_alone(tmp_path):
     assert stage_convert.fix_video(src, meta, 64) == (str(src), meta)
 
 
-def _vr_photo(path, chunk=4000):
+def _vr_photo(path, chunk=4000, left_eye=None, pose=""):
     """A Google VR photo as VR180 cameras write it: a red 320x320 left eye,
     GPano naming half of a 640-wide sphere, and a blue right eye kept base64
     (no "=" padding, as the Lenovo Mirage writes it) in extended XMP split
@@ -336,7 +336,7 @@ def _vr_photo(path, chunk=4000):
         'xmlns:GImage="http://ns.google.com/photos/1.0/image/" xmlns:xmpNote="http://ns.adobe.com/xmp/note/" '
         'GPano:CroppedAreaLeftPixels="160" GPano:CroppedAreaTopPixels="0" GPano:CroppedAreaImageWidthPixels="320" '
         'GPano:CroppedAreaImageHeightPixels="320" GPano:FullPanoWidthPixels="640" GPano:FullPanoHeightPixels="320" '
-        f'GImage:Mime="image/jpeg" xmpNote:HasExtendedXMP="{guid}"/></rdf:RDF></x:xmpmeta>'
+        f'{pose} GImage:Mime="image/jpeg" xmpNote:HasExtendedXMP="{guid}"/></rdf:RDF></x:xmpmeta>'
     ).encode()
     extended = (
         b'<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
@@ -344,7 +344,7 @@ def _vr_photo(path, chunk=4000):
         + b'"/></rdf:RDF></x:xmpmeta>'
     )
     left = io.BytesIO()
-    Image.new("RGB", (320, 320), (220, 40, 30)).save(left, "JPEG", xmp=main)
+    (left_eye or Image.new("RGB", (320, 320), (220, 40, 30))).save(left, "JPEG", xmp=main)
     jpeg = left.getvalue()
     segments = b""
     for offset in range(0, len(extended), chunk):
@@ -370,6 +370,24 @@ def test_a_google_vr_photo_keeps_both_eyes_and_its_view(tmp_path):
     assert left[0] > left[2] + 100 and right[2] > right[0] + 100, (left, right)
     # GPano without ProjectionType (as VR180 cameras write it): half the sphere.
     assert detect_image_projection(out) == {"projection": "equirect180", "method": "metadata"}
+
+
+@needs_ffmpeg
+def test_a_vr180_photo_shot_tilted_is_leveled(tmp_path):
+    # Shot rolled 90°: the left eye's ground (dark) and sky (light) meet in
+    # a vertical line. Leveled, they meet in a horizontal one.
+    eye = Image.new("RGB", (320, 320), (230, 230, 230))
+    eye.paste((20, 20, 20), (160, 0, 320, 320))
+    src = _vr_photo(tmp_path / "tilted.vr.jpg", left_eye=eye, pose='GPano:PoseRollDegrees="90"')
+    out, layout = stage_convert.convert_still(src)
+    assert layout == "sbs"
+    with Image.open(out) as img:
+        assert img.size == (640, 320)
+        assert b"PoseRoll" not in (img.info.get("xmp") or b"")
+    top, bottom = _pixel(out, (160, 100)), _pixel(out, (160, 220))
+    left, right = _pixel(out, (100, 160)), _pixel(out, (220, 160))
+    assert abs(top[0] - bottom[0]) > 150, (top, bottom)
+    assert abs(left[0] - right[0]) < 60, (left, right)
 
 
 def test_a_plain_jpeg_is_not_converted(tmp_path):
