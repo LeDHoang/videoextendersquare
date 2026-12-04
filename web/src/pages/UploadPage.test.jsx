@@ -149,6 +149,9 @@ const META = {
   'portrait180.mp4': meta('portrait180.mp4', 1080, 1920, { duration: 4 }),
   'q360.mp4': meta('q360.mp4', 3840, 7680, { duration: 4, fisheye: true, stereo: { candidate: 'tb', detected: true, method: 'content', score: 0.9 } }),
   'circle.jpg': meta('circle.jpg', 3000, 2000, { fisheye: true }),
+  // A Canon R5 dual-fisheye still (3:2, circles in tall halves) and a 3D 360° still without metadata.
+  'canon.jpg': meta('canon.jpg', 8192, 5464, { fisheye: true, stereo: { candidate: 'sbs', detected: true, method: 'fisheye', score: 0.73 } }),
+  'walrus.jpg': meta('walrus.jpg', 4096, 4096, { stereo: { candidate: 'tb', detected: true, method: 'content', score: 0.9 }, projection: { projection: 'equirect360', method: 'content' } }),
   'circle.mp4': meta('circle.mp4', 1920, 1080, { duration: 4, fisheye: true }),
   'b2b.jpg': meta('b2b.jpg', 6080, 3040, { fisheye360: true, stereo: { candidate: 'sbs', detected: false, method: null, score: 0.6 } }),
   'b2b.mp4': meta('b2b.mp4', 5760, 2880, { duration: 4, fisheye360: true, stereo: { candidate: 'sbs', detected: false, method: null, score: 0.6 } }),
@@ -1267,6 +1270,31 @@ describe('UploadPage — 3D stereo posts', () => {
     expect(mocks.post.mock.calls[0][1]).toMatchObject({
       stage_id: 'st-q360.mp4', projection: 'equirect180', stereo_layout: 'tb', fisheye: true,
     });
+  });
+
+  it('starts a dual-fisheye still the server paired on 180° SBS, ticked', async () => {
+    mocks.post.mockResolvedValue({ meta: { title: 'c' }, post_id: 'p-canon', rel_path: 'uploads/canon.jpg', media_url: '/m', processing: true });
+    renderPage();
+    await pick(['canon.jpg']);
+    await waitFor(() => checked('180° SBS'));
+    expect(screen.getByText('Detected: two fisheye circles straight from the camera. Posted as 180° 3D once converted.')).toBeInTheDocument();
+    expect(fisheyeBox()).toBeChecked();
+    fireEvent.click(postButton());
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(1));
+    expect(mocks.post.mock.calls[0][1]).toMatchObject({
+      stage_id: 'st-canon.jpg', projection: 'equirect180', stereo_layout: 'sbs', fisheye: true,
+    });
+  });
+
+  it('starts a 3D panorama whose edges meet on 360° TB, and says why', async () => {
+    mocks.post.mockResolvedValue({ meta: { title: 'w' }, post_id: 'p-w', rel_path: 'uploads/walrus.jpg', media_url: '/m' });
+    renderPage();
+    await pick(['walrus.jpg']);
+    await waitFor(() => checked('360° TB'));
+    expect(screen.getByText('Its left and right edges meet like a 360° panorama, so it starts on 360° 3D. Pick FLAT under VIEW if it is not one.')).toBeInTheDocument();
+    fireEvent.click(postButton());
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(1));
+    expect(mocks.post.mock.calls[0][1]).toMatchObject({ stage_id: 'st-walrus.jpg', projection: 'equirect360', stereo_layout: 'tb' });
   });
 
   it('starts a detected single fisheye photo on 180° 2D, ticked, with its upscale kept', async () => {

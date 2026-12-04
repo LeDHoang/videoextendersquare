@@ -1322,3 +1322,17 @@ def test_the_half_call_is_dropped_off_flat_stereo(client, tmp_path):
     assert response.status_code == 200, response.text
     with client.testing_session() as db:
         assert db.query(Post).one().stereo_half is None
+
+
+def test_the_stage_reads_a_missed_dual_fisheye_pair_and_a_bare_panorama(client):
+    # A Canon-style 3:2 dual-fisheye still the content pass misses stages as
+    # a 3D pair to convert to 180°; a 2:1 panorama with no metadata, as 360°.
+    from test_stereo_detect import _canon_like, _wrapping_panorama, stereo_pair
+
+    _register(client, "content_views")
+    canon = _upload(client, "image", "canon.png", _png_bytes(_canon_like(stereo_pair(256, 30))), "image/png").json()
+    assert (canon["stereo"]["detected"], canon["stereo"]["candidate"], canon["stereo"]["method"]) == (True, "sbs", "fisheye")
+    assert canon["fisheye"] is True and canon["projection"]["projection"] == "flat"
+    pano = _upload(client, "image", "pano.png", _png_bytes(_wrapping_panorama()), "image/png").json()
+    assert pano["projection"] == {"projection": "equirect360", "method": "content"}
+    assert not pano["fisheye"] and not pano["fisheye360"]

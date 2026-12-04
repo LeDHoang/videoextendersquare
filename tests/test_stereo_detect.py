@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageOps
+from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter, ImageOps
 
 from pipeline import stereo_detect as sd
 
@@ -654,3 +654,108 @@ def test_a_soft_vignette_is_not_a_fisheye_circle(tmp_path):
     path = tmp_path / "vignette.png"
     vignette.save(path)
     assert not sd.detect_single_fisheye(str(path), *vignette.size, kind="image")
+
+
+def _wrapping_panorama(width: int = 512, seed: int = 4) -> Image.Image:
+    """A 2:1 frame whose right edge continues into its left one, as a 360° panorama's does."""
+    half = scene(width // 2, width // 2, seed)
+    panorama = Image.new("RGB", (width, width // 2))
+    panorama.paste(half, (0, 0))
+    panorama.paste(ImageOps.mirror(half), (width // 2, 0))
+    return panorama
+
+
+FLAT_VIEW = {"projection": "flat", "method": None}
+
+
+def test_a_2_1_photo_whose_edges_meet_starts_on_360(tmp_path):
+    # A panorama re-saved without its GPano metadata (resized, or exported by
+    # an app that drops XMP): the frame itself says 360°.
+    pano = tmp_path / "pano.jpg"
+    _wrapping_panorama().save(pano, quality=95)
+    stereo = sd.detect_stereo(str(pano), 512, 256, kind="image")
+    assert not stereo["detected"]
+    assert sd.content_projection(str(pano), 512, 256, stereo, FLAT_VIEW, kind="image") == {
+        "projection": "equirect360", "method": "content"}
+    # A 2:1 photo whose edges are two sides of the view stays flat.
+    plain = tmp_path / "plain.png"
+    scene(512, 256, 9).save(plain)
+    assert sd.content_projection(str(plain), 512, 256, stereo, FLAT_VIEW, kind="image") == FLAT_VIEW
+    # Metadata, when there is any, decides; a frame of another shape is never 360° by content.
+    declared = {"projection": "equirect180", "method": "metadata"}
+    assert sd.content_projection(str(pano), 512, 256, stereo, declared, kind="image") is declared
+    unsupported = {"projection": "flat", "method": "unsupported"}
+    assert sd.content_projection(str(pano), 512, 256, stereo, unsupported, kind="image") is unsupported
+    wide = tmp_path / "wide.png"
+    _wrapping_panorama().resize((512, 288)).save(wide)
+    assert sd.content_projection(str(wide), 512, 288, stereo, FLAT_VIEW, kind="image") == FLAT_VIEW
+
+
+@pytest.mark.parametrize("layout", ["tb", "sbs"])
+def test_a_3d_pair_of_panoramas_without_metadata_starts_on_360(tmp_path, layout):
+    # Two 2:1 eyes (a square TB frame, a 4:1 SBS one), each wrapping around,
+    # as steren/stereo-img's walrus-360.top-bottom.jpg.
+    left = _wrapping_panorama()
+    right = ImageChops.offset(left, 3, 0)  # parallax that keeps the seam
+    path = tmp_path / f"{layout}.png"
+    pack(layout, left, right).save(path)
+    w, h = Image.open(path).size
+    stereo = {"candidate": layout, "detected": True, "method": "content", "score": 0.9}
+    assert sd.content_projection(str(path), w, h, stereo, FLAT_VIEW, kind="image")["projection"] == "equirect360"
+    # The same frame read as one picture is not 2:1, so nothing is said.
+    mono = {"candidate": None, "detected": False, "method": None, "score": None}
+    assert sd.content_projection(str(path), w, h, mono, FLAT_VIEW, kind="image") == FLAT_VIEW
+
+
+def test_a_360_video_without_metadata_starts_on_360(monkeypatch):
+    seen = []
+    def frames(src, duration, layout, eye):
+        seen.append((layout, eye))
+        return [_wrapping_panorama()] * 3
+    monkeypatch.setattr(sd, "_video_frames", frames)
+    mono = {"candidate": "sbs", "detected": False, "method": None, "score": None}
+    assert sd.content_projection("pano.mp4", 3840, 1920, mono, FLAT_VIEW, kind="video", duration=3.0)["projection"] == "equirect360"
+    assert seen == [("sbs", 1.0)]
+    monkeypatch.setattr(sd, "_video_frames", lambda *a, **k: [scene(512, 256, 9)] * 3)
+    assert sd.content_projection("flat.mp4", 3840, 1920, mono, FLAT_VIEW, kind="video", duration=3.0) == FLAT_VIEW
+
+
+def _canon_like(eyes: tuple[Image.Image, Image.Image]) -> Image.Image:
+    """Two circled eyes, each centred in a tall half of a 3:2 frame, black around them."""
+    side = eyes[0].width
+    frame = Image.new("RGB", (2 * side, round(2 * side / 1.5)))
+    top = (frame.height - side) // 2
+    for i, eye in enumerate(eyes):
+        frame.paste(_circled(eye), (i * side, top))
+    return frame
+
+
+def test_a_dual_fisheye_still_the_content_pass_misses_is_a_3d_pair(tmp_path):
+    # Two circles of one scene far apart (30 px of a 256 px eye) in a 3:2
+    # frame, as a Canon R5 + RF 5.2 mm dual fisheye still records them.
+    path = tmp_path / "canon.png"
+    _canon_like(stereo_pair(256, 30)).save(path)
+    w, h = Image.open(path).size
+    stereo = sd.detect_stereo(str(path), w, h, kind="image")
+    assert not stereo["detected"]
+    paired = sd.fisheye_pair_stereo(str(path), w, h, stereo, "flat", kind="image")
+    assert (paired["candidate"], paired["detected"], paired["method"]) == ("sbs", True, "fisheye")
+    assert paired["score"] >= sd.DUAL_FISHEYE_MATCH
+    assert sd.fisheye_verdict(str(path), w, h, paired, "flat", kind="image")
+    # A projection already named, or a pair already found, is left alone.
+    assert sd.fisheye_pair_stereo(str(path), w, h, stereo, "equirect180", kind="image") is stereo
+    found = {"candidate": "sbs", "detected": True, "method": "content", "score": 0.9}
+    assert sd.fisheye_pair_stereo(str(path), w, h, found, "flat", kind="image") is found
+
+
+def test_two_circles_of_different_scenes_are_not_a_3d_pair(tmp_path):
+    # A back-to-back 360° camera: two circles, unrelated middles.
+    path = tmp_path / "b2b.png"
+    _canon_like((scene(256, 256, 3), scene(256, 256, 11))).save(path)
+    w, h = Image.open(path).size
+    stereo = sd.detect_stereo(str(path), w, h, kind="image")
+    assert sd.fisheye_pair_stereo(str(path), w, h, stereo, "flat", kind="image") is stereo
+    # Circles with nothing inside to compare say nothing either.
+    blank = tmp_path / "blank.png"
+    _canon_like((Image.new("RGB", (256, 256), (90, 120, 200)),) * 2).save(blank)
+    assert sd.fisheye_pair_stereo(str(blank), w, h, stereo, "flat", kind="image") is stereo

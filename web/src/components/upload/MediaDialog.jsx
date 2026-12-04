@@ -26,6 +26,7 @@ function detectedNote(meta) {
   if (meta?.fisheye360) return 'Detected: two back-to-back fisheye circles (a 360° camera). Posted as 360° once converted; each lens is taken as 190°, so the join may show a seam.';
   if (meta?.fisheye && meta?.stereo?.detected) return 'Detected: two fisheye circles straight from the camera. Posted as 180° 3D once converted.';
   if (meta?.fisheye) return 'Detected: one fisheye circle (a circular fisheye lens). Posted as 180° once converted; the lens is taken as 180°.';
+  if (meta?.projection?.method === 'content') return `Its left and right edges meet like a 360° panorama, so it starts on 360°${meta?.stereo?.detected ? ' 3D' : ''}. Pick FLAT under VIEW if it is not one.`;
   if (method === 'metadata') return 'Detected from the file\'s stereo metadata.';
   if (method === 'content') return 'Detected: the two halves show the same scene from two eyes.';
   if (method === 'no_parallax') return 'The two halves are the same picture with no depth offset (a split-screen copy), so it starts in 2D.';

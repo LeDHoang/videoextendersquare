@@ -23,7 +23,7 @@ from server.billing.parameters import LTX_NEGATIVE_PROMPT, model_defaults, video
 from server.billing.runtime import failure_callback, lifecycle_callback, resolve_fal_key, success_callback
 from server.billing.service import BillingError, create_billing_job, finalize_job_failure, require_billing_secrets, stage_fingerprint
 from pipeline.video_worker import process_video
-from pipeline.stereo_detect import detect_projection, detect_stereo, fisheye360_verdict, fisheye_verdict, probe_metadata
+from pipeline.stereo_detect import detect_projection, detect_stereo, content_projection, fisheye360_verdict, fisheye_pair_stereo, fisheye_verdict, probe_metadata
 from server import media as SM
 from server import mvhevc
 from server import upload_log
@@ -218,6 +218,13 @@ def upload_video(
 
     stereo = detect_stereo(shown_path, shown_w, shown_h, kind="video", duration=dur, meta=file_meta if converted else None)
     projection = projection or detect_projection(shown_path)
+    # Two circles of one scene that the content pass missed are a 3D pair.
+    stereo = fisheye_pair_stereo(shown_path, shown_w, shown_h, stereo, projection["projection"], kind="video", duration=dur)
+    fisheye = fisheye_verdict(shown_path, shown_w, shown_h, stereo, projection["projection"], kind="video", duration=dur)
+    fisheye360 = fisheye360_verdict(shown_path, shown_w, shown_h, stereo, projection["projection"], kind="video", duration=dur)
+    # No metadata names a view: a 2:1 picture (per eye) whose edges meet is 360°.
+    if not (fisheye or fisheye360):
+        projection = content_projection(shown_path, shown_w, shown_h, stereo, projection, kind="video", duration=dur)
     return {
         "stage_id": stage_id,
         "filename": file.filename,
@@ -235,10 +242,10 @@ def upload_video(
         "projection": projection,
         # Raw fisheye (two circles of the same scene, or one in a 2D frame):
         # the Upload Studio pre-selects 180° and ticks the conversion.
-        "fisheye": fisheye_verdict(shown_path, shown_w, shown_h, stereo, projection["projection"], kind="video", duration=dur),
+        "fisheye": fisheye,
         # Raw back-to-back 360° camera file (two circles of different
         # scenes): pre-selects 360° and ticks its conversion.
-        "fisheye360": fisheye360_verdict(shown_path, shown_w, shown_h, stereo, projection["projection"], kind="video", duration=dur),
+        "fisheye360": fisheye360,
         "spatial": _spatial_meta(spatial, dest_path),
         # A converted file: the browser plays this copy, not the one picked.
         **({"preview_url": f"/api/video/staged/{stage_id}"} if converted else {}),

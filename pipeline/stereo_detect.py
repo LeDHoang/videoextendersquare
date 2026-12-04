@@ -130,6 +130,12 @@ FISHEYE_RAYS = 16
 B2B_INNER = 0.6
 B2B_MISMATCH = 0.25
 B2B_MAX_SHIFT = 28
+# Two image circles whose middles match at least this well hold one scene
+# seen by two eyes: a dual-fisheye 3D camera whose frame the content pass
+# missed (a Canon R5 + RF 5.2 mm still, 3:2 with black around its circles:
+# 0.73; its content score 0.675 is under CONTENT_THRESHOLD). Back-to-back
+# 360° circles match below B2B_MISMATCH.
+DUAL_FISHEYE_MATCH = 0.5
 
 _NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
 
@@ -725,6 +731,58 @@ def detect_back_to_back(src: str, width: int, height: int, *, kind: str, duratio
         match = pair_match(_circle_middle(first[0]), _circle_middle(second[0]), max_shift=B2B_MAX_SHIFT)
         votes += match is not None and match[0] < B2B_MISMATCH
     return bool(frames) and votes >= min(2, len(frames))
+
+
+def fisheye_pair_stereo(
+    src: str, width: int, height: int, stereo: dict, projection: str, *, kind: str, duration: float | None = None,
+) -> dict:
+    """*stereo*, or a dual-fisheye 3D pair the content pass missed: a flat
+    picture whose halves (side by side when wide, stacked when tall) each
+    hold an image circle, the middles of the two circles matching
+    (DUAL_FISHEYE_MATCH), in at least two of the sampled video frames (all
+    of them when fewer were read). Then ``{"candidate", "detected": True,
+    "method": "fisheye", "score"}``, so fisheye_verdict converts it to 180° 3D."""
+    if stereo["detected"] or projection != "flat" or not width or not height or width == height:
+        return stereo
+    layout = "sbs" if width > height else "tb"
+    frames = _pair_frames(src, width, height, layout, duration, kind)
+    scores: list[float] = []
+    for frame in frames:
+        first, second = (centre_square(eye) for eye in eye_halves(frame, layout))
+        if not (_one_circle(first) and _one_circle(second)):
+            continue
+        match = pair_match(_circle_middle(first), _circle_middle(second), max_shift=B2B_MAX_SHIFT)
+        if match is not None and match[0] >= DUAL_FISHEYE_MATCH:
+            scores.append(match[0])
+    if frames and len(scores) >= min(2, len(frames)):
+        return {"candidate": layout, "detected": True, "method": "fisheye", "score": round(median(scores), 3)}
+    return stereo
+
+
+def content_projection(
+    src: str, width: int, height: int, stereo: dict, projection: dict, *, kind: str, duration: float | None = None,
+) -> dict:
+    """*projection*, or 360° read from the picture when no metadata names a
+    view: each eye (the whole frame when *stereo* found no pair) is 2:1 and
+    its left and right edges meet (_wraps_around), as a 360° panorama's do.
+    A panorama resized or re-saved by an app that drops its metadata, and
+    3D 360° stills shared without any (two 2:1 panoramas stacked), then
+    start on 360°: ``{"projection": "equirect360", "method": "content"}``.
+    180° has no such test: its edges are two sides of the view."""
+    if projection["projection"] != "flat" or projection["method"] or not width or not height:
+        return projection
+    layout = stereo["candidate"] if stereo["detected"] else None
+    eye_w, eye_h = (width / 2, height) if layout == "sbs" else (width, height / 2) if layout == "tb" else (width, height)
+    if abs(eye_w - 2 * eye_h) > 0.02 * eye_w:
+        return projection
+    if kind == "image":
+        frames = _photo(src)
+    else:
+        frames = _video_frames(src, duration, layout or "sbs", 2.0 if layout else 1.0)
+    eyes = [eye_halves(frame, layout)[0] if layout else frame for frame in frames]
+    if eyes and _wraps_around(eyes):
+        return {"projection": "equirect360", "method": "content"}
+    return projection
 
 
 def fisheye360_verdict(
