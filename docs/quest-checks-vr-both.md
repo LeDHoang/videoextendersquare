@@ -32,6 +32,15 @@ Depth must look right (near things in front, no eye swap).
 - [ ] Tilted 360° photo (GPano roll / pitch set): horizon level in VR.
 - [ ] Dual-fisheye video, posted with the dual-fisheye box ticked: once live,
       a 180° SBS dome, no circles.
+- [ ] Stacked dual-fisheye video (`input/allformattest/Q360_19691231_205402_000001.MP4`,
+      3840×7680): staged as 180° TB with the box pre-ticked; once live, a
+      180° TB dome, no circles. Near people in front, far wall behind (top
+      circle is the left eye), and far things fuse without strain: the two
+      lenses sit about 2° apart in yaw, which the conversion does not undo.
+      The lens field of view is assumed 190°: straight walls should look
+      straight, not bowed.
+- [ ] Single-circle fisheye photo (`input/allformattest/images.jpg`): a flat
+      screen, circle and black surround shown as they are.
 
 ## 2. Every layout × view, shape on the VR screen
 

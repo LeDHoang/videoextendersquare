@@ -147,6 +147,7 @@ const META = {
   'pano-tb.mp4': meta('pano-tb.mp4', 4096, 4096, { duration: 4, projection: { projection: 'equirect360', method: 'metadata' } }),
   'pano-sbs.mp4': meta('pano-sbs.mp4', 4096, 1024, { duration: 4, projection: { projection: 'equirect360', method: 'metadata' } }),
   'portrait180.mp4': meta('portrait180.mp4', 1080, 1920, { duration: 4 }),
+  'q360.mp4': meta('q360.mp4', 3840, 7680, { duration: 4, fisheye: true, stereo: { candidate: 'tb', detected: true, method: 'content', score: 0.9 } }),
 };
 
 const fileOf = (name) => new File(['x'], name, { type: name.endsWith('.mp4') ? 'video/mp4' : 'image/png' });
@@ -1246,6 +1247,36 @@ describe('UploadPage — 3D stereo posts', () => {
     expect(screen.getByText('Converting — your profile lists it until it goes live.')).toBeInTheDocument();
     expect(screen.queryByText('✓ POSTED')).toBeNull();
     expect(screen.queryByRole('button', { name: /PLAY IN REELS/ })).toBeNull();
+  });
+
+  it('starts detected stacked fisheye circles on 180° TB, ticked, and sends the conversion', async () => {
+    mocks.post.mockResolvedValue({ meta: { title: 'q' }, post_id: 'p-q', rel_path: 'uploads/q.mp4', media_url: '/m', processing: true });
+    renderPage();
+    await pick(['q360.mp4']);
+    await waitFor(() => checked('180° TB'));
+    expect(screen.getByText('Detected: two fisheye circles straight from the camera. Posted as 180° 3D once converted.')).toBeInTheDocument();
+    expect(fisheyeBox()).toBeChecked();
+    fireEvent.click(postButton());
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(1));
+    expect(mocks.post.mock.calls[0][1]).toMatchObject({
+      stage_id: 'st-q360.mp4', projection: 'equirect180', stereo_layout: 'tb', fisheye: true,
+    });
+  });
+
+  it('lets a detected fisheye pre-tick be undone, and offers an upscale only then', async () => {
+    mocks.post.mockResolvedValue({ meta: { title: 'q' }, rel_path: 'uploads/q.mp4', media_url: '/m' });
+    renderPage();
+    await pick(['q360.mp4']);
+    await waitFor(() => checked('180° TB'));
+    // An upscale would post the raw circles unconverted.
+    expect(screen.queryByRole('radio', { name: 'Fast' })).toBeNull();
+    expect(screen.getByText('Posted as it is, then converted: no upscale.')).toBeInTheDocument();
+    fireEvent.click(fisheyeBox());
+    expect(fisheyeBox()).not.toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Fast' })).toBeInTheDocument();
+    fireEvent.click(postButton());
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(1));
+    expect(mocks.post.mock.calls[0][1].fisheye).toBeUndefined();
   });
 
   it('does not offer the raw dual-fisheye choice for a portrait frame the server cannot convert', async () => {

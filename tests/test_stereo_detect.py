@@ -146,6 +146,73 @@ def test_video_content_detection(tmp_path):
     assert result["detected"] is True and result["method"] == "content"
 
 
+def _circled(eye: Image.Image) -> Image.Image:
+    """The eye seen through a fisheye lens: a circle of picture on black."""
+    mask = Image.new("L", eye.size, 0)
+    ImageDraw.Draw(mask).ellipse((0, 0, eye.width - 1, eye.height - 1), fill=255)
+    out = Image.new("RGB", eye.size, (0, 0, 0))
+    out.paste(eye, (0, 0), mask)
+    return out
+
+
+def _clip(tmp_path, name: str, frame: Image.Image) -> str:
+    still = tmp_path / f"{name}.png"
+    frame.save(still)
+    video = tmp_path / f"{name}.mp4"
+    subprocess.run(
+        ["ffmpeg", "-y", "-v", "error", "-loop", "1", "-i", str(still), "-t", "1",
+         "-r", "10", "-pix_fmt", "yuv420p", str(video)],
+        check=True,
+    )
+    return str(video)
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("layout", ["sbs", "tb"])
+def test_dual_fisheye_circles_are_detected(tmp_path, layout):
+    left, right = stereo_pair(256, 10)
+    video = _clip(tmp_path, "fish", pack(layout, _circled(left), _circled(right)))
+    assert sd.detect_fisheye(video, *((512, 256) if layout == "sbs" else (256, 512)), layout, 1.0) is True
+
+
+@needs_ffmpeg
+def test_plain_stereo_dark_stereo_and_a_small_lit_middle_are_not_fisheye(tmp_path):
+    left, right = stereo_pair(256, 10)
+    # A plain top-bottom clip (or a converted 180° one): picture reaches the corners.
+    assert sd.detect_fisheye(_clip(tmp_path, "plain", pack("tb", left, right)), 256, 512, "tb", 1.0) is False
+    # A dark scene: corners near black but textured, not flat black.
+    dark = [ImageEnhance.Brightness(eye).enhance(0.12) for eye in (left, right)]
+    assert sd.detect_fisheye(_clip(tmp_path, "dark", pack("tb", *dark)), 256, 512, "tb", 1.0) is False
+    # Black all round a small lit middle: the sides are dark too.
+    small = []
+    for eye in (left, right):
+        out = Image.new("RGB", eye.size, (0, 0, 0))
+        out.paste(eye.crop((64, 64, 192, 192)), (64, 64))
+        small.append(out)
+    assert sd.detect_fisheye(_clip(tmp_path, "small", pack("tb", *small)), 256, 512, "tb", 1.0) is False
+
+
+@needs_ffmpeg
+def test_lens_shaped_and_letterboxed_eyes_are_not_fisheye(tmp_path):
+    left, right = stereo_pair(256, 10)
+
+    def masked(eye, shape):
+        mask = Image.new("L", eye.size, 0)
+        shape(ImageDraw.Draw(mask), *eye.size)
+        out = Image.new("RGB", eye.size, (0, 0, 0))
+        out.paste(eye, (0, 0), mask)
+        return out
+
+    # A headset recording: each eye a rounded square (the lens's view).
+    lens = lambda draw, w, h: draw.rounded_rectangle((4, 4, w - 5, h - 5), radius=w // 4, fill=255)
+    video = _clip(tmp_path, "lens", pack("sbs", masked(left, lens), masked(right, lens)))
+    assert sd.detect_fisheye(video, 512, 256, "sbs", 1.0) is False
+    # Black bands above and below the picture.
+    bands = lambda draw, w, h: draw.rectangle((0, h // 8, w, h - h // 8), fill=255)
+    video = _clip(tmp_path, "bands", pack("sbs", masked(left, bands), masked(right, bands)))
+    assert sd.detect_fisheye(video, 512, 256, "sbs", 1.0) is False
+
+
 @needs_ffmpeg
 @pytest.mark.parametrize("mode,expected", [("left_right", "sbs"), ("top_bottom", "tb"), ("right_left", None)])
 def test_matroska_stereo_mode_tag(tmp_path, mode, expected):

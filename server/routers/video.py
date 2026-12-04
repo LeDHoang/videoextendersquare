@@ -23,7 +23,7 @@ from server.billing.parameters import LTX_NEGATIVE_PROMPT, model_defaults, video
 from server.billing.runtime import failure_callback, lifecycle_callback, resolve_fal_key, success_callback
 from server.billing.service import BillingError, create_billing_job, finalize_job_failure, require_billing_secrets, stage_fingerprint
 from pipeline.video_worker import process_video
-from pipeline.stereo_detect import detect_projection, detect_stereo, probe_metadata
+from pipeline.stereo_detect import detect_fisheye, detect_projection, detect_stereo, probe_metadata
 from server import media as SM
 from server import mvhevc
 from server import upload_log
@@ -216,6 +216,8 @@ def upload_video(
     )
     upload_log.attach(stage_id, "source", dest_path, filename=file.filename)
 
+    stereo = detect_stereo(shown_path, shown_w, shown_h, kind="video", duration=dur, meta=file_meta if converted else None)
+    projection = projection or detect_projection(shown_path)
     return {
         "stage_id": stage_id,
         "filename": file.filename,
@@ -227,10 +229,16 @@ def upload_video(
         "padding": {"top": top, "bottom": bottom, "left": left, "right": right},
         # Exact 2:1 / 1:2 frames may be full SBS / top-bottom stereo; the
         # Upload Studio pre-selects 3D when this says detected.
-        "stereo": detect_stereo(shown_path, shown_w, shown_h, kind="video", duration=dur, meta=file_meta if converted else None),
+        "stereo": stereo,
         # VR180 / 360 metadata pre-selects the projection; outpainted
         # panoramas carry none, so the Upload Studio also offers it by hand.
-        "projection": projection or detect_projection(shown_path),
+        "projection": projection,
+        # Two raw fisheye circles holding the same scene: the Upload Studio
+        # pre-selects 180° and ticks the dual-fisheye conversion.
+        "fisheye": bool(
+            stereo["detected"] and stereo["candidate"] in ("sbs", "tb") and projection["projection"] == "flat"
+            and detect_fisheye(shown_path, shown_w, shown_h, stereo["candidate"], dur)
+        ),
         "spatial": _spatial_meta(spatial, dest_path),
         # A converted file: the browser plays this copy, not the one picked.
         **({"preview_url": f"/api/video/staged/{stage_id}"} if converted else {}),

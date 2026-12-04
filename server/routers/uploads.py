@@ -250,28 +250,31 @@ def check_stereo_frame(layout: str, projection: str, width: int | None, height: 
 
 
 def _check_fisheye(req: "PublishRequest") -> None:
-    """A dual-fisheye upload is a staged video, converted into 180° side-by-side."""
+    """A dual-fisheye upload is a staged video, converted into 180° 3D (side-by-side or top-bottom)."""
     if not req.fisheye:
         return
-    if req.projection != "equirect180" or req.stereo_layout != "sbs":
+    if req.projection != "equirect180" or req.stereo_layout not in ("sbs", "tb"):
         raise HTTPException(
             status_code=422,
-            detail="A dual-fisheye upload is published as 180° 3D side-by-side (projection equirect180, stereo_layout sbs).",
+            detail="A dual-fisheye upload is published as 180° 3D (projection equirect180, stereo_layout sbs or tb).",
         )
     if req.kind != "video" or req.job_id or not req.stage_id:
         raise HTTPException(status_code=422, detail="Only a staged video upload can be converted from dual fisheye.")
 
 
-def _check_fisheye_frame(source: str) -> None:
-    """A dual-fisheye frame holds two circles side by side; its conversion is what must pass as 180° SBS."""
+def _check_fisheye_frame(source: str, layout: str) -> None:
+    """A dual-fisheye frame holds two circles side by side (a wide frame, posted
+    as SBS) or stacked (a tall one, posted as TB); its conversion is what must
+    pass as 180° 3D."""
     info = SM.probe_media_info(source) or {}
     width, height = info.get("width"), info.get("height")
-    if not width or not height or width <= height:
+    if not width or not height or width == height or fisheye.layout_of(width, height) != layout:
+        where = "side by side" if layout == "sbs" else "stacked top over bottom"
         raise HTTPException(
             status_code=422,
-            detail=f"A dual-fisheye frame holds two image circles side by side; got {width or '?'}x{height or '?'}.",
+            detail=f"A dual-fisheye frame posted as {layout.upper()} holds two image circles {where}; got {width or '?'}x{height or '?'}.",
         )
-    check_stereo_frame("sbs", "equirect180", *fisheye.output_size(width, height))
+    check_stereo_frame(layout, "equirect180", *fisheye.output_size(width, height))
 
 
 def _check_stereo_sources(req: "PublishRequest", sources: list[str]) -> None:
@@ -1130,7 +1133,7 @@ def _publish_upload(
     extra_sources = _resolve_extra_images(req, request, context)
     if req.fisheye:
         # A video alone: _resolve_extra_images refused any extras.
-        _check_fisheye_frame(src_path)
+        _check_fisheye_frame(src_path, req.stereo_layout)
     else:
         _check_stereo_sources(req, [src_path, *extra_sources])
     spatial_sources = _resolve_spatial_sources(req, request, context, 1 + len(extra_sources))

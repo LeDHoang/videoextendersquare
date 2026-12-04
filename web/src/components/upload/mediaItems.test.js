@@ -183,6 +183,19 @@ describe('publishBody', () => {
     expect(storedItem({ ...pair, fisheye: true }).fisheye).toBe(true);
   });
 
+  it('sends fisheye for stacked circles posted as 180° TB, and starts a detected one ticked on 180°', () => {
+    const stacked = { ...item('q360.mp4', 3840, 7680), projectionPick: 'equirect180', stereoPick: 'tb', fisheye: true };
+    expect(publishBody([stacked], draft, null))
+      .toMatchObject({ stage_id: 'st-q360.mp4', stereo_layout: 'tb', projection: 'equirect180', fisheye: true });
+    // A tall frame holds stacked circles, never side-by-side ones.
+    expect('fisheye' in publishBody([{ ...stacked, stereoPick: 'sbs' }], draft, null)).toBe(false);
+    expect('fisheye' in publishBody([{ ...stacked, stereoPick: 'mono' }], draft, null)).toBe(false);
+    const staged = stagedItem({ name: 'q360.mp4' }, { stage_id: 'st-q', width: 3840, height: 7680, fisheye: true }, 'video', 1);
+    expect(staged).toMatchObject({ projectionPick: 'equirect180', fisheye: true });
+    expect(stagedItem({ name: 'a.mp4' }, { stage_id: 'st-a', width: 3840, height: 7680 }, 'video', 1))
+      .toMatchObject({ projectionPick: null, fisheye: false });
+  });
+
   it('sends the visibility, public unless the draft is private', () => {
     const a = item('a.png', 400, 400);
     expect(publishBody([a], draft, null).visibility).toBe('public');

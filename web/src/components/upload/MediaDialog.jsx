@@ -23,6 +23,7 @@ const even = (n) => n + (n % 2);
 // How the server found the cover's 3D layout, or null.
 function detectedNote(meta) {
   const method = meta?.stereo?.method;
+  if (meta?.fisheye) return 'Detected: two fisheye circles straight from the camera. Posted as 180° 3D once converted.';
   if (method === 'metadata') return 'Detected from the file\'s stereo metadata.';
   if (method === 'content') return 'Detected: the two halves show the same scene from two eyes.';
   if (method === 'no_parallax') return 'The two halves are the same picture with no depth offset (a split-screen copy), so it starts in 2D.';
@@ -183,18 +184,22 @@ export default function MediaDialog({
                 >
                   {note ? <p className="sx-monospace-sm">{note}</p> : null}
                   {makeIn2d ? <p className="sx-studio-note">SBS and TB keep the frame: no Extend, and an upscale keeps both eyes.</p> : null}
-                  {cover.kind === 'video' && vrValue.projection === 'equirect180' && vrValue.stereo_layout === 'sbs' && fisheyeFrameOk(cover.meta?.width, cover.meta?.height) ? (
-                    <ToggleRow
-                      label="Raw dual-fisheye file (two circles, straight from the camera)"
-                      checked={!!cover.fisheye}
-                      onChange={(on) => onStereo({ fisheye: on })}
-                    />
+                  {/* Converted from the file as uploaded: an upscale would post the circles unconverted. */}
+                  {cover.kind === 'video' && !makeMode && !render && vrValue.projection === 'equirect180' && (vrValue.stereo_layout === 'sbs' || vrValue.stereo_layout === 'tb') && fisheyeFrameOk(cover.meta?.width, cover.meta?.height, vrValue.stereo_layout) ? (
+                    <>
+                      <ToggleRow
+                        label="Raw dual-fisheye file (two circles, straight from the camera)"
+                        checked={!!cover.fisheye}
+                        onChange={(on) => onStereo({ fisheye: on })}
+                      />
+                      {cover.fisheye ? <p className="sx-studio-note">Posted as it is, then converted: no upscale.</p> : null}
+                    </>
                   ) : null}
                 </VrViewPicker>
               </Step>
             ) : null}
             {modeChoice ? <ModeChoice value={shownMode} onChange={pickMode} isVideo={cover.kind === 'video'} originalOnly={isSpherical(cover) || !!stereo} /> : null}
-            {asIsChoice && !makeMode ? (
+            {asIsChoice && !makeMode && !cover.fisheye ? (
               <Step title="Quality">
                 <QualityChoice engines={cfg.engines} value="" onChange={(engine) => onPick(shownMode, engine)} />
               </Step>

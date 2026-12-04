@@ -1115,6 +1115,30 @@ def test_a_video_of_wide_pixels_is_staged_at_its_shown_shape(client, tmp_path):
     assert video_router.STAGED_UPLOADS[meta["stage_id"]][0].endswith("-fixed.mp4")
 
 
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg not installed")
+def test_stacked_fisheye_circles_stage_as_fisheye(client, tmp_path):
+    from test_stereo_detect import _circled, pack, stereo_pair
+
+    _register(client, "fish_stager")
+    # A small offset: the fixed black round each circle weighs against the
+    # content match, more so the further the eyes are apart.
+    left, right = stereo_pair(256, 6)
+    frame = tmp_path / "q360.png"
+    pack("tb", _circled(left), _circled(right)).save(frame)
+    src = tmp_path / "q360.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-loop", "1", "-i", str(frame), "-t", "1", "-r", "10",
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", str(src)], check=True)
+    meta = _upload(client, "video", "q360.mp4", src.read_bytes(), "video/mp4").json()
+    assert meta["stereo"]["candidate"] == "tb" and meta["stereo"]["detected"]
+    assert meta["fisheye"] is True
+    # The same eyes without the black round them are plain 3D.
+    pack("tb", left, right).save(frame)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-loop", "1", "-i", str(frame), "-t", "1", "-r", "10",
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", str(src)], check=True)
+    plain = _upload(client, "video", "plain.mp4", src.read_bytes(), "video/mp4").json()
+    assert plain["stereo"]["detected"] and plain["fisheye"] is False
+
+
 def test_an_unreadable_heic_is_refused(client):
     _register(client, "heic_stager")
     staged = _upload(client, "image", "broken.heic", b"not a photo", "image/heic")

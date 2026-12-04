@@ -52,6 +52,28 @@ def _dual_fisheye_frame(path: Path) -> None:
     img.save(path)
 
 
+# Stacked circles (a tall frame): the top one is the left eye.
+TOP_CIRCLE = (220, 60, 30)
+BOTTOM_CIRCLE = (200, 200, 30)
+STACKED = (512, 1024)
+
+
+def _stacked_fisheye_frame(path: Path) -> None:
+    """Two image circles top over bottom, each a little wider than the frame
+    (as on the Q360 sample), with a white dot 45° right of centre."""
+    width, height = STACKED
+    half = height // 2
+    side = fisheye.CIRCLE_TB * half
+    img = Image.new("RGB", STACKED, (0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    dot = (45 / (fisheye.FOV / 2)) * (side / 2)
+    for y0, colour in ((0, TOP_CIRCLE), (half, BOTTOM_CIRCLE)):
+        cx, cy = width / 2, y0 + half / 2
+        draw.ellipse([cx - side / 2, cy - side / 2, cx + side / 2, cy + side / 2], fill=colour)
+        draw.ellipse([cx + dot - 6, cy - 6, cx + dot + 6, cy + 6], fill=(255, 255, 255))
+    img.save(path)
+
+
 def _dual_fisheye_video(path: Path, frame: Path) -> None:
     subprocess.run(
         [
@@ -94,6 +116,18 @@ def _assert_eyes(img: Image.Image) -> None:
         assert abs(brightest - 3 * eye / 4) <= eye * 0.03, (x0, brightest)
 
 
+def _assert_stacked_eyes(img: Image.Image) -> None:
+    eye = fisheye.output_size(*STACKED)[0]
+    assert img.size == (eye, 2 * eye)
+    for y0, colour in ((0, TOP_CIRCLE), (eye, BOTTOM_CIRCLE)):
+        row = y0 + eye // 2
+        assert _close(img.getpixel((eye // 4, row)), colour), f"eye at y={y0} must come from the circle at the same place"
+        # The clipped circle is remapped at its own field of view, so 45° right
+        # of centre still lands three quarters across.
+        brightest = max(range(eye), key=lambda x: sum(img.getpixel((x, row))))
+        assert abs(brightest - 3 * eye / 4) <= eye * 0.03, (y0, brightest)
+
+
 def test_geometry_of_a_canon_rf52_frame():
     # R5 video (8192x4320) and R5 still (8192x5464) both give 2 x 2880 eyes.
     assert fisheye.output_size(8192, 4320) == (5760, 2880)
@@ -104,6 +138,17 @@ def test_geometry_of_a_canon_rf52_frame():
     assert "crop=4010:4010:4139:155," in graph
     assert "ih_fov=190:iv_fov=190:w=2880:h=2880" in graph
     assert graph.endswith("[sensor_right][sensor_left]hstack,setsar=1[v]")
+
+
+def test_geometry_of_a_stacked_q360_frame():
+    # 3840x7680, circles ~3920 px: the 3840 px crop is 186.09° of the 190° lens.
+    assert fisheye.layout_of(3840, 7680) == "tb"
+    assert fisheye.output_size(3840, 7680) == (2880, 5760)
+    graph = fisheye.filter_graph(3840, 7680)
+    assert "crop=3840:3840:0:0," in graph
+    assert "crop=3840:3840:0:3840," in graph
+    assert "ih_fov=186.09:iv_fov=186.09:w=2880:h=2880" in graph
+    assert graph.endswith("[top][bottom]vstack,setsar=1[v]")
 
 
 def test_small_frames_keep_their_resolution():
@@ -135,11 +180,23 @@ def test_converts_a_dual_fisheye_video_to_side_by_side(tmp_path):
 
 
 @needs_ffmpeg
-@pytest.mark.parametrize("size", [(256, 512), (512, 512)])
-def test_rejects_a_frame_that_is_not_side_by_side(tmp_path, size):
-    # The same rule as publish: two circles side by side are wider than tall.
+def test_converts_stacked_dual_fisheye_to_top_bottom(tmp_path):
+    frame = tmp_path / "frame.png"
+    _stacked_fisheye_frame(frame)
+    src = tmp_path / "raw.mp4"
+    _dual_fisheye_video(src, frame)
+    dst = tmp_path / "tb.mp4"
+
+    fisheye.convert(src, dst)
+
+    _assert_stacked_eyes(_first_frame(dst, tmp_path / "out.png"))
+
+
+@needs_ffmpeg
+def test_rejects_a_square_frame(tmp_path):
+    # Two circles side by side are wider than tall, stacked ones taller than wide.
     src = tmp_path / "frame.png"
-    Image.new("RGB", size).save(src)
+    Image.new("RGB", (512, 512)).save(src)
     with pytest.raises(RuntimeError):
         fisheye.convert(src, tmp_path / "out.mp4")
     assert not (tmp_path / "out.mp4").exists()
@@ -484,6 +541,36 @@ def test_fisheye_needs_a_staged_180_side_by_side_video(client, tmp_path, change)
     assert response.status_code == 422, response.text
     with client.testing_session() as db:
         assert db.query(Post).count() == 0
+
+
+@needs_ffmpeg
+def test_stacked_fisheye_posts_as_180_top_bottom(client, tmp_path, monkeypatch):
+    queued = []
+    monkeypatch.setattr(uploads, "_submit_derived_assets", queued.append)
+    user = _register(client, "fisheye_stacked")
+    frame = tmp_path / "q360.png"
+    _stacked_fisheye_frame(frame)
+    video = tmp_path / "q360.mp4"
+    _dual_fisheye_video(video, frame)
+    video_router.STAGED_UPLOADS["q360"] = (str(video), time.time(), f"user:{user['id']}")
+
+    # Stacked circles never post as side-by-side.
+    wrong = _publish(client, {**FISHEYE_POST, "title": "Q", "stage_id": "q360"})
+    assert wrong.status_code == 422 and "512x1024" in wrong.json()["detail"]
+
+    response = _publish(client, {**FISHEYE_POST, "stereo_layout": "tb", "title": "Q", "stage_id": "q360"})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["processing"] is True
+    queued.pop()()
+
+    dest = Path("output") / body["rel_path"]
+    _assert_stacked_eyes(_first_frame(dest, tmp_path / "out.png"))
+    with client.testing_session() as db:
+        post = db.get(Post, body["post_id"])
+        assert (post.status, post.projection, post.stereo_layout, post.width, post.height) == (
+            "published", "equirect180", "tb", 512, 1024,
+        )
 
 
 def test_fisheye_rule_names_the_layout_it_needs(client):

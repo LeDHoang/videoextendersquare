@@ -1,4 +1,4 @@
-import { eyeTooSmall, stereoCandidate, suggestedStereo } from '../../utils/mediaFormat.js';
+import { eyeTooSmall, fisheyeFrameOk, stereoCandidate, suggestedStereo } from '../../utils/mediaFormat.js';
 import { matchesTarget } from '../../utils/cloudBilling.js';
 
 // The Upload page's media list. One item is one file the person added, with the
@@ -64,8 +64,9 @@ export function stagedItem(file, meta, kind, now) {
     url: null,
     thumb: null,
     stereoPick: null,
-    projectionPick: null,
-    fisheye: false,
+    // Raw dual-fisheye circles start on 180° with the conversion ticked.
+    projectionPick: meta.fisheye ? 'equirect180' : null,
+    fisheye: !!meta.fisheye,
     checked: true,
     draft: emptyDraft(titleFromName(file.name)),
     render: null,
@@ -178,8 +179,8 @@ export function publishBody(items, draft, spatialJobIds) {
     ...(stereo && projection === 'flat' && (cover.stereoHalf === true || cover.stereoHalf === false) && (source.stage_id || source.job_id === cover.render?.jobId)
       ? { stereo_half: cover.stereoHalf } : {}),
     ...(projection !== 'flat' ? { projection } : {}),
-    // A raw dual-fisheye 180° SBS file, sent only when ticked.
-    ...(cover.fisheye && stereo === 'sbs' && projection === 'equirect180' && source.stage_id ? { fisheye: true } : {}),
+    // A raw dual-fisheye 180° SBS or TB file, sent only when ticked.
+    ...(cover.fisheye && projection === 'equirect180' && source.stage_id && fisheyeFrameOk(cover.meta?.width, cover.meta?.height, stereo) ? { fisheye: true } : {}),
     // All slides or none: a failed spatial job publishes the post 2D only.
     ...(spatialJobIds ? { spatial_job_ids: spatialJobIds } : {}),
   };

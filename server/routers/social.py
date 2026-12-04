@@ -1192,8 +1192,8 @@ def update_post(
         (req.projection or post.projection, req.stereo_layout or post.stereo_layout)
         != (post.projection, post.stereo_layout)
     ):
-        # The conversion writes 180° side-by-side and nothing else.
-        error(409, "POST_NOT_PUBLISHED", "A dual-fisheye post keeps 180° side-by-side until it is published.")
+        # The conversion writes 180° 3D in the layout posted and nothing else.
+        error(409, "POST_NOT_PUBLISHED", "A dual-fisheye post keeps its 180° 3D view until it is published.")
     if req.title is not None:
         post.title = req.title.strip()[:100]
     if req.caption is not None:

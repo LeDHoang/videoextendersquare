@@ -43,7 +43,7 @@ stereo layout. The app:
 | 6 | 360 stereo TB (1:1) / SBS (4:1) | Insta360 Pro, Kandao | spherical + st3d metadata; 1:1 / 4:1 shape suggests | equirect360 · tb/sbs | no | yes, layout kept (new) |
 | 7 | VR180 SBS (2:1) / TB | Canon, Lenovo Mirage, Calf | spherical (half equirect) + st3d | equirect180 · sbs/tb | no | yes, layout kept (new) |
 | 8 | VR180 mono / photo | VR180 photo apps | GPano XMP half-width crop (new) | equirect180 · mono | no | yes |
-| 9 | Dual fisheye 180 SBS video | Canon RF dual fisheye, QooCam EGO | user ticks DUAL FISHEYE | converted to equirect180 · sbs | no | after conversion |
+| 9 | Dual fisheye 180 video: circles side by side, or **stacked top over bottom (new)** | Canon RF dual fisheye, QooCam EGO; "Q360" camera (3840×7680) | **two round, frame-filling image circles on flat black in a stereo pair (new)**, pre-ticked; else the uploader ticks DUAL FISHEYE | converted to equirect180 · sbs (side by side) or · tb (stacked) | no | no (posted as it is, then converted) |
 | 10 | EAC 360 video | YouTube 360 downloads ("mesh" formats) | the YouTube mesh (MP4 `ytmp`, WebM ProjectionType 3) lies on a cube (**new**) | re-encoded at stage to equirect360 (layout kept) | no | yes |
 | 16 | YouTube VR180 "mesh" video | YouTube VR180 downloads | the mesh maps the frame as half equirect (**new**) | equirect180 · sbs, no re-encode | no | yes |
 | 11 | MPO stereo photo | Fujifilm W3, Nintendo 3DS, some phones | file type (**new**) | flat · sbs (two frames joined) | no | yes |
@@ -56,7 +56,9 @@ stereo layout. The app:
 
 Out of scope for this pass: partial / cylindrical panoramas (shown flat), a
 plain cubemap (`cbmp`: spherical, no player path, the uploader is told),
-fisheye stills, 3D audio. (A 360° or 180° photo shot tilted is leveled at
+fisheye stills (a single-circle fisheye photo is posted flat, with Extend
+and upscale; its lens field of view is unknown, so it is not mapped to
+180°), 3D audio. (A 360° or 180° photo shot tilted is leveled at
 stage, see below.)
 
 ## Requirements
@@ -90,8 +92,17 @@ stage, see below.)
   HEIC is read as one image, except an Apple spatial photo: its two eyes
   (named by the HEIF stereo pair group) become a left | right JPEG, turned
   like the primary image is shown. A smaller thumbnail is ignored.
+- **Dual fisheye (video, new)**: when the content pass finds a stereo pair
+  with no spherical metadata, each eye is checked for one fisheye image
+  circle on 2 of 3 sampled frames, sampled at the eye's own shape: flat
+  black corners, at least three sides lit, and a rim that is round
+  (16 rays, spread ≤ 8 % of the radius after the four shortest) and fills
+  the eye (radius 0.9–1.1 of half its shorter side). The stage response
+  says `fisheye: true`; the picker starts on 180° with the conversion
+  ticked, which the uploader can untick.
 - The picker pre-selects what was detected and says how ("from the file's
-  metadata" / "the two halves show one scene from two eyes").
+  metadata" / "the two halves show one scene from two eyes" / "two fisheye
+  circles straight from the camera").
 
 ### R3 Extend
 - Offered only for flat mono (including the 2D pick of a stereo or spatial
@@ -99,7 +110,11 @@ stage, see below.)
   with a note saying why.
 
 ### R4 Upscale
-- Offered for every projection and stereo layout, Cloud AI included.
+- Offered for every projection and stereo layout, Cloud AI included,
+  except a raw dual-fisheye upload while its conversion is ticked: the
+  conversion reads the file as uploaded, and an upscaled copy would post
+  the circles unconverted (**new**: the choice is hidden while ticked, and
+  the tick is hidden once an upscale is picked).
 - Cloud AI on an SBS / TB file runs one fal call per eye (left first, same
   model and arguments), joins the eyes back in their layout at the master
   size, and checks they still match (`pipeline/stereo_eyes.py`: 64×64 grey
@@ -147,6 +162,34 @@ also uploaded live.
 - `user_renders.projection` (migration 0031): an upscale job records the
   180° / 360° view it keeps, so its result shows in that view on any device.
 - Rows 1–8, 11–13 by automated tests (server and web), `make test` green.
+- **The two `input/allformattest` files, end to end (2026-12-04, desktop
+  browser and desktop VR preview):**
+  - `Q360_19691231_205402_000001.MP4` (HEVC 10-bit 3840×7680, no spherical
+    metadata): two fisheye circles stacked top over bottom, ~3920 px each,
+    so the frame clips their sides. Before: staged as flat 3D TB (the
+    circles posted as they are), and the dual-fisheye conversion took only
+    side-by-side circles. Now: staged as 180° TB with the conversion
+    pre-ticked and the note "two fisheye circles"; Extend and upscale not
+    offered while ticked; posted, converted in 137 s to `equirect180 · tb`
+    2880×5760 HEVC with its audio, left-eye 2D copy built; the link opens
+    right away; 2D plays the left eye with `3D TOP-BOTTOM` / `VR 180°`
+    chips; the VR preview shows the 180° dome in TB from the full file;
+    every viewer-mode override (FLAT, 180°, 360° × 2D, SBS, TB) applies and
+    DEFAULT returns to 180° TB; VR VIEW edits save.
+  - Eye order: measured on the remapped eyes (each about its own fitted
+    circle centre), near things sit 3–5 px further right in the top eye
+    than far things at the same spots (720 px eyes), so the top circle is
+    the left eye. All points also share a ~8 px offset (about 2° of yaw
+    between the lenses, crossed), which the conversion keeps. The lens
+    field of view is not known (the camera could not be identified): 190°
+    is assumed, and the 3840 px crop is mapped as 186.09° of it.
+  - `images.jpg` (547×365, one fisheye circle on black): flat 2D, Extend
+    and upscale offered; upscaled (Fast) to 3068×2048 and posted
+    `flat · mono`; VR VIEW 180° and back saved.
+  - Dual-fisheye detection over the local videos (226 files, 87 found
+    stereo by the content pass): only the Q360 file. An earlier
+    corner-only rule also took 11 Quest headset recordings (lens-shaped
+    eyes) and a letterboxed clip, hence the round-rim and fill tests.
 - Live on the local rig (browser + Quest 3S):
   - MKV (Owl3D, 1152×694 full SBS of a 576×694 eye): staged as MP4,
     detected SBS by content, posted; DB `flat · sbs`, eye aspect 0.83; VR
@@ -333,6 +376,13 @@ also uploaded live.
   proven.
 
 ### Not done / not verified
+- Stacked dual fisheye: one real file (the Q360 camera). Its 190° field of
+  view is assumed, its ~2° lens yaw is kept, and circle size is a constant
+  per layout (Canon 0.979 of half the width, stacked 1.021 of half the
+  height), not measured per file. A fisheye pair whose eyes sit far apart
+  may miss the content pass (the fixed black round each circle weighs
+  against the match): it then stays flat 3D and the uploader picks 180°
+  and ticks the box. Dual-fisheye photos are not converted (video only).
 - Stereo photos of other shapes: 70 of 84 stereo stills found (frames of
   the local stereo clips); the rest stay 2D until the uploader picks SBS /
   TB. 0 of 1840 unique flat project photos were taken for 3D (2 flagged,

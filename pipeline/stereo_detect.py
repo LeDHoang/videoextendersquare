@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import io
 import json
+import math
 import re
 import subprocess
 import sys
@@ -95,6 +96,28 @@ MAX_SHIFT = 12
 CONTENT_THRESHOLD = 0.72
 # A high-passed patch flatter than this (stddev) carries no usable detail.
 MIN_DETAIL = 2.0
+# A raw dual-fisheye eye: its corners (outside the image circle) are flat
+# black, no brighter than FISHEYE_BLACK and no noisier than FISHEYE_FLAT
+# (stddev), and the middle of at least three sides, just inside the edge, is
+# FISHEYE_LIT brighter than the brightest corner. Patches and the inset are
+# this share of the eye's shorter side. Calibrated on a real stacked
+# dual-fisheye clip (2026-12-04): corners 8.6-9.1, sides 14-220 (dark
+# clothing and floor at some).
+FISHEYE_BLACK = 16
+FISHEYE_FLAT = 4.0
+FISHEYE_LIT = 12
+FISHEYE_PATCH = 0.06
+# The picture's rim, traced from the frame edge inwards along 16 rays, must
+# be a circle that fills its eye: the rims the frame does not cut off within
+# FISHEYE_ROUND of their median (the radius), those it cuts off no further
+# out than that, and the radius within FISHEYE_FILL of half the eye's
+# shorter side. Calibrated 2026-12-04 (four shortest rims dropped): the
+# stacked circles spread 2-5% at radius 1.01-1.04; Quest headset recordings
+# (lens-shaped eyes, rounded squares) 13-31% at 1.09-1.13; a letterboxed
+# clip's "circle" has radius 1.47-1.58. Canon RF circles have radius 0.98.
+FISHEYE_ROUND = 0.08
+FISHEYE_FILL = (0.9, 1.1)
+FISHEYE_RAYS = 16
 
 _NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
 
@@ -538,6 +561,59 @@ def _video_frames(src: str, duration: float | None, layout: str, eye: str = "1:1
         except OSError:
             continue
     return frames
+
+
+def _rim(gray: Image.Image, limit: float, angle: float) -> tuple[float, bool]:
+    """Where the picture ends along the ray at *angle* from the eye's centre, in
+    half its shorter side, and whether the frame's edge cuts it off (lit there)."""
+    w, h = gray.size
+    cx, cy = (w - 1) / 2, (h - 1) / 2
+    dx, dy = math.cos(angle), math.sin(angle)
+    edge = int(min(cx / abs(dx) if abs(dx) > 1e-9 else math.inf, cy / abs(dy) if abs(dy) > 1e-9 else math.inf))
+    for i in range(edge, -1, -1):
+        if gray.getpixel((round(cx + dx * i), round(cy + dy * i))) > limit:
+            return i / min(cx, cy), i == edge
+    return 0.0, False
+
+
+def _one_circle(eye: Image.Image) -> bool:
+    """True when *eye* is one fisheye image circle: flat black corners, lit
+    sides, and a round rim."""
+    gray = ImageOps.grayscale(eye)
+    w, h = gray.size
+    p = max(2, round(FISHEYE_PATCH * min(w, h)))
+    stat = lambda x, y: ImageStat.Stat(gray.crop((x, y, x + p, y + p)))
+    corners = [stat(0, 0), stat(w - p, 0), stat(0, h - p), stat(w - p, h - p)]
+    black = max(c.mean[0] for c in corners)
+    if black > FISHEYE_BLACK or max(c.stddev[0] for c in corners) > FISHEYE_FLAT:
+        return False
+    sides = [stat((w - p) // 2, p), stat((w - p) // 2, h - 2 * p), stat(p, (h - p) // 2), stat(w - 2 * p, (h - p) // 2)]
+    if sum(side.mean[0] >= black + FISHEYE_LIT for side in sides) < 3:
+        return False
+    soft = gray.filter(ImageFilter.BoxBlur(1))
+    rims = [_rim(soft, black + FISHEYE_LIT, 2 * math.pi * k / FISHEYE_RAYS) for k in range(FISHEYE_RAYS)]
+    # Dark picture at the rim only ever shortens a ray: the four shortest are not judged.
+    inside = sorted(r for r, cut in rims if not cut)[4:]
+    if len(inside) < 4:
+        return False
+    radius = median(inside)
+    return (
+        FISHEYE_FILL[0] <= radius <= FISHEYE_FILL[1]
+        and inside[-1] - inside[0] <= FISHEYE_ROUND * radius
+        and all(r <= radius * (1 + FISHEYE_ROUND) for r, cut in rims if cut)
+    )
+
+
+def detect_fisheye(src: str, width: int, height: int, layout: str, duration: float | None = None) -> bool:
+    """True when a stereo video in *layout* is raw dual-fisheye: both eyes are
+    image circles in at least two of the sampled frames (all of them when
+    fewer than two were read). A dark scene fails the lit-sides test, so it
+    stays a plain flat 3D file."""
+    # Sampled at the eye's own shape, so a circle stays round.
+    aspect = (width / 2) / height if layout == "sbs" else width / (height / 2)
+    frames = _video_frames(src, duration, layout, aspect)
+    votes = sum(all(_one_circle(eye) for eye in eye_halves(frame, layout)) for frame in frames)
+    return bool(frames) and votes >= min(2, len(frames))
 
 
 def detect_stereo(

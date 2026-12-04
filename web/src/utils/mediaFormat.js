@@ -202,15 +202,17 @@ export function eyeTooSmall(layout, width, height) {
   return eye.width < MIN_EYE_SIDE || eye.height < MIN_EYE_SIDE ? eye : null;
 }
 
-// Whether the server can convert a raw dual-fisheye frame of this size: two
-// circles side by side (wider than tall), each cropped eye at least 64×64
-// (server/fisheye.py output_size, uploads.py _check_fisheye_frame).
-export function fisheyeFrameOk(width, height) {
+// Whether the server can convert a raw dual-fisheye frame of this size posted
+// in `layout`: two circles side by side (a wide frame, 'sbs') or stacked (a
+// tall one, 'tb'), each cropped eye at least 64×64 (server/fisheye.py
+// output_size, uploads.py _check_fisheye_frame).
+export function fisheyeFrameOk(width, height, layout = 'sbs') {
   const w = Math.trunc(Number(width));
   const h = Math.trunc(Number(height));
-  if (!(w > 0 && h > 0) || w <= h) return false;
+  if (!(w > 0 && h > 0) || w === h || (layout !== 'sbs' && layout !== 'tb') || (layout === 'sbs') !== (w > h)) return false;
   const even = (value) => value - (value % 2);
-  const eye = even(Math.min(2880, even(Math.min(Math.round(0.979 * Math.floor(w / 2)), h))));
+  const [half, across, circle] = w > h ? [Math.floor(w / 2), h, 0.979] : [Math.floor(h / 2), w, 1.021];
+  const eye = even(Math.min(2880, even(Math.min(Math.round(circle * half), across))));
   return eye >= MIN_EYE_SIDE;
 }
 

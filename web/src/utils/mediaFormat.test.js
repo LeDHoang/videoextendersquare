@@ -196,4 +196,16 @@ describe('fisheyeFrameOk', () => {
     expect(fisheyeFrameOk(200, 63)).toBe(false);
     expect(fisheyeFrameOk(undefined, 1080)).toBe(false);
   });
+
+  it('accepts stacked circles in a tall frame posted as TB', () => {
+    expect(fisheyeFrameOk(3840, 7680, 'tb')).toBe(true);
+    expect(fisheyeFrameOk(1080, 1920, 'tb')).toBe(true);
+    expect(fisheyeFrameOk(3840, 1920, 'tb')).toBe(false);
+    expect(fisheyeFrameOk(1920, 1920, 'tb')).toBe(false);
+    // half 64 -> circle round(65.3) = 65 -> eye 64; half 62 -> 62.
+    expect(fisheyeFrameOk(100, 128, 'tb')).toBe(true);
+    expect(fisheyeFrameOk(100, 124, 'tb')).toBe(false);
+    expect(fisheyeFrameOk(63, 200, 'tb')).toBe(false);
+    expect(fisheyeFrameOk(3840, 7680, null)).toBe(false);
+  });
 });
