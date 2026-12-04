@@ -373,7 +373,20 @@ also uploaded live.
     (`tests/test_reels_scan_race.py`). Live: two fresh posts, parallel
     requests 200 / 200 / 200 (was 200 / 404 / 404); the link opens the
     new post.
-  The eyes limit (20 levels) is set from synthetic drifts plus these two
+  - Four more real runs, each uploaded, upscaled, posted, and checked in
+    2D and the desktop VR preview (eyes "in place" = each result eye is
+    nearer its own source eye than the other one):
+
+    | Input | Detected / picked | Model, quote | Stored | 2D | VR |
+    |---|---|---|---|---|---|
+    | TB photo 640×720 | TB detected | clarity, 8 cr ($0.055) | `image · tb · flat` 3640×4096, eyes in place | left eye 1920×1080 | `tb · flat`, original PNG |
+    | 360° TB photo 1024×1024 | TB detected, 360° picked | clarity, 18 cr ($0.126) | `image · tb · equirect360` 4096×4096 (2:1 eyes), eyes in place | left eye 1920×960, LOOK AROUND | `tb · equirect360`, original on the sphere |
+    | VR180 SBS video 1024×512 | SBS detected, 180° picked | bytedance, 8 cr ($0.058) | `video · sbs · equirect180` HEVC 4096×2048 (1:1 eyes), eyes in place | left eye 2048×2048, LOOK AROUND | `sbs · equirect180`, 4096×2048 preview |
+    | TB video 640×720 | TB detected | bytedance, 8 cr ($0.058) | `video · tb · flat` HEVC 3640×4096, eyes in place | left eye 2878×1620 | `tb · flat`, 3640×4096 preview |
+
+    Each post opened by link straight after posting (200 / 200). No
+    Extend card was offered for any of them.
+  The eyes limit (20 levels) is set from synthetic drifts plus these six
   real passes.
   The billing stage keeps only one eye's fal request id. If one eye
   fails, the user is refunded but the platform has already paid fal for
