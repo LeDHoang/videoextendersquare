@@ -332,6 +332,10 @@ also uploaded live.
     API aspect 2.4, a 1920×800 2D rendition and 2.4 posters, Quest screen
     2.4; SCREEN TB gives 4.8 (frame rule), RESET 2.4. A 16:9 pair posted
     as FULL: aspect 0.889, 960×1080 2D rendition, Quest screen 0.889.
+    The VR proxy still drew each eye at 16:9 inside that screen
+    (letterboxed) until `5967ac0c`: the uploader's FULL / HALF call now
+    reaches the VR engine (`setSourceHalf`), and an MPO or Apple spatial
+    pair (`WHOLE_EYE_EXTS`) is staged FULL even in a 16:9 frame.
   - Right-eye-first MKV (`owl_rl.mkv`, StereoMode right_left): detected SBS
     from metadata, stored left eye first (left-eye diff 2.6 against the LR
     original vs 7.0 for the right eye), Quest screen 0.83.
@@ -596,8 +600,37 @@ also uploaded live.
   unsupported rather than guessed. It used to be sent through the EAC
   re-encode, which scrambled it.
 
-### Quest checks still to run (deferred)
-Every VR check in this pass ran in the desktop VR preview. The headset
-checks, real files, every layout × view, the Cloud AI results, the viewer
-mode picker and performance, are listed in
-[quest-checks-vr-both.md](quest-checks-vr-both.md).
+### Quest 3S pass (2026-12-05)
+Driven over USB (adb, Chrome DevTools on the Quest Browser, a real
+immersive session, eye buffers captured with `screencap`); posts made from
+the Quest's own `/upload`; the headset was not worn. Results per row are in
+[quest-checks-vr-both.md](quest-checks-vr-both.md). In short:
+- Real files: Bill-Costa JPS and MPO, steren iPhone spatial HEIC, Lenovo
+  VR180 (and its pitch-roll photo, levelled), YouTube stereo 360 (TB),
+  VR180 mesh (SBS) and EAC 360, Q360 stacked dual-fisheye photo and video,
+  fisheye photo and video, Theta S / Gear 360 / MADV360 back-to-back files,
+  a DV 1440×480 SAR 32:27 SBS clip (stored 1706×480, 1.778 screen): each
+  staged and played with the right projection, layout and screen shape.
+- Every layout as a post: flat SBS / TB FULL and HALF (HALF detected on
+  16:9 frames), 180° mono / SBS / TB, 360° mono / SBS / TB (360° stereo
+  picked by hand), an 8192×2048 360° SBS photo, and a two-photo 360° post
+  (slides swap with no blank gap).
+- Found and fixed: an MPO depth chart in a 16:9 frame was posted HALF and
+  its eyes drawn letterboxed in VR (`5967ac0c`, see `stereo_half` above).
+- Not run: the fal upscale re-runs (credits), the 3dtv.at right-eye-first
+  WMV, the SCREEN picker visuals and ray hits (the dock is out of the
+  captured view), and everything that needs a wearer: depth, comfort, the
+  seam behind the viewer, sharpness, facing kept across slides. No real
+  Insta360 file was at hand.
+
+Gaps the pass found (not fixed):
+- A real Canon R5 dual-fisheye still (two circles side by side, 8192×5464)
+  is not auto-detected: it stages flat 2D with Extend preselected. Posted
+  by hand (180° + SBS + "Raw dual-fisheye") it converts correctly to an
+  8020×4010 equirect180 SBS dome.
+- A 360° TB photo with no metadata (steren `walrus`) is detected as flat
+  TB; nothing suggests 360°.
+- A 360° photo resized before upload loses its GPano metadata, so it
+  stages flat; picking 360° by hand is needed.
+- A YouTube VR180 clip cut with yt-dlp `--download-sections` loses its
+  mesh box and stages flat; the whole file stages 180° SBS.
