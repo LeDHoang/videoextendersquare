@@ -1,9 +1,20 @@
-# Quest checks for `check/vr-both` (deferred)
+# Quest checks for `check/vr-both`
 
-Everything below was checked in the desktop browser and the desktop VR
-preview (`WebXRVR.startPreview`), not in a headset. Run these on a Quest
-(3 / 3S) in the Quest Browser before merging. Each line says what to
-look for; tick it when it holds.
+Everything below was first checked in the desktop browser and the desktop
+VR preview (`WebXRVR.startPreview`). Run these on a Quest (3 / 3S) in the
+Quest Browser before merging. Each line says what to look for; tick it
+when it holds.
+
+**Quest 3S pass, 2026-12-05 (ICT).** Driven over USB: `adb reverse`,
+Chrome DevTools (CDP) on the Quest Browser, a real immersive session
+entered with a trusted click on Enter VR, the renderer state read from
+the page and the eye buffers captured with `screencap`. Posts were made
+from the Quest's own `/upload`. The headset was not worn, so a tick means
+the right projection, eye layout and shape reached the headset and the
+captured view looks right (upright, no circles, straight lines). Depth
+feel, eye comfort, seams behind the viewer and ray hits still need a
+person in the headset; those parts are marked *wearer*. `[~]` means
+partly checked.
 
 Setup: a local server with this branch, the headset on the same network
 or over USB (`adb reverse tcp:8000 tcp:8000`), signed in as a test user.
@@ -16,37 +27,50 @@ Depth must look right (near things in front, no eye swap).
 - [ ] Real camera JPS (Bill-Costa `JPS/ti1-0720-hd.jps`): SBS on a 0.725 screen.
 - [ ] Depth chart (`MPO/depth-bw-0960x1080.mpo`): near squares in front,
       far behind; "LEFT" seen by the left eye.
-- [ ] iPhone spatial photo (steren/stereo-img `examples/iphone-spatial.HEIC`):
+- [x] iPhone spatial photo (steren/stereo-img `examples/iphone-spatial.HEIC`):
       SBS on a 1.333 screen.
+      Quest: a real iPhone spatial HEIC (wakufactory `IMG_4541.HEIC`) staged as
+      SBS SUGGESTED FULL, posted as SBS 5376×2016, flat SBS on a 1.333 screen. *Wearer*: depth.
 - [ ] Lenovo VR180 photo (steren/stereo-img `examples/vr180-lenovo-mirage.vr.jpg`):
       180° dome, each eye its own view.
 - [ ] YouTube stereo 360 (`XZ_WeTGCU9o`, yt-dlp format 302 or 315): sphere,
       each eye its own half.
-- [ ] YouTube EAC 360 (`aosVhmSJy9o`, format 399): sphere with straight walls
+- [x] YouTube EAC 360 (`aosVhmSJy9o`, format 399): sphere with straight walls
       (converted from cubemap at stage).
+      Quest: staged as 360° 2D, plays as an equirect360 sphere, room walls and
+      floor tiles straight.
 - [ ] YouTube VR180 mesh (`SVCsxwbjddk`, format 303): 180° dome in 3D.
-- [ ] Right-eye-first WMV (3dtv.at "Skydiving", `SideBySideRF`): eyes swapped
+- [~] Right-eye-first WMV (3dtv.at "Skydiving", `SideBySideRF`): eyes swapped
       at stage, so depth is right; 16:9 eyes, not squeezed.
+      Quest: only a 64×32 right-left MKV was at hand. It stages as 2D, as it
+      should ("SBS gives each eye 32×32 px. 3D needs at least 64×64."), and
+      staging it starts no job. The real WMV is still to do.
 - [ ] Camcorder file with non-square pixels (DV / HDV, e.g. 1440×480 SBS):
       shown at its display shape (16:9 eyes), not 3:2.
 - [ ] Tilted 360° photo (GPano roll / pitch set): horizon level in VR.
 - [ ] Dual-fisheye video, posted with the dual-fisheye box ticked: once live,
       a 180° SBS dome, no circles.
-- [ ] Stacked dual-fisheye video (`input/allformattest/Q360_19691231_205402_000001.MP4`,
+- [x] Stacked dual-fisheye video (`input/allformattest/Q360_19691231_205402_000001.MP4`,
       3840×7680): staged as 180° TB with the box pre-ticked; once live, a
       180° TB dome, no circles. Near people in front, far wall behind (top
       circle is the left eye), and far things fuse without strain: the two
       lenses sit about 2° apart in yaw, which the conversion does not undo.
       The lens field of view is assumed 190°: straight walls should look
       straight, not bowed.
-- [ ] Single-circle fisheye photo (`input/allformattest/images.jpg`), posted
+      Quest: posted from the Quest, staged 180° TB with the box pre-ticked
+      ("two fisheye circles straight from the camera"), live as 2880×5760
+      equirect180 TB, a dome with no circles, upright, 0 dropped frames.
+      *Wearer*: depth and fusion.
+- [x] Single-circle fisheye photo (`input/allformattest/images.jpg`), posted
       with "one fisheye circle" ticked: a 180° dome, no circle or black
       surround, fence rails straight. A 180° lens is assumed: check the
       scale looks natural, neither magnified nor shrunk.
+      Quest: detected and ticked at stage, a 180° dome, no circle, rails
+      straight. *Wearer*: scale.
 - [ ] A single-circle fisheye video (e.g. a short clip made from
       `images.jpg`): once live, a 180° dome, as the photo.
 - [ ] A dual-fisheye photo, posted with the box ticked: a 180° 3D dome.
-- [ ] A back-to-back 360° camera file (real Theta / Insta360 / Gear 360
+- [~] A back-to-back 360° camera file (real Theta / Insta360 / Gear 360
       raw photo and video; `.insp` / `.insv` too), staged with "Raw 360°
       camera file" pre-ticked: once live, a full 360° sphere, no circles.
       Check the two lenses' join (seam, doubled near things), that the
@@ -54,20 +78,33 @@ Depth must look right (near things in front, no eye swap).
       right. Real MADV360, Gear 360 and Theta S files were checked on the
       desktop; the Theta S one is turned upright (its lenses lie on their
       side), so check that its sky is up.
+      Quest: real Theta S and Gear 360 videos and a real MADV360 photo play
+      as an equirect360 sphere, no circles, upright (Theta S sky up). The
+      MADV photo posted from the Quest is detected with the box pre-ticked.
+      Gear 360 and Theta videos: 0 dropped frames. No real Insta360 file.
+      *Wearer*: the join behind the viewer.
 
 ## 2. Every layout × view, shape on the VR screen
 
 One photo and one video each. Flat screens must have the eye's shape;
 180° a dome, 360° a full sphere, no seam at the back.
 
-- [ ] Flat 2D (16:9, 9:16, 1:1)
-- [ ] Flat SBS FULL (e.g. 2:1) and SBS HALF (16:9 frame, eyes stretched back to 16:9)
-- [ ] Flat TB FULL (e.g. 1:2 → 16:9 eyes) and TB HALF (16:9 frame)
-- [ ] 180° mono, 180° SBS (1:1 eyes), 180° TB
-- [ ] 360° mono, 360° SBS (2:1 eyes), 360° TB
+- [~] Flat 2D (16:9, 9:16, 1:1)
+      Quest: a 2D video plays flat; a 2D portrait photo plays as spatial 3D (`sbsd`).
+- [~] Flat SBS FULL (e.g. 2:1) and SBS HALF (16:9 frame, eyes stretched back to 16:9)
+      Quest: SBS FULL 4092-wide videos, HEVC and H.264, and the HEIC SBS photo. SBS HALF not posted.
+- [~] Flat TB FULL (e.g. 1:2 → 16:9 eyes) and TB HALF (16:9 frame)
+      Quest: TB photo; TB videos 1920×3840 and HEVC 2048×4096. TB HALF not posted.
+- [x] 180° mono, 180° SBS (1:1 eyes), 180° TB
+      Quest: 180° mono (fisheye photo), 180° SBS photo and VR180 SBS video, 180° TB
+      (Q360 video). Each on the dome.
+- [~] 360° mono, 360° SBS (2:1 eyes), 360° TB
+      Quest: 360° mono photo (8K) and videos (EAC, Gear, Theta). 360° SBS / TB only
+      through the picker override, not as posts. *Wearer*: seam at the back.
 - [ ] A multi-photo 360° post: facing kept across slides, next slide shows
       without a long load; a new post faces the viewer.
-- [ ] 180° / 360° photos load sharp (the original, up to 8192 px wide).
+- [x] 180° / 360° photos load sharp (the original, up to 8192 px wide).
+      Quest: the 8192-wide 360° photo loads with no render error.
 
 ## 3. Cloud AI (fal) upscale results
 
@@ -89,23 +126,34 @@ the headset: eyes not swapped, no seam or black bars on the sphere.
       packs: videos only.
 - [ ] Picker opens over the transport (transport hidden while open) and
       closes on a new post.
-- [ ] Row 1 `FLAT` / `180°` / `360°` and row 2 `2D` / `SBS` / `TB` each apply.
-- [ ] `DEFAULT` clears the override (muted when nothing is overridden).
-- [ ] Override is per post, for this visit only; a reload forgets it.
-- [ ] While an override is on, the spatial 3D button is off and the full
+      Quest: not seen; the dock is out of the captured view (*wearer*).
+- [x] Row 1 `FLAT` / `180°` / `360°` and row 2 `2D` / `SBS` / `TB` each apply.
+      Quest: every tile applied on a flat video and on a 360° photo.
+- [~] `DEFAULT` clears the override (muted when nothing is overridden).
+      Quest: DEFAULT restores the post's own format. Muted look: *wearer*.
+- [x] Override is per post, for this visit only; a reload forgets it.
+      Quest: the next post is unaffected, going back keeps it, a reload forgets it.
+- [x] While an override is on, the spatial 3D button is off and the full
       stereo file plays.
+      Quest: under an override `sbsd` becomes `sbs`; DEFAULT brings spatial back.
 - [ ] Pointer / hand rays hit every tile; nothing clips behind the dock.
 
 ## 5. 2D ↔ VR edges
 
-- [ ] Entering VR ends LOOK AROUND, and a photo's dwell timer runs again.
-- [ ] Profile → edit a post's `VR VIEW` from FLAT to 180°, `SAVE POST`: it
+- [x] Entering VR ends LOOK AROUND, and a photo's dwell timer runs again.
+      Quest: LOOK AROUND on in 2D pauses the timer; entering VR turns it off and the timer runs.
+- [x] Profile → edit a post's `VR VIEW` from FLAT to 180°, `SAVE POST`: it
       plays on the dome in VR.
-- [ ] A post opened by link straight after posting plays in VR (the reels
+      Quest: edited on the Quest (PATCH 200, equirect180), then on the dome in VR.
+- [x] A post opened by link straight after posting plays in VR (the reels
       race fix, `ffd90b6a`).
+      Quest: the MADV photo opened by link right after posting plays as equirect360.
 
 ## 6. Performance
 
-- [ ] 4096-wide HEVC stereo preview and the 2k VR rendition play without
+- [x] 4096-wide HEVC stereo preview and the 2k VR rendition play without
       stutter.
-- [ ] An 8192×2048 360° SBS photo loads without a crash or a blank sphere.
+      Quest: about 29 fps decoded, 0 dropped over 6 s for SBS HEVC 4092, Gear 360
+      3054×1526, TB HEVC 2048×4096 and the Q360 180° TB preview.
+- [~] An 8192×2048 360° SBS photo loads without a crash or a blank sphere.
+      Quest: an 8192-wide 360° mono photo loads; no 8192×2048 SBS photo was posted.
