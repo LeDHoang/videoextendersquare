@@ -44,14 +44,16 @@ stereo layout. The app:
 | 7 | VR180 SBS (2:1) / TB | Canon, Lenovo Mirage, Calf | spherical (half equirect) + st3d | equirect180 · sbs/tb | no | yes, layout kept (new) |
 | 8 | VR180 mono / photo | VR180 photo apps | GPano XMP half-width crop (new) | equirect180 · mono | no | yes |
 | 9 | Dual fisheye 180 SBS video | Canon RF dual fisheye, QooCam EGO | user ticks DUAL FISHEYE | converted to equirect180 · sbs | no | after conversion |
-| 10 | EAC / cubemap 360 video | YouTube 360 downloads | spherical side data `cubemap` | re-encoded at stage to equirect360 (layout kept) | no | yes |
+| 10 | EAC 360 video | YouTube 360 downloads ("mesh" formats) | the YouTube mesh (MP4 `ytmp`, WebM ProjectionType 3) lies on a cube (**new**) | re-encoded at stage to equirect360 (layout kept) | no | yes |
+| 16 | YouTube VR180 "mesh" video | YouTube VR180 downloads | the mesh maps the frame as half equirect (**new**) | equirect180 · sbs, no re-encode | no | yes |
 | 11 | MPO stereo photo | Fujifilm W3, Nintendo 3DS, some phones | file type (**new**) | flat · sbs (two frames joined) | no | yes |
 | 12 | JPS stereo photo | stereo JPEG, cross-eyed | extension (**new**) | flat · sbs (halves swapped to LR) | no | yes |
 | 13 | HEIC / HEIF photo, Apple spatial photo | iPhone, Vision Pro | file type; a spatial photo by its HEIF stereo pair group (`grpl` › `ster`), whether the primary is one eye or a separate 2D photo (iPhone camera) (**new**) | flat · mono; a spatial photo flat · sbs (both eyes, left first) | flat mono: yes | yes |
 | 14 | Inverted (RL / BT) metadata video | MKV `StereoMode` right_left / bottom_top | metadata says inverted | re-encoded at stage, eyes swapped to LR / TB | no | yes |
 | 15 | Google VR photo (`.vr.jpg`: VR180, Cardboard Camera) | Lenovo Mirage, VR180 apps | JPEG whose XMP keeps the right eye (`GImage:Data`, extended XMP) (**new**) | left \| right JPEG, GPano kept: equirect180 · sbs for VR180 | no | yes |
 
-Out of scope for this pass: partial / cylindrical panoramas (shown flat),
+Out of scope for this pass: partial / cylindrical panoramas (shown flat), a
+plain cubemap (`cbmp`: spherical, no player path, the uploader is told),
 fisheye stills, 3D audio, the camera pose of a 360° photo (a 180° VR photo
 shot tilted is leveled at stage, see below).
 
@@ -224,6 +226,22 @@ also uploaded live.
   rendition, texture `tb`, `equirect360`, each eye its own half of the
   sphere. YouTube's flat 2D fallbacks of the same video (424×240,
   1176×660, no projection data) stay 2D.
+- Real YouTube "mesh" downloads (yt-dlp, the formats tagged `mesh`): ffprobe
+  only warns ("Unknown projection type: ytmp", "Unknown spherical metadata
+  type 3"), so they used to post flat. The mesh is now read (deflated, its
+  vertices decoded): a 360 video (`aosVhmSJy9o`, formats 399 MP4 AV1 and
+  303 WebM VP9, 1920×1080) has every vertex on a cube, so it is EAC; a
+  VR180 video (`SVCsxwbjddk`, 299 / 303) maps u = longitude / 180 + ½ and
+  v = latitude / 180 + ½, so it is half equirect with `st3d` SBS. In the
+  UI: the EAC MP4 staged 2160×1080 "360° from spherical metadata", posted
+  `equirect360 · mono`, the split-eye preview shows the room as a sphere;
+  the EAC WebM re-encodes to the same 2160×1080; the VR180 WebM staged
+  3D SBS 180°, posted `equirect180 · sbs`, the preview loads its stereo
+  rendition (texture `sbs`, `equirect180`) and the 2D view plays one eye.
+  Tests build the boxes as YouTube writes them (ffprobe gives the same
+  warning) and fail without the mesh reader.
+- Real iPhone 15 Pro spatial photo (wakufactory/stereo `IMG_4541.HEIC`,
+  `ster` items 122 / 95, a separate 2D primary): 3D SBS 5376×2016.
 - Real device files from steren/stereo-img (Apache-2.0):
   - iPhone spatial photo (`iphone-spatial.HEIC`): its primary is a separate
     5712×4284 2D photo and the `ster` group names two 2688×2016 grids, so
@@ -297,14 +315,18 @@ also uploaded live.
 - Inverted and cubemap files are re-encoded inside the upload request
   (1 h cap): a long 4K file keeps the upload waiting for minutes, and a CDN
   in front of Caddy with its own limit (e.g. 100 s) would cut it. A sweep of
-  900 local videos found no real RL or cubemap file, and a real YouTube
-  stereo 360 download came as equirect, so EAC and RL are tested on
-  generated files only.
+  900 local videos found no real RL file, so RL is tested on generated
+  files only; EAC is tested on real YouTube downloads (above).
 - LOOK AROUND on a phone was checked in a 375×812 browser with dispatched
   touch events, not on a real phone.
-- No real right-eye-first video or EAC file was found in public sample
-  sets (PhotoPrism samples, libwebm test data, Bill-Costa 3D test images,
-  steren/stereo-img examples, YouTube formats of a 360 3D video).
+- No real right-eye-first video from a camera was found. The only public
+  one, poe-code's `stereo-right_left.mkv`, is a 64×32 Lavc test file: it
+  reads as swapped SBS, but its 32×32 eyes are below the upload floor.
+- Plain cubemap (`cbmp`): the one public file (VideoLAN
+  `motherboard-cube-v2-metadata.mp4`, layout 0) does not follow the spec's
+  face order (its bottom row is three upright side faces), so it is left
+  unsupported rather than guessed. It used to be sent through the EAC
+  re-encode, which scrambled it.
 
 ### Quest checks still to run (headset off USB at the end of this pass)
 1. Real camera JPS (Bill-Costa `JPS/ti1-0720-hd.jps`): SBS on a 0.725
@@ -319,3 +341,6 @@ also uploaded live.
    SBS on a 1.333 screen, depth right.
 6. Lenovo VR180 photo (steren/stereo-img `examples/vr180-lenovo-mirage.vr.jpg`,
    a level one): 180° dome, each eye its own view, depth right.
+7. YouTube EAC 360 (`aosVhmSJy9o`, format 399) and VR180 mesh
+   (`SVCsxwbjddk`, format 303): sphere with straight walls; 180° dome in 3D,
+   depth not inverted.

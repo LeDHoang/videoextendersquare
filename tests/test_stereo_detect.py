@@ -247,9 +247,9 @@ def test_spherical_metadata_with_the_layout_is_stereo(monkeypatch, payload, widt
     assert result == {"candidate": layout, "detected": True, "method": "metadata", "score": None}
 
 
-def test_a_cubemap_360_is_named_but_not_playable(monkeypatch):
+def test_a_plain_cubemap_is_spherical_but_not_playable(monkeypatch):
     fake_ffprobe(monkeypatch, {"streams": [{"side_data_list": [{"side_data_type": "Spherical Mapping", "projection": "cubemap"}]}]})
-    assert sd.probe_metadata("x.mp4") == meta(spherical=True, cubemap=True)
+    assert sd.probe_metadata("x.mp4") == meta(spherical=True)
 
 
 def test_flat_projection_tag_is_not_spherical(monkeypatch):

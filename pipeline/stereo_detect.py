@@ -41,6 +41,7 @@ from statistics import median
 
 from PIL import Image, ImageChops, ImageFilter, ImageOps, ImageStat
 
+from pipeline.spherical_mesh import mesh_projection
 from pipeline.utils import ASPECT_TOLERANCE, parse_aspect
 
 STEREO_LAYOUTS = ("mono", "sbs", "tb")
@@ -171,9 +172,11 @@ def probe_metadata(src: str) -> dict:
     projection metadata, and projection is the playable kind the "Spherical
     Mapping" side data names ("equirect360" / "equirect180", see
     ``_side_data_projection``) or None. swapped is the layout of a
-    right-eye-first file ("sbs" / "tb", else None) and cubemap is True for a
-    cubemap 360 (YouTube's equi-angular cubemap): the stage turns both into
-    files the player shows. Unreadable files report nothing.
+    right-eye-first file ("sbs" / "tb", else None) and cubemap is True for
+    YouTube's equi-angular cubemap 360: the stage turns both into files the
+    player shows. YouTube's mesh projection, which ffprobe does not read, is
+    named by its mesh (``spherical_mesh``). A plain cubemap (``cbmp``) is
+    spherical with no playable projection. Unreadable files report nothing.
     """
     found = {"layout": None, "inverted": False, "spherical": False, "projection": None, "swapped": None, "cubemap": False}
     cmd = [
@@ -198,7 +201,6 @@ def probe_metadata(src: str) -> dict:
         if side_type == "spherical mapping":
             found["spherical"] = True
             found["projection"] = _side_data_projection(side, stream.get("width"))
-            found["cubemap"] = str(side.get("projection", "")).strip().lower() == "cubemap"
             continue
         if side_type != "stereo 3d":
             continue
@@ -208,6 +210,13 @@ def probe_metadata(src: str) -> dict:
             found["swapped"] = found["swapped"] or layout
         elif layout and not found["layout"]:
             found["layout"] = layout
+
+    if not found["spherical"]:
+        mesh = mesh_projection(src)
+        if mesh:
+            found["spherical"] = True
+            found["cubemap"] = mesh == "eac"
+            found["projection"] = None if mesh == "eac" else mesh
 
     tags = {}
     for source in ((data.get("format") or {}).get("tags") or {}, stream.get("tags") or {}):
