@@ -9,6 +9,7 @@ import math
 import os
 import random
 import re
+import threading
 import time
 import unicodedata
 import uuid
@@ -153,6 +154,9 @@ def _inject_icons(html: str) -> str:
 # enough to re-run, but not on every keystroke of a search box).
 _scan_cache: dict = {"at": 0.0, "data": []}
 _SCAN_TTL = 10.0
+# One rescan at a time: a request arriving mid-rescan waits for it instead of
+# reading the list from before (a new post's link would 404 meanwhile).
+_scan_lock = threading.Lock()
 
 RECENT_ACTIVITY_DEFAULT_DAYS = 7
 RECENT_ACTIVITY_MAX_DAYS = 30
@@ -1286,8 +1290,14 @@ def _scan_cached(db: Session | None = None) -> list[dict]:
     A failed post or slide lookup raises a 503 (see _reel_data_unavailable)
     and leaves the cache stale, so the next request retries the lookup.
     """
+    with _scan_lock:
+        return _scan_locked(db)
+
+
+def _scan_locked(db: Session | None) -> list[dict]:
     now = time.monotonic()
     if now - _scan_cache["at"] > _SCAN_TTL or not _scan_cache["data"]:
+        # Stamped before the scan, so an invalidation landing mid-scan wins.
         _scan_cache["at"] = now
         # Extra images of a multi-image post play inside that post, so they
         # never surface as tiles of their own.

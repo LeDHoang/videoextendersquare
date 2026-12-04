@@ -365,9 +365,14 @@ also uploaded live.
     `flat · sbs` HEVC 4096×2304 (aspect 1.778). Eyes in place (diff 1.8
     vs 5.7 / 6.4 crossed). 2D plays the 2880×1620 left eye; VR plays the
     4096×2304 stereo preview as SBS with the HALF eyes stretched to 16:9.
-  - A post opened by link straight after posting can show "Reel not
-    available" or another post for a few seconds, until its renditions
-    are made; a reload then opens it.
+  - Fixed: a post opened by link straight after posting showed "Reel not
+    available". Not tied to renditions or Cloud AI: the reels page asks
+    `/api/reels` and `/api/reels/player-inline` at once, and the request
+    that did not rescan read the cache from before the publish. The
+    rescan now runs under a lock, so the other request waits for it
+    (`tests/test_reels_scan_race.py`). Live: two fresh posts, parallel
+    requests 200 / 200 / 200 (was 200 / 404 / 404); the link opens the
+    new post.
   The eyes limit (20 levels) is set from synthetic drifts plus these two
   real passes.
   The billing stage keeps only one eye's fal request id. If one eye
