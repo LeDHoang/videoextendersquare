@@ -216,6 +216,13 @@ also uploaded live.
   The full-size JPS (3518×2427) uploaded in the UI: 3D SBS from metadata,
   posted `flat · sbs`, aspect 0.725 (the Quest had dropped off USB, so it
   was not viewed in the headset).
+- Desktop split-eye VR preview (`WebXRVR.startPreview` with stereo on, the
+  same source pick as the headset): the real JPS (720p copy) loads its
+  1044×720 stereo file, texture `sbs`, flat screen 0.725, each eye its own
+  view; the YouTube stereo 360 (720p, 3 s) loads its 1280×1440 stereo
+  rendition, texture `tb`, `equirect360`, each eye its own half of the
+  sphere. YouTube's flat 2D fallbacks of the same video (424×240,
+  1176×660, no projection data) stay 2D.
 
 ### Detection numbers (`detect_stereo` end to end, video, this commit)
 - 42/42 local stereo files found (13 eye shapes, vertical reels, 6 half SBS).
@@ -271,3 +278,18 @@ also uploaded live.
   generated files only.
 - LOOK AROUND on a phone was checked in a 375×812 browser with dispatched
   touch events, not on a real phone.
+- No real iPhone-camera spatial HEIC, right-eye-first video or EAC file
+  was found in public sample sets (PhotoPrism samples, libwebm test data,
+  Bill-Costa 3D test images, YouTube formats of a 360 3D video).
+
+### Quest checks still to run (headset off USB at the end of this pass)
+1. Real camera JPS (Bill-Costa `JPS/ti1-0720-hd.jps`): SBS on a 0.725
+   screen, depth looks right (no eye swap).
+2. Depth chart (`MPO/depth-bw-0960x1080.mpo`): near squares in front,
+   far behind; "LEFT" seen by the left eye.
+3. YouTube stereo 360 (`XZ_WeTGCU9o`, yt-dlp format 302 or 315): sphere,
+   each eye its own half, depth not inverted.
+4. VR SCREEN override on a 3D photo: 2D / SBS / TB and FLAT / 180° / 360°
+   apply, RESET returns to the stored view.
+5. An iPhone-camera spatial photo (shot on iPhone 15 Pro or later), if one
+   is at hand: staged SBS from metadata, Quest shows 3D.
