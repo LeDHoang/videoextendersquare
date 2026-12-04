@@ -25,10 +25,13 @@ A back-to-back 360° camera (Ricoh Theta, Insta360, Samsung Gear 360 raw
 files) records two circles of different scenes, side by side or stacked,
 each lens facing away from the other ("360" here). Each circle is measured
 from the frame and its lens taken as 190°, like the dual VR180 lenses.
-ffmpeg's v360 "dfisheye" input joins them into one 360° equirect picture,
-the second circle (right, or bottom) ahead of the viewer: its convention,
-not checked against which lens a real camera calls its front. Without the camera's own
-calibration the join can show a seam, and near things can double there.
+ffmpeg's v360 "dfisheye" input joins them into one 360° equirect picture.
+The first circle (left, or top) ends up ahead of the viewer, as in a real
+MADV360 camera's own stitch of its raw file. A Ricoh Theta S file holds
+its circles at the top of their halves, over a black band, with the lenses
+lying on their side: those are cropped from the top and turned upright
+(ROLL_TOP). Without the camera's own calibration the join can show a seam,
+and near things can double there.
 
 The conversion crops a square around each circle, remaps it with v360 to a
 half-equirect eye, and stacks the eyes the way the frame held them:
@@ -60,7 +63,9 @@ CIRCLE_TB = 1.021
 FOV_SINGLE = 180
 """Field of view taken for a single circle, degrees (the common circular fisheye)."""
 FOV_360 = 190
-"""Field of view taken for each lens of a back-to-back 360° camera, degrees (not measured on a real camera)."""
+"""Field of view taken for each lens of a back-to-back 360° camera, degrees (a real MADV360 file fits best at 190-195)."""
+ROLL_TOP = -90
+"""v360 roll that sets upright a back-to-back pair whose circles sit at the top of their halves (a Ricoh Theta S file)."""
 EYE_MAX = 2880
 """Largest output eye of a video, px square. 2 x 2880 x 2880 is the common VR180 delivery size."""
 EYE_MAX_PHOTO = 4096
@@ -139,9 +144,11 @@ def output_size(
 
 def filter_graph(
     width: int, height: int, *, layout: str | None = None, fov: float | None = None,
-    circle: float | None = None, eye_max: int = EYE_MAX,
+    circle: float | None = None, eye_max: int = EYE_MAX, top: bool = False,
 ) -> str:
-    """ffmpeg filter_complex that maps input 0's fisheye picture to ``[v]``."""
+    """ffmpeg filter_complex that maps input 0's fisheye picture to ``[v]``.
+    *top*: a back-to-back pair's circles sit at the top of their halves
+    (circles_on_top)."""
     layout = layout or layout_of(width, height)
     if fov is None:
         fov = {"mono": FOV_SINGLE, "360": FOV_360}.get(layout, FOV)
@@ -155,14 +162,18 @@ def filter_graph(
         fov = round(fov * side / diameter, 2)
     if layout == "360":
         # Both circles in one frame, side by side as ffmpeg's dual-fisheye
-        # input reads them; the second ends up ahead of the viewer.
+        # input reads them. That input puts its right circle ahead of the
+        # viewer, so the first circle goes on the right.
+        roll = ""
+        if top and width > height:
+            y, roll = (width // 2 - side) // 2, f":roll={ROLL_TOP}"
         second = f"{width // 2 + x}:{y}" if width > height else f"{x}:{height // 2 + y}"
         return (
             f"[0:v]split[a][b];"
             f"[a]crop={side}:{side}:{x}:{y}[first];"
             f"[b]crop={side}:{side}:{second}[second];"
-            f"[first][second]hstack,"
-            f"v360=input=dfisheye:output=equirect:ih_fov={fov}:iv_fov={fov}:w={2 * eye}:h={eye},setsar=1[v]"
+            f"[second][first]hstack,"
+            f"v360=input=dfisheye:output=equirect:ih_fov={fov}:iv_fov={fov}{roll}:w={2 * eye}:h={eye},setsar=1[v]"
         )
     remap = f"v360=input=fisheye:output=hequirect:ih_fov={fov}:iv_fov={fov}:w={eye}:h={eye}"
     if layout == "mono":
@@ -205,11 +216,21 @@ def frame_circle(frame: Image.Image, layout: str) -> float | None:
     width, height = frame.size
     arrangement = layout_of(width, height)
     first = stereo_detect.eye_halves(frame, arrangement)[0]
-    share = measure_circle(first)
+    fit = stereo_detect.circle_square(first)
+    share = fit and stereo_detect.circle_radius(fit[0])
     if share is None:
         return None
     half = width / 2 if arrangement == "sbs" else height / 2
     return share * min(first.size) / half
+
+
+def circles_on_top(frame: Image.Image) -> bool:
+    """True when a back-to-back pair's first circle sits at the top of its
+    half over a black band (stereo_detect.circle_square), as in a Ricoh
+    Theta S file."""
+    width, height = frame.size
+    fit = stereo_detect.circle_square(stereo_detect.eye_halves(frame, layout_of(width, height))[0])
+    return bool(fit and fit[1])
 
 
 def _check_frame(width: int | None, height: int | None, layout: str) -> None:
@@ -233,10 +254,11 @@ def convert_image(src: str | Path, dst: str | Path, layout: str) -> None:
     width, height = upright.size
     _check_frame(width, height, layout)
     circle = frame_circle(upright.copy(), layout)
+    top = layout == "360" and circles_on_top(upright)
     flat = Path(dst).with_name(f".{Path(dst).stem}.upright.png")
     try:
         upright.save(flat)
-        graph = filter_graph(width, height, layout=layout, circle=circle, eye_max=EYE_MAX_PHOTO)
+        graph = filter_graph(width, height, layout=layout, circle=circle, eye_max=EYE_MAX_PHOTO, top=top)
         cmd = [
             "ffmpeg", "-y", "-hide_banner", "-v", "error", "-i", str(flat),
             "-filter_complex", graph, "-map", "[v]", "-frames:v", "1", "-q:v", "2", "-f", "image2", str(dst),
@@ -251,8 +273,8 @@ def convert_image(src: str | Path, dst: str | Path, layout: str) -> None:
         raise RuntimeError(f"ffmpeg fisheye photo conversion failed ({proc.returncode}): {proc.stderr.decode(errors='replace')[-500:]}")
 
 
-def video_circle(src: str | Path, duration_ms: int | None, layout: str = "mono") -> float | None:
-    """frame_circle measured on a middle frame of the video *src*."""
+def _middle_frame(src: str | Path, duration_ms: int | None) -> Image.Image | None:
+    """A middle frame of the video *src*, or None when it cannot be read."""
     seek = ["-ss", f"{(duration_ms or 0) / 2000:.3f}"] if duration_ms else []
     cmd = ["ffmpeg", "-v", "error", *seek, "-i", str(src), "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "-"]
     try:
@@ -260,7 +282,7 @@ def video_circle(src: str | Path, duration_ms: int | None, layout: str = "mono")
         if proc.returncode != 0 or not proc.stdout:
             return None
         with Image.open(io.BytesIO(proc.stdout)) as img:
-            return frame_circle(img.convert("RGB"), layout)
+            return img.convert("RGB")
     except (OSError, subprocess.SubprocessError):
         return None
 
@@ -288,10 +310,12 @@ def convert(
     width, height = info.get("width"), info.get("height")
     _check_frame(width, height, layout or layout_of(width or 0, height or 0))
     layout = layout or layout_of(width, height)
-    circle = video_circle(src, info.get("duration_ms"), layout) if layout in ("mono", "360") else None
+    frame = _middle_frame(src, info.get("duration_ms")) if layout in ("mono", "360") else None
+    circle = frame_circle(frame, layout) if frame else None
+    top = layout == "360" and frame is not None and circles_on_top(frame)
     cmd = [
         "ffmpeg", "-y", "-hide_banner", "-v", "error", "-i", str(src),
-        "-filter_complex", filter_graph(width, height, layout=layout, circle=circle), "-map", "[v]", "-map", "0:a?",
+        "-filter_complex", filter_graph(width, height, layout=layout, circle=circle, top=top), "-map", "[v]", "-map", "0:a?",
         "-c:v", "libx265", "-crf", "20", "-preset", "veryfast",
         "-tag:v", "hvc1", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
         "-c:a", "aac", "-b:a", "192k",

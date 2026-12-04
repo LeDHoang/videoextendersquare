@@ -679,9 +679,26 @@ def detect_single_fisheye(src: str, width: int, height: int, *, kind: str, durat
     return bool(frames) and votes >= min(2, len(frames))
 
 
-def _circle_middle(eye: Image.Image) -> Image.Image:
-    """The middle of the circle centred in *eye*: the inner B2B_INNER of its square."""
-    square = centre_square(eye)
+def circle_square(half: Image.Image) -> tuple[Image.Image, bool] | None:
+    """The square of one half of a back-to-back frame that holds its image
+    circle, and whether it is the half's top square: the centred square,
+    else (a half taller than wide) the top square over a flat black band, as
+    a Ricoh Theta S records its lenses. None when neither holds a circle."""
+    centred = centre_square(half)
+    if _one_circle(centred):
+        return centred, False
+    w, h = half.size
+    if h <= w:
+        return None
+    band = ImageStat.Stat(ImageOps.grayscale(half.crop((0, w, w, h))))
+    top = half.crop((0, 0, w, w))
+    if band.mean[0] <= FISHEYE_BLACK and band.stddev[0] <= FISHEYE_FLAT and _one_circle(top):
+        return top, True
+    return None
+
+
+def _circle_middle(square: Image.Image) -> Image.Image:
+    """The middle of the circle in *square*: its inner B2B_INNER."""
     side = square.size[0]
     cut = round(side * (1 - B2B_INNER) / 2)
     return square.crop((cut, cut, side - cut, side - cut))
@@ -691,7 +708,7 @@ def detect_back_to_back(src: str, width: int, height: int, *, kind: str, duratio
     """True when a picture holds two fisheye image circles of different scenes,
     side by side (a wide frame) or stacked (a tall one), as a back-to-back 360°
     camera records them (Ricoh Theta, Insta360, Samsung Gear 360 raw files):
-    both halves pass the circle test and the middles of the circles do not
+    both halves hold a circle (circle_square) and the middles of the circles do not
     match (below B2B_MISMATCH), in at least two of the sampled video frames
     (all of them when fewer were read). Too little detail to compare is not
     a mismatch, so a dark 3D dual-fisheye file is never taken for one."""
@@ -701,10 +718,11 @@ def detect_back_to_back(src: str, width: int, height: int, *, kind: str, duratio
     frames = _pair_frames(src, width, height, layout, duration, kind)
     votes = 0
     for frame in frames:
-        first, second = eye_halves(frame, layout)
-        if not (_one_circle(centre_square(first)) and _one_circle(centre_square(second))):
+        first, second = (circle_square(half) for half in eye_halves(frame, layout))
+        # Both circles centred, or both at the top of their halves.
+        if first is None or second is None or first[1] != second[1]:
             continue
-        match = pair_match(_circle_middle(first), _circle_middle(second), max_shift=B2B_MAX_SHIFT)
+        match = pair_match(_circle_middle(first[0]), _circle_middle(second[0]), max_shift=B2B_MAX_SHIFT)
         votes += match is not None and match[0] < B2B_MISMATCH
     return bool(frames) and votes >= min(2, len(frames))
 

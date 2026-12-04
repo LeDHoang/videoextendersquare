@@ -45,7 +45,7 @@ stereo layout. The app:
 | 8 | VR180 mono / photo | VR180 photo apps | GPano XMP half-width crop (new) | equirect180 · mono | no | yes |
 | 9 | Dual fisheye 180 video **or photo (new)**: circles side by side, or **stacked top over bottom (new)** | Canon RF dual fisheye, QooCam EGO; "Q360" camera (3840×7680) | **two round, frame-filling image circles on flat black in a stereo pair (new)**, pre-ticked; else the uploader ticks DUAL FISHEYE | converted to equirect180 · sbs (side by side) or · tb (stacked); a photo as it is posted | no | video: no (posted as it is, then converted); photo: yes, then converted |
 | 19 | Single-circle fisheye video or photo (**new**) | circular fisheye lens (e.g. 8 mm) on any camera | one round image circle on flat black, filling the middle of a 2D frame of any shape, pre-ticked | converted to equirect180 · mono (lens taken as 180°, circle size measured) | no | video: no; photo: yes, then converted |
-| 20 | Back-to-back 360° fisheye video or photo (**new**) | dual-lens 360° cameras' raw files: Ricoh Theta dual-fisheye, Insta360 `.insv` / `.insp`, Samsung Gear 360 | two round image circles on flat black, side by side or stacked, whose middles do **not** match (different scenes), pre-ticked on 360° 2D | converted to equirect360 · mono (each lens taken as 190°, circle size measured) | no | video: no; photo: yes, then converted |
+| 20 | Back-to-back 360° fisheye video or photo (**new**) | dual-lens 360° cameras' raw files: Ricoh Theta dual-fisheye, Insta360 `.insv` / `.insp`, Samsung Gear 360 | two round image circles on flat black, side by side or stacked, whose middles do **not** match (different scenes), pre-ticked on 360° 2D; a Theta S file's circles sit at the top of their halves | converted to equirect360 · mono (each lens taken as 190°, circle size measured; Theta S turned upright). Real files proven: MADV360 photo, Gear 360 video, Theta S video | no | video: no; photo: yes, then converted |
 | 10 | EAC 360 video | YouTube 360 downloads ("mesh" formats) | the YouTube mesh (MP4 `ytmp`, WebM ProjectionType 3) lies on a cube (**new**) | re-encoded at stage to equirect360 (layout kept) | no | yes |
 | 16 | YouTube VR180 "mesh" video | YouTube VR180 downloads | the mesh maps the frame as half equirect (**new**) | equirect180 · sbs, no re-encode | no | yes |
 | 11 | MPO stereo photo | Fujifilm W3, Nintendo 3DS, some phones | file type (**new**) | flat · sbs (two frames joined) | no | yes |
@@ -128,13 +128,24 @@ stage, see below.)
   dual-fisheye pair. The conversion measures the first circle,
   crops both, and joins them with ffmpeg's v360 `dfisheye` input at 190°
   per lens into a 2:1 equirect (video eye up to 2880, so 5760×2880;
-  photo up to 4096, 8192×4096); the second circle (right, or bottom) faces
-  the viewer, ffmpeg's convention. A video posts hidden and converts in
+  photo up to 4096, 8192×4096); the first circle (left, or top) faces
+  the viewer, as in a real MADV360 camera's own stitch (ffmpeg's input
+  puts the right circle ahead, so the two are swapped before the join).
+  A video posts hidden and converts in
   the background (restart-safe: the boot requeue reads equirect360 + mono
   as this kind), then gets the assets of any 2D video. `.insp` / `.insv`
   are taken as the JPEG / MP4 they are. The check adds 0.4-1 s to staging a wide or
   tall flat video (3840×1080 clips, three sampled frames), about what the
   single-circle check costs.
+- **Ricoh Theta S layout (new)**: a Theta S file (16:9, 1920×1080 or
+  1280×720) holds each circle in the top square of its half over a black
+  band, the lenses lying on their side. When a half's centred square holds
+  no circle, the top square over a flat black band is tried (back-to-back
+  check only; the single and VR180 checks are unchanged). Both circles
+  must sit the same way. Such a pair is cropped from the top and turned a
+  quarter turn (v360 roll -90) at conversion. Content cannot tell which
+  way is up (a brighter-top rule picked the sideways turn on all four
+  Theta frames tried), so the turn comes from this layout alone.
 - The 2:1 panorama guard skips mostly black edge columns: side-by-side
   fisheye circles touch the frame's sides at a few rows only, which read
   as a meeting 360° seam before (**new**: such a pair was ruled
@@ -251,6 +262,33 @@ also uploaded live.
     converted in the background to 1920×960 HEVC `equirect360 · mono` with
     poster and explore assets. Both show a 360° sphere, no circles, in the
     VR preview (`VR 360°` chip).
+  - Back-to-back, real camera files (2026-12-05), each detected (stereo
+    not found), converted and checked against the camera's own result where
+    one exists:
+    - MADV360 (Xiaomi Mi Sphere) photos, two Wikimedia Commons sheets
+      (CC BY-SA 4.0) holding the raw dual-fisheye frame and the camera's own
+      stitch: inner-circle mismatch 0.18, radii 0.99-1.0. Against the
+      camera's stitch the lens field of view fits best at 190-195° (gap
+      14.7 at 190 and 195; 16.7 at 185, 16.0 at 200). The camera puts its
+      first (left) circle ahead; ffmpeg put the second ahead, so the circles
+      are now swapped before the join (gap 7.9 at no turn, was best only
+      at a half turn). Live through the site: detected, pre-ticked,
+      upscaled (Fast) and posted as `equirect360 · mono` 4084×2042; VR
+      preview `equirect360`. Seams and a doubled door show at the two
+      joins, as expected without calibration.
+    - Samsung Gear 360 video (3840×1920 HEVC, fisheyestitcher sample):
+      upright, the first lens ahead, joins nearly continuous. Live: posted,
+      converted in the background (~23 s for 5 s) to 3840×1920 HEVC with
+      poster, preview, 2k and explore assets; plays in the VR preview as
+      `equirect360`.
+    - Ricoh Theta S video (1280×720 H.264, first 8 s of a defisheye
+      sample): missed before the Theta S layout above (the centred square
+      held no circle); now detected (mismatch 0.09-0.15), converted upright
+      with continuous joins. Live: posted, converted to 1232×616 HEVC,
+      plays in the VR preview as `equirect360`.
+    - A photo of a monitor showing a Theta S feed (Commons) is not taken
+      for one. The local sweep (226 videos, 1968 images) still flags none
+      after the Theta S layout.
   - A converted fisheye video's 2D assets now follow its converted frame:
     left eye of a TB or SBS pair, the whole frame of a single circle
     (**fix**: they were always cut as SBS, so a stacked or single-circle
@@ -461,14 +499,14 @@ also uploaded live.
   proven.
 
 ### Not done / not verified
-- Back-to-back 360° fisheye: **synthetic only** (frames made from a 360°
-  clip with ffmpeg's own dual-fisheye output, circles masked on black). No
-  real Theta, Insta360 or Gear 360 file was tried: each lens's field of
-  view (190° assumed), a lens turned or mirrored on the sensor, which
-  circle a camera calls its front, and its stitch quality are unproven.
-  Without the camera's calibration the join can show a seam and doubled
-  near things; the camera maker's own stitched export (equirect 360°)
-  stays the better upload.
+- Back-to-back 360° fisheye: three real cameras proven (MADV360 photo,
+  Gear 360 video, Theta S video); no real Insta360 `.insv` / `.insp` was
+  tried (the public samples found forbid re-upload), and no newer Theta
+  (V, Z1, X) raw file. A camera that lays its circles out another way
+  (turned, offset, or of different sizes) is missed or converted wrong;
+  the uploader can untick the box. Without the camera's calibration the
+  join shows a seam and doubled near things; the camera maker's own
+  stitched export (equirect 360°) stays the better upload.
 - Stacked dual fisheye: one real file (the Q360 camera). Its 190° field of
   view is assumed, its ~2° lens yaw is kept, and circle size is a constant
   per layout (Canon 0.979 of half the width, stacked 1.021 of half the

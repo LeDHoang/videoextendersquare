@@ -911,7 +911,7 @@ def _back_to_back_frame(path: Path, sphere: Path, layout: str = "sbs", share: fl
     """The 360° picture *sphere* as two back-to-back circles on black,
     side by side ("sbs") or stacked ("tb"), each *share* of its half's
     shorter side across (over 1: clipped by the frame), in a frame of
-    *size* (default 2:1 or 1:2)."""
+    *size* (default 2:1 or 1:2). The first circle looks ahead."""
     raw = path.with_name(f"{path.stem}-raw.png")
     fov = fisheye.FOV_360
     subprocess.run(
@@ -928,11 +928,35 @@ def _back_to_back_frame(path: Path, sphere: Path, layout: str = "sbs", share: fl
     ImageDraw.Draw(mask).ellipse((0, 0, across - 1, across - 1), fill=255)
     out = Image.new("RGB", (width, height))
     for index in range(2):
-        circle = frame.crop((index * side, 0, (index + 1) * side, side)).resize((across, across))
+        # ffmpeg's dual-fisheye output puts the view ahead in its right
+        # circle; a camera's file holds it in the first.
+        circle = frame.crop(((1 - index) * side, 0, (2 - index) * side, side)).resize((across, across))
         x, y = (half[0] - across) // 2, (half[1] - across) // 2
         out.paste(circle, (index * half[0] + x, y) if layout == "sbs" else (x, index * half[1] + y), mask)
     out.save(path)
 
+
+
+def _theta_frame(path: Path, sphere: Path) -> None:
+    """The 360° picture *sphere* as a Ricoh Theta S file holds it: two
+    back-to-back circles, each filling the top of its half over a black band
+    (16:9), the lenses lying on their side (a quarter turn)."""
+    raw = path.with_name(f"{path.stem}-raw.png")
+    fov = fisheye.FOV_360
+    subprocess.run(
+        ["ffmpeg", "-y", "-v", "error", "-i", str(sphere),
+         "-vf", f"v360=e:dfisheye:h_fov={fov}:v_fov={fov}:roll={-fisheye.ROLL_TOP}:w={B2B[0]}:h={B2B[1]}",
+         "-frames:v", "1", str(raw)],
+        check=True,
+    )
+    side = B2B[1]
+    frame = Image.open(raw).convert("RGB")
+    mask = Image.new("L", (side, side), 0)
+    ImageDraw.Draw(mask).ellipse((0, 0, side - 1, side - 1), fill=255)
+    out = Image.new("RGB", (2 * side, round(side * 9 / 8)))
+    for index in range(2):
+        out.paste(frame.crop(((1 - index) * side, 0, (2 - index) * side, side)), (index * side, 0), mask)
+    out.save(path)
 
 def _sphere_gap(img: Image.Image, sphere: Image.Image) -> float:
     """Mean grey-level difference of *img* from the 360° picture it was made from."""
@@ -960,6 +984,7 @@ def test_geometry_of_a_back_to_back_frame():
     graph = fisheye.filter_graph(1920, 960, layout="360")
     assert "[a]crop=960:960:0:0[first];[b]crop=960:960:960:0[second]" in graph
     assert "v360=input=dfisheye:output=equirect:ih_fov=190:iv_fov=190:w=1920:h=960" in graph
+    assert "[second][first]hstack" in graph
     # Stacked: the bottom circle is the second; a smaller circle is cropped close.
     graph = fisheye.filter_graph(960, 1920, layout="360", circle=0.9)
     assert "[b]crop=864:864:48:1008[second]" in graph and "ih_fov=190" in graph
@@ -993,6 +1018,36 @@ def test_back_to_back_photos_and_videos_convert_to_360(tmp_path, layout):
     fisheye.convert(video, converted, layout="360")
     _assert_sphere(_first_frame(converted, tmp_path / "out.png"), sphere)
 
+
+
+@needs_ffmpeg
+def test_a_theta_s_frame_is_found_and_turned_upright(tmp_path):
+    from pipeline import stereo_detect
+
+    sphere = _sphere(tmp_path / "sphere.png")
+    frame = tmp_path / "theta.png"
+    _theta_frame(frame, tmp_path / "sphere.png")
+    width, height = Image.open(frame).size
+    assert stereo_detect.detect_back_to_back(str(frame), width, height, kind="image")
+    assert fisheye.circles_on_top(Image.open(frame).convert("RGB"))
+    graph = fisheye.filter_graph(width, height, layout="360", top=True)
+    assert "[a]crop=256:256:0:0[first]" in graph and f":roll={fisheye.ROLL_TOP}:" in graph
+    assert "roll" not in fisheye.filter_graph(width, height, layout="360")
+    out = tmp_path / "photo.jpg"
+    fisheye.convert_image(frame, out, "360")
+    _assert_sphere(Image.open(out).convert("RGB"), sphere)
+    video, converted = tmp_path / "theta.mp4", tmp_path / "out.mp4"
+    _dual_fisheye_video(video, frame)
+    fisheye.convert(video, converted, layout="360")
+    _assert_sphere(_first_frame(converted, tmp_path / "out.png"), sphere)
+    # Centred circles are not on top; nor is a top circle over a lit band.
+    centred = tmp_path / "centred.png"
+    _back_to_back_frame(centred, tmp_path / "sphere.png", size=(512, 288))
+    assert not fisheye.circles_on_top(Image.open(centred).convert("RGB"))
+    lit = Image.open(frame).convert("RGB")
+    ImageDraw.Draw(lit).rectangle((0, 260, 511, 287), fill=(120, 90, 60))
+    lit.save(tmp_path / "lit.png")
+    assert not stereo_detect.detect_back_to_back(str(tmp_path / "lit.png"), width, height, kind="image")
 
 @needs_ffmpeg
 def test_back_to_back_circles_are_told_from_a_3d_pair(tmp_path):

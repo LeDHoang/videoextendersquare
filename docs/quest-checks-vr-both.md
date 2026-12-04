@@ -51,7 +51,9 @@ Depth must look right (near things in front, no eye swap).
       camera file" pre-ticked: once live, a full 360° sphere, no circles.
       Check the two lenses' join (seam, doubled near things), that the
       floor is down and nothing is mirrored, and that 190° per lens looks
-      right. Only synthetic files were tried.
+      right. Real MADV360, Gear 360 and Theta S files were checked on the
+      desktop; the Theta S one is turned upright (its lenses lie on their
+      side), so check that its sky is up.
 
 ## 2. Every layout × view, shape on the VR screen
 
