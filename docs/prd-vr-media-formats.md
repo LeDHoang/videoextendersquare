@@ -351,8 +351,13 @@ also uploaded live.
   sign is the one checked on the real tilted Lenovo VR180 photos. A pose
   with both roll and pitch is undone in ffmpeg's order, unproven on a real
   file. Video pose is not applied.
-- Cloud AI upscale for 3D was not run against real fal (tests use a fake
-  client). The eyes limit (20 levels) is set from synthetic drifts only.
+- Cloud AI upscale for 3D, real fal: one SBS photo (1280×360, two
+  640×360 eyes) through the upload UI with platform credits and
+  `fal-ai/clarity-upscaler`: quoted 8 credits ($0.055, both eyes), two fal
+  calls (left, then right), the eyes check passed, result 7280×2048 SBS
+  (two 3640×2048 eyes). Not yet done on real fal: posting that result, and
+  a 3D video upscale. The eyes limit (20 levels) is set from synthetic
+  drifts plus this one real pass.
   The billing stage keeps only one eye's fal request id. If one eye
   fails, the user is refunded but the platform has already paid fal for
   the other.
