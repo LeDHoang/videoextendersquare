@@ -554,8 +554,10 @@ def detect_stereo(
     )
     if kind == "video":
         meta = meta or probe_metadata(src)
-        # A layout the container declares wins, whatever the frame's shape.
-        if meta["layout"] and not meta["spherical"] and not meta["inverted"]:
+        # A layout the container declares wins, whatever the frame's shape,
+        # on a 360° / 180° file too (YouTube serves stereo 360 as TB frames
+        # of any shape, e.g. 3072x2160).
+        if meta["layout"] and not meta["inverted"]:
             return {"candidate": meta["layout"], "detected": True, "method": "metadata", "score": None}
     if candidate is None and not any_eye:
         return result

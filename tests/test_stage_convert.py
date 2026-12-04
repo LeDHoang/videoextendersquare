@@ -42,6 +42,35 @@ def test_a_stereo_mpo_becomes_a_left_right_jpeg(tmp_path):
     assert _pixel(out, (10, 10))[0] > 200 and _pixel(out, (100, 10))[2] > 200
 
 
+
+def _textured(width: int, height: int, seed: int) -> Image.Image:
+    import random
+    rng = random.Random(seed)
+    img = Image.new("L", (width, height), 128)
+    for _ in range(width * height // 40):
+        x, y = rng.randrange(width), rng.randrange(height)
+        img.paste(rng.randrange(256), (x, y, x + rng.randrange(2, 9), y + rng.randrange(2, 9)))
+    return img.convert("RGB")
+
+
+@pytest.mark.parametrize("offset, kept", [(104, 640 - 104 + 6), (6, 640)])
+def test_a_camera_pair_beyond_infinity_is_cropped_to_meet_the_screen(tmp_path, offset, kept):
+    # A 3DS stores uncropped eyes: the whole right eye sits ~104 px right of
+    # the left one (Pillow's sugarshack.mpo / frozenpond.mpo). Small offsets
+    # are ordinary depth and stay.
+    scene = _textured(640 + offset, 480, 3)
+    left, right = scene.crop((offset, 0, offset + 640, 480)), scene.crop((0, 0, 640, 480))
+    src = tmp_path / "3ds.mpo"
+    left.save(src, save_all=True, append_images=[right])
+    out, layout = stage_convert.convert_still(src)
+    assert layout == "sbs"
+    with Image.open(out) as img:
+        assert img.size == (2 * kept, 480)
+        if kept < 640:
+            # The far scene now sits 1% of the width behind the screen.
+            eye_l, eye_r = img.crop((0, 0, kept, 480)), img.crop((kept, 0, 2 * kept, 480))
+            assert stage_convert._far_offset(eye_l, eye_r) in (5, 6, 7, 8)
+
 def test_an_mpo_with_a_preview_of_another_size_is_one_photo(tmp_path):
     src = tmp_path / "camera.mpo"
     _eye("red", (64, 48)).save(src, save_all=True, append_images=[_eye("blue", (32, 24))])
@@ -124,6 +153,23 @@ def test_a_heic_with_a_thumbnail_or_a_tile_grid_is_one_photo(tmp_path, fixture, 
         assert img.size == size
 
 
+
+
+@needs_heif
+def test_a_spatial_photo_written_by_apple_image_io_keeps_both_eyes(tmp_path):
+    # Written on macOS 15 by ImageIO (kCGImagePropertyGroupTypeStereoPair), the
+    # way Apple's "Writing spatial photos" sample does: two 1024x576 images,
+    # each a 2x2 grid of 512 tiles, items 5 (left, primary) and 10 (right).
+    src = tmp_path / "IMG_6.HEIC"
+    shutil.copy(FIXTURES / "spatial_apple.heic", src)
+    out, layout = stage_convert.convert_still(src)
+    assert layout == "sbs"
+    with Image.open(out) as img, Image.open(FIXTURES / "spatial_apple_expected.jpg") as want:
+        assert img.size == (2048, 576)
+        got = img.convert("RGB").resize(want.size)
+        diff = ImageStat.Stat(ImageChops.difference(got, want.convert("RGB"))).mean[0]
+        swapped = ImageStat.Stat(ImageChops.difference(got, ImageChops.offset(want.convert("RGB"), 128, 0))).mean[0]
+    assert diff < 4 and diff < swapped / 2, (diff, swapped)
 
 @needs_heif
 def test_a_spatial_heic_stored_as_tile_grids_keeps_both_eyes(tmp_path):

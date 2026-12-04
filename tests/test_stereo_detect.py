@@ -203,11 +203,6 @@ def test_metadata_wins_for_matching_candidate(monkeypatch):
 @pytest.mark.parametrize("payload", [
     # A 2:1 360 panorama with no declared layout is one picture, not two eyes.
     {"streams": [{"side_data_list": [{"side_data_type": "Spherical Mapping", "projection": "equirectangular"}]}]},
-    # A declared layout that does not fit the frame does not make it stereo.
-    {"streams": [{"side_data_list": [
-        {"side_data_type": "Stereo 3D", "type": "top and bottom", "inverted": 0},
-        {"side_data_type": "Spherical Mapping", "projection": "equirectangular"},
-    ]}]},
     {"streams": [{"tags": {"projection": "equirectangular"}}]},
     {"streams": [{}], "format": {"tags": {"spherical-video": "true"}}},
 ])
@@ -218,6 +213,19 @@ def test_spherical_metadata_without_the_layout_is_not_stereo(monkeypatch, payloa
     result = sd.detect_stereo("x.mp4", 200, 100, kind="video", duration=1.0)
     assert result == {"candidate": "sbs", "detected": False, "method": "spherical", "score": None}
 
+
+
+@pytest.mark.parametrize("width, height", [(3072, 2160), (3840, 2160), (200, 100)])
+def test_a_sphere_declaring_top_bottom_is_tb_whatever_its_frame(monkeypatch, width, height):
+    # YouTube serves stereo 360 as TB frames whose eyes are not 2:1 (the
+    # NASA Hubble 360 tour: 3072x2160 VP9, st3d top and bottom + equirect).
+    fake_ffprobe(monkeypatch, {"streams": [{"side_data_list": [
+        {"side_data_type": "Stereo 3D", "type": "top and bottom", "inverted": 0},
+        {"side_data_type": "Spherical Mapping", "projection": "equirectangular"},
+    ]}]})
+    monkeypatch.setattr(sd, "_video_frames", lambda *a, **k: pytest.fail("content pass ran"))
+    result = sd.detect_stereo("x.webm", width, height, kind="video", duration=1.0)
+    assert result == {"candidate": "tb", "detected": True, "method": "metadata", "score": None}
 
 @pytest.mark.parametrize("payload, width, height, layout", [
     # VR180 3D: stereo side data plus a spherical mapping.

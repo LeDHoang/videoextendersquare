@@ -18,7 +18,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageOps, ImageStat
+from PIL import Image, ImageChops, ImageFilter, ImageOps, ImageStat
 
 STILL_EXTS = {"heic", "heif", "mpo", "jps"}
 VIDEO_EXTS = {"mkv"}
@@ -348,6 +348,66 @@ def _joined(first: Image.Image, second: Image.Image, layout: str) -> Image.Image
     return out
 
 
+def _far_offset(left: Image.Image, right: Image.Image) -> int | None:
+    """How far (px, at full size) the far scene sits further left in the left
+    eye than in the right one; None when the bands do not agree.
+
+    Parallel stereo cameras (a Nintendo 3DS, for one) store uncropped eyes
+    and crop them on their own screen: the whole right eye can sit 100 px or
+    more to the right of the left one. Shown as is, the far scene lies beyond
+    infinity and the eyes must turn outwards, which they cannot.
+    """
+    width = 320
+    size = (width, max(3, round(left.height * width / left.width)))
+
+    def detail(eye: Image.Image) -> Image.Image:
+        gray = eye.convert("L").resize(size)
+        return ImageChops.subtract(gray, gray.filter(ImageFilter.GaussianBlur(3)), scale=1.0, offset=128).filter(
+            ImageFilter.GaussianBlur(1))
+
+    a, b = detail(left), detail(right)
+    w, h = size
+    reach = w * 35 // 100
+    shifts = []
+    for k in range(3):
+        top, bottom = a.crop((0, k * h // 3, w, (k + 1) * h // 3)), b.crop((0, k * h // 3, w, (k + 1) * h // 3))
+        bh = top.height
+        spread = min(ImageStat.Stat(top).stddev[0], ImageStat.Stat(bottom).stddev[0])
+        if spread < 2:
+            continue
+        diffs = {}
+        for shift in range(-reach, reach + 1):
+            if shift >= 0:
+                pair = top.crop((shift, 0, w, bh)), bottom.crop((0, 0, w - shift, bh))
+            else:
+                pair = top.crop((0, 0, w + shift, bh)), bottom.crop((-shift, 0, w, bh))
+            diffs[shift] = ImageStat.Stat(ImageChops.difference(*pair)).mean[0]
+        best = min(diffs, key=diffs.get)
+        # 1 - diff / the diff of two unrelated patches of this spread.
+        if 1 - diffs[best] / (1.128 * spread) >= 0.3:
+            shifts.append(best)
+    # Two bands or more, agreeing: left x = right x + shift, and the far
+    # scene has the smallest shift.
+    if len(shifts) < 2 or max(shifts) - min(shifts) > w * 5 // 100:
+        return None
+    return round(-min(shifts) * left.width / width)
+
+
+def _aligned(left: Image.Image, right: Image.Image) -> tuple[Image.Image, Image.Image]:
+    """The eyes cropped so the far scene sits 1% of the width behind the
+    screen, when it would otherwise sit more than 3% behind it.
+
+    1-1.5% is ordinary depth (2D-to-3D tools put the background there); a
+    3DS photo stores about 16%, which no one can fuse.
+    """
+    offset = _far_offset(left, right)
+    w, h = left.size
+    if offset is None or offset <= w * 3 // 100 or offset >= w // 2:
+        return left, right
+    crop = offset - w // 100
+    return left.crop((0, 0, w - crop, h)), right.crop((crop, 0, w, h))
+
+
 def _jps_sane(fields: tuple[int, int, int]) -> bool:
     return fields[0] in (0, 1) and fields[1] in (1, 2, 3, 4)
 
@@ -407,7 +467,7 @@ def convert_still(path: str | Path) -> tuple[str, str | None]:
             with Image.open(src) as img:
                 eyes = _mpo_eyes(img)
                 if eyes:
-                    frame, layout = _joined(*eyes, "sbs"), "sbs"
+                    frame, layout = _joined(*_aligned(*eyes), "sbs"), "sbs"
                 else:
                     img.seek(0)
                     frame, layout = ImageOps.exif_transpose(img.convert("RGB")), None

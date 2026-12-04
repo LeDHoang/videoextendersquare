@@ -69,8 +69,14 @@ fisheye stills, 3D audio.
 - Video: container metadata first (projection, stereo, inverted), then the
   content pass on 2:1, 32:9, 1:2, 9:32 **and other frames 0.95–4.8 wide
   (half SBS, then half TB on the same frames) or 0.4–0.95 wide (full TB of
-  eyes of another shape, e.g. 16:9 eyes in an 8:9 frame)**.
-- Photo: GPano XMP names 360 or 180; MPO and JPS are SBS (JPS may be TB);
+  eyes of another shape, e.g. 16:9 eyes in an 8:9 frame)**. A stereo
+  layout the container declares wins whatever the frame's shape, on a
+  360° / 180° file too (YouTube serves stereo 360 as TB frames such as
+  3072×2160).
+- Photo: GPano XMP names 360 or 180; MPO and JPS are SBS (JPS may be TB).
+  An MPO pair whose far scene sits more than 3% of the width apart (camera
+  eyes stored uncropped, as the 3DS does) is cropped so the far scene
+  lands just behind the screen, not beyond it (eyes would diverge);
   the content pass runs on 2:1 / 32:9 / 1:2 / 9:32 photos and, **whole
   and in three bands that must all hold detail and match, on other photos
   0.4–4.8 wide (SBS, then TB)**;
@@ -179,6 +185,37 @@ also uploaded live.
   image on built files: plain grid, grid turned 270°, mirrored grid,
   thumbnail, single image, and spatial pairs (single images and grids, both
   eye orders) all match ffmpeg 8's output (mean diff ≈ 4 / 255, JPEG noise).
+- Real iPhone photos (23 HEIC files on this Mac, 4032×3024 and 5712×4284,
+  48 / 45 tiles of 512, portrait ones turned by `irot` 270): the old
+  converter refused 0/23 in the app image; this one converts 23/23 there
+  and on ffmpeg 8, the two outputs within 0.71 / 255 of each other.
+  Converted locally only; copies deleted after.
+- Apple spatial photo written by ImageIO (two 2560×1440 grids of 512
+  tiles, items 16 / 32, stereo pair group): staged 3D SBS 5120×1440 from
+  metadata, each half within 0.9 / 255 of its own eye (12 to the other)
+  on both ffmpeg versions; posted `flat · sbs`; Quest shows it SBS on a
+  1.778 screen. A 1024×576 copy is a test fixture.
+- Real YouTube stereo 360 (a public NASA Hubble 360 3D video, 6 s cut
+  with yt-dlp, format 315 WebM VP9, 3072×2160, `st3d` top/bottom +
+  equirect): before this pass the 3072×2160 frame did not fit the declared
+  TB layout and the file stayed 2D; now staged `equirect360 · tb` from
+  metadata, posted, 2D view 3054×1526 (one eye), and the Quest maps each
+  eye's half of the sphere to the matching eye. YouTube served this file
+  as equirect, not EAC.
+- Real Nintendo 3DS MPOs (Pillow's test files): the eyes were stored with
+  the far scene about 104 px apart, so they diverged; now cropped to
+  1084×480 with the far scene 1% behind the screen (pair scores 0.86 /
+  0.60). Uploaded in the UI: staged 3D SBS 1084×480 from metadata, posted
+  `flat · sbs`, Quest shows it SBS on a 1.129 screen.
+- Real camera MPO / JPS (Bill-Costa/3D-Test-Images: a Panasonic DMC-3D1
+  photo as MPO and JPS, the same scene as a near / far depth chart marked
+  LEFT / RIGHT, and a Fujifilm W3-size chart): every file converts to SBS
+  left eye first ("LEFT" lands in the left half); each MPO output matches
+  its JPS twin (mean diff 0.16 / 0.41, 7.7 / 10.1 with the eyes swapped),
+  so the JPS right-first swap is right. Far scene 0.3–2.2% apart: no crop.
+  The full-size JPS (3518×2427) uploaded in the UI: 3D SBS from metadata,
+  posted `flat · sbs`, aspect 0.725 (the Quest had dropped off USB, so it
+  was not viewed in the headset).
 
 ### Detection numbers (`detect_stereo` end to end, video, this commit)
 - 42/42 local stereo files found (13 eye shapes, vertical reels, 6 half SBS).
@@ -216,12 +253,11 @@ also uploaded live.
   4 have a black or sky band with no detail; 3 have one band at 0.65-0.69;
   1 has no detail at all. Loosening the band rule would trade these for
   flat photos read as 3D, so the uploader picks SBS / TB for them.
-- MPO / JPS from real cameras: tested on built files only. JPS descriptor
-  byte order follows the spec reading, with a fallback. No such file was
-  found on this machine; real samples are needed.
-- Apple spatial photo HEIC: tested on built files (two images plus a
-  `ster` group written by a script, both eye orders), not on an iPhone
-  file; a real sample is needed. 360 XMP inside a HEIC is lost on
+- JPS files are not cropped like MPOs (the real ones tested were already
+  aligned, far scene ≤ 2.2% apart).
+- Apple spatial photo HEIC: tested on files written by Apple's own encoder
+  (macOS 15 ImageIO, as in Apple's "Writing spatial photos" sample), not
+  on one shot by an iPhone camera. 360 XMP inside a HEIC is lost on
   conversion.
 - Cloud AI upscale for 3D: held back (see R4).
 - VR plays the stereo preview rendition (≤ 4096 wide), not the 3D master.
@@ -230,7 +266,8 @@ also uploaded live.
 - Inverted and cubemap files are re-encoded inside the upload request
   (1 h cap): a long 4K file keeps the upload waiting for minutes, and a CDN
   in front of Caddy with its own limit (e.g. 100 s) would cut it. A sweep of
-  900 local videos found no real RL or cubemap file; a real YouTube EAC
-  download and a real RL file are still needed.
+  900 local videos found no real RL or cubemap file, and a real YouTube
+  stereo 360 download came as equirect, so EAC and RL are tested on
+  generated files only.
 - LOOK AROUND on a phone was checked in a 375×812 browser with dispatched
   touch events, not on a real phone.
