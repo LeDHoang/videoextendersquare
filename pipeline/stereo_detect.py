@@ -637,7 +637,8 @@ def detect_fisheye(
     # Sampled at the eye's own shape, so a circle stays round.
     aspect = (width / 2) / height if layout == "sbs" else width / (height / 2)
     frames = _photo(src) if kind == "image" else _video_frames(src, duration, layout, aspect)
-    votes = sum(all(_one_circle(eye) for eye in eye_halves(frame, layout)) for frame in frames)
+    # Each eye's middle square: a Canon still (3:2) has tall eyes, black above and below the circle.
+    votes = sum(all(_one_circle(centre_square(eye)) for eye in eye_halves(frame, layout)) for frame in frames)
     return bool(frames) and votes >= min(2, len(frames))
 
 

@@ -1188,6 +1188,14 @@ def test_dual_fisheye_photo_stages_as_fisheye(client):
     meta = _upload(client, "image", "pair.png", _png(pack("sbs", _circled(left), _circled(right))), "image/png").json()
     assert meta["stereo"]["candidate"] == "sbs" and meta["stereo"]["detected"]
     assert meta["fisheye"] is True
+    # A Canon still is 3:2: tall eyes, black above and below each circle.
+    side = round(0.979 * 512)
+    left, right = stereo_pair(side, 6)
+    canon = Image.new("RGB", (1024, 683))
+    canon.paste(_circled(left), ((512 - side) // 2, (683 - side) // 2))
+    canon.paste(_circled(right), (512 + (512 - side) // 2, (683 - side) // 2))
+    meta = _upload(client, "image", "canon.png", _png(canon), "image/png").json()
+    assert meta["stereo"]["detected"] and meta["fisheye"] is True
 
 
 def test_an_unreadable_heic_is_refused(client):

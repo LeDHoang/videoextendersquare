@@ -142,6 +142,8 @@ export function groupProblem(items) {
   if (videos) return 'A video can only be posted on its own.';
   if (items.length > MAX_POST_IMAGES) return `A post holds at most ${MAX_POST_IMAGES} images (you picked ${items.length}).`;
   if (items.some((item) => item.convert)) return 'An image made 3D is posted on its own.';
+  // Converted alone (server/routers/uploads.py _check_fisheye); its circles must not post raw as 180°.
+  if (items.length > 1 && items.some((item) => item.fisheye && projectionOf(item) === 'equirect180')) return 'A fisheye photo is converted to 180° on its own: post it without other photos, or untick it.';
   if (new Set(items.map((item) => `${projectionOf(item)} ${stereoOf(item) || 'mono'}`)).size > 1) return 'Images in one post need the same VR view.';
   return '';
 }

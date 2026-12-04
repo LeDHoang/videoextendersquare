@@ -191,9 +191,9 @@ also uploaded live.
     side-by-side circles. Now: staged as 180° TB with the conversion
     pre-ticked and the note "two fisheye circles"; Extend and upscale not
     offered while ticked; posted, converted in 137 s to `equirect180 · tb`
-    2880×5760 HEVC with its audio, left-eye 2D copy built; the link opens
-    right away; 2D plays the left eye with `3D TOP-BOTTOM` / `VR 180°`
-    chips; the VR preview shows the 180° dome in TB from the full file;
+    2880×5760 HEVC with its audio; the link opens right away; 2D shows
+    the `3D TOP-BOTTOM` / `VR 180°` chips (its 2D copy was then cut as
+    if SBS, half of both eyes: fixed since, see below); the VR preview shows the 180° dome in TB from the full file;
     every viewer-mode override (FLAT, 180°, 360° × 2D, SBS, TB) applies and
     DEFAULT returns to 180° TB; VR VIEW edits save.
   - Eye order: measured on the remapped eyes (each about its own fitted
@@ -219,7 +219,16 @@ also uploaded live.
   - A converted fisheye video's 2D assets now follow its converted frame:
     left eye of a TB or SBS pair, the whole frame of a single circle
     (**fix**: they were always cut as SBS, so a stacked or single-circle
-    post got a half-frame 2D copy and no poster).
+    post got a half-frame 2D copy and no poster). Tested on real encodes:
+    the stacked post's 2D copy is the square top eye; the single-circle
+    post has a poster and no left-eye copy.
+  - A Canon-shaped dual still (3:2, tall eyes) is found: each eye's middle
+    square is tested (**fix**: its black above and below the circle failed
+    the lit-sides test).
+  - Publish checks a single circle with the stage's own vote (two of three
+    video frames), so a clip dark at its middle is not refused after being
+    pre-ticked. A ticked fisheye photo cannot join a multi-photo post (it
+    would post its raw circle as 180°).
   - Studio engine: real vspipe upscales of a 180° TB clip (from the Q360
     file) to 2048×4096 and of a 360° clip (from the YouTube EAC sample) to
     4096×2048; the eyes stay top/bottom and the sphere seam stays closed

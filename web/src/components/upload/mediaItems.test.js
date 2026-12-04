@@ -183,6 +183,15 @@ describe('publishBody', () => {
     expect(storedItem({ ...pair, fisheye: true }).fisheye).toBe(true);
   });
 
+  it('keeps a ticked fisheye photo out of a multi-photo post', () => {
+    const base = item('circle.jpg', 3000, 2000);
+    const circle = { ...base, kind: 'image', meta: { ...base.meta, fisheye: true }, projectionPick: 'equirect180', fisheye: true };
+    const other = { ...item('b.jpg', 3000, 2000), kind: 'image', projectionPick: 'equirect180' };
+    expect(groupProblem([circle, other])).toMatch(/fisheye photo is converted to 180° on its own/);
+    expect(groupProblem([{ ...circle, fisheye: false }, other])).toBe('');
+    expect(groupProblem([circle])).toBe('');
+  });
+
   it('sends fisheye for one detected circle posted as 180° 2D, and for a photo upscaled or not, alone', () => {
     const base = item('circle.jpg', 3000, 2000);
     const circle = { ...base, kind: 'image', meta: { ...base.meta, fisheye: true }, projectionPick: 'equirect180', fisheye: true };

@@ -841,3 +841,53 @@ def test_a_restart_reconverts_a_single_fisheye_video_as_mono(client, tmp_path, m
     assert uploads.requeue_missing_derived() == 1
     queued.pop(0)()
     assert layouts == ["mono"]
+
+
+@needs_ffmpeg
+def test_converted_fisheye_videos_get_2d_assets_from_the_right_picture(client, tmp_path, monkeypatch):
+    queued = []
+    monkeypatch.setattr(uploads, "_submit_derived_assets", queued.append)
+    monkeypatch.setattr(uploads, "_submit_captions", lambda dest: None)
+    user = _register(client, "fisheye_assets")
+    stacked_png, stacked = tmp_path / "q360.png", tmp_path / "q360.mp4"
+    _stacked_fisheye_frame(stacked_png)
+    _dual_fisheye_video(stacked, stacked_png)
+    single_png, single = tmp_path / "circle.png", tmp_path / "circle.mp4"
+    _single_fisheye_frame(single_png)
+    _dual_fisheye_video(single, single_png)
+    video_router.STAGED_UPLOADS["tb"] = (str(stacked), time.time(), f"user:{user['id']}")
+    video_router.STAGED_UPLOADS["one"] = (str(single), time.time(), f"user:{user['id']}")
+
+    tb = _publish(client, {**FISHEYE_POST, "stereo_layout": "tb", "title": "TB", "stage_id": "tb"}).json()
+    queued.pop()()
+    one = _publish(client, {**FISHEYE_POST, "stereo_layout": "mono", "title": "One", "stage_id": "one"}).json()
+    queued.pop()()
+
+    # Stacked: the 2D copy is the top (left) eye, a square, not half of both.
+    tb_dest = Path("output") / tb["rel_path"]
+    left = _first_frame(media.mono_sibling_path(str(tb_dest)), tmp_path / "left.png")
+    assert left.size[0] == left.size[1]
+    assert _close(left.getpixel((left.size[0] // 4, left.size[1] // 2)), TOP_CIRCLE)
+    # One circle: the whole frame is the 2D picture, with a poster of its own.
+    one_dest = Path("output") / one["rel_path"]
+    assert not media.mono_sibling_path(str(one_dest)).exists()
+    assert media.explore_poster_path(str(one_dest)).is_file()
+
+
+@needs_ffmpeg
+def test_a_single_fisheye_video_with_a_dark_middle_still_posts(client, tmp_path, monkeypatch):
+    # The publish check votes over the same frames as the stage, so a clip
+    # dark at its middle (a cut, a tunnel) is not refused after being pre-ticked.
+    monkeypatch.setattr(uploads, "_submit_derived_assets", lambda job: None)
+    user = _register(client, "fisheye_dark_middle")
+    frame, video = tmp_path / "circle.png", tmp_path / "dark.mp4"
+    _single_fisheye_frame(frame)
+    subprocess.run(
+        ["ffmpeg", "-y", "-v", "error", "-loop", "1", "-i", str(frame), "-t", "2", "-r", "10",
+         "-vf", "drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill:enable='between(t,0.8,1.2)'",
+         "-c:v", "libx264", "-pix_fmt", "yuv420p", str(video)],
+        check=True,
+    )
+    video_router.STAGED_UPLOADS["dark"] = (str(video), time.time(), f"user:{user['id']}")
+    response = _publish(client, {**FISHEYE_POST, "stereo_layout": "mono", "title": "Dark", "stage_id": "dark"})
+    assert response.status_code == 200, response.text
