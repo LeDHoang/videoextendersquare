@@ -68,11 +68,12 @@ fisheye stills, 3D audio.
 ### R2 Detect
 - Video: container metadata first (projection, stereo, inverted), then the
   content pass on 2:1, 32:9, 1:2, 9:32 **and other frames 0.95–4.8 wide
-  (half SBS, then half TB on the same frames)**.
+  (half SBS, then half TB on the same frames) or 0.4–0.95 wide (full TB of
+  eyes of another shape, e.g. 16:9 eyes in an 8:9 frame)**.
 - Photo: GPano XMP names 360 or 180; MPO and JPS are SBS (JPS may be TB);
   the content pass runs on 2:1 / 32:9 / 1:2 / 9:32 photos and, **whole
-  and in three bands that must all match, on other photos 0.95–4.8 wide
-  (SBS, then half TB)**;
+  and in three bands that must all hold detail and match, on other photos
+  0.4–4.8 wide (SBS, then TB)**;
   HEIC is read as one image, except an Apple spatial photo: its two eyes
   (named by the HEIF stereo pair group) become a left | right JPEG, turned
   like the primary image is shown. A smaller thumbnail is ignored.
@@ -170,9 +171,14 @@ also uploaded live.
 - Inverted MKV (right_left / bottom_top) and cubemap 360: re-encoded at stage
   (tests on generated files; the cubemap path round-trips an equirect frame
   through ffmpeg's `eac` layout within 1.5 / 255).
-- App image (local `echo-app` build): Debian 13.7, ffmpeg 7.1.5, which by
-  version composes HEIC tile grids. The grid path was not run inside that
-  image; an older ffmpeg fails closed with a "could not be read" message.
+- App image (local `echo-app` build): Debian 13.7, ffmpeg 7.1.5. Run inside
+  it, ffmpeg 7.1.5 does **not** compose HEIC tile grids: it gives one tile,
+  so every iPhone HEIC was refused ("could not be read") before this pass.
+  The converter now puts the grid together itself from the tiles ffprobe
+  lists, turned / flipped by the file's `irot` / `imir`. Checked in that
+  image on built files: plain grid, grid turned 270°, mirrored grid,
+  thumbnail, single image, and spatial pairs (single images and grids, both
+  eye orders) all match ffmpeg 8's output (mean diff ≈ 4 / 255, JPEG noise).
 
 ### Detection numbers (`detect_stereo` end to end, video, this commit)
 - 42/42 local stereo files found (13 eye shapes, vertical reels, 6 half SBS).
@@ -183,6 +189,10 @@ also uploaded live.
   metadata, headset two-lens captures); 1 is a false positive (a dark 360°
   panorama with no metadata, score 0.729 against a 0.72 threshold). The
   uploader can switch it to 2D.
+- Full TB in a tall frame of another eye shape (0.4–0.95): 24/24 found
+  (local stereo clips restacked); 0 of 83 flat clips and 0 of 112 flat
+  photos that tall taken for 3D. Three 1:2 restacks of square eyes (the
+  older shape path) scored 0.42–0.60 and stayed 2D.
 - 250 random clips with no stereo name (aspect 0.95–4.8): 5 flagged, all of
   them real stereo on inspection (SBS pairs, a headset two-lens capture, one
   metadata-declared). No flat clip was called 3D.
@@ -194,7 +204,7 @@ also uploaded live.
   proven.
 
 ### Not done / not verified
-- Stereo photos of other shapes: 73 of 84 stereo stills found (frames of
+- Stereo photos of other shapes: 70 of 84 stereo stills found (frames of
   the local stereo clips); the rest stay 2D until the uploader picks SBS /
   TB. 0 of 1840 unique flat project photos were taken for 3D (2 flagged,
   both real stereo). Real camera stereo photos are not in the set.

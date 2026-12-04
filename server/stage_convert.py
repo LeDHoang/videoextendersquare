@@ -57,7 +57,8 @@ def _heic_images(src: Path) -> list[dict] | None:
     try:
         p = subprocess.run(
             ["ffprobe", "-v", "error", "-show_entries",
-             "stream=index,width,height:stream_disposition=default,dependent:stream_group=type:stream_group_disposition=default",
+             "stream=index,width,height:stream_disposition=default,dependent:stream_group=type"
+             ":stream_group_disposition=default:stream_group_stream=index",
              "-show_stream_groups", "-of", "json", str(src)],
             capture_output=True, text=True, timeout=60, creationflags=_NO_WINDOW,
         )
@@ -69,8 +70,13 @@ def _heic_images(src: Path) -> list[dict] | None:
         grid = (group.get("components") or [{}])[0]
         if group.get("type") != "Tile Grid" or not grid.get("width") or not grid.get("height"):
             continue
-        tiles = [(int(t["stream_index"]), int(t.get("tile_horizontal_offset", 0)), int(t.get("tile_vertical_offset", 0)))
-                 for t in grid.get("subcomponents") or []]
+        # A tile's stream_index counts the group's own streams, not the file's.
+        members = [int(m["index"]) for m in group.get("streams") or [] if "index" in m]
+        tiles = []
+        for t in grid.get("subcomponents") or []:
+            k = int(t["stream_index"])
+            stream = members[k] if k < len(members) else k
+            tiles.append((stream, int(t.get("tile_horizontal_offset", 0)), int(t.get("tile_vertical_offset", 0))))
         used.update(tile[0] for tile in tiles)
         images.append({
             "size": (int(grid["width"]), int(grid["height"])), "tiles": tiles,
@@ -223,9 +229,75 @@ def _heic_pair(src: Path, shown_path: Path) -> tuple[Image.Image, Image.Image] |
     return (first, second) if left_id == primary_id else (second, first)
 
 
+def _heic_transforms(src: Path) -> list[tuple[str, int]]:
+    """The primary image's turns and flips, in the order the file lists them:
+    ("irot", degrees counter-clockwise) / ("imir", 0 left-right, 1 top-bottom)."""
+    try:
+        data = src.read_bytes()
+    except OSError:
+        return []
+    for kind, body, end in _boxes(data, 0, len(data)):
+        if kind != b"meta":
+            continue
+        primary, props, assoc = None, [], {}
+        for child, start, stop in _boxes(data, body + 4, end):
+            if child == b"pitm":
+                wide = data[start] != 0
+                primary = int.from_bytes(data[start + 4:start + (8 if wide else 6)], "big")
+            elif child == b"iprp":
+                for part, at, part_end in _boxes(data, start, stop):
+                    if part == b"ipco":
+                        props = [(prop, data[a:b]) for prop, a, b in _boxes(data, at, part_end)]
+                    elif part == b"ipma":
+                        version, flags = data[at], int.from_bytes(data[at + 1:at + 4], "big")
+                        pos, count = at + 8, int.from_bytes(data[at + 4:at + 8], "big")
+                        for _ in range(count):
+                            id_size = 2 if version < 1 else 4
+                            item = int.from_bytes(data[pos:pos + id_size], "big")
+                            pos += id_size
+                            n, pos = data[pos], pos + 1
+                            size = 2 if flags & 1 else 1
+                            mask = 0x7FFF if size == 2 else 0x7F
+                            assoc[item] = [int.from_bytes(data[pos + i * size:pos + (i + 1) * size], "big") & mask
+                                           for i in range(n)]
+                            pos += n * size
+        steps = []
+        for index in assoc.get(primary, []):
+            if 0 < index <= len(props):
+                prop, payload = props[index - 1]
+                if prop == b"irot" and payload:
+                    steps.append(("irot", (payload[0] & 3) * 90))
+                elif prop == b"imir" and payload:
+                    steps.append(("imir", payload[0] & 1))
+        return steps
+    return []
+
+
+def _heic_composed(src: Path, dest: Path) -> bool:
+    """Put the primary tile grid together here (an ffmpeg that does not, such
+    as 7.1), turned and flipped as stored, and save it to *dest*."""
+    images = _heic_images(src) or []
+    primary = _heic_primary(images)
+    if primary is None or len(primary["tiles"]) < 2:
+        return False
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            image = _heic_image(src, primary, Path(tmp))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+    for step, value in _heic_transforms(src):
+        if step == "irot":
+            image = image.rotate(value, expand=True)
+        else:
+            image = ImageOps.mirror(image) if value == 1 else ImageOps.flip(image)
+    image.save(dest, "JPEG", quality=_JPEG_QUALITY)
+    return True
+
+
 def _heic_to_jpeg(src: Path, dest: Path) -> None:
-    # ffmpeg 7.1+ composes the HEIF tile grid and applies the rotation. An
-    # older one would give a single tile: the size check refuses that.
+    # ffmpeg 8 composes the HEIF tile grid and applies the rotation. 7.1
+    # gives one tile: the grid is then put together here. Anything else the
+    # size check refuses.
     want = _heic_size(src)
     if want is None:
         raise ConvertFailed(_HEIC_FAILED)
@@ -240,7 +312,11 @@ def _heic_to_jpeg(src: Path, dest: Path) -> None:
     except (OSError, ValueError):
         got = None
     # The rotation may swap the sides.
-    if p.returncode != 0 or got is None or sorted(got) != sorted(want):
+    ok = p.returncode == 0 and got is not None and sorted(got) == sorted(want)
+    if not ok and _heic_composed(src, dest):
+        with Image.open(dest) as out:
+            ok = sorted(out.size) == sorted(want)
+    if not ok:
         dest.unlink(missing_ok=True)
         raise ConvertFailed(_HEIC_FAILED)
 

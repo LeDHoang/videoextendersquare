@@ -6,8 +6,9 @@ A stereo post keeps one image per eye, each 1:1, 16:9 or 9:16
 * ``sbs`` — left eye in the left half: a 2:1, 32:9 or 9:8 frame.
 * ``tb``  — left eye in the top half: a 1:2, 9:32 or 8:9 frame.
 
-Detection only proposes 2:1, 32:9, 1:2 and 9:32. A near-square 9:8 / 8:9
-frame is an ordinary photo far more often, so those stay manual-only.
+By shape, detection proposes 2:1, 32:9, 1:2 and 9:32. Other frames 0.4 to
+4.8 wide are proposed only when the content pass finds two eyes in them
+(ANY_EYE_SBS / ANY_EYE_TB): a half SBS or TB, or eyes of another shape.
 
 Detection runs in two passes:
 
@@ -72,9 +73,14 @@ EYE_PATCHES = {"1:1": (PATCH, PATCH), "16:9": (228, PATCH), "9:16": (PATCH, 228)
 # clips taken for 3D. Most positives came from one 2D-to-3D tool;
 # camera-shot pairs of odd shapes are not proven.
 # A photo has one frame: its eyes are compared whole and in three bands,
-# which must all match (84 stereo stills from those clips: 73 found; 0 of
-# 1840 flat project photos taken for 3D).
+# which must all hold enough detail and all match (84 stereo stills from
+# those clips: 70 found; 0 of 1840 flat project photos taken for 3D).
 ANY_EYE_SBS = (0.95, 4.8)
+# A taller frame (w / h) that is not one of the shapes above: checked as a
+# full TB pair of eyes of its own shape (16:9 eyes make an 8:9 frame).
+# 2026-12-04: 24/24 such full TB clips found; 0 of 83 flat clips and 0 of
+# 112 flat photos 0.4-0.95 wide taken for 3D.
+ANY_EYE_TB = (0.4, 0.95)
 # Horizontal shifts (in patch pixels) tried when aligning the two eyes.
 MAX_SHIFT = 12
 # Content score at or above which a candidate counts as stereo. Calibrated
@@ -498,7 +504,8 @@ def detect_stereo(
 
     Returns ``{"candidate", "detected", "method", "score"}``:
 
-    * candidate — "sbs" for a 2:1 / 32:9 frame, "tb" for 1:2 / 9:32, else None.
+    * candidate — "sbs" for a 2:1 / 32:9 frame, "tb" for 1:2 / 9:32; for
+      another frame, the layout the content pass found, else None.
     * detected  — True when metadata or content says the file is stereo.
     * method    — "metadata" / "content" when detected; "spherical" (no
       declared layout) or "inverted" when metadata rules stereo out (no
@@ -512,10 +519,11 @@ def detect_stereo(
     """
     candidate = candidate_layout(width, height)
     result = {"candidate": candidate, "detected": False, "method": None, "score": None}
-    # Another wide video frame: checked as an SBS pair of eyes of its own shape.
+    # Another frame: checked as an SBS pair of eyes of its own shape (a wide
+    # one) or a TB pair (a tall one).
     any_eye = (
         candidate is None and bool(width and height)
-        and ANY_EYE_SBS[0] <= int(width) / int(height) <= ANY_EYE_SBS[1]
+        and ANY_EYE_TB[0] <= int(width) / int(height) <= ANY_EYE_SBS[1]
     )
     if kind == "video":
         meta = meta or probe_metadata(src)
@@ -525,7 +533,7 @@ def detect_stereo(
     if candidate is None and not any_eye:
         return result
     if any_eye:
-        candidate = "sbs"
+        candidate = "sbs" if int(width) / int(height) >= ANY_EYE_SBS[0] else "tb"
         result["candidate"] = candidate
 
     def finish(found: dict) -> dict:
@@ -535,7 +543,9 @@ def detect_stereo(
         return found
 
     # The content compare runs at the eye's own shape.
-    eye = (int(width) / 2) / int(height) if any_eye else frame_eye_shape(candidate, width, height)
+    eye = frame_eye_shape(candidate, width, height)
+    if any_eye:
+        eye = (int(width) / 2) / int(height) if candidate == "sbs" else int(width) / (int(height) / 2)
 
     if kind == "video":
         if meta["spherical"]:
@@ -573,7 +583,9 @@ def detect_stereo(
             found["score"] = score
             # A shape that does not suggest 3D needs more: two frames or more,
             # each a match, at a small one-way offset.
-            strict = not any_eye or (len(scores) >= 2 and min(scores) >= CONTENT_THRESHOLD and _parallax(shifts))
+            # A still's whole eyes and every band must score.
+            enough = len(scores) == len(frames) if kind != "video" else len(scores) >= 2
+            strict = not any_eye or (enough and min(scores) >= CONTENT_THRESHOLD and _parallax(shifts))
             if score >= CONTENT_THRESHOLD:
                 # Real eyes differ by parallax somewhere; identical alignment in
                 # every frame is a duplicated (or re-graded) split screen.
@@ -594,7 +606,7 @@ def detect_stereo(
         result = compare(candidate, eye, frames)
         # Not an SBS pair: the same frames may hold a half top-bottom one,
         # two eyes squeezed to half height (a 16:9 YouTube 3D upload).
-        if any_eye and not result["detected"]:
+        if any_eye and candidate == "sbs" and not result["detected"]:
             stacked = compare("tb", 2 * int(width) / int(height), frames)
             if stacked["detected"]:
                 return stacked

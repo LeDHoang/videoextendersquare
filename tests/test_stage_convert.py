@@ -6,7 +6,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageChops, ImageStat
 
 from pipeline.stereo_detect import probe_metadata
 from server import stage_convert
@@ -123,6 +123,41 @@ def test_a_heic_with_a_thumbnail_or_a_tile_grid_is_one_photo(tmp_path, fixture, 
     with Image.open(out) as img:
         assert img.size == size
 
+
+
+@needs_heif
+def test_a_spatial_heic_stored_as_tile_grids_keeps_both_eyes(tmp_path):
+    # Two 256x192 grids of 64x64 tiles (red-tinted item 1, blue-tinted item 14).
+    src = tmp_path / "IMG_5.HEIC"
+    shutil.copy(FIXTURES / "spatial_grid.heic", src)
+    out, layout = stage_convert.convert_still(src)
+    assert layout == "sbs"
+    left, right = _pixel(out, (128, 100)), _pixel(out, (384, 100))
+    assert left[0] > left[2] + 100 and right[2] > right[0] + 50, (left, right)
+
+
+@needs_heif
+@pytest.mark.parametrize("fixture, size", [
+    ("heic_grid.heic", (256, 192)),
+    ("heic_grid_turned.heic", (192, 256)),   # irot 270
+    ("heic_grid_mirrored.heic", (256, 192)),  # imir
+])
+def test_a_tile_grid_put_together_here_matches_what_ffmpeg_shows(tmp_path, fixture, size):
+    # ffmpeg 7.1 (the app image) does not compose grids: _heic_composed does.
+    src = tmp_path / fixture
+    shutil.copy(FIXTURES / fixture, src)
+    ours = tmp_path / "ours.jpg"
+    assert stage_convert._heic_composed(src, ours)
+    with Image.open(ours) as img:
+        assert img.size == size
+        mine = img.convert("RGB")
+    shown = tmp_path / "shown.png"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-frames:v", "1", str(shown)], check=True)
+    with Image.open(shown) as img:
+        if img.size != size:
+            pytest.skip("this ffmpeg does not compose HEIF grids to compare against")
+        diff = ImageChops.difference(mine, img.convert("RGB"))
+    assert ImageStat.Stat(diff).mean[0] < 10
 
 @needs_heif
 def test_two_same_size_heic_images_without_a_stereo_group_are_refused(tmp_path):
