@@ -29,6 +29,8 @@ from pathlib import Path
 
 from PIL import Image, ImageChops, ImageFilter, ImageOps, ImageStat
 
+from server import insta360
+
 # .insp / .insv: Insta360's raw 360° photo / video, a JPEG / MP4 inside.
 STILL_EXTS = {"heic", "heif", "mpo", "jps", "insp"}
 # Stereo stills whose eyes are two separate whole photos (never squeezed).
@@ -762,7 +764,49 @@ def convert_video(path: str | Path) -> str:
     if p.returncode != 0 or not dest.is_file() or dest.stat().st_size == 0:
         dest.unlink(missing_ok=True)
         raise ConvertFailed(failed)
+    # An .insv's gravity reading levels its 360° conversion.
+    insta360.copy_trailer(src, dest)
     return _replace(src, dest)
+
+
+# An Insta360 recording kept as one file per lens: <name>_00_<n>.insv and
+# <name>_10_<n>.insv.
+LENS_FILE = re.compile(r"^(?P<name>.+)_(?P<lens>00|10)_(?P<n>\d+)\.insv$", re.IGNORECASE)
+_PAIR_FAILED = "These two .insv files could not be joined. Upload both lens files of one recording (_00_ and _10_)."
+
+
+def join_lens_pair(first: str | Path, second: str | Path, names: tuple[str, str]) -> str:
+    """Join the two lens files of one Insta360 recording (*names*: their
+    uploaded names, ``_00_`` and ``_10_``) side by side, the ``_00_`` lens
+    left, into one MP4 of two circles beside the first, as a back-to-back
+    360° file holds them. It ends with the shorter file (a real pair can
+    differ by a frame); sound comes from the ``_00_`` file, as does the
+    camera's trailer. Both originals are removed."""
+    matches = [LENS_FILE.match(name or "") for name in names]
+    if not all(matches) or {m["lens"] for m in matches} != {"00", "10"} or len({(m["name"].lower(), m["n"]) for m in matches}) != 1:
+        raise ConvertFailed(_PAIR_FAILED)
+    lens00, lens10 = (Path(first), Path(second)) if matches[0]["lens"] == "00" else (Path(second), Path(first))
+    sizes = [_video_tracks(path)[:1] for path in (lens00, lens10)]
+    if not sizes[0] or sizes[0] != sizes[1] or sizes[0][0][1] != sizes[0][0][2]:
+        raise ConvertFailed(_PAIR_FAILED)
+    dest = lens00.with_name(f"{lens00.stem}-360.mp4")
+    cmd = [
+        "ffmpeg", "-y", "-hide_banner", "-v", "error", "-i", str(lens00), "-i", str(lens10),
+        "-filter_complex", "[0:v:0][1:v:0]hstack=shortest=1[v]", "-map", "[v]", "-map", "0:a:0?",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", str(dest),
+    ]
+    try:
+        p = subprocess.run(cmd, capture_output=True, timeout=3600, creationflags=_NO_WINDOW)
+    except (OSError, subprocess.SubprocessError) as ex:
+        dest.unlink(missing_ok=True)
+        raise ConvertFailed(_PAIR_FAILED) from ex
+    if p.returncode != 0 or not dest.is_file() or dest.stat().st_size == 0:
+        dest.unlink(missing_ok=True)
+        raise ConvertFailed(_PAIR_FAILED)
+    insta360.copy_trailer(lens00, dest)
+    lens10.unlink(missing_ok=True)
+    return _replace(lens00, dest)
 
 
 _REENCODE_FAILED = "This video could not be converted. Export it as a left-eye-first, equirectangular MP4 and try again."

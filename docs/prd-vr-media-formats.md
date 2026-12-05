@@ -45,7 +45,7 @@ stereo layout. The app:
 | 8 | VR180 mono / photo | VR180 photo apps | GPano XMP half-width crop (new) | equirect180 · mono | no | yes |
 | 9 | Dual fisheye 180 video **or photo (new)**: circles side by side, or **stacked top over bottom (new)** | Canon RF dual fisheye, QooCam EGO; "Q360" camera (3840×7680) | **two round, frame-filling image circles on flat black in a stereo pair (new)**, pre-ticked; else the uploader ticks DUAL FISHEYE | converted to equirect180 · sbs (side by side) or · tb (stacked); a photo as it is posted | no | yes, then converted (**video new, 2026-12-05**) |
 | 19 | Single-circle fisheye video or photo (**new**) | circular fisheye lens (e.g. 8 mm) on any camera | one round image circle on flat black, filling the middle of a 2D frame of any shape, pre-ticked | converted to equirect180 · mono (lens taken as 180°, circle size measured) | no | yes, then converted (**video new**) |
-| 20 | Back-to-back 360° fisheye video or photo (**new**) | dual-lens 360° cameras' raw files: Ricoh Theta dual-fisheye, Insta360 `.insv` / `.insp`, Samsung Gear 360 | two round image circles on flat black, side by side or stacked, whose middles do **not** match (different scenes), pre-ticked on 360° 2D; a Theta S file's circles sit at the top of their halves | converted to equirect360 · mono (each lens taken as 190°, circle size measured; Theta S turned upright). Real files proven: MADV360 photo, Gear 360 video, Theta S video. An `.insv` holding each lens as its own track is joined side by side first (**new**) | no | yes, then converted (**video new**) |
+| 20 | Back-to-back 360° fisheye video or photo (**new**) | dual-lens 360° cameras' raw files: Ricoh Theta dual-fisheye, Insta360 `.insv` / `.insp`, Samsung Gear 360 | two round image circles on flat black, side by side or stacked, whose middles do **not** match (different scenes), pre-ticked on 360° 2D; a Theta S file's circles sit at the top of their halves | converted to equirect360 · mono (each lens taken as 190°, circle size measured; Theta S turned upright). Real files proven: MADV360 photo, Gear 360 video, Theta S video, Insta360 ONE X2 photo, Insta360 ONE RS 1-Inch 360 video (a `_00_` + `_10_` lens pair, joined when picked together). An `.insv` holding each lens as its own track is joined side by side first (**new**). An Insta360 ONE X2 / ONE RS file converts level from its own gravity reading (**new**) | no | yes, then converted (**video new**) |
 | 10 | EAC 360 video | YouTube 360 downloads ("mesh" formats) | the YouTube mesh (MP4 `ytmp`, WebM ProjectionType 3) lies on a cube (**new**) | re-encoded at stage to equirect360 (layout kept) | no | yes |
 | 16 | YouTube VR180 "mesh" video | YouTube VR180 downloads | the mesh maps the frame as half equirect (**new**) | equirect180 · sbs, no re-encode | no | yes |
 | 11 | MPO stereo photo | Fujifilm W3, Nintendo 3DS, some phones | file type (**new**) | flat · sbs (two frames joined) | no | yes |
@@ -58,8 +58,8 @@ stereo layout. The app:
 
 Out of scope for this pass: partial / cylindrical panoramas (shown flat), a
 plain cubemap (`cbmp`: spherical, no player path, the uploader is told),
-an Insta360 recording split into one file per lens (two uploads of one
-recording), 3D audio. (A 360° or 180° photo shot tilted is leveled at
+3D audio. (An Insta360 recording split into one file per lens is joined
+when both files are picked together, see R2.) (A 360° or 180° photo shot tilted is leveled at
 stage, see below.)
 
 ## Requirements
@@ -150,7 +150,25 @@ stage, see below.)
   the upscale drops the trailer. Other Insta360 models are not levelled:
   each mounts its IMU its own way, and only the ONE X2's axes were matched
   on a real photo. A reading off 1 g by over 0.2 g (camera moving) is not
-  used. The check adds 0.4-1 s to staging a wide or
+  used.
+- An Insta360 recording kept as one file per lens (`<name>_00_<n>.insv`
+  and `<name>_10_<n>.insv`, as the ONE RS 1-Inch 360 and other high-
+  resolution modes record) uploads as one when both are picked together
+  (**new, 2026-12-05**): the page sends them in one request (`file` +
+  `pair`), the server joins them side by side, `_00_` left, into one MP4
+  of two circles (H.264 CRF 18, ending with the shorter file: a real pair
+  differs by a frame; sound and the camera trailer from `_00_`), then
+  stages it like any video, so it is found back-to-back and pre-ticked on
+  360° 2D. Files of two recordings, or two of one lens, are refused (400).
+  One lens file picked alone stages as a single circle (180° 2D).
+- An Insta360 video converts level too (**new, 2026-12-05**): staging
+  keeps the camera trailer on the converted MP4 (as the camera's own file
+  carries it; players read past it), an upscale job copies it onto its
+  result, and the 360° conversion turns the whole video by the mean
+  reading. The ONE RS's IMU uses 20-byte samples (u16 about 0x8000, 1024
+  to the g, ~1 kHz) and its own axes (`insta360.CAMERA_AXES`). A video
+  is levelled as a whole: a camera turned during the shot keeps the tilt
+  of each moment against that mean. The check adds 0.4-1 s to staging a wide or
   tall flat video (3840×1080 clips, three sampled frames), about what the
   single-circle check costs.
 - **Ricoh Theta S layout (new)**: a Theta S file (16:9, 1920×1080 or
@@ -552,13 +570,16 @@ also uploaded live.
   proven.
 
 ### Not done / not verified
-- Back-to-back 360° fisheye: four real cameras proven (MADV360 photo,
-  Gear 360 video, Theta S video, Insta360 ONE X2 `.insp` photo); no real
-  Insta360 `.insv` video, and no newer Theta (V, Z1, X) raw file.
-  Only the Insta360 ONE X2's gravity is read (its photos convert level);
-  other Insta360 models' photos, and every `.insv` video, keep the
-  camera's tilt. A video would need a turn per frame from the gyro
-  stream, and no real `.insv` was at hand to find its axes and timing.
+- Back-to-back 360° fisheye: five real cameras proven (MADV360 photo,
+  Gear 360 video, Theta S video, Insta360 ONE X2 `.insp` photo, Insta360
+  ONE RS 1-Inch 360 `.insv` lens pair); no real single-file two-track
+  `.insv`, and no newer Theta (V, Z1, X) raw file.
+  Only the Insta360 ONE X2's (photo) and ONE RS's (video) gravity is
+  read; other Insta360 models keep the camera's tilt. A video is levelled
+  by one mean turn, not per frame from the gyro stream. The ONE RS axes
+  were matched on a 1-Inch 360 recording held near upright (upside down):
+  its side axes rest on a ~2° tilt and the X2's handedness; a strongly
+  tilted RS file would check them better.
   A camera that lays its circles out another way
   (turned, offset, or of different sizes) is missed or converted wrong;
   the uploader can untick the box. Without the camera's calibration the
@@ -756,3 +777,25 @@ Details per row in [quest-checks-vr-both.md](quest-checks-vr-both.md) §1,
   flipping the pitch sign or the axis order fails them.
 - Re-review of the four earlier commits: the code holds; one docstring
   reworded.
+
+### Fifth round (2026-12-05): a real Insta360 `.insv`
+- Real ONE RS 1-Inch 360 recording from a public camera sample folder:
+  `VID_20220625_140410_00_008.insv` and `_10_008.insv` (343 + 340 MB,
+  each one 3072×3072 lens circle, H.264 24 fps, 1126 / 1127 frames; the
+  trailer only in `_00_`). Before: no way to post it as 360°; each file
+  alone staged as one circle.
+- Picked together on the Upload page, both went up in one request and
+  staged as one item in 240 s (the join 145 s; 741 MB, 6144×3072):
+  detected back-to-back, 360° 2D pre-ticked, upscale offered. Posted
+  as-is: converted in the background in about 9 min to `equirect360 ·
+  mono` 5760×2880 HEVC, 46.9 s, published, and it plays in the 360°
+  viewer. The camera was upside down (1 g along its −x axis): unlevelled,
+  the picture was upside down; levelled by its trailer it is upright,
+  trunks vertical, horizon flat. The join between the lenses shows a seam
+  (no calibration), as for the other back-to-back cameras.
+- Tests: `tests/test_insta360.py` (packed samples, trailer carried once,
+  pair joined in either order and refused across recordings, the upload
+  endpoint stages a pair back-to-back and leaves nothing behind on a
+  refusal, a levelled video conversion matches the plain one turned);
+  web: the page pairs `_00_` / `_10_` picks and sends them as `file` +
+  `pair`. Python 1897 passed, 24 skipped; web 828 passed.

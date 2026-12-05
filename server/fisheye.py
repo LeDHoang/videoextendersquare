@@ -317,6 +317,9 @@ def convert(
     by side or stacked.
 
     HEVC (hvc1) CRF 20, faststart MP4, audio re-encoded to AAC when present.
+    A 360° picture is levelled by the gravity an Insta360 file carries
+    (insta360.gravity_up), as a whole.
+
     *cancelled* is polled about once a second; when it returns True ffmpeg is
     killed and Cancelled is raised. Raises RuntimeError when the input cannot
     be probed or ffmpeg fails.
@@ -328,9 +331,12 @@ def convert(
     frame = _middle_frame(src, info.get("duration_ms")) if layout in ("mono", "360") else None
     circle = frame_circle(frame, layout) if frame else None
     top = layout == "360" and frame is not None and circles_on_top(frame)
+    up = insta360.gravity_up(src) if layout == "360" else None
+    level = insta360.level_angles(up) if up else None
     cmd = [
         "ffmpeg", "-y", "-hide_banner", "-v", "error", "-i", str(src),
-        "-filter_complex", filter_graph(width, height, layout=layout, circle=circle, top=top), "-map", "[v]", "-map", "0:a?",
+        "-filter_complex", filter_graph(width, height, layout=layout, circle=circle, top=top, level=level),
+        "-map", "[v]", "-map", "0:a?",
         "-c:v", "libx265", "-crf", "20", "-preset", "veryfast",
         "-tag:v", "hvc1", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
         "-c:a", "aac", "-b:a", "192k",

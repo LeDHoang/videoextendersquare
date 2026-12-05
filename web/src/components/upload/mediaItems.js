@@ -50,6 +50,25 @@ export const titleFromName = (name) => (name || '').replace(/\.[^.]+$/, '').repl
 
 export const emptyDraft = (title = '') => ({ title, caption: '', tags: [], location: { city: '', country: '', display_name: '' }, visibility: 'public' });
 
+// An Insta360 recording kept as one file per lens: <name>_00_<n>.insv and
+// <name>_10_<n>.insv. Picked together, the two upload as one ({ file, pair },
+// the _00_ file first) and the server joins them into one 360° frame.
+const LENS_FILE = /^(.+)_(00|10)_(\d+)\.insv$/i;
+export function pairLensFiles(files) {
+  const taken = new Set();
+  return files.flatMap((file, i) => {
+    if (taken.has(i)) return [];
+    const lens = LENS_FILE.exec(file.name);
+    const j = lens ? files.findIndex((other, k) => {
+      const match = k !== i && !taken.has(k) && LENS_FILE.exec(other.name);
+      return !!match && match[1].toLowerCase() === lens[1].toLowerCase() && match[3] === lens[3] && match[2] !== lens[2];
+    }) : -1;
+    if (j < 0) return [{ file }];
+    taken.add(j);
+    return [lens[2] === '00' ? { file, pair: files[j] } : { file: files[j], pair: file }];
+  });
+}
+
 export function stagedItem(file, meta, kind, now) {
   return {
     id: meta.stage_id,

@@ -21,7 +21,7 @@ import MediaTile from '../components/upload/MediaTile.jsx';
 import MediaDialog from '../components/upload/MediaDialog.jsx';
 import OptionsPanel from '../components/upload/OptionsPanel.jsx';
 import {
-  ACCEPT, asIsTargetOf, flatMeta, groupProblem, isSpherical, kindOf, metaOf, postSource, projectionOf, publishBody, shelfOf, sortItems, spatialOf, spatialSource, stagedItem, stereoOf,
+  ACCEPT, asIsTargetOf, flatMeta, groupProblem, isSpherical, kindOf, metaOf, pairLensFiles, postSource, projectionOf, publishBody, shelfOf, sortItems, spatialOf, spatialSource, stagedItem, stereoOf,
 } from '../components/upload/mediaItems.js';
 
 // Upload: the person's media, grouped by what each file needs next. Files that
@@ -137,15 +137,26 @@ export default function UploadPage() {
       setPickError(`Unsupported file type: ${unsupported.name}. Use PNG/JPG/WEBP/HEIC/MPO/JPS or MP4/MOV/AVI/WEBM/MKV/WMV.`);
       return;
     }
-    setStaging((count) => count + list.length);
+    const entries = pairLensFiles(list);
+    setStaging((count) => count + entries.length);
     // One time for the whole pick, so the files keep the order they were picked in.
     const addedAt = Date.now();
     const errors = [];
-    const staged = (await Promise.all(list.map(async (file) => {
+    const staged = (await Promise.all(entries.map(async ({ file, pair }) => {
       const kind = kindOf(file.name);
       try {
         assertUploadSize(file, kind, cfgCtx?.config);
-        const meta = await api.upload(kind === 'image' ? '/api/image/upload' : '/api/video/upload', file);
+        let meta;
+        if (pair) {
+          // Both lens files of one Insta360 recording: joined into one 360° video.
+          assertUploadSize(pair, kind, cfgCtx?.config);
+          const form = new FormData();
+          form.append('file', file);
+          form.append('pair', pair);
+          meta = await api.form('/api/video/upload', form);
+        } else {
+          meta = await api.upload(kind === 'image' ? '/api/image/upload' : '/api/video/upload', file);
+        }
         // A converted upload (HEIC, MPO, JPS, MKV) is shown from the server's copy.
         return { ...stagedItem(file, meta, kind, addedAt), url: meta.preview_url || URL.createObjectURL(file) };
       } catch (e) {

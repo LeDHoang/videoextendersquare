@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ACCEPT, asIsTargetOf, emptyDraft, flatMeta, formatLeft, groupProblem, mergeServerRenders, postSource, projectionOf, publishBody, metaOf, kindOf, restoredItem, shelfOf, sortItems,
+  ACCEPT, asIsTargetOf, emptyDraft, flatMeta, formatLeft, groupProblem, mergeServerRenders, pairLensFiles, postSource, projectionOf, publishBody, metaOf, kindOf, restoredItem, shelfOf, sortItems,
   spatialOf, stagedItem, stereoOf, storedItem, suggestedStereoOf, timeLeft,
 } from './mediaItems.js';
 
@@ -448,5 +448,22 @@ describe('accepted files', () => {
     expect(kindOf('clip.wmv')).toBe('video');
     expect(ACCEPT.split(',')).not.toContain('.heic');
     expect(ACCEPT.split(',')).toEqual(expect.arrayContaining(['.mpo', '.jps', '.mkv', '.wmv']));
+  });
+});
+
+describe('Insta360 lens pairs', () => {
+  const named = (name) => ({ name });
+  it('uploads the _00_ and _10_ files of one recording as one, the _00_ file first', () => {
+    const files = ['VID_1_10_008.insv', 'clip.mp4', 'vid_1_00_008.INSV', 'VID_2_00_009.insv'].map(named);
+    expect(pairLensFiles(files)).toEqual([
+      { file: files[2], pair: files[0] },
+      { file: files[1] },
+      { file: files[3] },
+    ]);
+  });
+
+  it('leaves files of different recordings or the same lens apart', () => {
+    const files = ['VID_1_00_008.insv', 'VID_1_00_008 (1).insv', 'VID_1_10_009.insv', 'VID_3_10_008.insv'].map(named);
+    expect(pairLensFiles(files)).toEqual(files.map((file) => ({ file })));
   });
 });

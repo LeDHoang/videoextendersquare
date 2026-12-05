@@ -1338,6 +1338,19 @@ describe('UploadPage — 3D stereo posts', () => {
     expect(screen.getByRole('radio', { name: 'Fast' })).toBeInTheDocument();
   });
 
+  it('uploads both lens files of an Insta360 recording as one 360° video', async () => {
+    mocks.form.mockResolvedValueOnce({ ...META['b2b.mp4'], stage_id: 'st-pair', filename: 'VID_1_00_008.insv' });
+    renderPage();
+    await pick(['VID_1_10_008.insv', 'VID_1_00_008.insv']);
+    await waitFor(() => checked('360° 2D'));
+    expect(b2bBox()).toBeChecked();
+    expect(mocks.form).toHaveBeenCalledTimes(1);
+    const [path, form] = mocks.form.mock.calls[0];
+    expect(path).toBe('/api/video/upload');
+    expect([form.get('file').name, form.get('pair').name]).toEqual(['VID_1_00_008.insv', 'VID_1_10_008.insv']);
+    expect(mocks.upload).not.toHaveBeenCalled();
+  });
+
   it('offers the back-to-back choice unticked on any 2:1 360° 2D file the server did not flag', async () => {
     renderPage();
     await pick(['pano.mp4']);

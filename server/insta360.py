@@ -1,18 +1,26 @@
-"""The gravity an Insta360 camera measured when it took a raw .insp photo,
-to level the horizon of its 360° picture.
+"""The gravity an Insta360 camera measured when it took a raw .insp photo
+or .insv video, to level the horizon of its 360° picture.
 
 An Insta360 raw file ends with a trailer: records, each followed by a 6-byte
 header (u16 id, u32 size, little-endian), read back from the end; then 32
 zero bytes, the trailer's u32 size, a u32 version and a 32-byte magic.
-Record 0x101 names the camera; record 0x300 holds IMU samples of 56 bytes
-(u64 milliseconds, then accelerometer x, y, z in g and gyro x, y, z as f64),
-about a second of them round the shutter for a photo.
+Record 0x101 names the camera; record 0x300 holds IMU samples, either of 56
+bytes (u64 milliseconds, then accelerometer x, y, z in g and gyro x, y, z
+as f64: a ONE X2 photo, about a second round the shutter) or of 20 bytes
+(u64 milliseconds, then the same six as u16 about 0x8000, 1024 to the g
+for the accelerometer: a ONE RS video, about 1 kHz). A recording kept as
+one file per lens carries the trailer in its ``_00_`` file.
 
 Held still, the accelerometer reads 1 g pointing up. Each camera model
 mounts its IMU its own way: only a model whose axes were matched against a
-real photo is levelled (CAMERA_AXES). The ONE X2's were found on a 2023 photo
+real file is levelled (CAMERA_AXES). The ONE X2's were found on a 2023 photo
 (IMG_20230514_112100_00_055.insp, held about 40° off upright): of the 48
-signed axis orders, one alone set walls and poles straight across the picture.
+signed axis orders, one alone set walls and poles straight across the
+picture. The ONE RS's on a 2022 1-Inch 360 recording
+(VID_20220625_140410_00_008.insv, upside down): its 1 g lies along -x, so
+x is the camera's long axis; of the two orders that keep the X2's
+handedness, one set the posts, a bin and people upright, the other left
+them about 4° over. A video is levelled as a whole, by its mean reading.
 """
 from __future__ import annotations
 
@@ -24,11 +32,13 @@ MAGIC = b"8db42d694ccc418790edff439fe026bf"
 _TAIL = 32 + 4 + 4 + 32  # zero padding, trailer size, version, magic
 _NAME, _IMU = 0x101, 0x300
 _SAMPLE = struct.Struct("<Q6d")
+_PACKED = struct.Struct("<Q6H")
 # Model name, as record 0x101 holds it -> the up direction in the 360°
 # picture (x right, y up, z ahead: the middle of the picture) from the
 # accelerometer's (x, y, z). The picture is fisheye.filter_graph's "360".
 CAMERA_AXES = {
     b"Insta360 ONE X2": lambda x, y, z: (-x, z, -y),
+    b"Insta360 OneRS": lambda x, y, z: (-z, x, y),
 }
 # A reading this far from 1 g was taken moving: no level is trusted.
 _STILL = (0.8, 1.2)
@@ -51,9 +61,8 @@ def _records(data: bytes) -> dict[int, bytes]:
     return records
 
 
-def gravity_up(path: str | Path) -> tuple[float, float, float] | None:
-    """The up direction (a unit vector, see CAMERA_AXES) when *path* is an
-    Insta360 raw photo from a known camera held still; else None."""
+def trailer(path: str | Path) -> bytes | None:
+    """The Insta360 trailer that ends *path* (magic included), or None."""
     try:
         with open(path, "rb") as f:
             f.seek(0, 2)
@@ -68,19 +77,47 @@ def gravity_up(path: str | Path) -> tuple[float, float, float] | None:
             if not _TAIL <= size <= end:
                 return None
             f.seek(end - size)
-            records = _records(f.read(size))
+            return f.read(size)
     except OSError:
         return None
+
+
+def copy_trailer(src: str | Path, dest: str | Path) -> None:
+    """Append *src*'s Insta360 trailer to *dest* (a file converted from it),
+    as the camera's own file carries it; players read past it."""
+    data = trailer(src)
+    if data and trailer(dest) is None:
+        with open(dest, "ab") as f:
+            f.write(data)
+
+
+def _accel(imu: bytes) -> tuple[float, float, float] | None:
+    """The mean accelerometer reading in g, from whichever sample layout reads as 1 g."""
+    layouts = (
+        (_SAMPLE, lambda s: s[1:4]),
+        (_PACKED, lambda s: tuple((v - 0x8000) / 1024 for v in s[1:4])),
+    )
+    for layout, reading in layouts:
+        if not imu or len(imu) % layout.size:
+            continue
+        samples = [reading(s) for s in layout.iter_unpack(imu)]
+        mean = tuple(sum(s[k] for s in samples) / len(samples) for k in range(3))
+        if all(math.isfinite(v) for v in mean) and _STILL[0] <= math.hypot(*mean) <= _STILL[1]:
+            return mean
+    return None
+
+
+def gravity_up(path: str | Path) -> tuple[float, float, float] | None:
+    """The up direction (a unit vector, see CAMERA_AXES) when *path* is an
+    Insta360 raw file from a known camera held still; else None."""
+    data = trailer(path)
+    records = _records(data) if data else {}
     axes = next((to_up for name, to_up in CAMERA_AXES.items() if name in records.get(_NAME, b"")), None)
-    imu = records.get(_IMU, b"")
-    samples = [_SAMPLE.unpack_from(imu, at) for at in range(0, len(imu) - _SAMPLE.size + 1, _SAMPLE.size)]
-    if axes is None or not samples:
+    mean = _accel(records.get(_IMU, b"")) if axes else None
+    if mean is None:
         return None
-    x, y, z = (sum(s[k] for s in samples) / len(samples) for k in (1, 2, 3))
-    g = math.sqrt(x * x + y * y + z * z)
-    if not _STILL[0] <= g <= _STILL[1]:
-        return None
-    return tuple(v / g for v in axes(x, y, z))
+    g = math.hypot(*mean)
+    return tuple(v / g for v in axes(*mean))
 
 
 def level_angles(up: tuple[float, float, float]) -> tuple[float, float]:

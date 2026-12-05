@@ -28,7 +28,7 @@ from server import media as SM
 from server import mvhevc
 from server import upload_log
 from server import output
-from server import kill_switch, quotas, render_index, stage_convert, trust
+from server import insta360, kill_switch, quotas, render_index, stage_convert, trust
 from server.jobs import JobStatus, QueueFull, job_manager, public_result
 from server.sse import job_progress_stream
 from server.social.auth import AuthContext, get_optional_auth, require_auth_csrf, stage_owner_identity, stage_owner_matches, validate_origin
@@ -143,6 +143,9 @@ def upload_video(
     request: Request,
     response: Response,
     file: UploadFile = File(...),
+    # The other lens file of an Insta360 recording kept as one file per lens
+    # (_00_ / _10_): the two are joined into one back-to-back 360° frame.
+    pair: UploadFile | None = File(None),
     context: AuthContext = Depends(require_auth_csrf),
     db: Session = Depends(get_db),
 ):
@@ -158,15 +161,29 @@ def upload_video(
     quotas.check_upload_rate(db, request, context)
     started = time.monotonic()
     stage_id = uuid.uuid4().hex[:10]
+    staged_paths: list[str] = []
     try:
-        dest_path, size_bytes = SM.stage_upload_stream(
-            file.filename or "upload.mp4", file.file,
-            SM.VIDEO_EXTS | stage_convert.VIDEO_EXTS, SM.max_video_upload_bytes(),
-        )
-    except SM.UploadRejected as ex:
+        for upload in (file, pair) if pair is not None else (file,):
+            path, _size = SM.stage_upload_stream(
+                upload.filename or "upload.mp4", upload.file,
+                SM.VIDEO_EXTS | stage_convert.VIDEO_EXTS, SM.max_video_upload_bytes(),
+            )
+            staged_paths.append(path)
+    except (SM.UploadRejected, SM.StagingFull) as ex:
+        for path in staged_paths:
+            Path(path).unlink(missing_ok=True)
+        if isinstance(ex, SM.StagingFull):
+            raise quotas.storage_full_error(str(ex)) from ex
         raise HTTPException(status_code=400, detail=str(ex)) from ex
-    except SM.StagingFull as ex:
-        raise quotas.storage_full_error(str(ex)) from ex
+    dest_path = staged_paths[0]
+    if pair is not None:
+        try:
+            dest_path = stage_convert.join_lens_pair(*staged_paths, (file.filename, pair.filename))
+        except stage_convert.ConvertFailed as ex:
+            for path in staged_paths:
+                Path(path).unlink(missing_ok=True)
+            raise HTTPException(status_code=400, detail=str(ex)) from ex
+    size_bytes = os.path.getsize(dest_path)
     # An MKV becomes an MP4. Its stereo and spherical metadata are read first:
     # the remux does not carry Matroska's StereoMode over.
     converted = stage_convert.needs_convert(dest_path)
@@ -186,7 +203,8 @@ def upload_video(
     except stage_convert.ConvertFailed as ex:
         Path(dest_path).unlink(missing_ok=True)
         raise HTTPException(status_code=400, detail=str(ex)) from ex
-    converted = converted or fix
+    # A joined lens pair is shown from the server's copy, like any converted file.
+    converted = converted or fix or pair is not None
     if converted:
         size_bytes = os.path.getsize(dest_path)
     # Apple spatial video also gets a left | right copy: the response below
@@ -513,6 +531,8 @@ def start_video_process(
         else:
             (outpaint_url, worker_path), metrics = raw, {}
         rec = output.persist(worker_path, "video", job_id)
+        # An Insta360 file's gravity reading stays with its upscale, for the 360° conversion.
+        insta360.copy_trailer(src_path, rec["path"])
         rec["outpaint_url"] = outpaint_url
         rec["metrics"] = metrics
 

@@ -129,6 +129,10 @@ Depth must look right (near things in front, no eye swap).
       was tilted as the camera was held; it now converts level from the
       camera's own gravity reading, staged or upscaled (checked in the
       desktop 360° viewer; PRD "Fourth round"; not re-viewed in the headset).
+      A real Insta360 ONE RS 1-Inch 360 `.insv` lens pair (`_00_` + `_10_`),
+      picked together: joined, detected, posted as `equirect360 · mono`
+      5760×2880, upright and level from its gravity reading (desktop 360°
+      viewer; PRD "Fifth round"; not viewed in the headset).
       An `.insv` holding one track per lens (made from the Gear 360 clip,
       two 1920×1920 tracks): joined, detected, posted as 3840×1920
       `equirect360`, on the sphere. No real `.insv` was found.
