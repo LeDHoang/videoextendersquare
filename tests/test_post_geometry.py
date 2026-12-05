@@ -186,3 +186,14 @@ def test_pending_post_refuses_labels(client, tmp_path):
     assert response.json()["detail"]["code"] == "POST_NOT_PUBLISHED"
     with client.testing_session() as db:
         assert db.query(Post).one().geometry is None
+
+
+def test_effective_eye_order():
+    from server.social.geometry import effective_eye_order
+
+    assert effective_eye_order(None, "flat", "sbs") == "lr"
+    assert effective_eye_order({"eye_order": "rl"}, "flat", "sbs") == "rl"
+    fisheye_sbs = {"lens": {"kind": "fisheye", "arrangement": "sbs"}}
+    assert effective_eye_order(fisheye_sbs, "equirect180", "sbs") == "rl"
+    assert effective_eye_order({**fisheye_sbs, "eye_order": "rl"}, "equirect180", "sbs") == "lr"
+    assert effective_eye_order({"lens": {"kind": "fisheye", "arrangement": "tb"}}, "equirect180", "tb") == "lr"

@@ -79,3 +79,18 @@ def check_geometry(geometry: dict | None, projection: str, layout: str) -> None:
         projection_ok, layout_ok = projection == "equirect180", layout == lens["arrangement"]
     if not (projection_ok and layout_ok):
         raise GeometryError("GEOMETRY_LAYOUT", "The lens label does not fit this projection and layout.")
+
+
+def effective_eye_order(geometry: dict | None, projection: str, layout: str) -> str:
+    """Which half of a stereo frame the left eye sees: "lr" (first half) or "rl".
+
+    Mirrors VRLens.labels().eyeOrder (ui/assets/vr_lens.js): a two-circle
+    fisheye SBS frame holds the eyes crossed (fisheye.py), so its order is
+    the label's inverted.
+    """
+    geometry = geometry or {}
+    order = geometry.get("eye_order") or "lr"
+    lens = geometry.get("lens") or {}
+    if lens.get("kind") == "fisheye" and lens.get("arrangement") == "sbs":
+        order = "lr" if order == "rl" else "rl"
+    return order
