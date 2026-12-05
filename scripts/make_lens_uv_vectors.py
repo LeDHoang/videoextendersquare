@@ -13,7 +13,13 @@ small white disc each and records, per dot:
   lens      "ahead" (a back-to-back pair's first circle) or "behind"
 
 Dots whose output lies past |lat| 70 or |lon| 150 are dropped: there the
-centroid of lon breaks (near the poles, across the ±180 wrap).
+centroid of lon breaks (near the poles, across the ±180 wrap). The EAC case
+keeps them out to |lon| 178, so its back face holds dots too; a blob that
+straddles the wrap is dropped anyway.
+
+The stereo fisheye cases also record eye_out: the output eye ("L" or "R")
+their source window lands in. The bake swaps side-by-side circles (the right
+circle is the left eye), so the left half lands in the right eye.
 
 Run from the repo root (ffmpeg on PATH):
 
@@ -45,6 +51,8 @@ THRESHOLD = 64
 """Pixels brighter than this count toward a centroid."""
 MAX_LAT, MAX_LON = 70, 150
 """Output dots past these are dropped (see the module docstring)."""
+MAX_LON_EAC = 178
+"""MAX_LON for the EAC case, whose back face lies wholly past 150."""
 LENS_MAX = 80
 """Largest angle of a fisheye dot from its lens axis, degrees: clear of the 86-94° seam blend."""
 EAC_SPOTS = ((0.3, 0.5), (-0.5, 0.2), (0.1, -0.4), (-0.25, -0.6))
@@ -115,7 +123,9 @@ def _centroid(img: np.ndarray) -> tuple[float, float, np.ndarray] | None:
 def measure(case: dict) -> list[dict]:
     """Bake one frame per point of *case* (its u, v and lens) and return the
     points with lon, lat measured on the output, in order. A point whose dot
-    is missing from the output, or split across the ±180 wrap, is left out."""
+    is missing from the output, or split across the ±180 wrap, is left out.
+    For an sbs or tb layout each point also names the output eye its dot
+    lands in: "eye", "L" or "R"."""
     width, height = _CASES[case["name"]][0]
     wx, wy, ww, wh = _window(case["name"])
     points = case["points"]
@@ -143,6 +153,7 @@ def measure(case: dict) -> list[dict]:
             continue
         x, y, xs = found
         out_h, out_w = frame.shape
+        eye = {}
         if case["projection"] == "equirect360":
             if xs.max() - xs.min() > out_w / 2:  # split across the wrap
                 continue
@@ -154,7 +165,9 @@ def measure(case: dict) -> list[dict]:
             ex, ey = int(x // eye_w), int(y // eye_h)
             assert (xs // eye_w == ex).all(), (case["name"], point)
             lon, lat = ((x - ex * eye_w) / eye_w - 0.5) * 180, (0.5 - (y - ey * eye_h) / eye_h) * 180
-        measured.append({"lon": round(lon, 3), "lat": round(lat, 3), "u": point["u"], "v": point["v"], "lens": point["lens"]})
+            if case["layout"] in ("sbs", "tb"):
+                eye = {"eye": "LR"[ex + ey]}
+        measured.append({"lon": round(lon, 3), "lat": round(lat, 3), "u": point["u"], "v": point["v"], "lens": point["lens"], **eye})
     return measured
 
 
@@ -210,7 +223,10 @@ def build() -> dict:
         lens = case["geometry"].get("lens")
         place = _equirect_points if not lens else _eac_points if lens["kind"] == "eac" else _fisheye_points
         measured = measure({**case, "points": place(case)})
-        case["points"] = [p for p in measured if abs(p["lat"]) <= MAX_LAT and abs(p["lon"]) <= MAX_LON]
+        if layout in ("sbs", "tb"):
+            (case["eye_out"],) = {p.pop("eye") for p in measured}
+        max_lon = MAX_LON_EAC if lens and lens["kind"] == "eac" else MAX_LON
+        case["points"] = [p for p in measured if abs(p["lat"]) <= MAX_LAT and abs(p["lon"]) <= max_lon]
         cases.append(case)
     return {"cases": cases}
 

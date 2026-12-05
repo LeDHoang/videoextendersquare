@@ -33,5 +33,6 @@ def test_fixture_matches_the_bake():
     assert len(measured) == 4
     for want, got in zip(picked, measured):
         assert (got["u"], got["v"]) == (want["u"], want["v"])
+        assert got["eye"] == case["eye_out"] == "R"  # the bake swaps the eyes
         assert got["lon"] == pytest.approx(want["lon"], abs=0.3)
         assert got["lat"] == pytest.approx(want["lat"], abs=0.3)
