@@ -1,7 +1,7 @@
 import {
-  AlertIcon, CheckIcon, CloudIcon, CubeIcon, DeviceIcon, IndustrialImageIcon, IndustrialVideoIcon, SendIcon, SquareIcon, TrashIcon,
+  AlertIcon, CheckIcon, CloudIcon, CubeIcon, DeviceIcon, IndustrialImageIcon, IndustrialUploadIcon, IndustrialVideoIcon, SendIcon, SquareIcon, TrashIcon,
 } from '../icons/index.jsx';
-import { formatLeft, shelfOf, stereoOf, timeLeft } from './mediaItems.js';
+import { formatLeft, isGone, shelfOf, stereoOf, timeLeft } from './mediaItems.js';
 
 // How much of an item's storage window is left, as a ring that empties.
 export function CountdownRing({ left }) {
@@ -77,7 +77,9 @@ export default function MediaTile({ item, target = '1:1', now, retention, progre
   const stereo = stereoOf(item);
   const threeD = stereo || item.convert?.status === 'ready';
   const left = timeLeft(item, retention, now);
-  const failed = item.render?.status === 'failed' || item.render?.status === 'cancelled';
+  // Gone from the server: only adding it again helps, so that is the one mark it shows.
+  const gone = isGone(item);
+  const failed = !gone && (item.render?.status === 'failed' || item.render?.status === 'cancelled');
   const unsaved = shelf !== 'posted' && item.render?.status === 'ready' && item.render.kept === false;
   const saved = !!item.render?.kept || shelf === 'posted';
   const KindIcon = item.kind === 'video' ? IndustrialVideoIcon : IndustrialImageIcon;
@@ -113,12 +115,19 @@ export default function MediaTile({ item, target = '1:1', now, retention, progre
         </button>
       ) : null}
       <div className="sx-media-marks">
-        <span className={`sx-media-badge ${stateTone}`} title={stateLabel}>
-          <Mark label={stateLabel}><StateIcon /></Mark>
-          {price != null ? <span className="sx-media-price" title="Price to make this">{price} cr</span> : null}
-          {stateWord ? <span aria-hidden="true">{stateWord}</span> : null}
-          {shelf === 'working' ? <span aria-hidden="true">{pct}%</span> : null}
-        </span>
+        {gone ? (
+          <span className="sx-media-badge sx-danger" title="No longer on the server. Add it again.">
+            <Mark label="No longer on the server. Add it again."><IndustrialUploadIcon /></Mark>
+            <span aria-hidden="true">Add again</span>
+          </span>
+        ) : (
+          <span className={`sx-media-badge ${stateTone}`} title={stateLabel}>
+            <Mark label={stateLabel}><StateIcon /></Mark>
+            {price != null ? <span className="sx-media-price" title="Price to make this">{price} cr</span> : null}
+            {stateWord ? <span aria-hidden="true">{stateWord}</span> : null}
+            {shelf === 'working' ? <span aria-hidden="true">{pct}%</span> : null}
+          </span>
+        )}
         {failed ? <span className="sx-media-badge sx-danger"><Mark label="Could not be made. Try again."><AlertIcon /></Mark></span> : null}
         {unsaved ? <span className="sx-media-badge sx-danger"><Mark label="Not saved to the cloud. Download it now."><AlertIcon /></Mark></span> : null}
         {threeD ? <span className="sx-media-badge sx-accent"><Mark label="3D"><CubeIcon /></Mark></span> : null}

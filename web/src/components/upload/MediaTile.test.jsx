@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react';
+import { render, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import MediaTile from './MediaTile.jsx';
 import { mergeServerRenders } from './mediaItems.js';
@@ -32,5 +32,23 @@ describe('MediaTile picture after a reload', () => {
     const { container } = tileFor({ ...ROW, thumb_url: '/thumb.jpg' });
     expect(container.querySelector('img').getAttribute('src')).toBe('/thumb.jpg');
     expect(container.querySelector('video')).toBeNull();
+  });
+});
+
+describe('MediaTile of a file no longer on the server', () => {
+  const gone = { id: 'g1', kind: 'image', name: 'sbs.png', live: false, meta: { stage_id: 'g1', width: 1280, height: 360 }, render: { status: 'failed' } };
+  const tileOf = (item) => within(render(<ul><MediaTile item={item} now={0} retention={RETENTION} onOpen={() => {}} /></ul>).container);
+
+  it('says to add it again, not that it needs to be made or failed', () => {
+    const { getByRole, queryByRole } = tileOf(gone);
+    expect(getByRole('img', { name: 'No longer on the server. Add it again.' })).toBeInTheDocument();
+    expect(queryByRole('img', { name: 'Needs to be made' })).toBeNull();
+    expect(queryByRole('img', { name: 'Could not be made. Try again.' })).toBeNull();
+  });
+
+  it('keeps the usual marks while the upload or a result is still there', () => {
+    const { getByRole, queryByRole } = tileOf({ ...gone, live: true });
+    expect(getByRole('img', { name: 'Could not be made. Try again.' })).toBeInTheDocument();
+    expect(queryByRole('img', { name: 'No longer on the server. Add it again.' })).toBeNull();
   });
 });

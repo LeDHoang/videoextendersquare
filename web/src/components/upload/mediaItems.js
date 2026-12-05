@@ -144,6 +144,17 @@ export function postSource(item, target = '1:1') {
   return null;
 }
 
+// An upload the server no longer holds (it expired, or the server restarted),
+// with nothing made from it: it can only be added again.
+export const isGone = (item) => !item.live && !item.posted && !['ready', 'working'].includes(item.render?.status) && item.convert?.status !== 'ready';
+
+// Why the 3D row is off for these files, or '' when it is not.
+export function noStereoReason(items) {
+  if (items.some(isGone)) return `${items.length > 1 ? 'A' : 'This'} file is no longer on the server. Add it again to post it in 3D.`;
+  if (items.some((item) => !item.live || item.render?.status === 'ready')) return 'Only a file posted as it is or upscaled can be 3D.';
+  return '';
+}
+
 export function shelfOf(item, target = '1:1') {
   if (item.posted) return 'posted';
   if (item.render?.status === 'working') return 'working';

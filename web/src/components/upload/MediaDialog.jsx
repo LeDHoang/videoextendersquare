@@ -13,7 +13,7 @@ import StudioStage from './StudioStage.jsx';
 import { ModeChoice, QualityChoice, Step } from './OptionsPanel.jsx';
 import { MODES } from './useExtendConfig.js';
 import PostForm from './PostForm.jsx';
-import { asIsTargetOf, isSpherical, metaOf, postSource, projectionOf, shelfOf, spatialOf, stereoOf, suggestedStereoOf } from './mediaItems.js';
+import { asIsTargetOf, isSpherical, metaOf, noStereoReason, postSource, projectionOf, shelfOf, spatialOf, stereoOf, suggestedStereoOf } from './mediaItems.js';
 
 // A result made elsewhere has no upload here; its stage is the square master.
 const [MASTER_SIDE] = masterSize(1, 1, '1:1');
@@ -113,7 +113,7 @@ export default function MediaDialog({
     : projection === 'equirect360' && vrValue.stereo_layout === 'mono' ? '360' : null;
   // An upscaled 3D file stays in its layout; any other made file is 2D.
   const locked = render?.status === 'ready' && stereo ? 'This upscale keeps its 3D layout.' : '';
-  const noStereo = !locked && items.some((item) => !item.live || item.render?.status === 'ready') ? 'Only a file posted as it is or upscaled can be 3D.' : '';
+  const noStereo = locked ? '' : noStereoReason(items);
   const note = detectedNote(cover.meta);
   // A file that would be extended in 2D: a 3D pick keeps its shape instead.
   const mono = { ...cover, stereoPick: 'mono' };

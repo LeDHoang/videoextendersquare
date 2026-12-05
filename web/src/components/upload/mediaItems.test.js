@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ACCEPT, asIsTargetOf, emptyDraft, flatMeta, formatLeft, groupProblem, mergeServerRenders, pairLensFiles, postSource, projectionOf, publishBody, metaOf, kindOf, restoredItem, shelfOf, sortItems,
+  ACCEPT, noStereoReason, asIsTargetOf, emptyDraft, flatMeta, formatLeft, groupProblem, mergeServerRenders, pairLensFiles, postSource, projectionOf, publishBody, metaOf, kindOf, restoredItem, shelfOf, sortItems,
   spatialOf, stagedItem, stereoOf, storedItem, suggestedStereoOf, timeLeft,
 } from './mediaItems.js';
 
@@ -465,5 +465,14 @@ describe('Insta360 lens pairs', () => {
   it('leaves files of different recordings or the same lens apart', () => {
     const files = ['VID_1_00_008.insv', 'VID_1_00_008 (1).insv', 'VID_1_10_009.insv', 'VID_3_10_008.insv'].map(named);
     expect(pairLensFiles(files)).toEqual(files.map((file) => ({ file })));
+  });
+});
+
+describe('noStereoReason', () => {
+  const upload = { live: true };
+  it('names the reason 3D is off', () => {
+    expect(noStereoReason([upload])).toBe('');
+    expect(noStereoReason([{ ...upload, render: { status: 'ready' } }])).toBe('Only a file posted as it is or upscaled can be 3D.');
+    expect(noStereoReason([upload, { live: false, render: { status: 'failed' } }])).toBe('A file is no longer on the server. Add it again to post it in 3D.');
   });
 });
