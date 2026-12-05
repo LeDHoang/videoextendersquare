@@ -88,6 +88,32 @@ services:
     stop_grace_period: 30s
     logging: *default-logging
 
+  # Video copies (server/media_worker.py): the same image with
+  # SX_ROLE=media-worker. It claims video posts whose copies are pending and
+  # runs one ffmpeg pass per post (headset copy, 2D copy, grid clip, poster).
+  # Its own memory limit keeps a heavy encode from stalling the app; a job
+  # it kills is retried, three times at most. No web server, no migrations.
+  media-worker:
+    image: echo-app:latest
+    restart: unless-stopped
+    init: true
+    env_file: ${SX_ENV_FILE:-.env}
+    environment:
+      DATABASE_URL: *database-url
+      SX_ROLE: media-worker
+    volumes:
+      - data:/app/data
+      - output:/app/output
+    depends_on:
+      # The writer runs the migrations the worker's queue reads.
+      app:
+        condition: service_healthy
+    cpus: 2
+    mem_limit: 2g
+    # A stop kills the running ffmpeg and gives the post back uncounted.
+    stop_grace_period: 60s
+    logging: *default-logging
+
   # Sends anonymous GETs of the read routes to app-read and everything else
   # to app (deploy/Caddyfile). The Tunnel's public hostname points here.
   proxy:

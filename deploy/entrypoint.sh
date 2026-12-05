@@ -24,6 +24,12 @@ if [ "${SX_ROLE:-}" = "reader" ]; then
         --timeout-graceful-shutdown 20
 fi
 
+if [ "${SX_ROLE:-}" = "media-worker" ]; then
+    # Builds video copies (server/media_worker.py). The writer migrates; the
+    # compose file starts this after the writer is healthy.
+    exec python -m server.media_worker
+fi
+
 # compose waits for the postgres healthcheck, but retry briefly anyway so a
 # slow first boot or a restarted database does not crash-loop the app.
 attempt=1

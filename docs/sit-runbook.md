@@ -278,6 +278,7 @@ This is a convention; GitHub does not enforce it.
 - Stop SIT and free its RAM: `docker compose stop` as `echosit` in `~/echo-sit`. The next `dev` deploy starts it again (`up -d`).
 - Logs: `docker compose logs --tail 100 app` as `echosit` in `~/echo-sit`.
 - Rollback to an earlier SIT build: `deploy.sh` keeps the newest 3 `echo-app:<sha>` tags. Retag one as `echo-app:latest`, then run `docker compose up -d`.
+- Media worker (`media-worker` service, `server/media_worker.py`): builds every video post's copies (`-2k.mp4` headset, `-mono.mp4` 2D, `-explore.mp4`, `-poster.jpg`) in one ffmpeg pass, outside the app, under its own memory limit (1280m on SIT, 2g on prod). Logs: `docker compose logs --tail 100 media-worker`. Queue: `posts.copies_state` (`pending`, `ready`, `failed`); new posts go before the backfill. Requeue one post: `UPDATE posts SET copies_state='pending', copies_attempts=0, copies_claimed_at=NULL WHERE id='<id>';` in `docker compose exec postgres psql -U echo echo`.
 - Use SIT to try the "anonymous list responses" Cache Rule before it goes on prod (`docs/deploy-runbook.md`).
 
 ## Known limits

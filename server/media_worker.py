@@ -1,0 +1,180 @@
+"""The media worker: builds every video post's copies outside the app.
+
+Runs as its own container (compose service media-worker, SX_ROLE=media-worker)
+with its own memory limit, so a heavy encode can never stall the app. It
+claims a post whose copies are pending (server/copy_queue.py), runs the one
+ffmpeg pass of server/media_copies.py on the original, stores the copies,
+records them on the post and publishes a post that was waiting on them.
+
+    python -m server.media_worker
+"""
+from __future__ import annotations
+
+import logging
+import signal
+import subprocess
+import threading
+import time
+from datetime import datetime, timezone
+from fractions import Fraction
+from pathlib import Path
+
+from pipeline.utils import get_video_dimensions_and_duration
+from server import copy_queue, media_store, mvhevc
+from server import media as SM
+from server.media_copies import CopySource, copies_command, copy_paths
+from server.social.database import SessionLocal
+from server.social.models import Post
+from server.stage_convert import pixel_aspect
+
+logger = logging.getLogger("sx.media_worker")
+
+OUTPUT_DIR = Path("output")
+JOB_TIMEOUT_S = 6600
+IDLE_SLEEP_S = 5.0
+_stop = threading.Event()
+
+
+def request_stop(*_args) -> None:
+    """Stop after (or, for a running ffmpeg, instead of finishing) the current job."""
+    _stop.set()
+
+
+def _source(src: Path, post: dict) -> CopySource:
+    spatial = mvhevc.spatial_probe(str(src)) is not None
+    width, height, duration = get_video_dimensions_and_duration(str(src), display=True)
+    layout = post["layout"] if post["layout"] in ("sbs", "tb") else "mono"
+    if spatial:
+        width, layout = width * 2, "sbs"
+    return CopySource(
+        src=src, width=width, height=height, sar=pixel_aspect(src) or Fraction(1), duration=duration,
+        has_audio=SM._audio_state(str(src)) is not False, layout=layout, projection=post["projection"] or "flat",
+        half=post["half"], geometry=post["geometry"], mvhevc=spatial,
+    )
+
+
+def _run(cmd: list[str]) -> str:
+    """"ok", "failed" or "stopped" (a stop request ended it; not the job's fault)."""
+    try:
+        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    except OSError as ex:
+        logger.error("Could not start ffmpeg: %s", ex)
+        return "failed"
+    started = time.monotonic()
+    while True:
+        try:
+            proc.wait(timeout=1)
+            break
+        except subprocess.TimeoutExpired:
+            if _stop.is_set() or time.monotonic() - started > JOB_TIMEOUT_S:
+                proc.kill()
+                proc.wait()
+                return "stopped" if _stop.is_set() else "failed"
+    if proc.returncode != 0:
+        err = proc.stderr.read().decode(errors="replace")[-400:] if proc.stderr else ""
+        logger.warning("ffmpeg exit %s: %s", proc.returncode, err.strip())
+        return "failed"
+    return "ok"
+
+
+def _unlink(paths) -> None:
+    for path in paths:
+        Path(path).unlink(missing_ok=True)
+
+
+def _release(post_id: str, *, count_attempt: bool = True) -> None:
+    with SessionLocal() as db:
+        post = db.query(Post).filter(Post.id == post_id).with_for_update().first()
+        if post is None:
+            return
+        if not count_attempt:
+            post.copies_attempts = max(0, (post.copies_attempts or 0) - 1)
+        copy_queue.release(db, post)
+        db.commit()
+
+
+def run_once(now: datetime | None = None) -> str | None:
+    """Build the copies of one pending post; its id, or None when nothing waits."""
+    from server.social.services import rerecord_media_files
+
+    with SessionLocal() as db:
+        post = copy_queue.claim_next(db, now or datetime.now(timezone.utc))
+        if post is None:
+            db.commit()
+            return None
+        job = {
+            "id": post.id, "rel": post.media_path, "layout": post.stereo_layout, "projection": post.projection,
+            "half": post.stereo_half, "geometry": post.geometry,
+        }
+        db.commit()
+
+    src = OUTPUT_DIR / job["rel"]
+    if not media_store.fetch_local(src):
+        logger.warning("The original of post %s is gone: %s", job["id"], job["rel"])
+        _release(job["id"])
+        return job["id"]
+
+    paths = copy_paths(src)
+    parts = {key: path.with_name(f".{path.name}.part") for key, path in paths.items()}
+    started = time.monotonic()
+    try:
+        outcome = _run(copies_command(_source(src, job), parts))
+    except Exception:
+        logger.exception("Could not build the copies of post %s", job["id"])
+        outcome = "failed"
+    if outcome != "ok" or not all(part.is_file() and part.stat().st_size > 0 for part in parts.values()):
+        _unlink(parts.values())
+        _release(job["id"], count_attempt=outcome != "stopped")
+        return job["id"]
+
+    with SessionLocal() as db:
+        post = db.query(Post).filter(Post.id == job["id"]).with_for_update().first()
+        if post is None or post.deleted_at is not None:
+            _unlink(parts.values())
+            db.commit()
+            return job["id"]
+        try:
+            for key, part in parts.items():
+                media_store.commit(part, paths[key])
+        except (OSError, media_store.MediaStoreError) as ex:
+            logger.warning("Could not store the copies of post %s: %s", job["id"], ex)
+            _unlink(parts.values())
+            db.rollback()
+            _release(job["id"])
+            return job["id"]
+        rerecord_media_files(db, [job["rel"]])
+        post = db.get(Post, job["id"])
+        copy_queue.finish(db, post)
+        db.commit()
+    logger.info("Built the copies of post %s in %.1f s", job["id"], time.monotonic() - started)
+    media_store.drop_local([src, *paths.values()])
+    return job["id"]
+
+
+def release_claims_at_start() -> None:
+    with SessionLocal() as db:
+        count = copy_queue.release_stale_claims(db)
+        db.commit()
+    if count:
+        logger.info("Released %s claims a stopped worker held", count)
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    signal.signal(signal.SIGTERM, request_stop)
+    signal.signal(signal.SIGINT, request_stop)
+    release_claims_at_start()
+    logger.info("Media worker started")
+    while not _stop.is_set():
+        try:
+            worked = run_once()
+        except Exception:
+            logger.exception("Media worker loop error")
+            worked = None
+        if worked is None:
+            _stop.wait(IDLE_SLEEP_S)
+    logger.info("Media worker stopped")
+
+
+if __name__ == "__main__":
+    main()
