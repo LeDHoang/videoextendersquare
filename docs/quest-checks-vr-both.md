@@ -320,3 +320,16 @@ real Insta360 file.
       Theta S frames convert with no visible seam.
 - [x] X5 post converted with the final code: seam looks good in the
       headset (*wearer*).
+
+## 12. SIT (2026-12-05): deployed build, ONE X2 photo
+
+- [x] `.insp` added on SIT: detected as two back-to-back circles, 360°
+      and the conversion preselected.
+- [x] First post failed: the conversion's 1.9 GB peak thrashed SIT's
+      2.5 GB slice until the publish timed out (11 min). Fixed by
+      converting one v360 per ffmpeg run (`53eeecb0`): 637 MB per run,
+      20 s in the SIT container.
+- [x] Reposted: published in 28 s as `equirect360` mono, 6056 x 3028;
+      web look-around level with no join.
+- [x] Quest on SIT (after Cloudflare Access sign-in): VR presents it as
+      equirect360 mono; wraps around, level, no seam (*wearer*).
