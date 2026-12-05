@@ -23,7 +23,7 @@ const even = (n) => n + (n % 2);
 // How the server found the cover's 3D layout, or null.
 function detectedNote(meta) {
   const method = meta?.stereo?.method;
-  if (meta?.fisheye360) return 'Detected: two back-to-back fisheye circles (a 360° camera). Posted as 360° once converted; each lens is taken as 190°, so the join may show a seam.';
+  if (meta?.fisheye360) return 'Detected: two back-to-back fisheye circles (a 360° camera). Posted as 360° once converted: the field of view of each lens is fitted to the picture and the two are blended at the join.';
   if (meta?.fisheye && meta?.stereo?.detected) return 'Detected: two fisheye circles straight from the camera. Posted as 180° 3D once converted.';
   if (meta?.fisheye) return 'Detected: one fisheye circle (a circular fisheye lens). Posted as 180° once converted; the lens is taken as 180°.';
   if (meta?.projection?.method === 'content') return `Its left and right edges meet like a 360° panorama, so it starts on 360°${meta?.stereo?.detected ? ' 3D' : ''}. Pick FLAT under VIEW if it is not one.`;
