@@ -224,7 +224,12 @@ records (no R2 here), so 130 credits in all (about $0.92).
 - [x] While an override is on, the spatial 3D button is off and the full
       stereo file plays.
       Quest: under an override `sbsd` becomes `sbs`; DEFAULT brings spatial back.
-- [ ] Pointer / hand rays hit every tile; nothing clips behind the dock.
+- [x] Pointer / hand rays hit every tile; nothing clips behind the dock.
+      Quest (*wearer*, 2026-12-05, X5 360° post): ray taps on 180°, 360°,
+      SBS, FLAT, TB and 2D each took (headset state logged after each:
+      180/mono, 360/mono, 360/sbs, flat/sbs, flat/tb, 180/tb, 180/sbs,
+      180/mono), then back to 360/mono (DEFAULT or 360°: the same state on
+      this post). Nothing clipped; all working fine (*wearer*).
 
 ## 5. 2D ↔ VR edges
 
