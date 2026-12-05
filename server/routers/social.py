@@ -1240,9 +1240,13 @@ def update_post(
         if req.geometry is not None
         else post.geometry
     )
-    # Only new labels or a new projection / layout can break them: a caption
-    # edit never fails on the stored labels.
-    if req.geometry is not None or (projection, layout) != (post.projection, post.stereo_layout):
+    # Only new labels or a view edit can break them: a caption edit never
+    # fails on the stored labels.
+    if (
+        req.geometry is not None
+        or (projection, layout) != (post.projection, post.stereo_layout)
+        or req.stereo_half is not None
+    ):
         try:
             check_geometry(geometry, projection, layout)
         except GeometryError as exc:
