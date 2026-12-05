@@ -1,5 +1,6 @@
 """Video processing router — upload, job creation, SSE progress, and downloads."""
 
+import functools
 import json
 import os
 import time
@@ -28,10 +29,10 @@ from server import media as SM
 from server import mvhevc
 from server import upload_log
 from server import output
-from server import insta360, kill_switch, quotas, render_index, stage_convert, trust
+from server import insta360, kill_switch, quotas, render_index, stage_convert, trust, upload_work
 from server.jobs import JobStatus, QueueFull, job_manager, public_result
 from server.sse import job_progress_stream
-from server.social.auth import AuthContext, get_optional_auth, require_auth_csrf, stage_owner_identity, stage_owner_matches, validate_origin
+from server.social.auth import AuthContext, get_optional_auth, require_auth, require_auth_csrf, stage_owner_identity, stage_owner_matches, validate_origin
 from server.routers import upload_parts as upload_parts_router
 from server.social.database import get_db
 from sqlalchemy.exc import IntegrityError
@@ -193,6 +194,35 @@ def upload_video(
         if isinstance(ex, SM.StagingFull):
             raise quotas.storage_full_error(str(ex)) from ex
         raise HTTPException(status_code=400, detail=str(ex)) from ex
+    owner = stage_owner_identity(request, response, context)
+    work = functools.partial(_finish_upload, stage_id, staged_paths, names, owner, context.user.id, started)
+    meta = upload_work.run(stage_id, context.user.id, work)
+    if meta is None:
+        # Still converting: the page asks for the result (upload_result).
+        response.status_code = 202
+        return {"stage_id": stage_id, "processing": True}
+    return meta
+
+
+@router.get("/upload/{stage_id}")
+def upload_result(stage_id: str, response: Response, context: AuthContext = Depends(require_auth)):
+    """The metadata of an upload whose server work went on after its request
+    replied: 202 while it runs, then the upload route's own reply or error, once."""
+    try:
+        meta = upload_work.result(stage_id, context.user.id)
+    except upload_work.NotFound as ex:
+        raise HTTPException(status_code=404, detail=str(ex)) from ex
+    if meta is None:
+        response.status_code = 202
+        return {"stage_id": stage_id, "processing": True}
+    return meta
+
+
+def _finish_upload(stage_id: str, staged_paths: list[str], names: list[str | None], owner: str, user_id: int, started: float) -> dict:
+    """Join, convert and read a staged upload: the reply of upload_video.
+
+    Runs in upload_work, after the request may have replied.
+    """
     dest_path, filename = staged_paths[0], names[0]
     is_pair = len(staged_paths) == 2
     if is_pair:
@@ -235,7 +265,7 @@ def upload_video(
         size_bytes = os.path.getsize(sbs_path)
 
     STAGED_UPLOADS[stage_id] = (
-        dest_path, time.time(), stage_owner_identity(request, response, context), filename, sbs_path,
+        dest_path, time.time(), owner, filename, sbs_path,
     )
 
     # Dims, padding and the stereo layout follow the frame as shown (rotation
@@ -246,7 +276,7 @@ def upload_video(
     top, bottom, left, right = calculate_square_padding(w, h)
     orientation = "LANDSCAPE" if w > h else ("PORTRAIT" if h > w else "SQUARE")
     upload_log.record(
-        stage_id, "upload", kind="video", user_id=context.user.id, filename=filename,
+        stage_id, "upload", kind="video", user_id=user_id, filename=filename,
         size_bytes=size_bytes, width=w, height=h, duration=round(dur, 2),
         ms=round((time.monotonic() - started) * 1000),
         **({"mvhevc": spatial} if spatial else {}),

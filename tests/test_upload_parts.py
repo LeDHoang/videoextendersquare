@@ -10,7 +10,7 @@ import subprocess
 import time
 
 from argon2 import PasswordHasher
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 import pytest
 from sqlalchemy import create_engine
@@ -223,3 +223,60 @@ def test_a_video_and_a_lens_pair_sent_in_parts(app, tmp_path, monkeypatch):
         )
         assert response.status_code == 200, response.text
         assert joined == [(True, True, ("VID_1_00_1.insv", "VID_1_10_1.insv"))]
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+def test_a_slow_video_replies_at_once_and_is_asked_for_after(app, tmp_path, monkeypatch):
+    # Cloudflare drops a reply that takes over 100 s: work that outlasts the
+    # wait goes on after the request has its answer.
+    from server import upload_work
+
+    body = tiny_mp4(tmp_path / "src.mp4")
+    gate = __import__("threading").Event()
+    real = stage_convert.needs_convert
+    monkeypatch.setattr(upload_work, "INLINE_WAIT_S", 0.2)
+    monkeypatch.setattr(stage_convert, "needs_convert", lambda path: (gate.wait(10), real(path))[1])
+    with TestClient(app) as owner, TestClient(app) as other:
+        signed_in(owner, "slow_video")
+        signed_in(other, "slow_other")
+        first = owner.post("/api/video/upload", files={"file": ("clip.mp4", body, "video/mp4")}, headers=csrf(owner))
+        assert first.status_code == 202, first.text
+        stage_id = first.json()["stage_id"]
+        assert first.json() == {"stage_id": stage_id, "processing": True}
+        assert owner.get(f"/api/video/upload/{stage_id}").status_code == 202
+        assert other.get(f"/api/video/upload/{stage_id}").status_code == 404
+        gate.set()
+        for _ in range(100):
+            done = owner.get(f"/api/video/upload/{stage_id}")
+            if done.status_code != 202:
+                break
+            time.sleep(0.05)
+        assert done.status_code == 200, done.text
+        assert (done.json()["stage_id"], done.json()["width"]) == (stage_id, 64)
+        assert stage_id in video.STAGED_UPLOADS
+        # Handed over once.
+        assert owner.get(f"/api/video/upload/{stage_id}").status_code == 404
+
+
+def test_a_failure_after_the_reply_is_given_when_asked(app, monkeypatch):
+    from server import upload_work
+
+    monkeypatch.setattr(upload_work, "INLINE_WAIT_S", 0.05)
+
+    def slow_failure(_path):
+        time.sleep(0.3)
+        raise HTTPException(status_code=400, detail="Could not read this video")
+
+    monkeypatch.setattr(video, "probe_metadata", slow_failure)
+    with TestClient(app) as client:
+        signed_in(client, "slow_failure")
+        first = client.post("/api/video/upload", files={"file": ("clip.mp4", b"not a video", "video/mp4")}, headers=csrf(client))
+        assert first.status_code == 202
+        stage_id = first.json()["stage_id"]
+        for _ in range(100):
+            done = client.get(f"/api/video/upload/{stage_id}")
+            if done.status_code != 202:
+                break
+            time.sleep(0.05)
+        assert done.status_code == 400
+        assert done.json()["detail"] == "Could not read this video"

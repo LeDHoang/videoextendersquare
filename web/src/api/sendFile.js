@@ -58,10 +58,38 @@ async function sendInParts(file, kind, onSent) {
   return id;
 }
 
-// Uploads a picked file (and the other lens file of an Insta360 pair) to *path*.
-// A file larger than one piece goes in parts first; `onProgress(share)` counts
-// every byte sent, so it reaches 1 only when the server has the whole file.
-export async function sendFile(path, { file, pair }, kind, onProgress) {
+// While the server still converts a video after replying (server/upload_work.py),
+// the page asks for the result this often.
+export const POLL = { everyMs: 2000, cuts: 5 };
+
+const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+// The upload's metadata, once the server has finished with it.
+async function settled(path, reply) {
+  let meta = reply;
+  let cuts = 0;
+  while (meta?.processing) {
+    await pause(POLL.everyMs);
+    try {
+      meta = await api.get(`${path}/${meta.stage_id}`);
+      cuts = 0;
+    } catch (e) {
+      // A dropped connection is asked again; the server's own error is final.
+      if (e?.status || ++cuts >= POLL.cuts) throw e;
+    }
+  }
+  return meta;
+}
+
+// Uploads a picked file (and the other lens file of an Insta360 pair) to *path*
+// and returns its metadata. A file larger than one piece goes in parts first;
+// `onProgress(share)` counts every byte sent, so it reaches 1 only when the
+// server has the whole file.
+export async function sendFile(path, files, kind, onProgress) {
+  return settled(path, await sendBytes(path, files, kind, onProgress));
+}
+
+async function sendBytes(path, { file, pair }, kind, onProgress) {
   const parts = [file, pair].filter(Boolean);
   if (parts.every((part) => part.size <= PIECE.first)) {
     if (!pair) return api.upload(path, file, 'file', { onProgress });

@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from './client.js';
-import { PIECE, sendFile } from './sendFile.js';
+import { PIECE, POLL, sendFile } from './sendFile.js';
 
-const mocks = vi.hoisted(() => ({ post: vi.fn(), sendPart: vi.fn(), form: vi.fn(), upload: vi.fn() }));
+const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), sendPart: vi.fn(), form: vi.fn(), upload: vi.fn() }));
 
 vi.mock('./client.js', async (real) => ({
   ...(await real()),
   api: {
+    get: (...args) => mocks.get(...args),
     post: (...args) => mocks.post(...args),
     sendPart: (...args) => mocks.sendPart(...args),
     form: (...args) => mocks.form(...args),
@@ -108,5 +109,26 @@ describe('sendFile', () => {
     expect(form.get('upload_id')).toBe('u1');
     expect(form.get('pair').name).toBe('VID_10_1.insv');
     expect(form.get('file')).toBeNull();
+  });
+});
+
+describe('sendFile while the server is still converting', () => {
+  beforeEach(() => { POLL.everyMs = 0; });
+
+  it('asks for the result until the server has it', async () => {
+    mocks.upload.mockResolvedValue({ stage_id: 's9', processing: true });
+    mocks.get
+      .mockResolvedValueOnce({ stage_id: 's9', processing: true })
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce({ stage_id: 's9', width: 64 });
+    await expect(sendFile('/api/video/upload', { file: fileOf('a.mp4', 10) }, 'video', () => {})).resolves.toEqual({ stage_id: 's9', width: 64 });
+    expect(mocks.get.mock.calls.map(([path]) => path)).toEqual(Array(3).fill('/api/video/upload/s9'));
+  });
+
+  it('gives the error the server ran into', async () => {
+    mocks.upload.mockResolvedValue({ stage_id: 's9', processing: true });
+    mocks.get.mockRejectedValue(new ApiError('Could not read this video', 400));
+    await expect(sendFile('/api/video/upload', { file: fileOf('a.mp4', 10) }, 'video', () => {})).rejects.toThrow('Could not read this video');
+    expect(mocks.get).toHaveBeenCalledTimes(1);
   });
 });

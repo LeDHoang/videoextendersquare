@@ -126,7 +126,7 @@ def _check_disk() -> None:
 async def _cleanup_loop():
     """Periodically reclaim finished job records and expired staged uploads."""
     from server.billing.runtime import reap_stale_reservations, reconcile_pending_requests
-    from server import upload_parts
+    from server import upload_parts, upload_work
     from server.jobs import job_manager
     from server.routers import image, messages, video
     from server.social.auth import prune_shared_rate_limits
@@ -142,6 +142,7 @@ async def _cleanup_loop():
             image.cleanup_stale_uploads,
             video.cleanup_stale_uploads,
             upload_parts.sweep,
+            upload_work.sweep,
             messages.cleanup_message_events,
             reconcile_pending_requests,
             reap_stale_reservations,
