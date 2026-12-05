@@ -306,3 +306,12 @@ Prod image, `docker run --memory 1792m --cpus 2`, the worker's one pass plus its
 - Limits: 1792m on SIT (SIT's other containers use ~1.25 GB of the 3 GB slice), 2g on prod.
 
 Upload detection (frame grabs in the app): one decoder thread, keyframes only, frames at most 2048 px. Q360: 313 MB (was 1.85 GB). A clip with a single keyframe falls back to decoding every frame on one thread: ~500 MB on 8K (was 1.4 GB).
+
+### Live check on SIT (2026-12-06, 05:00–05:30 ICT)
+
+- Uploads: fisheye SBS 180, back-to-back 360, EAC, right-eye-first SBS, squeezed (1.333), pitch/roll-tilted 360, a rotated phone clip and no-audio clips. Every post was hidden while processing ("Getting ready…" for the owner only, absent from `/api/reels`) and went live once its copies existed. The worker built each in 10–21 s.
+- App memory stayed at 1.0–1.08 GB (`docker stats`) while the worker ran; the worker peaked at 1.1 GB.
+- Quest 3S: 2D played each post's `-mono.mp4`; VR played the master with the right geometry (fisheye unwarped, EAC unfolded, tilt levelled, squeezed target square, rotated clip portrait). A media error on the master moved VR to the `-2k.mp4` copy at the same playhead.
+- A `_00_`/`_10_` pair was refused with the export message.
+- OOM drill (worker `mem_limit: 300m`): ffmpeg was killed 3 times, the post went `failed` ("Couldn't prepare this video. Upload it again." for the owner), the app stayed healthy and the worker process kept running. Limit restored to 1792m.
+- Backfill: SIT's one existing video drained to `ready` on the first start; it plays its 2D copy in 2D and its master in VR.
