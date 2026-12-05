@@ -8,6 +8,7 @@ import { tabStop } from './roving.js';
 export const VR_PROJECTIONS = { flat: 'FLAT', equirect180: '180°', equirect360: '360°' };
 export const VR_LAYOUTS = { mono: '2D', sbs: 'SBS', tb: 'TB' };
 export const VR_EYE_WIDTHS = { full: 'FULL', half: 'HALF' };
+export const VR_EYE_ORDERS = { lr: 'Left first', rl: 'Right first' };
 const PAIR_WORDS = { sbs: 'side by side', tb: 'stacked top over bottom' };
 
 /** Why `layout` cannot be picked for these frames ({ width, height }), or ''. `noStereo` blocks SBS and TB. */
@@ -103,6 +104,8 @@ function eyeWidthNote(width) {
 // off when any of them would give an eye under 64×64. `suggested`: the layout
 // the file suggests for the picked view, tagged in the 3D row.
 // `locked` (a reason) keeps the 3D row on the layout `value` already has.
+// A value with `eye_order` ('lr' / 'rl') also gets an EYE ORDER row for a 3D
+// pick; onChange then gets { eye_order }.
 export default function VrViewPicker({ value, onChange, frames = [], noStereo = '', locked = '', suggested = null, children }) {
   const id = useId();
   const blocks = Object.fromEntries(Object.keys(VR_LAYOUTS).map((layout) => [
@@ -135,6 +138,15 @@ export default function VrViewPicker({ value, onChange, frames = [], noStereo = 
           options={VR_EYE_WIDTHS}
           value={eyeWidthOf(value, frames[0])}
           onPick={(width) => onChange({ stereo_half: width === eyeWidthOf({}, frames[0]) ? null : width === 'half' })}
+          reasonId={reasonId}
+        />
+      ) : null}
+      {'eye_order' in value && value.stereo_layout !== 'mono' ? (
+        <Row
+          label="EYE ORDER"
+          options={VR_EYE_ORDERS}
+          value={value.eye_order}
+          onPick={(eye_order) => onChange({ eye_order })}
           reasonId={reasonId}
         />
       ) : null}

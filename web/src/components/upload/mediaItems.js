@@ -51,22 +51,15 @@ export const titleFromName = (name) => (name || '').replace(/\.[^.]+$/, '').repl
 export const emptyDraft = (title = '') => ({ title, caption: '', tags: [], location: { city: '', country: '', display_name: '' }, visibility: 'public' });
 
 // An Insta360 recording kept as one file per lens: <name>_00_<n>.insv and
-// <name>_10_<n>.insv. Picked together, the two upload as one ({ file, pair },
-// the _00_ file first) and the server joins them into one 360° frame.
+// <name>_10_<n>.insv. Only the camera's own software joins them well, so they
+// are refused before upload, with the server's words (server/stage_labels.py).
 const LENS_FILE = /^(.+)_(00|10)_(\d+)\.insv$/i;
+export const LENS_FILES_REFUSED = "This is a raw camera file with one video per lens. Export it as a 360° MP4 from the camera's own app or editing software, then upload that file.";
 export function pairLensFiles(files) {
-  const taken = new Set();
-  return files.flatMap((file, i) => {
-    if (taken.has(i)) return [];
-    const lens = LENS_FILE.exec(file.name);
-    const j = lens ? files.findIndex((other, k) => {
-      const match = k !== i && !taken.has(k) && LENS_FILE.exec(other.name);
-      return !!match && match[1].toLowerCase() === lens[1].toLowerCase() && match[3] === lens[3] && match[2] !== lens[2];
-    }) : -1;
-    if (j < 0) return [{ file }];
-    taken.add(j);
-    return [lens[2] === '00' ? { file, pair: files[j] } : { file: files[j], pair: file }];
-  });
+  return {
+    pairs: files.filter((file) => !LENS_FILE.test(file.name)).map((file) => ({ file })),
+    refused: files.filter((file) => LENS_FILE.test(file.name)),
+  };
 }
 
 export function stagedItem(file, meta, kind, now) {
@@ -122,6 +115,11 @@ export const metaOf = (item) => (item.meta && !stereoOf(item) ? flatMeta(item.me
 
 // How a file is shown in VR: the person's pick, else the file's spherical
 // metadata, else flat. A MAKE 3D result is always flat.
+// Which eye a 3D file holds first: the uploader's pick, else the detected label.
+export function eyeOrderOf(item) {
+  return item.eyeOrderPick || item.meta?.geometry?.eye_order || 'lr';
+}
+
 export function projectionOf(item) {
   if (item.convert?.status === 'ready') return 'flat';
   return item.projectionPick || item.meta?.projection?.projection || 'flat';
@@ -215,6 +213,8 @@ export function publishBody(items, draft, spatialJobIds) {
     ...(stereo && projection === 'flat' && (cover.stereoHalf === true || cover.stereoHalf === false) && (source.stage_id || source.job_id === cover.render?.jobId)
       ? { stereo_half: cover.stereoHalf } : {}),
     ...(projection !== 'flat' ? { projection } : {}),
+    // An upload's own eye order; a render is made left eye first.
+    ...(stereo && source.stage_id ? { eye_order: eyeOrderOf(cover) } : {}),
     // A raw fisheye file (two circles, SBS or TB; or one the server found, 2D;
     // or a back-to-back pair, as 360° 2D), sent only when ticked: as uploaded
     // or upscaled, on its own.
@@ -376,6 +376,7 @@ export function storedItem(item) {
     stereoPick: item.stereoPick,
     stereoHalf: item.stereoHalf,
     projectionPick: item.projectionPick,
+    eyeOrderPick: item.eyeOrderPick,
     fisheye: item.fisheye,
     draft: item.draft,
   };

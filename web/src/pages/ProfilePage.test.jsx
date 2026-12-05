@@ -306,13 +306,12 @@ describe('ProfilePage posts not published yet', () => {
     vi.unstubAllGlobals();
   });
 
-  it('lists a converting and a failed dual-fisheye post to their owner', async () => {
+  it('lists a video still getting ready and one that failed to their owner', async () => {
     renderPage();
     const list = await screen.findByRole('list', { name: 'Not published yet' });
     expect(within(list).getByText('Canon trip')).toBeInTheDocument();
-    expect(within(list).getByText('CONVERTING')).toBeInTheDocument();
-    expect(within(list).getByText('CONVERSION FAILED')).toBeInTheDocument();
-    expect(within(list).getByText(/raw fisheye video could not be converted/)).toBeInTheDocument();
+    expect(within(list).getByText(/^Getting ready…/)).toBeInTheDocument();
+    expect(within(list).getByText('Couldn’t prepare this video. Upload it again.')).toBeInTheDocument();
   });
 
   it('deletes a failed post from the list', async () => {

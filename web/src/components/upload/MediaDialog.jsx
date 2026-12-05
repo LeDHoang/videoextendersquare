@@ -13,7 +13,7 @@ import StudioStage from './StudioStage.jsx';
 import { ModeChoice, QualityChoice, Step } from './OptionsPanel.jsx';
 import { MODES } from './useExtendConfig.js';
 import PostForm from './PostForm.jsx';
-import { asIsTargetOf, isSpherical, metaOf, noStereoReason, postSource, projectionOf, shelfOf, spatialOf, stereoOf, suggestedStereoOf } from './mediaItems.js';
+import { asIsTargetOf, eyeOrderOf, isSpherical, metaOf, noStereoReason, postSource, projectionOf, shelfOf, spatialOf, stereoOf, suggestedStereoOf } from './mediaItems.js';
 
 // A result made elsewhere has no upload here; its stage is the square master.
 const [MASTER_SIDE] = masterSize(1, 1, '1:1');
@@ -23,9 +23,9 @@ const even = (n) => n + (n % 2);
 // How the server found the cover's 3D layout, or null.
 function detectedNote(meta) {
   const method = meta?.stereo?.method;
-  if (meta?.fisheye360) return 'Detected: two back-to-back fisheye circles (a 360° camera). Posted as 360° once converted: the field of view of each lens is fitted to the picture and the two are blended at the join.';
-  if (meta?.fisheye && meta?.stereo?.detected) return 'Detected: two fisheye circles straight from the camera. Posted as 180° 3D once converted.';
-  if (meta?.fisheye) return 'Detected: one fisheye circle (a circular fisheye lens). Posted as 180° once converted; the lens is taken as 180°.';
+  if (meta?.fisheye360) return 'Detected: two back-to-back fisheye circles (a 360° camera). Shown as 360°.';
+  if (meta?.fisheye && meta?.stereo?.detected) return 'Detected: two fisheye circles straight from the camera. Shown as 180° 3D.';
+  if (meta?.fisheye) return 'Detected: one fisheye circle (a circular fisheye lens). Shown as 180°.';
   if (meta?.projection?.method === 'content') return `Its left and right edges meet like a 360° panorama, so it starts on 360°${meta?.stereo?.detected ? ' 3D' : ''}. Pick FLAT under VIEW if it is not one.`;
   if (method === 'metadata') return 'Detected from the file\'s stereo metadata.';
   if (method === 'content') return 'Detected: the two halves show the same scene from two eyes.';
@@ -104,7 +104,7 @@ export default function MediaDialog({
   // One VR view for the whole post: a VIEW row (FLAT / 180° / 360°) and a 3D row (2D / SBS / TB).
   const vrChoice = !posted && !working && convert?.status !== 'ready';
   const projection = projectionOf(cover);
-  const vrValue = { projection, stereo_layout: stereo || 'mono', stereo_half: cover.stereoHalf ?? null };
+  const vrValue = { projection, stereo_layout: stereo || 'mono', stereo_half: cover.stereoHalf ?? null, eye_order: eyeOrderOf(cover) };
   // The fisheye conversion this view offers (server/fisheye.py layouts): two
   // circles as 180° 3D, one the server found as 180° 2D, or a back-to-back
   // pair as 360° 2D (pre-ticked when the server found it).
@@ -180,7 +180,7 @@ export default function MediaDialog({
               <Step title="VR view">
                 <VrViewPicker
                   value={vrValue}
-                  onChange={(change) => onStereo({
+                  onChange={(change) => onStereo('eye_order' in change ? { eyeOrderPick: change.eye_order } : {
                     ...('projection' in change ? { projectionPick: change.projection } : {}),
                     ...('stereo_layout' in change ? { stereoPick: change.stereo_layout } : {}),
                     ...('stereo_half' in change ? { stereoHalf: change.stereo_half } : {}),
@@ -193,8 +193,7 @@ export default function MediaDialog({
                 >
                   {note ? <p className="sx-monospace-sm">{note}</p> : null}
                   {makeIn2d ? <p className="sx-studio-note">SBS and TB keep the frame: no Extend, and an upscale keeps both eyes.</p> : null}
-                  {/* The file converts as posted, upscaled or not: a photo at once, a video
-                      in the background. */}
+                  {/* A lens label: the player draws the circles as 180° / 360°, upscaled or not. */}
                   {!makeMode && items.length === 1 && fisheyeLayout && fisheyeFrameOk(cover.meta?.width, cover.meta?.height, fisheyeLayout) ? (
                     <>
                       <ToggleRow
@@ -207,7 +206,7 @@ export default function MediaDialog({
                       />
                       {cover.fisheye ? (
                         <p className="sx-studio-note">
-                          {cover.kind === 'video' ? `Posted, then converted to ${fisheyeLayout === '360' ? '360°' : '180°'}.` : `Converted to ${fisheyeLayout === '360' ? '360°' : '180°'} as it is posted.`}
+                          {`Shown as ${fisheyeLayout === '360' ? '360°' : '180°'}.`}
                         </p>
                       ) : null}
                     </>
@@ -225,11 +224,11 @@ export default function MediaDialog({
             {posted ? (
               <>
                 <div className="sx-accent-block" role="status">
-                  <div className="sx-accent-block-title">{posted.processing ? 'CONVERTING' : '✓ POSTED'}</div>
+                  <div className="sx-accent-block-title">{posted.processing ? 'GETTING READY' : '✓ POSTED'}</div>
                   <div className="sx-accent-block-body">
                     <p>{posted.meta?.title || draft.title}</p>
-                    {/* A dual-fisheye post stays hidden until its conversion lands. */}
-                    {posted.processing ? <p>Converting — your profile lists it until it goes live.</p> : null}
+                    {/* A video post stays hidden until the media worker has made its copies. */}
+                    {posted.processing ? <p>Getting ready — your profile lists it until it goes live.</p> : null}
                   </div>
                 </div>
                 <div className="sx-studio-actions">

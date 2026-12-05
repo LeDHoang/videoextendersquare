@@ -155,6 +155,7 @@ const META = {
   'circle.mp4': meta('circle.mp4', 1920, 1080, { duration: 4, fisheye: true }),
   'b2b.jpg': meta('b2b.jpg', 6080, 3040, { fisheye360: true, stereo: { candidate: 'sbs', detected: false, method: null, score: 0.6 } }),
   'b2b.mp4': meta('b2b.mp4', 5760, 2880, { duration: 4, fisheye360: true, stereo: { candidate: 'sbs', detected: false, method: null, score: 0.6 } }),
+  'rl.mp4': meta('rl.mp4', 3840, 1920, { duration: 4, stereo: { candidate: 'sbs', detected: true, method: 'metadata', score: null }, geometry: { eye_order: 'rl' } }),
 };
 
 const fileOf = (name) => new File(['x'], name, { type: name.endsWith('.mp4') ? 'video/mp4' : 'image/png' });
@@ -909,6 +910,36 @@ describe('UploadPage — posting', () => {
     expect(await screen.findByRole('button', { name: 'Post 11 as one' })).toHaveAccessibleDescription('A post holds at most 10 images (you picked 11).');
   });
 
+  it('refuses Insta360 lens files with the export message and uploads none of them', async () => {
+    renderPage();
+    await pick(['VID_1_00_008.insv', 'VID_1_10_008.insv']);
+    expect(await screen.findByText(
+      'This is a raw camera file with one video per lens. Export it as a 360° MP4 from the camera\'s own app or editing software, then upload that file.',
+    )).toBeInTheDocument();
+    expect(mocks.upload).not.toHaveBeenCalled();
+  });
+
+  it('starts the eye order from the detected label and sends it with a 3D post', async () => {
+    mocks.post.mockResolvedValue({ meta: { title: 'r' }, post_id: 'p-rl', rel_path: 'uploads/rl.mp4', media_url: null, processing: true });
+    renderPage();
+    await pick(['rl.mp4']);
+    await waitFor(() => isView('FLAT SBS'));
+    expect(radio('EYE ORDER', 'Right first')).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(radio('EYE ORDER', 'Left first'));
+    expect(radio('EYE ORDER', 'Left first')).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(postButton());
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(1));
+    expect(mocks.post.mock.calls[0][1]).toMatchObject({ stage_id: 'st-rl.mp4', stereo_layout: 'sbs', eye_order: 'lr' });
+  });
+
+  it('shows no eye order for a 2D pick', async () => {
+    renderPage();
+    await pick(['rl.mp4']);
+    await waitFor(() => isView('FLAT SBS'));
+    fireEvent.click(layoutOpt('2D'));
+    expect(screen.queryByRole('radiogroup', { name: 'EYE ORDER' })).toBeNull();
+  });
+
   it('discards a file from the shelf without opening it', async () => {
     renderPage();
     await pick(['a.png', 'wide.png']);
@@ -1252,8 +1283,8 @@ describe('UploadPage — 3D stereo posts', () => {
       stage_id: 'st-sbs.mp4', projection: 'equirect180', stereo_layout: 'sbs', fisheye: true,
     });
     // The post stays hidden until the conversion lands: no reels link yet.
-    expect(await screen.findByText('CONVERTING')).toBeInTheDocument();
-    expect(screen.getByText('Converting — your profile lists it until it goes live.')).toBeInTheDocument();
+    expect(await screen.findByText('GETTING READY')).toBeInTheDocument();
+    expect(screen.getByText('Getting ready — your profile lists it until it goes live.')).toBeInTheDocument();
     expect(screen.queryByText('✓ POSTED')).toBeNull();
     expect(screen.queryByRole('button', { name: /PLAY IN REELS/ })).toBeNull();
   });
@@ -1263,7 +1294,7 @@ describe('UploadPage — 3D stereo posts', () => {
     renderPage();
     await pick(['q360.mp4']);
     await waitFor(() => checked('180° TB'));
-    expect(screen.getByText('Detected: two fisheye circles straight from the camera. Posted as 180° 3D once converted.')).toBeInTheDocument();
+    expect(screen.getByText('Detected: two fisheye circles straight from the camera. Shown as 180° 3D.')).toBeInTheDocument();
     expect(fisheyeBox()).toBeChecked();
     fireEvent.click(postButton());
     await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(1));
@@ -1277,7 +1308,7 @@ describe('UploadPage — 3D stereo posts', () => {
     renderPage();
     await pick(['canon.jpg']);
     await waitFor(() => checked('180° SBS'));
-    expect(screen.getByText('Detected: two fisheye circles straight from the camera. Posted as 180° 3D once converted.')).toBeInTheDocument();
+    expect(screen.getByText('Detected: two fisheye circles straight from the camera. Shown as 180° 3D.')).toBeInTheDocument();
     expect(fisheyeBox()).toBeChecked();
     fireEvent.click(postButton());
     await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(1));
@@ -1304,7 +1335,7 @@ describe('UploadPage — 3D stereo posts', () => {
     await waitFor(() => checked('180° 2D'));
     expect(screen.getByText(/Detected: one fisheye circle/)).toBeInTheDocument();
     expect(circleBox()).toBeChecked();
-    expect(screen.getByText('Converted to 180° as it is posted.')).toBeInTheDocument();
+    expect(screen.getByText('Shown as 180°.')).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: 'Fast' })).toBeInTheDocument();
     fireEvent.click(postButton());
     await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(1));
@@ -1319,7 +1350,7 @@ describe('UploadPage — 3D stereo posts', () => {
     await waitFor(() => checked('360° 2D'));
     expect(screen.getByText(/Detected: two back-to-back fisheye circles/)).toBeInTheDocument();
     expect(b2bBox()).toBeChecked();
-    expect(screen.getByText('Converted to 360° as it is posted.')).toBeInTheDocument();
+    expect(screen.getByText('Shown as 360°.')).toBeInTheDocument();
     fireEvent.click(postButton());
     await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(1));
     expect(mocks.post.mock.calls[0][1]).toMatchObject({ stage_id: 'st-b2b.jpg', projection: 'equirect360', fisheye: true });
@@ -1331,24 +1362,11 @@ describe('UploadPage — 3D stereo posts', () => {
     await pick(['b2b.mp4']);
     await waitFor(() => checked('360° 2D'));
     expect(b2bBox()).toBeChecked();
-    expect(screen.getByText('Posted, then converted to 360°.')).toBeInTheDocument();
+    expect(screen.getByText('Shown as 360°.')).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: 'Fast' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('radio', { name: '180°' }));
     await waitFor(() => expect(b2bBox()).toBeNull());
     expect(screen.getByRole('radio', { name: 'Fast' })).toBeInTheDocument();
-  });
-
-  it('uploads both lens files of an Insta360 recording as one 360° video', async () => {
-    mocks.form.mockResolvedValueOnce({ ...META['b2b.mp4'], stage_id: 'st-pair', filename: 'VID_1_00_008.insv' });
-    renderPage();
-    await pick(['VID_1_10_008.insv', 'VID_1_00_008.insv']);
-    await waitFor(() => checked('360° 2D'));
-    expect(b2bBox()).toBeChecked();
-    expect(mocks.form).toHaveBeenCalledTimes(1);
-    const [path, form] = mocks.form.mock.calls[0];
-    expect(path).toBe('/api/video/upload');
-    expect([form.get('file').name, form.get('pair').name]).toEqual(['VID_1_00_008.insv', 'VID_1_10_008.insv']);
-    expect(mocks.upload).not.toHaveBeenCalled();
   });
 
   it('offers the back-to-back choice unticked on any 2:1 360° 2D file the server did not flag', async () => {
@@ -1364,7 +1382,7 @@ describe('UploadPage — 3D stereo posts', () => {
     await pick(['circle.mp4']);
     await waitFor(() => checked('180° 2D'));
     expect(circleBox()).toBeChecked();
-    expect(screen.getByText('Posted, then converted to 180°.')).toBeInTheDocument();
+    expect(screen.getByText('Shown as 180°.')).toBeInTheDocument();
     // The upscaled circles are converted.
     expect(screen.getByRole('radio', { name: 'Fast' })).toBeInTheDocument();
   });
@@ -1383,7 +1401,7 @@ describe('UploadPage — 3D stereo posts', () => {
     await pick(['q360.mp4']);
     await waitFor(() => checked('180° TB'));
     expect(screen.getByRole('radio', { name: 'Fast' })).toBeInTheDocument();
-    expect(screen.getByText('Posted, then converted to 180°.')).toBeInTheDocument();
+    expect(screen.getByText('Shown as 180°.')).toBeInTheDocument();
     fireEvent.click(fisheyeBox());
     expect(fisheyeBox()).not.toBeChecked();
     expect(screen.getByRole('radio', { name: 'Fast' })).toBeInTheDocument();
@@ -1408,8 +1426,7 @@ describe('UploadPage — 3D stereo posts', () => {
     fireEvent.click(layoutOpt('SBS'));
     checked('180° SBS');
     fireEvent.click(fisheyeBox());
-    expect(screen.getByText('Converted to 180° as it is posted.')).toBeTruthy();
-    expect(screen.queryByText('Posted, then converted to 180°.')).toBeNull();
+    expect(screen.getByText('Shown as 180°.')).toBeTruthy();
     expect(screen.getByText('Quality')).toBeTruthy();
   });
 

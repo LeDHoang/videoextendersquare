@@ -568,12 +568,12 @@ export default function ProfilePage() {
             <ul className="sx-pf-pending" aria-label="Not published yet">
               {pending.map((post) => (
                 <li key={post.id} className={post.processing ? '' : 'sx-pf-pending-failed'}>
-                  <span className="sx-pf-pending-state">{post.processing ? 'CONVERTING' : 'CONVERSION FAILED'}</span>
+                  <span className="sx-pf-pending-state">{post.processing ? 'GETTING READY' : 'FAILED'}</span>
                   <strong>{post.title || 'Untitled'}</strong>
                   <span className="sx-pf-pending-note">
                     {post.processing
-                      ? 'Converting the raw fisheye video. Only you see it until it goes live.'
-                      : 'The raw fisheye video could not be converted. Delete it and upload it again.'}
+                      ? 'Getting ready… Only you see it until it goes live.'
+                      : 'Couldn’t prepare this video. Upload it again.'}
                   </span>
                   <Button onClick={() => deletePending(post)} disabled={actionBusy === post.id} aria-label={`Delete ${post.title || 'Untitled'}`}>DELETE</Button>
                 </li>

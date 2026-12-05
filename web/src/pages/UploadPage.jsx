@@ -22,7 +22,7 @@ import MediaTile, { AddingTile } from '../components/upload/MediaTile.jsx';
 import MediaDialog from '../components/upload/MediaDialog.jsx';
 import OptionsPanel from '../components/upload/OptionsPanel.jsx';
 import {
-  ACCEPT, asIsTargetOf, flatMeta, groupProblem, isSpherical, kindOf, metaOf, pairLensFiles, postSource, projectionOf, publishBody, shelfOf, sortItems, spatialOf, spatialSource, stagedItem, stereoOf,
+  ACCEPT, LENS_FILES_REFUSED, asIsTargetOf, flatMeta, groupProblem, isSpherical, kindOf, metaOf, pairLensFiles, postSource, projectionOf, publishBody, shelfOf, sortItems, spatialOf, spatialSource, stagedItem, stereoOf,
 } from '../components/upload/mediaItems.js';
 
 // Upload: the person's media, grouped by what each file needs next. Files that
@@ -141,20 +141,21 @@ export default function UploadPage() {
     }
     // One time for the whole pick, so the files keep the order they were picked in.
     const addedAt = Date.now();
-    const entries = pairLensFiles(list).map((entry, index) => ({ ...entry, key: `${addedAt}-${index}` }));
+    const { pairs, refused } = pairLensFiles(list);
+    if (refused.length) setPickError(LENS_FILES_REFUSED);
+    if (!pairs.length) return;
+    const entries = pairs.map((entry, index) => ({ ...entry, key: `${addedAt}-${index}` }));
     const setPhase = (key, phase, share = 1) => setAdding((rows) => rows.map((row) => (row.key === key ? { ...row, phase, share } : row)));
     // Upload share first; once every byte is sent, the server converts and reads the file.
     const onProgress = (key) => (share) => setPhase(key, share < 1 ? 'upload' : 'process', share);
     setAdding((rows) => [...rows, ...entries.map(({ key, file }) => ({ key, name: file.name, kind: kindOf(file.name), phase: 'upload', share: 0 }))]);
     const errors = [];
-    const staged = (await Promise.all(entries.map(async ({ file, pair, key }) => {
+    const staged = (await Promise.all(entries.map(async ({ file, key }) => {
       const kind = kindOf(file.name);
       try {
         assertUploadSize(file, kind, cfgCtx?.config);
-        // Both lens files of one Insta360 recording: joined into one 360° video.
-        if (pair) assertUploadSize(pair, kind, cfgCtx?.config);
         // A large file goes a piece at a time, so a slow line never cuts it.
-        const meta = await sendFile(kind === 'image' ? '/api/image/upload' : '/api/video/upload', { file, pair }, kind, onProgress(key));
+        const meta = await sendFile(kind === 'image' ? '/api/image/upload' : '/api/video/upload', { file }, kind, onProgress(key));
         // Shown with the rest of the pick, when all of it is in.
         setPhase(key, 'done');
         // A converted upload (HEIC, MPO, JPS, MKV) is shown from the server's copy.
@@ -167,7 +168,7 @@ export default function UploadPage() {
     }))).filter(Boolean);
     const keys = new Set(entries.map(({ key }) => key));
     setAdding((rows) => rows.filter((row) => !keys.has(row.key)));
-    if (errors.length) setPickError(errors.join(' '));
+    if (errors.length) setPickError([...(refused.length ? [LENS_FILES_REFUSED] : []), ...errors].join(' '));
     if (!staged.length) return;
     // New files arrive checked; earlier checks are cleared so an action covers what was just added.
     items.forEach((item) => item.checked && patch(item.id, { checked: false }));

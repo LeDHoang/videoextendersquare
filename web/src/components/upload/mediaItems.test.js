@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   ACCEPT, noStereoReason, asIsTargetOf, emptyDraft, flatMeta, formatLeft, groupProblem, mergeServerRenders, pairLensFiles, postSource, projectionOf, publishBody, metaOf, kindOf, restoredItem, shelfOf, sortItems,
-  spatialOf, stagedItem, stereoOf, storedItem, suggestedStereoOf, timeLeft,
+  spatialOf, stagedItem, stereoOf, storedItem, suggestedStereoOf, timeLeft, eyeOrderOf, LENS_FILES_REFUSED,
 } from './mediaItems.js';
 
 const meta = (name, width, height, extra = {}) => ({
@@ -451,20 +451,35 @@ describe('accepted files', () => {
   });
 });
 
-describe('Insta360 lens pairs', () => {
+describe('Insta360 lens files', () => {
   const named = (name) => ({ name });
-  it('uploads the _00_ and _10_ files of one recording as one, the _00_ file first', () => {
-    const files = ['VID_1_10_008.insv', 'clip.mp4', 'vid_1_00_008.INSV', 'VID_2_00_009.insv'].map(named);
-    expect(pairLensFiles(files)).toEqual([
-      { file: files[2], pair: files[0] },
-      { file: files[1] },
-      { file: files[3] },
-    ]);
+  it('refuses every _00_ / _10_ lens file and lets the rest upload alone', () => {
+    const files = ['VID_1_10_008.insv', 'clip.mp4', 'vid_1_00_008.INSV', 'VID_2_00_009.insv', 'VID_3.insv'].map(named);
+    expect(pairLensFiles(files)).toEqual({
+      pairs: [{ file: files[1] }, { file: files[4] }],
+      refused: [files[0], files[2], files[3]],
+    });
   });
 
-  it('leaves files of different recordings or the same lens apart', () => {
-    const files = ['VID_1_00_008.insv', 'VID_1_00_008 (1).insv', 'VID_1_10_009.insv', 'VID_3_10_008.insv'].map(named);
-    expect(pairLensFiles(files)).toEqual(files.map((file) => ({ file })));
+  it('refuses the export message verbatim', () => {
+    expect(LENS_FILES_REFUSED).toBe(
+      'This is a raw camera file with one video per lens. Export it as a 360° MP4 from the camera\'s own app or editing software, then upload that file.',
+    );
+  });
+});
+
+describe('eye order', () => {
+  const draft = { ...emptyDraft('t') };
+  it('sends eye_order only for 3D posts, from the detected label until toggled', () => {
+    const rl = item('rl.mp4', 3840, 1920, { ...SBS, geometry: { eye_order: 'rl' } });
+    expect(eyeOrderOf(rl)).toBe('rl');
+    expect(publishBody([rl], draft, null).eye_order).toBe('rl');
+    expect(publishBody([{ ...rl, eyeOrderPick: 'lr' }], draft, null).eye_order).toBe('lr');
+    const plain = item('sbs.mp4', 3840, 1920, SBS);
+    expect(publishBody([{ ...plain, eyeOrderPick: 'rl' }], draft, null).eye_order).toBe('rl');
+    expect('eye_order' in publishBody([{ ...rl, stereoPick: 'mono' }], draft, null)).toBe(false);
+    expect('eye_order' in publishBody([item('flat.mp4', 1920, 1080)], draft, null)).toBe(false);
+    expect(storedItem({ ...plain, eyeOrderPick: 'rl' }).eyeOrderPick).toBe('rl');
   });
 });
 
