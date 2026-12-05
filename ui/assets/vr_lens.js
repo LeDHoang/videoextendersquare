@@ -128,11 +128,18 @@
         face = f;
       }
     }
+    return eacFaceUv(d, face);
+  }
+
+  // The equi-angular warp across a given face.
+  function eacFaceUv(d, face) {
+    const along = dot(d, face[2]);
     const fu = 0.5 + (2 / Math.PI) * Math.atan(dot(d, face[3]) / along);
     const fv = 0.5 + (2 / Math.PI) * Math.atan(dot(d, face[4]) / along);
     return { u: (face[0] + fu) / 3, v: (1 - face[1] + fv) / 2 };
   }
 
+  // dir is in the source frame, the mesh's own frame before orientation().
   function directionToUv(dir, L, windowAspect, lens) {
     const n = Math.hypot(dir[0], dir[1], dir[2]) || 1;
     const x = dir[0] / n;
@@ -155,6 +162,7 @@
   }
 
   // Weight of the lens ahead in a back-to-back pair's blend, as fisheye._seam_mask.
+  // dir is in the source frame, the mesh's own frame before orientation().
   function seamWeight(dir, L) {
     const theta = Math.acos(clamp(-dir[2] / (Math.hypot(dir[0], dir[1], dir[2]) || 1), -1, 1)) / DEG;
     const blend = Math.min(SEAM_BLEND, L.lens.fov / 2 - 90);
@@ -162,5 +170,76 @@
     return clamp(0.5 + (90 - theta) / (2 * blend), 0, 1);
   }
 
-  return { SEAM_BLEND, ROLL_TOP, labels, isNeutral, directionToUv, orientation, seamWeight };
+  // The sphere as it stood before labels (webxr_vr.js sphereGeometry). u = 0.5
+  // lands straight ahead (-Z) and u grows to the right (+X); the X flip turns
+  // the sphere inside out so FrontSide faces the viewer unmirrored.
+  function plainSphere(THREE, projection, radius) {
+    const half = projection === 'equirect180';
+    const geo = new THREE.SphereGeometry(radius, half ? 64 : 128, 64,
+      half ? Math.PI : Math.PI / 2, half ? Math.PI : Math.PI * 2);
+    geo.scale(-1, 1, 1);
+    return geo;
+  }
+
+  // Replace geo's uv with uvAt(direction, i), clamped to the eye window so a
+  // circle larger than its window never samples the other eye.
+  function setUv(geo, uvAt) {
+    const p = geo.attributes.position;
+    const uv = geo.attributes.uv;
+    for (let i = 0; i < p.count; i += 1) {
+      const { u, v } = uvAt([p.getX(i), p.getY(i), p.getZ(i)], i);
+      uv.setXY(i, clamp(u, 0, 1), clamp(v, 0, 1));
+    }
+    uv.needsUpdate = true;
+  }
+
+  // EAC on an inward box whose six faces share no vertices, so no triangle
+  // crosses from one cell to another. Each vertex takes its UV on its own
+  // face (read from the box normal): an edge vertex sits on two faces, and
+  // picking by direction would put some of them in the neighbouring cell.
+  function eacSphere(THREE, radius) {
+    const geo = new THREE.BoxGeometry(2, 2, 2, 16, 16, 16);
+    geo.scale(-1, 1, 1);
+    const n = geo.attributes.normal;
+    setUv(geo, (d, i) => {
+      const normal = [n.getX(i), n.getY(i), n.getZ(i)];
+      return eacFaceUv(d, EAC_FACES.find((f) => dot(normal, f[2]) > 0.5));
+    });
+    const p = geo.attributes.position;
+    for (let i = 0; i < p.count; i += 1) {
+      const v = new THREE.Vector3().fromBufferAttribute(p, i).setLength(radius);
+      p.setXYZ(i, v.x, v.y, v.z);
+    }
+    return geo;
+  }
+
+  // The meshes for a post: {ahead, behind}, in the source frame; the caller
+  // turns them by orientation(). UVs are within one eye's window.
+  //
+  // Materials, set by the caller: behind (back-to-back pairs only) uses
+  // depthWrite: false. ahead, when it has a colour attribute (4 components,
+  // alpha = seamWeight), uses transparent: true, vertexColors: true,
+  // depthWrite: false and keeps depthTest. The two coincident spheres never
+  // depend on depth ties, and the opaque scene still covers them.
+  function buildSphere(THREE, { labels: L, windowAspect, radius }) {
+    const lens = L.lens;
+    if (!lens || !(windowAspect > 0)) return { ahead: plainSphere(THREE, L.projection, radius), behind: null };
+    if (lens.kind === 'eac') return { ahead: eacSphere(THREE, radius), behind: null };
+    if (lens.arrangement !== '360') {
+      const ahead = plainSphere(THREE, L.projection, radius);
+      setUv(ahead, (d) => directionToUv(d, L, windowAspect));
+      return { ahead, behind: null };
+    }
+    const ahead = plainSphere(THREE, 'equirect360', radius);
+    const behind = plainSphere(THREE, 'equirect360', radius);
+    setUv(ahead, (d) => directionToUv(d, L, windowAspect, 'ahead'));
+    setUv(behind, (d) => directionToUv(d, L, windowAspect, 'behind'));
+    const p = ahead.attributes.position;
+    const color = new Float32Array(p.count * 4).fill(1);
+    for (let i = 0; i < p.count; i += 1) color[i * 4 + 3] = seamWeight([p.getX(i), p.getY(i), p.getZ(i)], L);
+    ahead.setAttribute('color', new THREE.BufferAttribute(color, 4));
+    return { ahead, behind };
+  }
+
+  return { SEAM_BLEND, ROLL_TOP, labels, isNeutral, directionToUv, orientation, seamWeight, buildSphere };
 });

@@ -983,7 +983,7 @@ def test_player_endpoints_inline_every_script_placeholder(app):
         # The VR shell modules are linked after the UI canvas and before the engine.
         for srcs in ([e["src"] for e in entries if isinstance(e, dict)], re.findall(r'<script\b[^>]*\bsrc="([^"]+)"', page)):
             names = [s.split("?")[0].rsplit("/", 1)[-1] for s in srcs]
-            order = ["vr_ui_canvas.js", "vr_shell_canvas.js", "vr_shell.js", "webxr_vr.js"]
+            order = ["vr_ui_canvas.js", "vr_shell_canvas.js", "vr_shell.js", "vr_lens.js", "webxr_vr.js"]
             assert [n for n in names if n in order] == order
 
 

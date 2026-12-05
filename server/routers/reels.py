@@ -85,6 +85,7 @@ PLAYER_SCRIPTS = {
     "__VR_UI_CANVAS_JS__": "vr_ui_canvas.js",
     "__VR_SHELL_CANVAS_JS__": "vr_shell_canvas.js",
     "__VR_SHELL_JS__": "vr_shell.js",
+    "__VR_LENS_JS__": "vr_lens.js",
     "__WEBXR_VR_JS__": "webxr_vr.js",
 }
 # Loaded by /player-inline after the others have run: the controller photo
