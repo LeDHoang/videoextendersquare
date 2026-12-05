@@ -837,3 +837,41 @@ Details per row in [quest-checks-vr-both.md](quest-checks-vr-both.md) §1,
   register (SBS, TB seen in the headset state) and DEFAULT returns to the
   post's own layout (360° 2D); the 180° SBS video looks clean; the TB
   video looks fine.
+
+## Seventh round (2026-12-05): seam blend and a fitted lens fov
+
+- The wearer saw a hard seam on the X5 post, with a step in the horizon,
+  off the 180° mark where expected. Two causes, both general to
+  back-to-back cameras, not to the X5:
+  - The two lenses were joined edge to edge (`dfisheye`). Each lens is now
+    remapped on its own (`v360 fisheye → equirect`, the second turned
+    `yaw=180`) and the two are blended by a fixed one-frame mask over
+    `SEAM_BLEND` = 4° either side of the seam (`maskedmerge`, yuv444p).
+    Test: `test_back_to_back_lenses_blend_across_the_seam` (fails with no
+    blend).
+  - The lens field of view was a fixed 190° over the measured circle. A
+    circle clipped by its frame (X5, ONE RS, X2 video, Gear 360: measured
+    1.04-1.07 of the half) then got about 178° across its crop: under 180°,
+    so neither lens reached the seam. Real lenses fit at 188-198° across
+    the crop, and differ by camera and mode (the same ONE X2 fits 197°
+    for a photo, 189° for a video).
+- `fisheye.fit_fov` now fits the fov per file, on the frame already read
+  for the circle: for each of 184-208° it samples both lenses on a ring
+  2° either side of the seam, and keeps the fov where they agree best.
+  Only the closer three quarters of the differences count, so near
+  objects that double there by parallax do not pull the fit; pixels dark
+  at any fov are left out. No clear interior best (a flat or dark frame):
+  190° across the crop. About 0.1-0.3 s a frame. Real fits: X5 194-196
+  (three frames), ONE X2 photo 197, ONE X2 video 189, ONE RS 190, Gear 360
+  193, Theta S 194. Each agreed within 1° with a sweep through the app's
+  own ffmpeg graph; all six convert with no visible seam on the desktop.
+  No per-model table: an X5-only fov tried first was dropped for this.
+  The X5's factory calibration (trailer record 0x101, Mei model) was
+  read but did not beat the fitted equidistant lens.
+- Tests: `test_the_lens_fov_of_a_back_to_back_pair_is_fitted` (188° and
+  197° lenses found within 1°), `test_no_lens_fov_is_fitted_on_a_blank_frame`,
+  `test_a_back_to_back_fov_spans_the_crop_of_a_clipped_circle`. Each fails
+  under a mutation (unmirrored second lens, fit ignored, gate removed,
+  clipped rescale restored).
+- Near things across the seam (the X5 rider's mirrors) still double:
+  parallax between lenses 3 cm apart, which no lens model removes.

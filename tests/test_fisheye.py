@@ -950,13 +950,14 @@ def _sphere(path: Path) -> Image.Image:
     return img
 
 
-def _back_to_back_frame(path: Path, sphere: Path, layout: str = "sbs", share: float = 1.0, size=None) -> None:
+def _back_to_back_frame(
+    path: Path, sphere: Path, layout: str = "sbs", share: float = 1.0, size=None, fov: float = fisheye.FOV_360,
+) -> None:
     """The 360° picture *sphere* as two back-to-back circles on black,
     side by side ("sbs") or stacked ("tb"), each *share* of its half's
-    shorter side across (over 1: clipped by the frame), in a frame of
-    *size* (default 2:1 or 1:2). The first circle looks ahead."""
+    shorter side across (over 1: clipped by the frame) and *fov* degrees
+    wide, in a frame of *size* (default 2:1 or 1:2). The first circle looks ahead."""
     raw = path.with_name(f"{path.stem}-raw.png")
-    fov = fisheye.FOV_360
     subprocess.run(
         ["ffmpeg", "-y", "-v", "error", "-i", str(sphere),
          "-vf", f"v360=e:dfisheye:h_fov={fov}:v_fov={fov}:w={B2B[0]}:h={B2B[1]}", "-frames:v", "1", str(raw)],
@@ -1026,8 +1027,9 @@ def test_geometry_of_a_back_to_back_frame():
     assert fisheye.output_size(1440, 2880, layout="360") == (2880, 1440)
     graph = fisheye.filter_graph(1920, 960, layout="360")
     assert "[a]crop=960:960:0:0[first];[b]crop=960:960:960:0[second]" in graph
-    assert "v360=input=dfisheye:output=equirect:ih_fov=190:iv_fov=190:w=1920:h=960" in graph
-    assert "[second][first]hstack" in graph
+    assert "[first]v360=input=fisheye:output=equirect:ih_fov=190:iv_fov=190:w=1920:h=960[ahead]" in graph
+    assert "[second]v360=input=fisheye:output=equirect:ih_fov=190:iv_fov=190:yaw=180:w=1920:h=960[behind]" in graph
+    assert "[behind][ahead][seam]maskedmerge" in graph
     # Stacked: the bottom circle is the second; a smaller circle is cropped close.
     graph = fisheye.filter_graph(960, 1920, layout="360", circle=0.9)
     assert "[b]crop=864:864:48:1008[second]" in graph and "ih_fov=190" in graph
@@ -1036,13 +1038,69 @@ def test_geometry_of_a_back_to_back_frame():
 
 
 @needs_ffmpeg
-@pytest.mark.parametrize("share", [0.9, 1.05])
-def test_back_to_back_circles_of_another_size_are_measured(tmp_path, share):
-    # Smaller than their half (a black ring), or clipped by it (the crop
-    # spans less than the lens): both still land where the 360° picture had them.
+@pytest.mark.parametrize("fov", [188, 197])
+def test_the_lens_fov_of_a_back_to_back_pair_is_fitted(tmp_path, fov):
+    # Lenses wider or narrower than FOV_360 (made by ffmpeg's own
+    # dual-fisheye output) are found within a degree, and used.
     sphere = _sphere(tmp_path / "sphere.png")
     frame, out = tmp_path / "b2b.png", tmp_path / "out.jpg"
-    _back_to_back_frame(frame, tmp_path / "sphere.png", share=share)
+    _back_to_back_frame(frame, tmp_path / "sphere.png", fov=fov)
+    img = Image.open(frame).convert("RGB")
+    assert abs(fisheye.fit_fov(img, fisheye.frame_circle(img, "360")) - fov) <= 1
+    fisheye.convert_image(frame, out, "360")
+    _assert_sphere(Image.open(out).convert("RGB"), sphere)
+
+
+def test_no_lens_fov_is_fitted_on_a_blank_frame():
+    assert fisheye.fit_fov(Image.new("RGB", (1024, 512), (128, 128, 128))) is None
+    assert fisheye.fit_fov(Image.new("RGB", (1024, 512))) is None
+    assert "ih_fov=190:" in fisheye.filter_graph(1024, 512, layout="360", fov=None)
+
+
+def test_a_back_to_back_fov_spans_the_crop_of_a_clipped_circle():
+    # Real clipped circles fit at 188-197 across the crop: no shrinking
+    # below 180°, which would leave the seam out of both lenses.
+    assert "ih_fov=190:" in fisheye.filter_graph(2000, 1000, layout="360", circle=1.06)
+
+
+@needs_ffmpeg
+def test_back_to_back_lenses_blend_across_the_seam(tmp_path):
+    # A white lens ahead and a black one behind: the picture ramps from one
+    # to the other over SEAM_BLEND degrees either side of the seam (90° to
+    # each side of straight ahead), with no step.
+    frame, out = tmp_path / "b2b.png", tmp_path / "out.png"
+    img = Image.new("RGB", (1440, 720), "black")
+    ImageDraw.Draw(img).ellipse((0, 0, 719, 719), fill="white")
+    ImageDraw.Draw(img).ellipse((720, 0, 1439, 719), fill=(1, 1, 1))
+    img.save(frame)
+    subprocess.run(
+        ["ffmpeg", "-y", "-v", "error", "-i", str(frame), "-filter_complex",
+         fisheye.filter_graph(1440, 720, layout="360"), "-map", "[v]", "-frames:v", "1", str(out)],
+        check=True,
+    )
+    pic = Image.open(out).convert("L")
+    w, h = pic.size
+    row = [pic.getpixel((x, h // 2)) for x in range(w)]
+    deg = lambda lon: round((lon + 180) / 360 * w)
+    assert row[deg(0)] > 240 and row[deg(180) - 1] < 15
+    for side in (-1, 1):
+        assert 100 < row[deg(side * 90)] < 155
+        assert row[deg(side * (90 - fisheye.SEAM_BLEND - 1))] > 230
+        assert row[deg(side * (90 + fisheye.SEAM_BLEND + 1))] < 25
+        # A ramp, not a step: no two neighbours far apart across the seam.
+        span = range(deg(side * 86), deg(side * 94), side)
+        assert max(abs(row[x] - row[x + side]) for x in span) < 40
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("share", [0.9, 1.05])
+def test_back_to_back_circles_of_another_size_are_measured(tmp_path, share):
+    # Smaller than their half (a black ring), or clipped by it (a wider
+    # lens, whose crop spans FOV_360): both still land where the 360°
+    # picture had them.
+    sphere = _sphere(tmp_path / "sphere.png")
+    frame, out = tmp_path / "b2b.png", tmp_path / "out.jpg"
+    _back_to_back_frame(frame, tmp_path / "sphere.png", share=share, fov=fisheye.FOV_360 * max(share, 1))
     fisheye.convert_image(frame, out, "360")
     _assert_sphere(Image.open(out).convert("RGB"), sphere)
 
@@ -1074,7 +1132,7 @@ def test_a_theta_s_frame_is_found_and_turned_upright(tmp_path):
     assert stereo_detect.detect_back_to_back(str(frame), width, height, kind="image")
     assert fisheye.circles_on_top(Image.open(frame).convert("RGB"))
     graph = fisheye.filter_graph(width, height, layout="360", top=True)
-    assert "[a]crop=256:256:0:0[first]" in graph and f":roll={fisheye.ROLL_TOP}:" in graph
+    assert "[a]crop=256:256:0:0[first]" in graph and f"output=equirect:roll={fisheye.ROLL_TOP}:" in graph
     assert "roll" not in fisheye.filter_graph(width, height, layout="360")
     out = tmp_path / "photo.jpg"
     fisheye.convert_image(frame, out, "360")

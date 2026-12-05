@@ -305,3 +305,12 @@ real Insta360 file.
 - [x] Real single-file two-track `.insv` (Insta360 X5): joined, posted,
       level (desktop check of the published frame).
 - Still open: tilt axes for Insta360 X3, X4, ONE R and GO (no real file).
+
+## 11. Sixth round (2026-12-05): seam blend and fitted lens fov
+
+- [x] Wearer on the first X5 post: hard seam, horizon step at the join
+      (*wearer*); fixed by the seam blend and the per-file fov fit
+      (PRD, seventh round).
+- [x] Desktop check: X5, ONE RS, ONE X2 photo and video, Gear 360 and
+      Theta S frames convert with no visible seam.
+- [ ] Wearer check of the X5 post converted with the final code.

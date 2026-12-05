@@ -24,8 +24,11 @@ view, with no black band and nothing cut off.
 A back-to-back 360° camera (Ricoh Theta, Insta360, Samsung Gear 360 raw
 files) records two circles of different scenes, side by side or stacked,
 each lens facing away from the other ("360" here). Each circle is measured
-from the frame and its lens taken as 190°, like the dual VR180 lenses.
-ffmpeg's v360 "dfisheye" input joins them into one 360° equirect picture.
+from the frame. Their lenses differ from camera to camera (each real file
+below fits at 188-198° across its crop), so the field of view is fitted per
+file (fit_fov): the one at which the two lenses agree best where they
+overlap, about the seam. Where no fit stands out, 190° is taken.
+Two ffmpeg v360 passes join them into one 360° equirect picture.
 The first circle (left, or top) ends up ahead of the viewer, as in a real
 MADV360 camera's own stitch of its raw file. A Ricoh Theta S file holds
 its circles at the top of their halves, over a black band, with the lenses
@@ -44,11 +47,13 @@ filter graph for one frame (convert_image).
 from __future__ import annotations
 
 import io
+import math
 import subprocess
 import time
 from collections.abc import Callable
 from pathlib import Path
 
+import numpy as np
 from PIL import Image, ImageOps
 
 from pipeline import stereo_detect
@@ -64,7 +69,13 @@ CIRCLE_TB = 1.021
 FOV_SINGLE = 180
 """Field of view taken for a single circle, degrees (the common circular fisheye)."""
 FOV_360 = 190
-"""Field of view taken for each lens of a back-to-back 360° camera, degrees (a real MADV360 file fits best at 190-195)."""
+"""Field of view taken for each lens of a back-to-back 360° camera, degrees across its crop, when fit_fov finds none (a real MADV360 file fits best at 190-195)."""
+FIT_SPANS = range(184, 209)
+"""Fields of view, degrees across the crop, that fit_fov tries. Fitted on a
+middle frame: Insta360 X5 194-196 (three frames), ONE X2 photo 197, ONE X2
+video 189, ONE RS 1-Inch 190, Samsung Gear 360 193, Ricoh Theta S 194."""
+SEAM_BLEND = 4
+"""Degrees either side of a back-to-back pair's seam over which its two lenses are blended."""
 ROLL_TOP = -90
 """v360 roll that sets upright a back-to-back pair whose circles sit at the top of their halves (a Ricoh Theta S file)."""
 EYE_MAX = 2880
@@ -161,22 +172,26 @@ def filter_graph(
     side, x, y, eye, diameter = _geometry(width, height, _arrangement(width, height, layout), circle, eye_max)
     # The crop spans the lens's field of view scaled by crop / circle: less
     # when the frame clips the circle, more when a black ring surrounds it.
-    if layout == "mono" or side < round(diameter):
+    # A back-to-back pair's field of view is taken across its crop already.
+    if layout == "mono" or (layout != "360" and side < round(diameter)):
         fov = round(fov * side / diameter, 2)
     if layout == "360":
-        # Both circles in one frame, side by side as ffmpeg's dual-fisheye
-        # input reads them. That input puts its right circle ahead of the
-        # viewer, so the first circle goes on the right.
-        roll = ""
-        if top and width > height:
-            y, roll = (width // 2 - side) // 2, f":roll={ROLL_TOP}"
-        second = f"{width // 2 + x}:{y}" if width > height else f"{x}:{height // 2 + y}"
+        # Each circle becomes a whole 360° picture of its own: the first
+        # ahead of the viewer, the second turned to face behind. A fixed
+        # mask then blends them across SEAM_BLEND degrees either side of the
+        # seam, where both lenses see the scene.
+        (x, y), second = _pair_crops(width, height, side, x, y, top)
+        roll = f"v360=input=equirect:output=equirect:roll={ROLL_TOP}:w={2 * eye}:h={eye}," if top and width > height else ""
+        lens = f"v360=input=fisheye:output=equirect:ih_fov={fov}:iv_fov={fov}"
         return (
-            f"[0:v]split[a][b];"
+            _seam_mask(2 * eye, eye, min(SEAM_BLEND, fov / 2 - 90))
+            + f"[0:v]format=yuv444p,split[a][b];"
             f"[a]crop={side}:{side}:{x}:{y}[first];"
-            f"[b]crop={side}:{side}:{second}[second];"
-            f"[second][first]hstack,"
-            f"v360=input=dfisheye:output=equirect:ih_fov={fov}:iv_fov={fov}{roll}:w={2 * eye}:h={eye},"
+            f"[b]crop={side}:{side}:{second[0]}:{second[1]}[second];"
+            f"[first]{lens}:w={2 * eye}:h={eye}[ahead];"
+            f"[second]{lens}:yaw=180:w={2 * eye}:h={eye}[behind];"
+            f"[behind][ahead][seam]maskedmerge,"
+            + roll
             + (
                 f"v360=input=equirect:output=equirect:pitch={level[0]:.3f}:roll={level[1]:.3f}:rorder=rpy:w={2 * eye}:h={eye},"
                 if level else ""
@@ -202,6 +217,77 @@ def filter_graph(
         f"[b]crop={side}:{side}:{half + x}:{y},{remap}[sensor_right];"
         # The optics swap the eyes: the right circle is the left eye.
         f"[sensor_right][sensor_left]hstack,setsar=1[v]"
+    )
+
+
+def _pair_crops(
+    width: int, height: int, side: int, x: int, y: int, top: bool,
+) -> tuple[tuple[int, int], tuple[int, int]]:
+    """Top-left corners of a back-to-back pair's two crops of *side*, from
+    the first's (*x*, *y*) within its half (_geometry). *top*: circles at the
+    top of side-by-side halves (circles_on_top), cropped from the top."""
+    if top and width > height:
+        y = (width // 2 - side) // 2
+    return (x, y), ((width // 2 + x, y) if width > height else (x, height // 2 + y))
+
+
+def fit_fov(frame: Image.Image, circle: float | None = None, top: bool = False) -> float | None:
+    """The field of view, degrees across each crop, at which a back-to-back
+    pair's two lenses agree best on *frame*, of FIT_SPANS: compared on a ring
+    2° either side of the seam, where both see the scene. Only the closer
+    three quarters of the ring's differences count, so near things that
+    double there (parallax) do not pull the fit. Pixels dark at any span are left out.
+    None when too little of the ring is lit, or when no span stands out from
+    both ends of the range (a flat or blank frame)."""
+    width, height = frame.size
+    side, x, y, _, _ = _geometry(width, height, layout_of(width, height), 1.0 if circle is None else circle, 10**6)
+    grey = np.asarray(frame.convert("L"), np.float32)
+    lenses = [grey[top_y:top_y + side, left:left + side] for left, top_y in _pair_crops(width, height, side, x, y, top)]
+    # The ring: directions (x right, y up, z ahead) about the seam's great circle.
+    along = np.linspace(0, 2 * math.pi, 2048, endpoint=False)[None, :]
+    off = np.radians(np.linspace(-2, 2, 9))[:, None]
+    ring = np.stack(np.broadcast_arrays(np.cos(off) * np.cos(along), np.cos(off) * np.sin(along), np.sin(off)), -1).reshape(-1, 3)
+    seen = []
+    for lens, view in zip(lenses, (ring, ring * (-1, 1, -1))):  # the second lens faces behind
+        angle = np.arccos(np.clip(view[:, 2], -1, 1))
+        across = np.hypot(view[:, 0], view[:, 1])
+        for span in FIT_SPANS:
+            r = angle / math.radians(span / 2) * side / 2
+            seen.append(_bilinear(lens, side / 2 + r * view[:, 0] / across - 0.5, side / 2 - r * view[:, 1] / across - 0.5))
+    first, second = np.array(seen[:len(FIT_SPANS)]), np.array(seen[len(FIT_SPANS):])
+    lit = ((first > 25) & (second > 25)).all(0)
+    if lit.sum() < 500:
+        return None
+    gaps = np.sort(np.abs(first - second)[:, lit], 1)
+    score = gaps[:, : gaps.shape[1] * 3 // 4].mean(1)
+    best = int(np.argmin(score))
+    if best in (0, len(score) - 1) or score[best] > 0.8 * min(score[0], score[-1]):
+        return None
+    return float(FIT_SPANS[best])
+
+
+def _bilinear(img: np.ndarray, u: np.ndarray, v: np.ndarray) -> np.ndarray:
+    """*img* sampled at pixel coordinates (*u*, *v*), clamped to its edges."""
+    h, w = img.shape
+    x0 = np.clip(np.floor(u).astype(int), 0, w - 2)
+    y0 = np.clip(np.floor(v).astype(int), 0, h - 2)
+    fx, fy = np.clip(u - x0, 0, 1), np.clip(v - y0, 0, 1)
+    upper = img[y0, x0] * (1 - fx) + img[y0, x0 + 1] * fx
+    lower = img[y0 + 1, x0] * (1 - fx) + img[y0 + 1, x0 + 1] * fx
+    return upper * (1 - fy) + lower * fy
+
+
+def _seam_mask(width: int, height: int, blend: float) -> str:
+    """A one-frame ``[seam]`` mask for an equirect picture: full where the
+    lens ahead is more than *blend* degrees nearer than the one behind,
+    empty where it is that much farther, a ramp between (a hard seam when
+    *blend* is not above zero)."""
+    # Degrees from straight ahead of an equirect pixel.
+    off = "180/PI*acos(cos(PI/2-(Y+0.5)/H*PI)*cos((X+0.5)/W*2*PI-PI))"
+    weight = f"255*clip(0.5+(90-{off})/{2 * blend:g},0,1)" if blend > 0 else f"255*lt({off},90)"
+    return (
+        f"color=c=black:s={width}x{height}:d=1,format=yuv444p,"
+        f"geq=lum='{weight}':cb='{weight}':cr='{weight}'[seam];"
     )
 
 
@@ -273,7 +359,8 @@ def convert_image(
         upright.save(flat)
         up = up or (insta360.gravity_up(src) if layout == "360" else None)
         level = insta360.level_angles(up) if up and layout == "360" else None
-        graph = filter_graph(width, height, layout=layout, circle=circle, eye_max=EYE_MAX_PHOTO, top=top, level=level)
+        fov = fit_fov(upright, circle, top) if layout == "360" else None
+        graph = filter_graph(width, height, layout=layout, fov=fov, circle=circle, eye_max=EYE_MAX_PHOTO, top=top, level=level)
         cmd = [
             "ffmpeg", "-y", "-hide_banner", "-v", "error", "-i", str(flat),
             "-filter_complex", graph, "-map", "[v]", "-frames:v", "1", "-q:v", "2", "-f", "image2", str(dst),
@@ -333,9 +420,10 @@ def convert(
     top = layout == "360" and frame is not None and circles_on_top(frame)
     up = insta360.gravity_up(src) if layout == "360" else None
     level = insta360.level_angles(up) if up else None
+    fov = fit_fov(frame, circle, top) if layout == "360" and frame is not None else None
     cmd = [
         "ffmpeg", "-y", "-hide_banner", "-v", "error", "-i", str(src),
-        "-filter_complex", filter_graph(width, height, layout=layout, circle=circle, top=top, level=level),
+        "-filter_complex", filter_graph(width, height, layout=layout, fov=fov, circle=circle, top=top, level=level),
         "-map", "[v]", "-map", "0:a?",
         "-c:v", "libx265", "-crf", "20", "-preset", "veryfast",
         "-tag:v", "hvc1", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
