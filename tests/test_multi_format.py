@@ -532,6 +532,33 @@ def test_stereo_video_upscales_whole_and_never_extends(app, tmp_path, monkeypatc
     assert [(job["stereo_layout"], job["video_path"]) for job in submitted] == [("sbs", str(pair)), ("sbs", str(copy))]
 
 
+@needs_ffmpeg
+def test_an_insta360_video_upscale_keeps_the_camera_trailer(app, tmp_path, monkeypatch):
+    # The upscale drops the trailer; the job puts it back on its result, so
+    # the 360° conversion from the job levels by the camera's gravity.
+    from server import insta360
+    from test_insta360 import RS_ACCEL, _trailer
+
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    monkeypatch.setenv("SX_LIBX264", "0")
+    staged = _stereo_clip(tmp_path / "rs-360.mp4", "256x128")
+    trailer = _trailer(model=b"Insta360 OneRS", accel=RS_ACCEL, samples=50, packed=True)
+    with open(staged, "ab") as f:
+        f.write(trailer)
+    submitted = []
+    monkeypatch.setattr(job_manager, "submit", lambda job_id, fn, kwargs, **k: submitted.append(k["postprocess"]))
+    with TestClient(app) as client:
+        user = _register(client, "insta360_upscaler")
+        video_router.STAGED_UPLOADS["rs"] = (str(staged), time.time(), f"user:{user['id']}")
+        form = {"stage_id": "rs", "upscale_engine": "fast", "target_aspect": "16:9", "upscale_only": "true", "projection": "equirect360"}
+        response = client.post("/api/video/process", data=form, headers=_csrf(client))
+        assert response.status_code == 200, response.text
+    worker = _stereo_clip(tmp_path / "worker-out.mp4", "512x256")
+    rec = submitted[0]((None, str(worker)))
+    assert insta360.trailer(rec["path"]) == trailer
+    assert insta360.gravity_up(rec["path"]) == insta360.gravity_up(staged)
+
+
 def test_stereo_image_upscales_whole_and_never_extends(app, tmp_path, monkeypatch):
     pair = tmp_path / "pair.png"
     Image.new("RGB", (256, 64)).save(pair)

@@ -799,3 +799,12 @@ Details per row in [quest-checks-vr-both.md](quest-checks-vr-both.md) §1,
   refusal, a levelled video conversion matches the plain one turned);
   web: the page pairs `_00_` / `_10_` picks and sends them as `file` +
   `pair`. Python 1897 passed, 24 skipped; web 828 passed.
+- Upscale of a real `.insv` (R4): a 3 s cut of the same pair (each lens
+  copied as is, the real `_00_` trailer kept) staged as one 6144×3072
+  back-to-back item, upscaled (local Fast, `upscale_only`), and posted from
+  the job: the job's result carried the camera trailer (gravity read back
+  the same), and the post published as `equirect360 · mono` 5760×2880,
+  upright and level. Test: `test_an_insta360_video_upscale_keeps_the_camera_trailer`
+  (fails with the trailer copy removed).
+- Headset: the Quest was on its lock screen (`SensorLockActivity`); it
+  was not unlocked, so the RS posts were not viewed in VR this round.
