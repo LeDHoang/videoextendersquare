@@ -116,6 +116,10 @@ FISHEYE_PATCH = 0.06
 # (lens-shaped eyes, rounded squares) 13-31% at 1.09-1.13; a letterboxed
 # clip's "circle" has radius 1.47-1.58. Canon RF circles have radius 0.98.
 FISHEYE_ROUND = 0.08
+# A dim lens bezel ring round the circle (Insta360 ONE X2 raw: grey up to
+# ~0.15 of the radius past the picture on the diagonals) lengthens the rays
+# traced at FISHEYE_LIT; the rim is traced again this far above black.
+FISHEYE_BEZEL = 40
 FISHEYE_FILL = (0.9, 1.1)
 FISHEYE_RAYS = 16
 # Two circles whose middles (the inner B2B_INNER of each circle's square)
@@ -621,7 +625,16 @@ def circle_radius(eye: Image.Image) -> float | None:
     if sum(side.mean[0] >= black + FISHEYE_LIT for side in sides) < 3:
         return None
     soft = gray.filter(ImageFilter.BoxBlur(1))
-    rims = [_rim(soft, black + FISHEYE_LIT, 2 * math.pi * k / FISHEYE_RAYS) for k in range(FISHEYE_RAYS)]
+    for lit in (FISHEYE_LIT, FISHEYE_BEZEL):
+        radius = _round_rim(soft, black + lit)
+        if radius is not None:
+            return radius
+    return None
+
+
+def _round_rim(soft: Image.Image, limit: float) -> float | None:
+    """The radius of the rim traced at *limit* when it is round and fills its eye, else None."""
+    rims = [_rim(soft, limit, 2 * math.pi * k / FISHEYE_RAYS) for k in range(FISHEYE_RAYS)]
     # Dark picture at the rim only ever shortens a ray: the four shortest are
     # not judged. A lens flare past the rim lengthens one: neither is the longest.
     inside = sorted(r for r, cut in rims if not cut)[4:-1]

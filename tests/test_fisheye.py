@@ -1093,6 +1093,32 @@ def test_a_theta_s_frame_is_found_and_turned_upright(tmp_path):
     assert not stereo_detect.detect_back_to_back(str(tmp_path / "lit.png"), width, height, kind="image")
 
 @needs_ffmpeg
+def test_back_to_back_circles_ringed_by_a_dim_lens_bezel_are_found(tmp_path):
+    # An Insta360 ONE X2 raw photo: a grey bezel (above the rim threshold)
+    # rings one circle out to ~0.15 of its radius past the picture.
+    from pipeline import stereo_detect
+
+    frame = tmp_path / "bezel.png"
+    _sphere(tmp_path / "sphere.png")
+    _back_to_back_frame(frame, tmp_path / "sphere.png")
+    img = Image.open(frame).convert("RGB")
+    w, h = img.size
+    ringed = Image.new("RGB", img.size, (0, 0, 0))
+    draw = ImageDraw.Draw(ringed)
+    cx, cy, r = w // 4, h // 2, h // 2
+    draw.ellipse([cx - 1.15 * r, cy - 1.15 * r, cx + 1.15 * r, cy + 1.15 * r], fill=(32, 32, 32))
+    ringed.paste((0, 0, 0), (w // 2, 0, w, h))
+    mask = Image.new("L", img.size, 0)
+    ImageDraw.Draw(mask).ellipse([cx - r, cy - r, cx + r, cy + r], fill=255)
+    ImageDraw.Draw(mask).rectangle([w // 2, 0, w, h], fill=255)
+    ringed.paste(img, (0, 0), mask)
+    ringed.save(frame)
+    left = stereo_detect.centre_square(stereo_detect.eye_halves(ringed, "sbs")[0])
+    assert stereo_detect.circle_radius(left) == pytest.approx(1.0, abs=0.05)
+    assert stereo_detect.detect_back_to_back(str(frame), w, h, kind="image")
+
+
+@needs_ffmpeg
 def test_back_to_back_circles_are_told_from_a_3d_pair(tmp_path):
     from pipeline import stereo_detect
     from test_stereo_detect import _circled, pack, stereo_pair
