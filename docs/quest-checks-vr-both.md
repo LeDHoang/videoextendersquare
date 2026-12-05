@@ -119,7 +119,17 @@ Depth must look right (near things in front, no eye swap).
       Quest: real Theta S and Gear 360 videos and a real MADV360 photo play
       as an equirect360 sphere, no circles, upright (Theta S sky up). The
       MADV photo posted from the Quest is detected with the box pre-ticked.
-      Gear 360 video: 175 frames decoded, 0 dropped. No real Insta360 file.
+      Gear 360 video: 175 frames decoded, 0 dropped.
+      Real Insta360 ONE X2 raw photo (`IMG_20230514_112100_00_055.insp`,
+      6080×3040, from immich issue #6681): first staged **flat 2D with
+      Extend** (missed: a grey lens bezel rings one circle out to ~1.15 of
+      its radius). Fixed (`FISHEYE_BEZEL`); from the Quest it now stages
+      360° 2D with the box pre-ticked and posts as `equirect360 · mono`
+      6056×3028, sky up, the car continuous across the joins. Its horizon
+      is tilted as the camera was held (Insta360's gyro data is not read).
+      An `.insv` holding one track per lens (made from the Gear 360 clip,
+      two 1920×1920 tracks): joined, detected, posted as 3840×1920
+      `equirect360`, on the sphere. No real `.insv` was found.
       *Wearer*: the join behind the viewer.
 
 ## 2. Every layout × view, shape on the VR screen
@@ -158,15 +168,29 @@ Each was run on real fal and checked in the desktop preview (PRD,
 "Cloud AI upscale for 3D"). Re-run one per row, or reuse posts, and look in
 the headset: eyes not swapped, no seam or black bars on the sphere.
 
-Not run on the Quest. The upscaled files from the desktop runs are no
-longer on disk, so each row needs a new paid fal run.
+Quest (2026-12-05, 10:48–11:17 ICT): all ten re-run on real fal through
+the desktop upload page (Cloud AI, platform credits), posted, then entered
+in VR on the Quest. Each presented with the stored projection and layout
+and no render error; each stored 3D file has its eyes in place (each eye
+nearest its own source eye, e.g. SBS photo 6.4 / 5.7 against 13.7 / 13.3
+crossed), and the 360° / 180° mono videos have no black edges.
 
-- [ ] SBS photo (flat), HALF-SBS video (flat, 16:9)
-- [ ] TB photo (flat), TB video (flat)
-- [ ] 360° TB photo, 360° SBS photo
-- [ ] VR180 SBS video
-- [ ] 360° mono video, 180° mono video (whole-frame upscale; fal pads the
-      frame and the pad is cropped back off: check the poles)
+- [x] SBS photo (flat): 7280×2048, `flat · sbs`. HALF-SBS video (16:9):
+      HALF detected, HEVC 4096×2304, plays as SBS at 1.778.
+- [x] TB photo (flat) 3640×4096, TB video (flat) 3640×4096, `flat · tb`.
+- [x] 360° TB photo 4096×4096 `equirect360 · tb`; 360° SBS photo
+      8192×2048 `equirect360 · sbs`.
+- [x] VR180 SBS video: 4096×2048 `equirect180 · sbs`.
+- [x] 360° mono video 4096×2048, 180° mono video 2048×2048: edges lit
+      (no pad left), on the sphere / dome.
+- [x] **New:** a raw stacked dual-fisheye video (Q360, 960×1920) with
+      Cloud AI picked while "Raw dual-fisheye" stays ticked: upscaled, then
+      converted, posted as `equirect180 · tb` 2048×4096 (as uploaded it
+      would convert to about 940×1880). On the dome, no circles.
+
+Cost: 10 runs, 96 credits quoted (about $0.68 at fal's estimates); four
+of them ran twice, as a backend restart lost their unpublished job
+records (no R2 here), so 130 credits in all (about $0.92).
 
 ## 4. VR viewer mode picker (screen override)
 
@@ -234,3 +258,14 @@ side-by-side frame on the flat screen and DEFAULT put it back on the 180°
 dome in 3D. Picks were sent through the dock's own control handler; a hand
 ray on each tile is still a *wearer* check. Still open: the fal rows and a
 real Insta360 file.
+
+## 8. Third round (2026-12-05)
+
+- The fal rows (§3): all ten re-run on real fal and viewed in the
+  headset; eyes in place, no bars.
+- New: a raw fisheye video can be upscaled; the upscaled circles convert
+  (Q360 row in §3).
+- New: a real Insta360 ONE X2 `.insp` was missed, fixed, and checked from
+  the Quest; a two-track `.insv` (one track per lens) joins and posts (§1).
+- Still open: a hand ray on each SCREEN tile, depth and comfort, the join
+  behind the viewer (*wearer*); a real `.insv` video.

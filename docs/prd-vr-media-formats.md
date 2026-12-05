@@ -43,9 +43,9 @@ stereo layout. The app:
 | 6 | 360 stereo TB (1:1) / SBS (4:1) | Insta360 Pro, Kandao | spherical + st3d metadata; 1:1 / 4:1 shape suggests | equirect360 · tb/sbs | no | yes, layout kept (new) |
 | 7 | VR180 SBS (2:1) / TB | Canon, Lenovo Mirage, Calf | spherical (half equirect) + st3d | equirect180 · sbs/tb | no | yes, layout kept (new) |
 | 8 | VR180 mono / photo | VR180 photo apps | GPano XMP half-width crop (new) | equirect180 · mono | no | yes |
-| 9 | Dual fisheye 180 video **or photo (new)**: circles side by side, or **stacked top over bottom (new)** | Canon RF dual fisheye, QooCam EGO; "Q360" camera (3840×7680) | **two round, frame-filling image circles on flat black in a stereo pair (new)**, pre-ticked; else the uploader ticks DUAL FISHEYE | converted to equirect180 · sbs (side by side) or · tb (stacked); a photo as it is posted | no | video: no (posted as it is, then converted); photo: yes, then converted |
-| 19 | Single-circle fisheye video or photo (**new**) | circular fisheye lens (e.g. 8 mm) on any camera | one round image circle on flat black, filling the middle of a 2D frame of any shape, pre-ticked | converted to equirect180 · mono (lens taken as 180°, circle size measured) | no | video: no; photo: yes, then converted |
-| 20 | Back-to-back 360° fisheye video or photo (**new**) | dual-lens 360° cameras' raw files: Ricoh Theta dual-fisheye, Insta360 `.insv` / `.insp`, Samsung Gear 360 | two round image circles on flat black, side by side or stacked, whose middles do **not** match (different scenes), pre-ticked on 360° 2D; a Theta S file's circles sit at the top of their halves | converted to equirect360 · mono (each lens taken as 190°, circle size measured; Theta S turned upright). Real files proven: MADV360 photo, Gear 360 video, Theta S video | no | video: no; photo: yes, then converted |
+| 9 | Dual fisheye 180 video **or photo (new)**: circles side by side, or **stacked top over bottom (new)** | Canon RF dual fisheye, QooCam EGO; "Q360" camera (3840×7680) | **two round, frame-filling image circles on flat black in a stereo pair (new)**, pre-ticked; else the uploader ticks DUAL FISHEYE | converted to equirect180 · sbs (side by side) or · tb (stacked); a photo as it is posted | no | yes, then converted (**video new, 2026-12-05**) |
+| 19 | Single-circle fisheye video or photo (**new**) | circular fisheye lens (e.g. 8 mm) on any camera | one round image circle on flat black, filling the middle of a 2D frame of any shape, pre-ticked | converted to equirect180 · mono (lens taken as 180°, circle size measured) | no | yes, then converted (**video new**) |
+| 20 | Back-to-back 360° fisheye video or photo (**new**) | dual-lens 360° cameras' raw files: Ricoh Theta dual-fisheye, Insta360 `.insv` / `.insp`, Samsung Gear 360 | two round image circles on flat black, side by side or stacked, whose middles do **not** match (different scenes), pre-ticked on 360° 2D; a Theta S file's circles sit at the top of their halves | converted to equirect360 · mono (each lens taken as 190°, circle size measured; Theta S turned upright). Real files proven: MADV360 photo, Gear 360 video, Theta S video. An `.insv` holding each lens as its own track is joined side by side first (**new**) | no | yes, then converted (**video new**) |
 | 10 | EAC 360 video | YouTube 360 downloads ("mesh" formats) | the YouTube mesh (MP4 `ytmp`, WebM ProjectionType 3) lies on a cube (**new**) | re-encoded at stage to equirect360 (layout kept) | no | yes |
 | 16 | YouTube VR180 "mesh" video | YouTube VR180 downloads | the mesh maps the frame as half equirect (**new**) | equirect180 · sbs, no re-encode | no | yes |
 | 11 | MPO stereo photo | Fujifilm W3, Nintendo 3DS, some phones | file type (**new**) | flat · sbs (two frames joined) | no | yes |
@@ -58,16 +58,15 @@ stereo layout. The app:
 
 Out of scope for this pass: partial / cylindrical panoramas (shown flat), a
 plain cubemap (`cbmp`: spherical, no player path, the uploader is told),
-an Insta360 recording split into one file per lens, or one `.insv` holding
-each lens as its own video track (only the first track is kept, so one
-lens posts), 3D audio. (A 360° or 180° photo shot tilted is leveled at
+an Insta360 recording split into one file per lens (two uploads of one
+recording), 3D audio. (A 360° or 180° photo shot tilted is leveled at
 stage, see below.)
 
 ## Requirements
 
 ### R1 Accept
-- Upload accepts `.png .jpg .jpeg .webp .heic .heif .mpo .jps` and
-  `.mp4 .mov .avi .webm .mkv .wmv`. The file picker lists every type except HEIC:
+- Upload accepts `.png .jpg .jpeg .webp .heic .heif .mpo .jps .insp` and
+  `.mp4 .mov .avi .webm .mkv .wmv .insv`. The file picker lists every type except HEIC:
   naming HEIC there stops iOS Safari from handing over a JPEG. A dropped
   HEIC is still converted.
 - Formats the browser cannot show (HEIC, MPO, JPS) are converted at stage
@@ -99,7 +98,9 @@ stage, see below.)
   circle on 2 of 3 sampled frames, sampled at the eye's own shape: flat
   black corners, at least three sides lit, and a rim that is round
   (16 rays, spread ≤ 8 % of the radius after the four shortest) and fills
-  the eye (radius 0.9–1.1 of half its shorter side). The stage response
+  the eye (radius 0.9–1.1 of half its shorter side). When that rim is not
+  round, it is traced again 40 levels above black, past a dim lens bezel
+  ring (**new**, Insta360 ONE X2 raw). The stage response
   says `fisheye: true`; the picker starts on 180° with the conversion
   ticked, which the uploader can untick. Photos take the same test
   (**new**).
@@ -134,7 +135,14 @@ stage, see below.)
   A video posts hidden and converts in
   the background (restart-safe: the boot requeue reads equirect360 + mono
   as this kind), then gets the assets of any 2D video. `.insp` / `.insv`
-  are taken as the JPEG / MP4 they are. The check adds 0.4-1 s to staging a wide or
+  are taken as the JPEG / MP4 they are; an `.insv` with two video tracks
+  of one size (one per lens, as some Insta360 models record) is joined
+  side by side, first track left, each track's rotation applied, so the
+  back-to-back check sees both circles (**new, 2026-12-05**: before, only
+  the first track was kept and one lens posted). Checked on a two-track
+  file cut from the real Gear 360 clip (two 1920×1920 tracks): it stages
+  as 3840×1920 and is found back-to-back. No real two-track Insta360 file
+  was tried. The check adds 0.4-1 s to staging a wide or
   tall flat video (3840×1080 clips, three sampled frames), about what the
   single-circle check costs.
 - **Ricoh Theta S layout (new)**: a Theta S file (16:9, 1920×1080 or
@@ -193,13 +201,13 @@ stage, see below.)
   with a note saying why.
 
 ### R4 Upscale
-- Offered for every projection and stereo layout, Cloud AI included,
-  except a raw fisheye video while its conversion is ticked: the
-  conversion reads the file as uploaded, and an upscaled copy would post
-  the circles unconverted (**new**: the choice is hidden while ticked, and
-  the tick is hidden once an upscale is picked). A fisheye photo keeps its
-  upscale: the upscaled circles are converted as the post is published
-  (**new**).
+- Offered for every projection and stereo layout, Cloud AI included, a
+  raw fisheye file too: the upscaled circles are converted, a photo as the
+  post is published, a video in the background after it (**new,
+  2026-12-05**: a fisheye video used to post only as uploaded; publish now
+  takes its upscale job and hands the upscaled file to the conversion, so
+  the post comes out at the upscaled size, e.g. a 1024×512 dual-fisheye
+  clip converts to 1000×500 as uploaded, 2004×1002 upscaled 2×).
 - The Studio engine (VapourSynth znedi3 + Spline36, videos) resizes the
   whole frame to the per-eye master like Fast, so SBS / TB eyes and a
   sphere's edges stay in place (**new**: tested with real vspipe runs).
@@ -536,10 +544,10 @@ also uploaded live.
   proven.
 
 ### Not done / not verified
-- Back-to-back 360° fisheye: three real cameras proven (MADV360 photo,
-  Gear 360 video, Theta S video); no real Insta360 `.insv` / `.insp` was
-  tried (the public samples found forbid re-upload), and no newer Theta
-  (V, Z1, X) raw file. A camera that lays its circles out another way
+- Back-to-back 360° fisheye: four real cameras proven (MADV360 photo,
+  Gear 360 video, Theta S video, Insta360 ONE X2 `.insp` photo); no real
+  Insta360 `.insv` video, and no newer Theta (V, Z1, X) raw file.
+  Insta360's gyro data is not read, so a tilted shot stays tilted. A camera that lays its circles out another way
   (turned, offset, or of different sizes) is missed or converted wrong;
   the uploader can untick the box. Without the camera's calibration the
   join shows a seam and doubled near things; the camera maker's own
@@ -687,8 +695,34 @@ Gaps the pass found, and what became of them (2026-12-05, second round):
   fields (projection, layout, size) match a shape the Quest already
   rendered earlier in this pass (equirect180 SBS photo and video,
   equirect360 TB photo, equirect360 mono photo and video, flat SBS FULL).
-- Still not run: the fal upscale re-runs (each is a paid fal call, and
-  the user has not said to spend on them); the SCREEN picker in the
-  headset (its hit areas are unit-tested in `vr-screen-picker.test.js`;
-  aiming the real ray needs a wearer); a real Insta360 file (none with a
-  licence that allows testing was found).
+- Still not run then: the fal upscale re-runs, the SCREEN picker in the
+  headset, a real Insta360 file. All three were done in the third round
+  below, except aiming the real ray at the picker (a wearer's check).
+
+### Third round (2026-12-05)
+Details per row in [quest-checks-vr-both.md](quest-checks-vr-both.md) §1,
+§3, §4 and §8.
+- SCREEN picker in the headset: driven through the dock's control handler
+  on a flat video and a 180° SBS video; every pick re-projected the post
+  live and DEFAULT restored it. The hand ray on each tile is a wearer's
+  check.
+- Cloud AI (fal) upscale, all ten layouts re-run on real fal (about
+  $0.92 of fal calls, user approved) and viewed in the headset: SBS and
+  TB photos and videos (FULL and HALF), 360° TB and SBS photos, VR180 SBS
+  video, 360° and 180° mono videos, and a raw dual-fisheye video. Each
+  presents with its stored projection and layout, eyes in place, no
+  bars.
+- Fisheye video upscale (R4): a raw fisheye video now takes an upscale;
+  the upscaled circles convert (real fal: a 960×1920 Q360 clip posts at
+  2048×4096 `equirect180 · tb`).
+- Real Insta360 ONE X2 raw photo (`.insp`, 6080×3040): it was missed
+  (staged flat 2D with Extend): a grey lens bezel ringing one circle out
+  to ~1.15 of its radius made the rim read as not round. The rim is now
+  traced again at `FISHEYE_BEZEL` (40 levels above black) when the first
+  trace fails. From the Quest it stages 360° 2D, pre-ticked, and posts as
+  `equirect360 · mono` 6056×3028, sky up. Its horizon keeps the camera's
+  tilt: Insta360's gyro data (in the file's trailer) is not read. A sweep
+  of the 1,969 project photos finds the same single fisheye hit before
+  and after the change: no new false hits.
+- Two-track `.insv` (R2): checked on a file made from the Gear 360 clip;
+  no real `.insv` was found.
