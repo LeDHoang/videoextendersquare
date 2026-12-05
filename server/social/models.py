@@ -167,6 +167,12 @@ class Post(Base):
     # {"eye_order", "pixel_aspect", "tilt": {"pitch", "roll"}, "lens": {...}},
     # any subset. NULL means no labels: the player keeps today's geometry.
     geometry = Column(JSON, nullable=True)
+    # The media worker's copies of a video post (server/media_worker.py):
+    # "pending" (to build), "ready" or "failed"; NULL for images and for
+    # posts the worker does not own. claimed_at is the worker's lease.
+    copies_state = Column(String(16), nullable=True, index=True)
+    copies_attempts = Column(Integer, nullable=False, default=0, server_default="0")
+    copies_claimed_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, index=True)
     updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
     deleted_at = Column(DateTime(timezone=True), nullable=True, index=True)
