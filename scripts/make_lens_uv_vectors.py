@@ -62,6 +62,9 @@ asymmetric, so a face drawn turned or mirrored moves them."""
 # name, projection, layout, labels, source size, eye window (x, y, w, h)
 CASES = [
     ("fisheye-sbs", "equirect180", "sbs", {"lens": {"kind": "fisheye", "arrangement": "sbs"}}, (1024, 512), (0, 0, 512, 512)),
+    # A camera frame taller than two squares (Canon 8192x4320): each eye window is narrower than 1:1.
+    ("fisheye-sbs-wide", "equirect180", "sbs", {"lens": {"kind": "fisheye", "arrangement": "sbs", "fov": 190, "circle": 0.979}},
+     (1024, 540), (0, 0, 512, 540)),
     ("fisheye-tb", "equirect180", "tb", {"lens": {"kind": "fisheye", "arrangement": "tb"}}, (512, 1024), (0, 0, 512, 512)),
     ("fisheye-mono", "equirect180", "mono", {"lens": {"kind": "fisheye", "arrangement": "mono"}}, (910, 512), None),
     ("b2b-sbs", "equirect360", "mono", {"lens": {"kind": "fisheye", "arrangement": "360"}}, (1024, 512), None),

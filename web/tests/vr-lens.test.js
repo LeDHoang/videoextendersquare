@@ -65,7 +65,7 @@ test('labels fill defaults', () => {
 
 test('fisheye eye order', () => {
   const stereo = cases.filter((c) => c.eye_out);
-  assert.equal(stereo.length, 2);
+  assert.equal(stereo.length, 3);
   for (const c of stereo) {
     const want = c.eye_out === 'R' ? 'rl' : 'lr';
     assert.equal(VRLens.labels(c.geometry, c.projection, c.layout).eyeOrder, want, c.name);

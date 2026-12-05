@@ -24,8 +24,9 @@ def _script():
 
 
 @needs_ffmpeg
-def test_fixture_matches_the_bake():
-    case = next(c for c in json.loads(FIXTURE.read_text())["cases"] if c["name"] == "fisheye-sbs")
+@pytest.mark.parametrize("name", ["fisheye-sbs", "fisheye-sbs-wide"])
+def test_fixture_matches_the_bake(name):
+    case = next(c for c in json.loads(FIXTURE.read_text())["cases"] if c["name"] == name)
     # Four dots off centre, from different rings and sides of the circle.
     off_centre = sorted(case["points"], key=lambda p: -abs(p["u"] - 0.5) - abs(p["v"] - 0.5))
     picked = off_centre[:2] + off_centre[len(off_centre) // 2:len(off_centre) // 2 + 2]
