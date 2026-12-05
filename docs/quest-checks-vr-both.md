@@ -313,4 +313,5 @@ real Insta360 file.
       (PRD, seventh round).
 - [x] Desktop check: X5, ONE RS, ONE X2 photo and video, Gear 360 and
       Theta S frames convert with no visible seam.
-- [ ] Wearer check of the X5 post converted with the final code.
+- [x] X5 post converted with the final code: seam looks good in the
+      headset (*wearer*).

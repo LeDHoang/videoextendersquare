@@ -45,7 +45,7 @@ stereo layout. The app:
 | 8 | VR180 mono / photo | VR180 photo apps | GPano XMP half-width crop (new) | equirect180 · mono | no | yes |
 | 9 | Dual fisheye 180 video **or photo (new)**: circles side by side, or **stacked top over bottom (new)** | Canon RF dual fisheye, QooCam EGO; "Q360" camera (3840×7680) | **two round, frame-filling image circles on flat black in a stereo pair (new)**, pre-ticked; else the uploader ticks DUAL FISHEYE | converted to equirect180 · sbs (side by side) or · tb (stacked); a photo as it is posted | no | yes, then converted (**video new, 2026-12-05**) |
 | 19 | Single-circle fisheye video or photo (**new**) | circular fisheye lens (e.g. 8 mm) on any camera | one round image circle on flat black, filling the middle of a 2D frame of any shape, pre-ticked | converted to equirect180 · mono (lens taken as 180°, circle size measured) | no | yes, then converted (**video new**) |
-| 20 | Back-to-back 360° fisheye video or photo (**new**) | dual-lens 360° cameras' raw files: Ricoh Theta dual-fisheye, Insta360 `.insv` / `.insp`, Samsung Gear 360 | two round image circles on flat black, side by side or stacked, whose middles do **not** match (different scenes), pre-ticked on 360° 2D; a Theta S file's circles sit at the top of their halves | converted to equirect360 · mono (each lens taken as 190°, circle size measured; Theta S turned upright). Real files proven: MADV360 photo, Gear 360 video, Theta S video, Insta360 ONE X2 photo, Insta360 ONE RS 1-Inch 360 video (a `_00_` + `_10_` lens pair, joined when picked together). An `.insv` holding each lens as its own track is joined side by side first (**new**). An Insta360 ONE X2 / ONE RS file converts level from its own gravity reading (**new**) | no | yes, then converted (**video new**) |
+| 20 | Back-to-back 360° fisheye video or photo (**new**) | dual-lens 360° cameras' raw files: Ricoh Theta dual-fisheye, Insta360 `.insv` / `.insp`, Samsung Gear 360 | two round image circles on flat black, side by side or stacked, whose middles do **not** match (different scenes), pre-ticked on 360° 2D; a Theta S file's circles sit at the top of their halves | converted to equirect360 · mono (each lens's field of view fitted per file, else 190°; circle size measured; the seam blended; Theta S turned upright). Real files proven: MADV360 photo, Gear 360 video, Theta S video, Insta360 ONE X2 photo, Insta360 ONE RS 1-Inch 360 video (a `_00_` + `_10_` lens pair, joined when picked together). An `.insv` holding each lens as its own track is joined side by side first (**new**). An Insta360 ONE X2 / ONE RS file converts level from its own gravity reading (**new**) | no | yes, then converted (**video new**) |
 | 10 | EAC 360 video | YouTube 360 downloads ("mesh" formats) | the YouTube mesh (MP4 `ytmp`, WebM ProjectionType 3) lies on a cube (**new**) | re-encoded at stage to equirect360 (layout kept) | no | yes |
 | 16 | YouTube VR180 "mesh" video | YouTube VR180 downloads | the mesh maps the frame as half equirect (**new**) | equirect180 · sbs, no re-encode | no | yes |
 | 11 | MPO stereo photo | Fujifilm W3, Nintendo 3DS, some phones | file type (**new**) | flat · sbs (two frames joined) | no | yes |
@@ -582,9 +582,10 @@ also uploaded live.
   tilted RS file would check them better.
   A camera that lays its circles out another way
   (turned, offset, or of different sizes) is missed or converted wrong;
-  the uploader can untick the box. Without the camera's calibration the
-  join shows a seam and doubled near things; the camera maker's own
-  stitched export (equirect 360°) stays the better upload.
+  the uploader can untick the box. The lens fov is fitted and the seam
+  blended (seventh round), but without the camera's calibration near
+  things still double at the join; the camera maker's own stitched export
+  (equirect 360°) stays the better upload.
 - Stacked dual fisheye: one real file (the Q360 camera). Its 190° field of
   view is assumed, its ~2° lens yaw is kept, and circle size is a constant
   per layout (Canon 0.979 of half the width, stacked 1.021 of half the
