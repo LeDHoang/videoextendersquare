@@ -3180,6 +3180,10 @@
       if (typeof WebXRVR !== 'undefined' && WebXRVR.setSourceHalf) {
         WebXRVR.setSourceHalf(playback.projection ? null : item && item.stereo_half);
       }
+      // The post's geometry labels describe its own file, not an override.
+      if (typeof WebXRVR !== 'undefined' && WebXRVR.setSourceGeometry) {
+        WebXRVR.setSourceGeometry(playback.projection ? null : (item && item.geometry) || null);
+      }
       // Every entry sets it, so a 180/360 post never leaves a flat one on the
       // sphere. A photo post's key keeps the sphere's yaw across its slides.
       if (typeof WebXRVR !== 'undefined' && WebXRVR.setSourceProjection) {
@@ -3220,7 +3224,7 @@
       if (look.raf) cancelAnimationFrame(look.raf);
       look.raf = 0;
       if (look.texture) look.texture.dispose();
-      if (look.mesh) { look.mesh.geometry.dispose(); look.mesh.material.dispose(); }
+      if (look.mesh) look.mesh.children.forEach((mesh) => { mesh.geometry.dispose(); mesh.material.dispose(); });
       if (look.renderer) look.renderer.dispose();
       if (look.canvas) look.canvas.remove();
       Object.assign(look, { on: false, held: '', canvas: null, renderer: null, scene: null, camera: null, mesh: null, texture: null, drag: null });
@@ -3263,14 +3267,36 @@
       look.raf = requestAnimationFrame(drawLook);
     }
 
-    // The sphere, inside out, with the frame's middle straight ahead (-z).
-    function lookMesh(projection) {
-      const half = projection === 'equirect180';
-      // three.js puts u = 0.5 at phi = phiStart + phiLength / 2; phi = 3π/2 faces -z
-      // once the sphere is turned inside out (scale -1 on x).
-      const geometry = new THREE.SphereGeometry(10, 64, 32, half ? Math.PI : Math.PI / 2, half ? Math.PI : Math.PI * 2);
-      geometry.scale(-1, 1, 1);
-      return new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ side: THREE.FrontSide }));
+    // The shape (w/h) of one eye's window of the element on screen, 0 while
+    // its size is unknown.
+    function lookWindowAspect(element) {
+      const w = Number(element && (element.videoWidth || element.naturalWidth)) || 0;
+      const h = Number(element && (element.videoHeight || element.naturalHeight)) || 0;
+      if (!(w > 0 && h > 0)) return 0;
+      if (look.crop === 'sbs') return w / 2 / h;
+      if (look.crop === 'tb') return w / (h / 2);
+      return w / h;
+    }
+
+    // The sphere from the post's labels (VRLens), inside out, with the
+    // frame's middle straight ahead (-z), turned by its tilt. A back-to-back
+    // pair adds the lens behind, drawn first under the blended one ahead.
+    // Until the frame's size is known it is the neutral sphere, as in VR.
+    function lookMesh(projection, geometry, windowAspect) {
+      const labels = VRLens.labels(windowAspect > 0 ? geometry : null, projection, look.crop || 'mono');
+      const sphere = VRLens.buildSphere(THREE, { labels: labels, windowAspect: windowAspect, radius: 10 });
+      const group = new THREE.Group();
+      if (sphere.behind) {
+        group.add(new THREE.Mesh(sphere.behind, new THREE.MeshBasicMaterial({ side: THREE.FrontSide, depthWrite: false })));
+      }
+      const blended = !!sphere.ahead.attributes.color;
+      const ahead = new THREE.Mesh(sphere.ahead, new THREE.MeshBasicMaterial(blended
+        ? { side: THREE.FrontSide, transparent: true, vertexColors: true, depthWrite: false }
+        : { side: THREE.FrontSide }));
+      ahead.renderOrder = 1;
+      group.add(ahead);
+      group.quaternion.copy(VRLens.orientation(THREE, labels));
+      return group;
     }
 
     function lookTexture(item) {
@@ -3314,9 +3340,9 @@
       const scene = new THREE.Scene();
       const camera = new THREE.PerspectiveCamera(look.fov, 1, 0.1, 100);
       Object.assign(look, { on: true, canvas: canvas, renderer: renderer, scene: scene, camera: camera, lon: 0, lat: 0, fov: 75 });
-      look.mesh = lookMesh(look.projection);
+      look.mesh = lookMesh(look.projection, item && item.geometry, lookWindowAspect(isImageItem(item) ? reelsImage : video));
       look.texture = lookTexture(item);
-      look.mesh.material.map = look.texture;
+      look.mesh.children.forEach((mesh) => { mesh.material.map = look.texture; });
       scene.add(look.mesh);
       // The drag turns the view; nothing under it (the feed) sees it.
       canvas.addEventListener('pointerdown', (event) => {

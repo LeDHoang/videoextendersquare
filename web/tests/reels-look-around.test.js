@@ -7,6 +7,7 @@ import vm from 'node:vm';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const html = readFileSync(join(here, '..', '..', 'ui', 'assets', 'reels.html'), 'utf-8');
+const lensSource = readFileSync(join(here, '..', '..', 'ui', 'assets', 'vr_lens.js'), 'utf-8');
 
 function block(name) {
   const match = html.match(new RegExp(`// <${name}>\\n([\\s\\S]*?)// </${name}>`));
@@ -32,12 +33,16 @@ function fakeThree() {
     Texture,
     VideoTexture: class extends Texture {},
     SphereGeometry: class {
-      constructor(radius, w, h, phiStart, phiLength) { this.phiStart = phiStart; this.phiLength = phiLength; }
+      constructor(radius, w, h, phiStart, phiLength) { this.phiStart = phiStart; this.phiLength = phiLength; this.attributes = {}; }
       scale(x, y, z) { this.scaled = [x, y, z]; }
-      dispose() {}
+      dispose() { this.disposed = true; }
     },
-    MeshBasicMaterial: class { constructor(opts) { Object.assign(this, opts); } dispose() {} },
-    Mesh: class { constructor(geometry, material) { this.geometry = geometry; this.material = material; } },
+    MeshBasicMaterial: class { constructor(opts) { Object.assign(this, opts); } dispose() { this.disposed = true; } },
+    Mesh: class { constructor(geometry, material) { this.geometry = geometry; this.material = material; this.renderOrder = 0; } },
+    Group: class {
+      constructor() { this.children = []; this.quaternion = { copy(q) { this.value = q; return this; } }; }
+      add(child) { this.children.push(child); }
+    },
     Scene: class { add(mesh) { this.mesh = mesh; } },
     PerspectiveCamera: class {
       constructor(fov, aspect) { this.fov = fov; this.aspect = aspect; }
@@ -78,6 +83,30 @@ function fakeElement() {
   };
 }
 
+// VRLens with its real labels, recording what the sphere is built from.
+// The neutral sphere is the real one; a lens sphere is a stand-in (a
+// back-to-back pair: a lens behind, and a blended one ahead).
+function recordingLens(context) {
+  vm.runInContext(lensSource, context);
+  const real = context.window.VRLens;
+  const calls = { spheres: [], turns: [] };
+  return {
+    calls,
+    isNeutral: real.isNeutral,
+    labels: real.labels,
+    orientation(THREE, labels) { calls.turns.push(labels); return { labels }; },
+    buildSphere(THREE, options) {
+      calls.spheres.push(options);
+      const lens = options.labels.lens;
+      if (!lens || !(options.windowAspect > 0)) return real.buildSphere(THREE, options);
+      const pair = lens.arrangement === '360';
+      const ahead = new THREE.SphereGeometry(options.radius);
+      if (pair) ahead.attributes.color = {};
+      return { ahead, behind: pair ? new THREE.SphereGeometry(options.radius) : null };
+    },
+  };
+}
+
 function loadLook(items) {
   const button = fakeElement();
   const canvases = [];
@@ -106,9 +135,10 @@ function loadLook(items) {
     armImageTimer() { calls.armed += 1; context.imageTimer = 7; },
   };
   vm.createContext(context);
+  context.VRLens = recordingLens(context);
   vm.runInContext(`${block('reels-look-around')}
     this.api = { look, syncLookAround, startLookAround, stopLookAround, clampLook };`, context);
-  return { ...context.api, context, button, canvases, calls };
+  return { ...context.api, context, button, canvases, calls, lens: context.VRLens };
 }
 
 const pano360 = { post_id: 'a', media_type: 'video', projection: 'equirect360', url: '/a.mp4' };
@@ -137,8 +167,8 @@ test('a 180° stereo frame wraps half a sphere from its left eye', () => {
   button.fire('click');
   assert.equal(look.on, true);
   assert.equal(button.getAttribute('aria-pressed'), 'true');
-  assert.equal(look.mesh.geometry.phiLength, Math.PI);
-  assert.deepEqual(look.mesh.geometry.scaled, [-1, 1, 1]);
+  assert.equal(look.mesh.children[0].geometry.phiLength, Math.PI);
+  assert.deepEqual(look.mesh.children[0].geometry.scaled, [-1, 1, 1]);
   assert.deepEqual([look.texture.repeat.x, look.texture.repeat.y], [0.5, 1]);
   assert.equal(look.texture.source.url, '/media/uploads/pano.jpg');
 });
@@ -147,7 +177,7 @@ test('a 360° top-bottom frame samples its top half on a full sphere', () => {
   const { syncLookAround, look, button } = loadLook([{ ...pano360, stereo_layout: 'tb' }]);
   syncLookAround({ url: pano360.url, crop: 'tb' }, pano360);
   button.fire('click');
-  assert.equal(look.mesh.geometry.phiLength, Math.PI * 2);
+  assert.equal(look.mesh.children[0].geometry.phiLength, Math.PI * 2);
   assert.deepEqual([look.texture.repeat.y, look.texture.offset.y], [0.5, 0.5]);
 });
 
@@ -226,4 +256,66 @@ test('a paused photo stays paused after looking around', () => {
   button.fire('click');
   button.fire('click');
   assert.deepEqual(calls, { cleared: 0, armed: 0 });
+});
+
+test('LOOK AROUND builds the sphere from the post labels', () => {
+  const eac = { ...pano360, geometry: { lens: { kind: 'eac' } } };
+  const { syncLookAround, look, button, context, lens } = loadLook([eac]);
+  Object.assign(context.video, { videoWidth: 3072, videoHeight: 2048 });
+  syncLookAround({ url: eac.url }, eac);
+  button.fire('click');
+  const sphere = lens.calls.spheres.at(-1);
+  assert.equal(sphere.labels.lens.kind, 'eac');
+  assert.equal(sphere.labels.projection, 'equirect360');
+  assert.equal(sphere.windowAspect, 1.5);
+  assert.equal(sphere.radius, 10);
+  // The group turns by the same labels.
+  assert.equal(lens.calls.turns.at(-1), sphere.labels);
+  assert.equal(look.mesh.quaternion.value.labels, sphere.labels);
+});
+
+test('a side-by-side frame passes the shape of one eye', () => {
+  const post = { ...pano360, geometry: { eye_order: 'rl' } };
+  const { syncLookAround, button, context, lens } = loadLook([post]);
+  Object.assign(context.video, { videoWidth: 2048, videoHeight: 1024 });
+  syncLookAround({ url: post.url, crop: 'sbs' }, post);
+  button.fire('click');
+  assert.equal(lens.calls.spheres.at(-1).windowAspect, 1);
+  assert.equal(lens.calls.spheres.at(-1).labels.eyeOrder, 'rl');
+});
+
+test('a post without labels, or a frame of unknown size, gets the neutral sphere', () => {
+  const { syncLookAround, button, context, lens } = loadLook([pano360]);
+  Object.assign(context.video, { videoWidth: 2048, videoHeight: 1024 });
+  syncLookAround({ url: pano360.url }, pano360);
+  button.fire('click');
+  assert.equal(lens.isNeutral(lens.calls.spheres.at(-1).labels), true);
+  button.fire('click');
+
+  const tilted = { ...pano360, post_id: 'e', geometry: { tilt: { pitch: 5 } } };
+  const other = loadLook([tilted]);
+  other.syncLookAround({ url: tilted.url }, tilted);
+  other.button.fire('click');
+  assert.equal(other.lens.calls.spheres.at(-1).windowAspect, 0);
+  assert.equal(other.lens.isNeutral(other.lens.calls.spheres.at(-1).labels), true);
+});
+
+test('a back-to-back pair draws its lens behind first and frees both', () => {
+  const pair = { ...pano360, geometry: { lens: { kind: 'fisheye', arrangement: '360' } } };
+  const { syncLookAround, look, button, context, stopLookAround } = loadLook([pair]);
+  Object.assign(context.video, { videoWidth: 3840, videoHeight: 1920 });
+  syncLookAround({ url: pair.url }, pair);
+  button.fire('click');
+  const [behind, ahead] = look.mesh.children;
+  assert.ok(behind.renderOrder < ahead.renderOrder);
+  assert.equal(behind.material.depthWrite, false);
+  assert.equal(behind.material.transparent, undefined);
+  assert.deepEqual([ahead.material.transparent, ahead.material.vertexColors, ahead.material.depthWrite], [true, true, false]);
+  assert.equal(behind.material.map, look.texture);
+  assert.equal(ahead.material.map, look.texture);
+  stopLookAround();
+  for (const mesh of [behind, ahead]) {
+    assert.equal(mesh.geometry.disposed, true);
+    assert.equal(mesh.material.disposed, true);
+  }
 });

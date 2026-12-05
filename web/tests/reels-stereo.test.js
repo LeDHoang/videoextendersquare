@@ -64,6 +64,8 @@ function loadStereo(items, { presenting = false, hevc = false } = {}) {
     setSourceAspect(aspect) { this.aspects.push(aspect); },
     halves: [],
     setSourceHalf(half) { this.halves.push(half); },
+    geometries: [],
+    setSourceGeometry(geometry) { this.geometries.push(geometry); },
   };
   const calls = { preload: 0, notify: 0, slides: [], viewTracking: 0, flashes: [], timers: [] };
   const context = {
@@ -650,6 +652,20 @@ test('the post half / full call goes to the engine; an override leaves it to the
   setScreen({ projection: 'equirect180' });
   assert.equal(engine.aspects.at(-1), 0);
   assert.equal(engine.halves.at(-1), null);
+});
+
+test('the post geometry labels go to the engine; an override drops them', () => {
+  const post = { ...sbsPost, post_id: 'p-rl', projection: 'equirect180', geometry: { eye_order: 'rl' } };
+  const plain = { ...sbsPost, post_id: 'p-plain', projection: 'equirect180' };
+  const { applyEntryStereo, playbackFor, setScreen, context, engine } = loadStereo([post, plain], { presenting: true });
+  context.video.src = post.stereo_url;
+  applyEntryStereo(playbackFor(post, post), post);
+  assert.deepEqual(engine.geometries.at(-1), { eye_order: 'rl' });
+  setScreen({ projection: 'equirect360' });
+  assert.equal(engine.geometries.at(-1), null);
+  vm.runInContext('idx = 1;', context);
+  applyEntryStereo(playbackFor(plain, plain), plain);
+  assert.equal(engine.geometries.at(-1), null, 'a post without labels sends none');
 });
 
 test('a screen override skips the spatial version', () => {
