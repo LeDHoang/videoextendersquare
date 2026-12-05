@@ -183,3 +183,83 @@ def test_stale_claims_released_at_start(env):
         db.commit()
     media_worker.release_claims_at_start()
     assert _post(Session).copies_claimed_at is None
+
+
+def test_seed_post_copies_reach_r2(env, monkeypatch):
+    # A seed post outside uploads/: R2 holds its master at its own key, so
+    # the copies the feed links to must reach R2 too.
+    Session, uploads = env
+    seed = uploads.parent / "pairs"
+    seed.mkdir()
+    (uploads / "clip.mp4").rename(seed / "clip.mp4")
+    with Session() as db:
+        db.get(Post, "p1").media_path = "pairs/clip.mp4"
+        db.commit()
+    stored = []
+    monkeypatch.setattr(media_store, "enabled", lambda: True)
+    monkeypatch.setattr(media_store, "_upload", lambda local, rel: stored.append(rel))
+    monkeypatch.setattr(media_store, "drop_local", lambda paths: 0)
+    assert media_worker.run_once(NOW) == "p1"
+    assert sorted(stored) == sorted(f"pairs/{name}" for name in COPIES)
+    assert _post(Session).copies_state == "ready"
+
+
+def test_uploads_run_with_no_open_session(env, monkeypatch):
+    # The post's row lock must not be held across the R2 uploads.
+    Session, _ = env
+    open_sessions = []
+
+    class Counted:
+        def __init__(self):
+            self.db = Session()
+
+        def __enter__(self):
+            open_sessions.append(self)
+            return self.db.__enter__()
+
+        def __exit__(self, *exc):
+            open_sessions.remove(self)
+            return self.db.__exit__(*exc)
+
+    monkeypatch.setattr(media_worker, "SessionLocal", Counted)
+    seen = []
+    monkeypatch.setattr(media_store, "enabled", lambda: True)
+    monkeypatch.setattr(media_store, "_upload", lambda local, rel: seen.append(len(open_sessions)))
+    monkeypatch.setattr(media_store, "drop_local", lambda paths: 0)
+    assert media_worker.run_once(NOW) == "p1"
+    assert seen and set(seen) == {0}
+    assert _post(Session).copies_state == "ready"
+
+
+def test_deleted_during_upload_removes_stored_copies(env, monkeypatch):
+    Session, uploads = env
+    stored, removed = [], []
+
+    def upload(local, rel):
+        stored.append(rel)
+        with Session() as db:
+            db.get(Post, "p1").deleted_at = NOW
+            db.commit()
+
+    monkeypatch.setattr(media_store, "enabled", lambda: True)
+    monkeypatch.setattr(media_store, "_upload", upload)
+    monkeypatch.setattr(media_store, "delete", lambda rels, **kw: removed.extend(rels) or len(rels))
+    media_worker.run_once(NOW)
+    assert sorted(removed) == sorted(f"uploads/{name}" for name in COPIES)
+    assert not _post(Session).media_files
+    for name in COPIES:
+        assert not (uploads / name).exists()
+
+
+def test_chatty_ffmpeg_does_not_stall(monkeypatch):
+    # A damaged file makes ffmpeg write far more than a pipe buffer holds.
+    import sys
+    monkeypatch.setattr(media_worker, "JOB_TIMEOUT_S", 5)
+    cmd = [sys.executable, "-c", "import sys; sys.stderr.write('x' * 400000)"]
+    assert media_worker._run(cmd, timeout=5) == "ok"
+
+
+def test_job_timeout_grows_with_duration():
+    assert media_worker._timeout(10) == media_worker.JOB_TIMEOUT_S
+    assert media_worker._timeout(3600) == 3600 * media_worker.TIMEOUT_PER_SECOND
+    assert media_worker._timeout(None) == media_worker.JOB_TIMEOUT_S

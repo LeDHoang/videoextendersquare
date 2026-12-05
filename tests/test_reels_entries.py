@@ -94,3 +94,36 @@ def test_explore_preview_route_never_encodes_video(tmp_path, monkeypatch):
     monkeypatch.setattr(media, "make_explore_poster", encode)
     for layout in ("mono", "sbs"):
         assert reels._gen_explore_assets("uploads/clip.mp4", layout) == ("uploads/clip.mp4", None, None, "pending")
+
+
+@needs_ffmpeg
+def test_wmv_upload_publishes_and_gets_copies(client, tmp_path):
+    from server import stage_convert
+
+    user = _register(client, "wmv")
+    src = tmp_path / "movie.wmv"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=128x128:d=1:r=10",
+                    "-c:v", "wmv2", str(src)], check=True)
+    staged = stage_convert.convert_video(src)
+    video_router.STAGED_UPLOADS["wmv"] = (staged, time.time(), f"user:{user['id']}")
+    response = _publish(client, {"kind": "video", "title": "wmv", "stage_id": "wmv"})
+    assert response.status_code == 200, response.text
+    _build_copies()
+    with client.testing_session() as db:
+        post = db.query(Post).one()
+        assert (post.status, post.copies_state) == ("published", "ready")
+
+
+@needs_ffmpeg
+def test_h264_mode_mono_grid_comes_from_the_original(client, tmp_path):
+    # A mono post's grid clip sits beside its original, not its 2D copy.
+    meta = _post_video(client, tmp_path, "grid", codec="mpeg4")
+    grid = media.explore_preview_path(meta["path"]).as_posix()
+    poster = media.explore_poster_path(meta["path"]).as_posix()
+    entry = _entry("grid", mode="h264")
+    assert entry["url"].endswith("-mono.mp4")
+    assert entry["preview_url"] == f"/media/{grid}"
+    assert entry["poster_url"] == f"/media/{poster}"
+    with client.testing_session() as db:
+        files = db.query(Post).one().media_files
+    assert reels._gen_explore_assets(meta["path"], "mono", files)[1:] == (f"/media/{grid}", f"/media/{poster}", None)

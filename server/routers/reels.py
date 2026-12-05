@@ -1672,8 +1672,11 @@ def _build_payload_entries(
         # Lightweight Explore-grid assets: reference the cached
         # <stem>-explore.mp4 / <stem>-poster.jpg if present and fresh, else
         # None (the grid generates them via POST /explore-preview).
-        preview_url = _sibling_media_url(play_path, SM.explore_preview_path(play_path), output_root, files)
-        poster_url = _sibling_media_url(play_path, SM.explore_poster_path(play_path), output_root, files)
+        # A mono post's grid clip sits beside its original, even when the
+        # 2D copy plays (server/media_copies.copy_paths).
+        grid_of = src_path if play_path == str(flat_copy) else play_path
+        preview_url = _sibling_media_url(grid_of, SM.explore_preview_path(grid_of), output_root, files)
+        poster_url = _sibling_media_url(grid_of, SM.explore_poster_path(grid_of), output_root, files)
 
         payload.append({
             **base,
@@ -2753,7 +2756,9 @@ def _gen_explore_assets(
     # A 3D original's grid assets come from its left-eye 2D rendition, so
     # tiles show one eye at its own aspect (the rendition only exists for
     # stereo posts).
-    mono, _stereo = SM.stereo_paths(str(p), files)
+    # A mono video's 2D copy is not a left eye: its grid sits beside the original.
+    mono_video = layout == "mono" and p.suffix.lstrip(".").lower() in SM.VIDEO_EXTS
+    mono = None if mono_video else SM.stereo_paths(str(p), files)[0]
     if mono is not None:
         p = mono.resolve()
     elif layout in SM.STEREO_LAYOUTS and layout != "mono" and p.suffix.lstrip(".").lower() in SM.IMAGE_EXTS:

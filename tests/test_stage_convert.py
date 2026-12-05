@@ -9,7 +9,7 @@ import pytest
 from PIL import Image, ImageChops, ImageStat
 
 from pipeline.stereo_detect import probe_metadata
-from server import stage_convert
+from server import media, stage_convert
 from server.stage_labels import REFUSE_LENS_FILES
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -260,15 +260,18 @@ def test_an_unreadable_still_is_refused_with_a_reason(tmp_path):
 
 
 @needs_ffmpeg
-def test_a_wmv_is_staged_as_it_is_for_the_media_worker(tmp_path):
+def test_a_wmv_is_remuxed_for_the_media_worker_not_encoded(tmp_path):
     src = tmp_path / "movie.wmv"
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=256x72:d=0.5:r=10",
                     "-f", "lavfi", "-i", "sine=d=0.5", "-c:v", "wmv2", "-c:a", "wmav2", str(src)], check=True)
-    kept = src.read_bytes()
     assert stage_convert.needs_convert(src)
     # Nothing is encoded at upload: the worker's copies make it playable.
-    assert stage_convert.convert_video(src) == str(src)
-    assert src.read_bytes() == kept
+    # The stream moves into a container publish accepts.
+    out = Path(stage_convert.convert_video(src))
+    assert out.suffix.lstrip(".") in media.VIDEO_EXTS and not src.exists()
+    codec = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name",
+                            "-of", "csv=p=0", str(out)], capture_output=True, text=True).stdout.strip()
+    assert codec == "wmv2"
 @needs_ffmpeg
 def test_an_mkv_becomes_an_mp4_after_its_stereo_mode_is_read(tmp_path):
     src = tmp_path / "movie.mkv"

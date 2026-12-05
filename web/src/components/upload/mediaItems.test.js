@@ -453,11 +453,12 @@ describe('accepted files', () => {
 
 describe('Insta360 lens files', () => {
   const named = (name) => ({ name });
-  it('refuses every _00_ / _10_ lens file and lets the rest upload alone', () => {
+  it('refuses both halves of a _00_ / _10_ lens pair and lets a lone file upload', () => {
+    // A lone _00_ file can hold both lenses in one video; the server checks its tracks.
     const files = ['VID_1_10_008.insv', 'clip.mp4', 'vid_1_00_008.INSV', 'VID_2_00_009.insv', 'VID_3.insv'].map(named);
     expect(pairLensFiles(files)).toEqual({
-      pairs: [{ file: files[1] }, { file: files[4] }],
-      refused: [files[0], files[2], files[3]],
+      pairs: [{ file: files[1] }, { file: files[3] }, { file: files[4] }],
+      refused: [files[0], files[2]],
     });
   });
 

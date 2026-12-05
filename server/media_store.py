@@ -156,14 +156,16 @@ def is_published(rel: str | None) -> bool:
     return bool(rel) and rel.startswith(PUBLISHED_PREFIX)
 
 
-def commit(part: str | Path, dest: str | Path) -> None:
+def commit(part: str | Path, dest: str | Path, *, any_path: bool = False) -> None:
     """Upload *part* as *dest*'s object (published paths only), then rename it into place.
 
+    *any_path* uploads any path under output/: the media worker's copies of
+    a seed post outside ``uploads/``, whose master R2 holds at its own key.
     Raises MediaStoreError when the upload fails and OSError when the rename
     fails; the caller removes *part* in both cases.
     """
     rel = rel_path(dest)
-    if enabled() and is_published(rel):
+    if enabled() and rel and (any_path or is_published(rel)):
         _upload(part, rel)
     os.replace(part, dest)
 
@@ -311,7 +313,7 @@ def republish_paths(paths: Iterable[str | Path]) -> int:
     return count
 
 
-def delete(rels: Iterable[str], *, strict: bool = False) -> int:
+def delete(rels: Iterable[str], *, strict: bool = False, any_path: bool = False) -> int:
     """Best-effort removal of published objects; returns how many were requested.
 
     Errors are logged, never raised, unless *strict* (a staff takedown must
@@ -319,7 +321,7 @@ def delete(rels: Iterable[str], *, strict: bool = False) -> int:
     The CDN can keep serving a cached copy for up to a day (purge by URL when
     urgent, see docs/deploy-runbook.md).
     """
-    keys = sorted({rel for rel in rels if is_published(rel)})
+    keys = sorted({rel for rel in rels if rel and (any_path or is_published(rel))})
     if not keys or not enabled():
         return 0
     for start in range(0, len(keys), _DELETE_BATCH):

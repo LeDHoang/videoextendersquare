@@ -689,8 +689,10 @@ def convert_video(path: str | Path) -> str:
     first video track is kept; the first audio track becomes AAC, which
     every browser plays.
 
-    Video the player cannot show (VC-1, WMV, MPEG-2...) stays staged as it
-    is: the media worker makes its playable copies. An .insv that stores
+    Video the player cannot show (VC-1, WMV, MPEG-2...) is not encoded
+    either: the media worker makes its playable copies. When its container
+    is one publish does not take (.wmv, .mkv...), its stream moves into an
+    MP4, or an AVI when MP4 cannot hold it. An .insv that stores
     each lens as its own track (two tracks of one size) is refused
     (server/stage_labels.REFUSE_LENS_FILES).
     """
@@ -704,23 +706,33 @@ def convert_video(path: str | Path) -> str:
     if _ext(src) == "insv" and len(tracks) == 2 and tracks[0][1:] == tracks[1][1:]:
         raise ConvertFailed(REFUSE_LENS_FILES)
     if codec not in _PLAYABLE_CODECS:
-        return str(src)
-    cmd = [
-        "ffmpeg", "-y", "-hide_banner", "-v", "error", "-i", str(src),
-        "-map", "0:v:0", "-c:v", "copy", *(["-tag:v", "hvc1"] if codec == "hevc" else []), "-map", "0:a:0?",
-        "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(dest),
-    ]
-    try:
-        p = subprocess.run(cmd, capture_output=True, timeout=3600, creationflags=_NO_WINDOW)
-    except (OSError, subprocess.SubprocessError) as ex:
-        dest.unlink(missing_ok=True)
-        raise ConvertFailed(failed) from ex
-    if p.returncode != 0 or not dest.is_file() or dest.stat().st_size == 0:
-        dest.unlink(missing_ok=True)
+        if not _remux(src, dest, codec):
+            dest = src.with_suffix(".avi")
+            if not _remux(src, dest, codec):
+                raise ConvertFailed(failed)
+        return _replace(src, dest)
+    if not _remux(src, dest, codec):
         raise ConvertFailed(failed)
     # An .insv's gravity reading becomes its tilt label.
     insta360.copy_trailer(src, dest)
     return _replace(src, dest)
+
+
+def _remux(src: Path, dest: Path, codec: str) -> bool:
+    """Stream-copy *src*'s first video track (and its first audio, as AAC) into *dest*."""
+    cmd = [
+        "ffmpeg", "-y", "-hide_banner", "-v", "error", "-i", str(src),
+        "-map", "0:v:0", "-c:v", "copy", *(["-tag:v", "hvc1"] if codec == "hevc" else []), "-map", "0:a:0?",
+        "-c:a", "aac", "-b:a", "192k", *(["-movflags", "+faststart"] if dest.suffix == ".mp4" else []), str(dest),
+    ]
+    try:
+        p = subprocess.run(cmd, capture_output=True, timeout=3600, creationflags=_NO_WINDOW)
+    except (OSError, subprocess.SubprocessError):
+        p = None
+    if p is None or p.returncode != 0 or not dest.is_file() or dest.stat().st_size == 0:
+        dest.unlink(missing_ok=True)
+        return False
+    return True
 
 
 _REENCODE_FAILED = "This video could not be converted. Export it as a left-eye-first, equirectangular MP4 and try again."

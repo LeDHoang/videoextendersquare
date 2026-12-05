@@ -214,7 +214,7 @@ def test_two_track_insv_is_refused_with_export_message(app, tmp_path):
 
 
 @needs_ffmpeg
-def test_unplayable_codec_is_staged_as_is(app, tmp_path, monkeypatch):
+def test_unplayable_codec_is_remuxed_not_encoded(app, tmp_path, monkeypatch):
     client, *_ = app
     src = _clip(tmp_path / "movie.wmv", size="64x64", codec="wmv2")
     calls = []
@@ -222,9 +222,10 @@ def test_unplayable_codec_is_staged_as_is(app, tmp_path, monkeypatch):
     monkeypatch.setattr(stage_convert.subprocess, "run", lambda cmd, **kw: calls.append(cmd) or real(cmd, **kw))
     body = _upload(client, src).json()
     staged = Path(video_router.STAGED_UPLOADS[body["stage_id"]][0])
-    assert staged.suffix == ".wmv" and staged.read_bytes() == src.read_bytes()
-    # Detection decodes frames to a pipe; nothing writes a video file.
-    assert [cmd for cmd in calls if cmd[0] == "ffmpeg" and str(cmd[-1]) != "-"] == []
+    assert staged.suffix.lstrip(".") in ("mp4", "mov", "avi", "webm")
+    # Detection decodes frames to a pipe; the only file written is a stream copy.
+    writes = [cmd for cmd in calls if cmd[0] == "ffmpeg" and str(cmd[-1]) != "-"]
+    assert writes and all(cmd[cmd.index("-c:v") + 1] == "copy" for cmd in writes)
 
 
 @needs_mvhevc

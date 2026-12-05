@@ -51,14 +51,29 @@ export const titleFromName = (name) => (name || '').replace(/\.[^.]+$/, '').repl
 export const emptyDraft = (title = '') => ({ title, caption: '', tags: [], location: { city: '', country: '', display_name: '' }, visibility: 'public' });
 
 // An Insta360 recording kept as one file per lens: <name>_00_<n>.insv and
-// <name>_10_<n>.insv. Only the camera's own software joins them well, so they
-// are refused before upload, with the server's words (server/stage_labels.py).
+// <name>_10_<n>.insv. Only the camera's own software joins them well, so a
+// picked pair is refused before upload, with the server's words
+// (server/stage_labels.py). A lone _00_ file can hold both lenses in one
+// video; the server checks its tracks.
 const LENS_FILE = /^(.+)_(00|10)_(\d+)\.insv$/i;
 export const LENS_FILES_REFUSED = "This is a raw camera file with one video per lens. Export it as a 360° MP4 from the camera's own app or editing software, then upload that file.";
 export function pairLensFiles(files) {
+  const lensKey = (file) => {
+    const m = LENS_FILE.exec(file.name);
+    return m && { recording: `${m[1]}_${m[3]}`.toLowerCase(), lens: m[2] };
+  };
+  const lenses = new Map();
+  for (const file of files) {
+    const key = lensKey(file);
+    if (key) lenses.set(key.recording, (lenses.get(key.recording) || new Set()).add(key.lens));
+  }
+  const paired = (file) => {
+    const key = lensKey(file);
+    return !!key && lenses.get(key.recording).size === 2;
+  };
   return {
-    pairs: files.filter((file) => !LENS_FILE.test(file.name)).map((file) => ({ file })),
-    refused: files.filter((file) => LENS_FILE.test(file.name)),
+    pairs: files.filter((file) => !paired(file)).map((file) => ({ file })),
+    refused: files.filter(paired),
   };
 }
 

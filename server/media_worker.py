@@ -13,6 +13,7 @@ from __future__ import annotations
 import logging
 import signal
 import subprocess
+import tempfile
 import threading
 import time
 from datetime import datetime, timezone
@@ -31,6 +32,10 @@ logger = logging.getLogger("sx.media_worker")
 
 OUTPUT_DIR = Path("output")
 JOB_TIMEOUT_S = 6600
+# Seconds of work allowed per second of video: the Q360 sample ran about 11x
+# realtime under the SIT limit. One worker runs, so a job past LEASE_S is
+# never claimed twice (release_claims_at_start clears leases on restart).
+TIMEOUT_PER_SECOND = 20
 IDLE_SLEEP_S = 5.0
 _stop = threading.Event()
 
@@ -54,33 +59,45 @@ def _source(src: Path, post: dict) -> CopySource:
     )
 
 
-def _run(cmd: list[str]) -> str:
+def _timeout(duration: float | None) -> float:
+    return max(JOB_TIMEOUT_S, (duration or 0) * TIMEOUT_PER_SECOND)
+
+
+def _run(cmd: list[str], timeout: float = JOB_TIMEOUT_S) -> str:
     """"ok", "failed" or "stopped" (a stop request ended it; not the job's fault)."""
-    try:
-        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-    except OSError as ex:
-        logger.error("Could not start ffmpeg: %s", ex)
-        return "failed"
-    started = time.monotonic()
-    while True:
+    # stderr goes to a file: a pipe read only at exit fills and stalls ffmpeg.
+    with tempfile.TemporaryFile() as err:
         try:
-            proc.wait(timeout=1)
-            break
-        except subprocess.TimeoutExpired:
-            if _stop.is_set() or time.monotonic() - started > JOB_TIMEOUT_S:
-                proc.kill()
-                proc.wait()
-                return "stopped" if _stop.is_set() else "failed"
-    if proc.returncode != 0:
-        err = proc.stderr.read().decode(errors="replace")[-400:] if proc.stderr else ""
-        logger.warning("ffmpeg exit %s: %s", proc.returncode, err.strip())
-        return "failed"
+            proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=err)
+        except OSError as ex:
+            logger.error("Could not start ffmpeg: %s", ex)
+            return "failed"
+        started = time.monotonic()
+        while True:
+            try:
+                proc.wait(timeout=1)
+                break
+            except subprocess.TimeoutExpired:
+                if _stop.is_set() or time.monotonic() - started > timeout:
+                    proc.kill()
+                    proc.wait()
+                    return "stopped" if _stop.is_set() else "failed"
+        if proc.returncode != 0:
+            err.seek(max(0, err.seek(0, 2) - 400))
+            logger.warning("ffmpeg exit %s: %s", proc.returncode, err.read().decode(errors="replace").strip())
+            return "failed"
     return "ok"
 
 
 def _unlink(paths) -> None:
     for path in paths:
         Path(path).unlink(missing_ok=True)
+
+
+def _discard(paths: dict) -> None:
+    """Remove stored copies a job may no longer record, here and in R2."""
+    _unlink(paths.values())
+    media_store.delete([media_store.rel_path(path) for path in paths.values()], any_path=True)
 
 
 def _release(post_id: str, *, count_attempt: bool = True) -> None:
@@ -129,7 +146,7 @@ def run_once(now: datetime | None = None) -> str | None:
     started = time.monotonic()
     try:
         source = _source(src, job)
-        outcome = _run(copies_command(source, parts))
+        outcome = _run(copies_command(source, parts), _timeout(source.duration))
         if outcome == "ok":
             outcome = _run(poster_command(source, parts["grid"], parts["poster"]))
     except Exception:
@@ -140,28 +157,29 @@ def run_once(now: datetime | None = None) -> str | None:
         _release(job["id"], count_attempt=outcome != "stopped")
         return job["id"]
 
+    # Stored before the row lock: uploads can take minutes.
+    try:
+        for key, part in parts.items():
+            media_store.commit(part, paths[key], any_path=True)
+    except (OSError, media_store.MediaStoreError) as ex:
+        logger.warning("Could not store the copies of post %s: %s", job["id"], ex)
+        _unlink(parts.values())
+        _release(job["id"])
+        return job["id"]
+
     with SessionLocal() as db:
         post = db.query(Post).filter(Post.id == job["id"]).with_for_update().first()
         if post is None or post.deleted_at is not None:
-            _unlink(parts.values())
+            _discard(paths)
             db.commit()
             return job["id"]
         if _view(post) != _view_of(job):
             # Edited while this job ran: these copies show the old view. The
             # post stays pending and the next claim builds anew, uncounted.
-            _unlink(parts.values())
+            _discard(paths)
             post.copies_attempts = max(0, (post.copies_attempts or 0) - 1)
             post.copies_claimed_at = None
             db.commit()
-            return job["id"]
-        try:
-            for key, part in parts.items():
-                media_store.commit(part, paths[key])
-        except (OSError, media_store.MediaStoreError) as ex:
-            logger.warning("Could not store the copies of post %s: %s", job["id"], ex)
-            _unlink(parts.values())
-            db.rollback()
-            _release(job["id"])
             return job["id"]
         rerecord_media_files(db, [job["rel"]])
         post = db.get(Post, job["id"])
