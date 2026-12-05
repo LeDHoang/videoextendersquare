@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
 from PIL import Image, ImageOps
-from pydantic import BaseModel, EmailStr, Field, StrictBool, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, StrictBool, model_validator
 from sqlalchemy import and_, func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, selectinload
@@ -420,6 +420,8 @@ class ProfileUpdateRequest(BaseModel):
 
 
 class LensLabel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     kind: Literal["fisheye", "eac"]
     fov: float | None = Field(None, ge=180, le=230)
     circle: float | None = Field(None, ge=0.5, le=1.2)
@@ -434,11 +436,15 @@ class LensLabel(BaseModel):
 
 
 class TiltLabel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     pitch: float = Field(0, ge=-90, le=90)
     roll: float = Field(0, ge=-180, le=180)
 
 
 class GeometryLabels(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     eye_order: Literal["lr", "rl"] = "lr"
     pixel_aspect: float = Field(1, ge=0.25, le=4)
     tilt: TiltLabel | None = None
@@ -1224,6 +1230,9 @@ def update_post(
     ):
         # The conversion writes 180° 3D in the layout posted and nothing else.
         error(409, "POST_NOT_PUBLISHED", "A dual-fisheye post keeps its 180° 3D view until it is published.")
+    if pending is not None and req.geometry is not None:
+        # The conversion may bake the picture; a lens label would apply twice.
+        error(409, "POST_NOT_PUBLISHED", "A post takes geometry labels once it is published.")
     projection = req.projection or post.projection
     layout = req.stereo_layout or post.stereo_layout
     geometry = (
@@ -1231,10 +1240,13 @@ def update_post(
         if req.geometry is not None
         else post.geometry
     )
-    try:
-        check_geometry(geometry, projection, layout)
-    except GeometryError as exc:
-        error(422, exc.code, exc.message)
+    # Only new labels or a new projection / layout can break them: a caption
+    # edit never fails on the stored labels.
+    if req.geometry is not None or (projection, layout) != (post.projection, post.stereo_layout):
+        try:
+            check_geometry(geometry, projection, layout)
+        except GeometryError as exc:
+            error(422, exc.code, exc.message)
     if req.title is not None:
         post.title = req.title.strip()[:100]
     if req.caption is not None:

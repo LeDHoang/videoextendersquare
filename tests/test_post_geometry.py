@@ -141,3 +141,48 @@ def test_existing_posts_are_neutral(client, tmp_path):
     assert _feed_item("plain")["geometry"] is None
     with client.testing_session() as db:
         assert db.query(Post).one().geometry is None
+
+
+def test_unknown_label_field_is_422_and_keeps_the_labels(client, tmp_path):
+    post_id = _vr_post(client, tmp_path, "geo_typo")
+    assert _patch_post(client, post_id, {"geometry": FISHEYE_SBS}).status_code == 200
+    for typo in ({"lense": {"kind": "eac"}}, {"lens": {"kind": "eac", "tops": True}}, {"tilt": {"pich": 5}}):
+        assert _patch_post(client, post_id, {"geometry": typo}).status_code == 422, typo
+    with client.testing_session() as db:
+        assert db.query(Post).one().geometry == STORED_SBS
+
+
+def test_eac_label_is_stored_bare(client, tmp_path):
+    post_id = _vr_post(client, tmp_path, "geo_eac", projection="equirect360", layout="mono")
+    response = _patch_post(client, post_id, {"geometry": {"lens": {"kind": "eac"}}})
+    assert response.status_code == 200, response.text
+    assert response.json()["post"]["geometry"] == {"lens": {"kind": "eac"}}
+    with client.testing_session() as db:
+        assert db.query(Post).one().geometry == {"lens": {"kind": "eac"}}
+
+
+def test_caption_edit_never_checks_stored_labels(client, tmp_path, monkeypatch):
+    from server.routers import social
+
+    post_id = _vr_post(client, tmp_path, "geo_caption")
+    assert _patch_post(client, post_id, {"geometry": FISHEYE_SBS}).status_code == 200
+
+    def fail(*args, **kwargs):
+        raise AssertionError("a caption edit must not check the labels")
+
+    monkeypatch.setattr(social, "check_geometry", fail)
+    response = _patch_post(client, post_id, {"caption": "new words", "title": "renamed"})
+    assert response.status_code == 200, response.text
+    assert response.json()["post"]["geometry"] == STORED_SBS
+
+
+def test_pending_post_refuses_labels(client, tmp_path):
+    post_id = _vr_post(client, tmp_path, "geo_pending")
+    with client.testing_session() as db:
+        db.get(Post, post_id).status = "processing"
+        db.commit()
+    response = _patch_post(client, post_id, {"geometry": FISHEYE_SBS})
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "POST_NOT_PUBLISHED"
+    with client.testing_session() as db:
+        assert db.query(Post).one().geometry is None

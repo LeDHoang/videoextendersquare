@@ -30,7 +30,7 @@ _FISHEYE_DEFAULTS = {
 
 def _normalize_lens(lens: dict) -> dict:
     if lens.get("kind") != "fisheye":
-        return dict(lens)
+        return {"kind": lens["kind"]}
     fov, circle = _FISHEYE_DEFAULTS[lens["arrangement"]]
     out = {
         "kind": "fisheye",
