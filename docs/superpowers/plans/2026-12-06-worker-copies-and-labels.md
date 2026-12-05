@@ -20,7 +20,8 @@
 - Worker limits: prod `mem_limit: 2g`, `cpus: 2`; SIT override `mem_limit: 1280m`, `oom_score_adj: 1000`.
 - New video posts stay `processing` (owner-only) until their copies and poster exist. The owner sees "Getting ready…". After 3 failed tries the post is `failed`, and the owner sees "Couldn't prepare this video. Upload it again."
 - New posts are claimed before backfill posts. Existing posts stay live during the backfill, and their labels stay neutral.
-- Refusal text, used verbatim on server and client: "This is a raw Insta360 file with one video per lens. Export it as a 360° MP4 from the Insta360 app or Insta360 Studio, then upload that file."
+- Raw two-lens files are detected two ways, both needing no decode: (a) a picked or uploaded pair named `<name>_00_<n>.insv` + `<name>_10_<n>.insv` (the `LENS_FILE` pattern in `server/stage_convert.py` and `web/src/components/upload/mediaItems.js`); (b) one `.insv` whose ffprobe lists two video tracks of the same size (`stage_convert._video_tracks`).
+- Refusal text, used verbatim on server and client: "This is a raw camera file with one video per lens. Export it as a 360° MP4 from the camera's own app or editing software, then upload that file."
 - Python tests in a worktree: `PYTHON_DOTENV_DISABLED=1`. Web tests: `node --test web/tests/*.test.js` (about 150 s) and `npx vitest run` in `web/`.
 - Never push `main`. A push to `dev` deploys SIT; check that no user uploads are in flight first.
 
