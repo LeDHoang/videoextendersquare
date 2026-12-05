@@ -170,13 +170,17 @@ longer on disk, so each row needs a new paid fal run.
 
 ## 4. VR viewer mode picker (screen override)
 
-- [ ] `SCREEN` button on flat posts; on 3D / 180° / 360° posts the chip
+- [~] `SCREEN` button on flat posts; on 3D / 180° / 360° posts the chip
       (`3D SBS`, `360° 3D`, …) is the button. Feed: videos and photos;
       packs: videos only.
-      Quest: not exercised; the dock is out of the captured view (*wearer*).
-- [ ] Picker opens over the transport (transport hidden while open) and
+      Quest (2026-12-05): `SCREEN` seen on a flat video's dock and it opens
+      the picker. The chip-as-button on 3D / 180° / 360° posts and packs: not
+      checked.
+- [~] Picker opens over the transport (transport hidden while open) and
       closes on a new post.
-      Quest: not seen; the dock is out of the captured view (*wearer*).
+      Quest (2026-12-05): the open picker draws both rows in place of the
+      transport, with the current pick outlined. Closing on a new post: not
+      checked on the device (unit-tested).
 - [x] Row 1 `FLAT` / `180°` / `360°` and row 2 `2D` / `SBS` / `TB` each apply.
       Quest: every tile applied on a flat video and on a 360° photo.
 - [~] `DEFAULT` clears the override (muted when nothing is overridden).
@@ -218,3 +222,15 @@ clears. Each post's API fields match a layout the Quest rendered earlier
 in this pass. Still open: the fal rows (paid calls, not approved), the
 SCREEN picker in the headset (hit areas unit-tested in
 `web/tests/vr-screen-picker.test.js`), and a real Insta360 file.
+
+After the lock was cleared, the headset viewed one post of each layout
+(the second-round posts had been deleted, so existing posts of the same
+layouts): 360° mono photo, 180° SBS video, 180° SBS photo, TB photo, TB
+video and flat SBS video. Each entered VR with the right projection and
+eye split and no render error. The picker was then driven in VR on a flat
+video: 360°, 180°, FLAT + SBS and DEFAULT each re-projected the post live,
+and DEFAULT restored it. On the 180° SBS video, FLAT + 2D showed the whole
+side-by-side frame on the flat screen and DEFAULT put it back on the 180°
+dome in 3D. Picks were sent through the dock's own control handler; a hand
+ray on each tile is still a *wearer* check. Still open: the fal rows and a
+real Insta360 file.
