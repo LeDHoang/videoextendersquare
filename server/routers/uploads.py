@@ -260,10 +260,18 @@ def _fisheye_layout(req: "PublishRequest") -> str:
     return "360" if req.projection == "equirect360" else req.stereo_layout
 
 
+def _insta360_up(job_id: str | None) -> tuple[float, float, float] | None:
+    """The gravity an upscaled Insta360 photo's job kept (its result lost the
+    camera's trailer); a staged file is read for its own."""
+    rec = job_manager.get_job(job_id) if job_id else None
+    up = rec.result.get("insta360_up") if rec and isinstance(rec.result, dict) else None
+    return tuple(up) if isinstance(up, list) and len(up) == 3 else None
+
+
 def _check_fisheye(req: "PublishRequest") -> None:
-    """A fisheye upload is one video or photo, staged or upscaled (the
-    upscaled circles are converted), converted into 180°: 3D (side-by-side or top-bottom) from two circles, 2D
-    from one; or into a 2D 360° picture from a back-to-back pair."""
+    """A fisheye upload is one video or photo, staged or upscaled, whose
+    circles are converted into 180°: 3D (side-by-side or top-bottom) from two
+    circles, 2D from one; or into a 2D 360° picture from a back-to-back pair."""
     if not req.fisheye:
         return
     if not (req.projection == "equirect180" or (req.projection == "equirect360" and req.stereo_layout == "mono")):
@@ -1208,7 +1216,7 @@ def _publish_upload(
         UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
         converted = UPLOAD_DIR / f".fisheye-{uuid.uuid4().hex}.jpg"
         try:
-            fisheye.convert_image(src_path, converted, _fisheye_layout(req))
+            fisheye.convert_image(src_path, converted, _fisheye_layout(req), up=_insta360_up(req.job_id))
         except RuntimeError as ex:
             converted.unlink(missing_ok=True)
             logger.warning("The fisheye photo conversion failed: %s", ex)

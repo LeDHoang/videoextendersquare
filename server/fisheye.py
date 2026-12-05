@@ -52,6 +52,7 @@ from pathlib import Path
 from PIL import Image, ImageOps
 
 from pipeline import stereo_detect
+from server import insta360
 from server import media as SM
 
 FOV = 190
@@ -145,10 +146,12 @@ def output_size(
 def filter_graph(
     width: int, height: int, *, layout: str | None = None, fov: float | None = None,
     circle: float | None = None, eye_max: int = EYE_MAX, top: bool = False,
+    level: tuple[float, float] | None = None,
 ) -> str:
     """ffmpeg filter_complex that maps input 0's fisheye picture to ``[v]``.
     *top*: a back-to-back pair's circles sit at the top of their halves
-    (circles_on_top)."""
+    (circles_on_top). *level*: (pitch, roll) that turn a back-to-back
+    pair's 360° picture level (insta360.level_angles)."""
     layout = layout or layout_of(width, height)
     if fov is None:
         fov = {"mono": FOV_SINGLE, "360": FOV_360}.get(layout, FOV)
@@ -173,7 +176,12 @@ def filter_graph(
             f"[a]crop={side}:{side}:{x}:{y}[first];"
             f"[b]crop={side}:{side}:{second}[second];"
             f"[second][first]hstack,"
-            f"v360=input=dfisheye:output=equirect:ih_fov={fov}:iv_fov={fov}{roll}:w={2 * eye}:h={eye},setsar=1[v]"
+            f"v360=input=dfisheye:output=equirect:ih_fov={fov}:iv_fov={fov}{roll}:w={2 * eye}:h={eye},"
+            + (
+                f"v360=input=equirect:output=equirect:pitch={level[0]:.3f}:roll={level[1]:.3f}:rorder=rpy:w={2 * eye}:h={eye},"
+                if level else ""
+            )
+            + "setsar=1[v]"
         )
     remap = f"v360=input=fisheye:output=hequirect:ih_fov={fov}:iv_fov={fov}:w={eye}:h={eye}"
     if layout == "mono":
@@ -241,9 +249,14 @@ def _check_frame(width: int | None, height: int | None, layout: str) -> None:
         raise RuntimeError(f"not a {layout} fisheye frame: {width}x{height}")
 
 
-def convert_image(src: str | Path, dst: str | Path, layout: str) -> None:
+def convert_image(
+    src: str | Path, dst: str | Path, layout: str, up: tuple[float, float, float] | None = None,
+) -> None:
     """Write the 180° (or 360°, for "360") conversion of the fisheye photo
     *src* to *dst* (a JPEG; see filter_graph).
+
+    A 360° picture is levelled with *up* when given, or with the gravity an
+    Insta360 raw photo carries (insta360.gravity_up).
 
     The photo is read upright (EXIF orientation applied). A single circle, or
     the first of a back-to-back pair, is measured first; one that cannot be
@@ -258,7 +271,9 @@ def convert_image(src: str | Path, dst: str | Path, layout: str) -> None:
     flat = Path(dst).with_name(f".{Path(dst).stem}.upright.png")
     try:
         upright.save(flat)
-        graph = filter_graph(width, height, layout=layout, circle=circle, eye_max=EYE_MAX_PHOTO, top=top)
+        up = up or (insta360.gravity_up(src) if layout == "360" else None)
+        level = insta360.level_angles(up) if up and layout == "360" else None
+        graph = filter_graph(width, height, layout=layout, circle=circle, eye_max=EYE_MAX_PHOTO, top=top, level=level)
         cmd = [
             "ffmpeg", "-y", "-hide_banner", "-v", "error", "-i", str(flat),
             "-filter_complex", graph, "-map", "[v]", "-frames:v", "1", "-q:v", "2", "-f", "image2", str(dst),

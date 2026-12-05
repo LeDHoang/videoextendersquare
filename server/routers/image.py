@@ -18,7 +18,7 @@ from server.billing.service import BillingError, create_billing_job, finalize_jo
 from pipeline.utils import TARGET_ASPECTS, calculate_square_padding, get_image_dimensions, needs_extend, shown_image_size
 from server import media as SM
 from server import output
-from server import kill_switch, quotas, render_index, stage_convert, trust, upload_log
+from server import insta360, kill_switch, quotas, render_index, stage_convert, trust, upload_log
 from server.jobs import JobStatus, QueueFull, job_manager, public_result
 from server.sse import job_progress_stream
 from server.social.auth import AuthContext, get_optional_auth, require_auth_csrf, stage_owner_identity, stage_owner_matches, validate_origin
@@ -299,6 +299,8 @@ def start_image_process(
         "stereo_layout": stereo_layout,
     }
 
+    up = insta360.gravity_up(src_path)
+
     def postprocess(raw):
         outpaint_url, worker_path = raw
         rec = output.persist(worker_path, "image", job_id)
@@ -311,6 +313,9 @@ def start_image_process(
         if stereo_layout != "mono":
             # An upscaled 3D file: it is published in its own layout.
             rec["stereo_layout"], rec["upscaled"] = stereo_layout, True
+        if up:
+            # The result drops the Insta360 trailer: its 360° conversion levels with this.
+            rec["insta360_up"] = list(up)
         return rec
 
     upload_log.link_job(job_id, stage_id)

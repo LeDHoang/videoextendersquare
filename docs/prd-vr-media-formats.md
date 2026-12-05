@@ -142,7 +142,15 @@ stage, see below.)
   the first track was kept and one lens posted). Checked on a two-track
   file cut from the real Gear 360 clip (two 1920×1920 tracks): it stages
   as 3840×1920 and is found back-to-back. No real two-track Insta360 file
-  was tried. The check adds 0.4-1 s to staging a wide or
+  was tried. An Insta360 ONE X2 `.insp` photo converts level (**new,
+  2026-12-05**): its trailer holds about a second of accelerometer
+  samples round the shutter; their mean (1 g, up) turns the 360° picture
+  so up is up (ffmpeg v360 pitch / roll after the join, `server/insta360.py`).
+  An upscaled `.insp` keeps the reading on its job (`insta360_up`), since
+  the upscale drops the trailer. Other Insta360 models are not levelled:
+  each mounts its IMU its own way, and only the ONE X2's axes were matched
+  on a real photo. A reading off 1 g by over 0.2 g (camera moving) is not
+  used. The check adds 0.4-1 s to staging a wide or
   tall flat video (3840×1080 clips, three sampled frames), about what the
   single-circle check costs.
 - **Ricoh Theta S layout (new)**: a Theta S file (16:9, 1920×1080 or
@@ -547,7 +555,11 @@ also uploaded live.
 - Back-to-back 360° fisheye: four real cameras proven (MADV360 photo,
   Gear 360 video, Theta S video, Insta360 ONE X2 `.insp` photo); no real
   Insta360 `.insv` video, and no newer Theta (V, Z1, X) raw file.
-  Insta360's gyro data is not read, so a tilted shot stays tilted. A camera that lays its circles out another way
+  Only the Insta360 ONE X2's gravity is read (its photos convert level);
+  other Insta360 models' photos, and every `.insv` video, keep the
+  camera's tilt. A video would need a turn per frame from the gyro
+  stream, and no real `.insv` was at hand to find its axes and timing.
+  A camera that lays its circles out another way
   (turned, offset, or of different sizes) is missed or converted wrong;
   the uploader can untick the box. Without the camera's calibration the
   join shows a seam and doubled near things; the camera maker's own
@@ -726,3 +738,21 @@ Details per row in [quest-checks-vr-both.md](quest-checks-vr-both.md) §1,
   and after the change: no new false hits.
 - Two-track `.insv` (R2): checked on a file made from the Gear 360 clip;
   no real `.insv` was found.
+
+### Fourth round (2026-12-05)
+- Insta360 ONE X2 photo levelled from its own gravity (R2). The trailer
+  record 0x300 of the real `.insp` holds 700 samples, mean 1.004 g, about
+  40° off upright. Of the 48 signed axis orders, one (up = −x, z, −y in
+  the picture's right, up, ahead) set the walls, the pole and the far
+  house straight; the next best left them ~15° over. The ffmpeg v360
+  rotation was matched to a numpy turn of the same picture (mean grey
+  difference 2.7, interpolation). Through the app: staged and posted as
+  `equirect360 · mono` 6056×3028, horizon on the middle line across the
+  width; staged, upscaled (local Fast) and posted from the job: the same
+  picture (mean difference 0.10, 44 from the unlevelled one). It plays
+  upright in the 360° viewer. Tests: `tests/test_insta360.py` (trailer
+  read, unknown model / moving / cut-off trailer refused, the turn puts
+  *up* at the top, convert_image and the upscaled path turn the same);
+  flipping the pitch sign or the axis order fails them.
+- Re-review of the four earlier commits: the code holds; one docstring
+  reworded.

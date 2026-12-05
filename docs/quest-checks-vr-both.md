@@ -126,7 +126,9 @@ Depth must look right (near things in front, no eye swap).
       its radius). Fixed (`FISHEYE_BEZEL`); from the Quest it now stages
       360° 2D with the box pre-ticked and posts as `equirect360 · mono`
       6056×3028, sky up, the car continuous across the joins. Its horizon
-      is tilted as the camera was held (Insta360's gyro data is not read).
+      was tilted as the camera was held; it now converts level from the
+      camera's own gravity reading, staged or upscaled (checked in the
+      desktop 360° viewer; PRD "Fourth round"; not re-viewed in the headset).
       An `.insv` holding one track per lens (made from the Gear 360 clip,
       two 1920×1920 tracks): joined, detected, posted as 3840×1920
       `equirect360`, on the sphere. No real `.insv` was found.
