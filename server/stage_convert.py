@@ -36,7 +36,7 @@ STILL_EXTS = {"heic", "heif", "mpo", "jps", "insp"}
 # Stereo stills whose eyes are two separate whole photos (never squeezed).
 WHOLE_EYE_EXTS = {"heic", "heif", "mpo"}
 VIDEO_EXTS = {"mkv", "wmv", "insv"}
-# Codecs every browser and the Quest play; others are re-encoded to H.264.
+# Codecs every browser and the Quest play; others are staged as they are (the worker copies them).
 _PLAYABLE_CODECS = {"h264", "hevc", "vp9", "av1"}
 
 _NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
@@ -54,7 +54,7 @@ def _ext(path: str | Path) -> str:
 def needs_convert(path: str | Path) -> bool:
     ext = _ext(path)
     if ext in ("jpg", "jpeg"):
-        return _vr_photo_right(Path(path)) is not None or _tilted_pano(Path(path))
+        return _vr_photo_right(Path(path)) is not None
     return ext in STILL_EXTS | VIDEO_EXTS
 
 
@@ -86,10 +86,15 @@ def _main_xmp(path: Path) -> bytes:
     return b""
 
 
-def _tilted_pano(path: Path) -> bool:
-    """True for a 360° / 180° JPEG whose GPano says it was shot tilted."""
+def pano_tilt(path: Path) -> dict | None:
+    """The tilt label (server/social/geometry.py) of a 360° / 180° JPEG whose
+    GPano says it was shot tilted: the v360 turn that levels it."""
     xmp = _main_xmp(path)
-    return _sphere_span(xmp) is not None and _tilt(xmp) is not None
+    tilt = _tilt(xmp) if _sphere_span(xmp) is not None else None
+    if tilt is None:
+        return None
+    roll, pitch = tilt
+    return {"pitch": -pitch, "roll": -roll}
 
 
 def _vr_photo_right(path: Path) -> bytes | None:
@@ -137,19 +142,7 @@ def _vr_photo(src: Path, dest: Path) -> None:
     if isinstance(xmp, str):
         xmp = xmp.encode("utf-8")
     xmp = re.sub(rb'\s(GImage:\w+|xmpNote:HasExtendedXMP)\s*=\s*"[^"]*"', b"", xmp)
-    frame, xmp = _leveled(_joined(left, right, "sbs"), xmp, "sbs")
-    frame.save(dest, "JPEG", quality=_JPEG_QUALITY, xmp=xmp)
-
-
-def _level_pano(src: Path, dest: Path) -> None:
-    """A 360° / 180° JPEG shot tilted, turned level; its XMP keeps all but the pose."""
-    with Image.open(src) as img:
-        frame = ImageOps.exif_transpose(img).convert("RGB")
-        xmp = img.info.get("xmp") or b""
-    if isinstance(xmp, str):
-        xmp = xmp.encode("utf-8")
-    frame, xmp = _leveled(frame, xmp, None)
-    frame.save(dest, "JPEG", quality=_JPEG_QUALITY, xmp=xmp)
+    _joined(left, right, "sbs").save(dest, "JPEG", quality=_JPEG_QUALITY, xmp=xmp)
 
 
 def _gpano(xmp: bytes, name: str) -> float:
@@ -179,35 +172,6 @@ def _tilt(xmp: bytes) -> tuple[float, float] | None:
     """(roll, pitch) in degrees when the camera was tilted by a degree or more."""
     roll, pitch = _gpano(xmp, "PoseRollDegrees"), _gpano(xmp, "PosePitchDegrees")
     return (roll, pitch) if max(abs(roll), abs(pitch)) >= 1 else None
-
-
-def _leveled(frame: Image.Image, xmp: bytes, stereo: str | None) -> tuple[Image.Image, bytes]:
-    """A 360° / 180° frame shot tilted (GPano PoseRoll / PosePitch), turned so
-    its horizon is level, as a viewer would show it, and its XMP without the
-    pose it no longer has. Anything else comes back as it was. *stereo* is
-    "sbs" for a left | right pair. Where a 180° camera saw nothing, black."""
-    span, tilt = _sphere_span(xmp), _tilt(xmp)
-    if span is None or tilt is None:
-        return frame, xmp
-    roll, pitch = tilt
-    kind = "equirect" if span == 360 else "hequirect"
-    w, h = frame.size
-    try:
-        with tempfile.TemporaryDirectory() as tmp:
-            src, out = Path(tmp) / "in.png", Path(tmp) / "out.png"
-            frame.save(src)
-            subprocess.run(
-                ["ffmpeg", "-y", "-hide_banner", "-v", "error", "-i", str(src), "-vf",
-                 f"v360=input={kind}:output={kind}:in_stereo={stereo or '2d'}:out_stereo={stereo or '2d'}"
-                 f":roll={-roll:.4f}:pitch={-pitch:.4f}:w={w // 2 if stereo else w}:h={h}:alpha_mask=1", str(out)],
-                capture_output=True, timeout=120, check=True, creationflags=_NO_WINDOW,
-            )
-            with Image.open(out) as img:
-                leveled = Image.new("RGB", img.size)
-                leveled.paste(img.convert("RGB"), mask=img.convert("RGBA").getchannel("A"))
-    except (OSError, subprocess.SubprocessError):
-        return frame, xmp
-    return leveled, re.sub(rb'\sGPano:Pose(Roll|Pitch)Degrees\s*=\s*"[^"]*"', b"", xmp)
 
 
 def _replace(src: Path, dest: Path) -> str:
@@ -658,22 +622,14 @@ def _jps_eyes(path: Path) -> tuple[Image.Image, str]:
 
 
 def convert_still(path: str | Path) -> tuple[str, str | None]:
-    """Turn a staged HEIC / MPO / JPS / Google VR photo, or a tilted 360° /
-    180° JPEG, into a JPEG beside it; an Insta360 .insp (a JPEG) is renamed.
+    """Turn a staged HEIC / MPO / JPS / Google VR photo into a JPEG beside
+    it; an Insta360 .insp (a JPEG) is renamed.
 
     Returns (jpeg path, stereo layout or None). The original is removed.
     """
     src = Path(path)
     dest = src.with_suffix(".jpg")
     ext = _ext(src)
-    if ext in ("jpg", "jpeg") and _vr_photo_right(src) is None:
-        dest = src.with_name(f"{src.stem}-level.jpg")
-        try:
-            _level_pano(src, dest)
-        except (OSError, ValueError) as ex:
-            dest.unlink(missing_ok=True)
-            raise ConvertFailed("This 360° photo could not be read.") from ex
-        return _replace(src, dest), None
     if ext in ("jpg", "jpeg"):
         dest = src.with_name(f"{src.stem}-3d.jpg")
         try:
@@ -728,32 +684,30 @@ def _video_tracks(src: Path) -> list[tuple[str, str, str]]:
 
 
 def convert_video(path: str | Path) -> str:
-    """Turn a staged MKV / WMV / Insta360 .insv into an MP4 beside it; the
-    original is removed. Only the first video track is kept, except an .insv
-    that stores each lens as its own track (two tracks of one size): the two
-    are joined side by side, first track left, into one frame of two
-    circles, as a back-to-back 360° file holds them (each track's rotation
-    applied). Unproven on a real camera's file.
+    """Remux a staged MKV / MOV-like / Insta360 .insv into an MP4 beside it;
+    the original is removed. A stream copy: nothing is re-encoded. Only the
+    first video track is kept; the first audio track becomes AAC, which
+    every browser plays.
 
-    Video the player can show is copied (HEVC tagged hvc1 so Apple and Quest
-    players accept it); any other (VC-1, WMV, MPEG-2...) is re-encoded to
-    H.264. The first audio track becomes AAC, which every browser plays.
+    Video the player cannot show (VC-1, WMV, MPEG-2...) stays staged as it
+    is: the media worker makes its playable copies. An .insv that stores
+    each lens as its own track (two tracks of one size) is refused
+    (server/stage_labels.REFUSE_LENS_FILES).
     """
+    from server.stage_labels import REFUSE_LENS_FILES
+
     src = Path(path)
     dest = src.with_suffix(".mp4")
     failed = f"This {_ext(src).upper()} could not be read. Export it as MP4 and try again."
     tracks = _video_tracks(src)
     codec = tracks[0][0] if tracks else ""
-    encode = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p"]
     if _ext(src) == "insv" and len(tracks) == 2 and tracks[0][1:] == tracks[1][1:]:
-        video = ["-filter_complex", "[0:v:0][0:v:1]hstack[v]", "-map", "[v]", *encode]
-    elif codec in _PLAYABLE_CODECS:
-        video = ["-map", "0:v:0", "-c:v", "copy", *(["-tag:v", "hvc1"] if codec == "hevc" else [])]
-    else:
-        video = ["-map", "0:v:0", *encode]
+        raise ConvertFailed(REFUSE_LENS_FILES)
+    if codec not in _PLAYABLE_CODECS:
+        return str(src)
     cmd = [
         "ffmpeg", "-y", "-hide_banner", "-v", "error", "-i", str(src),
-        *video, "-map", "0:a:0?",
+        "-map", "0:v:0", "-c:v", "copy", *(["-tag:v", "hvc1"] if codec == "hevc" else []), "-map", "0:a:0?",
         "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(dest),
     ]
     try:
@@ -764,49 +718,9 @@ def convert_video(path: str | Path) -> str:
     if p.returncode != 0 or not dest.is_file() or dest.stat().st_size == 0:
         dest.unlink(missing_ok=True)
         raise ConvertFailed(failed)
-    # An .insv's gravity reading levels its 360° conversion.
+    # An .insv's gravity reading becomes its tilt label.
     insta360.copy_trailer(src, dest)
     return _replace(src, dest)
-
-
-# An Insta360 recording kept as one file per lens: <name>_00_<n>.insv and
-# <name>_10_<n>.insv.
-LENS_FILE = re.compile(r"^(?P<name>.+)_(?P<lens>00|10)_(?P<n>\d+)\.insv$", re.IGNORECASE)
-_PAIR_FAILED = "These two .insv files could not be joined. Upload both lens files of one recording (_00_ and _10_)."
-
-
-def join_lens_pair(first: str | Path, second: str | Path, names: tuple[str, str]) -> str:
-    """Join the two lens files of one Insta360 recording (*names*: their
-    uploaded names, ``_00_`` and ``_10_``) side by side, the ``_00_`` lens
-    left, into one MP4 of two circles beside the first, as a back-to-back
-    360° file holds them. It ends with the shorter file (a real pair can
-    differ by a frame); sound comes from the ``_00_`` file, as does the
-    camera's trailer. Both originals are removed."""
-    matches = [LENS_FILE.match(name or "") for name in names]
-    if not all(matches) or {m["lens"] for m in matches} != {"00", "10"} or len({(m["name"].lower(), m["n"]) for m in matches}) != 1:
-        raise ConvertFailed(_PAIR_FAILED)
-    lens00, lens10 = (Path(first), Path(second)) if matches[0]["lens"] == "00" else (Path(second), Path(first))
-    sizes = [_video_tracks(path)[:1] for path in (lens00, lens10)]
-    if not sizes[0] or sizes[0] != sizes[1] or sizes[0][0][1] != sizes[0][0][2]:
-        raise ConvertFailed(_PAIR_FAILED)
-    dest = lens00.with_name(f"{lens00.stem}-360.mp4")
-    cmd = [
-        "ffmpeg", "-y", "-hide_banner", "-v", "error", "-i", str(lens00), "-i", str(lens10),
-        "-filter_complex", "[0:v:0][1:v:0]hstack=shortest=1[v]", "-map", "[v]", "-map", "0:a:0?",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
-        "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", str(dest),
-    ]
-    try:
-        p = subprocess.run(cmd, capture_output=True, timeout=3600, creationflags=_NO_WINDOW)
-    except (OSError, subprocess.SubprocessError) as ex:
-        dest.unlink(missing_ok=True)
-        raise ConvertFailed(_PAIR_FAILED) from ex
-    if p.returncode != 0 or not dest.is_file() or dest.stat().st_size == 0:
-        dest.unlink(missing_ok=True)
-        raise ConvertFailed(_PAIR_FAILED)
-    insta360.copy_trailer(lens00, dest)
-    lens10.unlink(missing_ok=True)
-    return _replace(lens00, dest)
 
 
 _REENCODE_FAILED = "This video could not be converted. Export it as a left-eye-first, equirectangular MP4 and try again."

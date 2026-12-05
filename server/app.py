@@ -219,18 +219,6 @@ def _backfill_media_info() -> None:
         logger.info("Backfilled duration/size for %d posts", count)
 
 
-def _requeue_derived_assets() -> None:
-    """Queue the derived encodes a restart lost (see uploads.requeue_missing_derived)."""
-    from server.routers.uploads import requeue_missing_derived
-
-    try:
-        count = requeue_missing_derived()
-    except Exception:
-        logger.exception("Could not re-queue missing derived assets")
-        return
-    logger.info("Re-queued derived assets for %d posts at boot", count)
-
-
 def _shutdown_drain_s() -> int:
     return env_int("SX_SHUTDOWN_DRAIN_S", 15, minimum=0)
 
@@ -340,9 +328,6 @@ async def lifespan(app: FastAPI):
     price_task = asyncio.create_task(_fal_price_loop()) if _fal_price_sync_s() else None
     # Off the startup path: probing a large library can take a while.
     backfill_task = asyncio.create_task(asyncio.to_thread(_backfill_media_info))
-    # Also off the startup path (and readyz): only file checks, the encodes
-    # run on the derived-asset worker.
-    requeue_task = asyncio.create_task(asyncio.to_thread(_requeue_derived_assets))
     _freeze_startup_heap()
     try:
         yield
@@ -353,7 +338,6 @@ async def lifespan(app: FastAPI):
         if price_task is not None:
             price_task.cancel()
         backfill_task.cancel()
-        requeue_task.cancel()
         await _drain_workers()
 
 

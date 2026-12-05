@@ -207,9 +207,11 @@ def test_extend_render_converts_and_publishes_as_sbs(client, tmp_path):
     published = _publish(client, {"kind": "video", "title": "Deep", "job_id": job_id, "stereo_layout": "sbs"})
     assert published.status_code == 200, published.text
     meta = published.json()["meta"]
-    assert meta["stereo_layout"] == "sbs" and meta["url"].endswith("-mono.mp4")
+    # Hidden until the media worker has made its copies (its 2D copy is -mono.mp4).
+    assert meta["stereo_layout"] == "sbs" and meta["url"] is None and published.json()["processing"] is True
     with client.testing_session() as db:
-        assert db.query(Post).one().source == "converted"
+        post = db.query(Post).one()
+        assert (post.source, post.status, post.copies_state) == ("converted", "processing", "pending")
 
 
 def test_staged_square_video_converts(client, tmp_path):

@@ -103,6 +103,19 @@ def test_finish_publishes_processing_post(db):
     assert (post.status, post.copies_state, post.copies_claimed_at) == ("published", "ready", None)
 
 
+def test_finish_counts_the_published_post_for_its_owner(db):
+    _post(db, "a", status="processing")
+    _post(db, "b")
+    owner = db.get(User, "u1")
+    owner.post_count = 3
+    db.commit()
+    for _ in range(2):
+        copy_queue.finish(db, copy_queue.claim_next(db, NOW))
+    db.commit()
+    # Publish left the hidden post out of the count; a backfill post was in it.
+    assert db.get(User, "u1").post_count == 4
+
+
 def test_release_keeps_pending_until_attempts_run_out(db):
     post = _post(db, "a")
     copy_queue.release(db, copy_queue.claim_next(db, NOW))

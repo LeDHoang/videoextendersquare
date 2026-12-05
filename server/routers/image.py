@@ -18,7 +18,7 @@ from server.billing.service import BillingError, create_billing_job, finalize_jo
 from pipeline.utils import TARGET_ASPECTS, calculate_square_padding, get_image_dimensions, needs_extend, shown_image_size
 from server import media as SM
 from server import output
-from server import insta360, kill_switch, quotas, render_index, stage_convert, trust, upload_log
+from server import insta360, kill_switch, quotas, render_index, stage_convert, stage_labels, trust, upload_log
 from server.jobs import JobStatus, QueueFull, job_manager, public_result
 from server.sse import job_progress_stream
 from server.social.auth import AuthContext, get_optional_auth, require_auth_csrf, stage_owner_identity, stage_owner_matches, validate_origin
@@ -131,6 +131,11 @@ def upload_image(
     # No metadata names a view: a 2:1 picture (per eye) whose edges meet is 360°.
     if not (fisheye or fisheye360):
         projection = content_projection(dest_path, shown_w, shown_h, stereo, projection, kind="image")
+    geometry = stage_labels.detect_labels(
+        dest_path, {}, stereo, projection["projection"], stage_labels.fisheye_arrangement(stereo, fisheye, fisheye360), "image",
+    )
+    if stage_id in STAGED_UPLOADS:
+        STAGED_UPLOADS[stage_id] = (*STAGED_UPLOADS[stage_id][:4], None, geometry)
     return {
         "stage_id": stage_id,
         "filename": filename,
@@ -143,10 +148,12 @@ def upload_image(
         "stereo": stereo,
         # Photo Sphere / VR180 XMP pre-selects the projection, as for video.
         "projection": projection,
-        # Raw fisheye, as for video: converted into 180° as it is posted.
+        # Raw fisheye, as for video: shown as 180° by its lens label.
         "fisheye": fisheye,
-        # A back-to-back 360° camera photo, as for video: converted into 360°.
+        # A back-to-back 360° camera photo, as for video: shown as 360°.
         "fisheye360": fisheye360,
+        # What the player needs to draw this photo (server/social/geometry.py).
+        "geometry": geometry,
         # A converted file: the browser shows this copy, not the one picked.
         **({"preview_url": f"/api/image/staged/{stage_id}"} if converted else {}),
         # An MPO or Apple spatial pair is two whole photos side by side, never

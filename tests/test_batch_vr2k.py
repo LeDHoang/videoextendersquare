@@ -11,7 +11,7 @@ from server import media as SM
 from server.routers import reels, uploads
 from server.social.models import Post
 from server.social.services import post_media_items
-from test_publish_background import publish_video, setup, stored_path  # noqa: F401  (setup is a fixture)
+from test_publish_background import publish_live, setup, stored_path  # noqa: F401  (setup is a fixture)
 
 _SPEC = importlib.util.spec_from_file_location(
     "batch_vr2k", Path(__file__).resolve().parents[1] / "scripts" / "batch_vr2k.py")
@@ -54,11 +54,9 @@ def test_plan_sorts_videos_by_what_they_have(tmp_path, monkeypatch):
 
 def test_backfill_builds_the_missing_rendition_from_r2(setup, tmp_path, capsys):
     client, Session, s3, ffmpeg, futures = setup
-    ffmpeg.fail = {"-2k.mp4"}
-    body = publish_video(client, tmp_path)
+    body = publish_live(client, tmp_path, Session, futures)
     stored = stored_path(body)
     ffmpeg.gate.set()
-    futures[0].result(timeout=10)
     # The publish left no 2k file and no local original.
     assert not stored.exists()
     with Session() as db:
@@ -87,9 +85,8 @@ def test_backfill_builds_the_missing_rendition_from_r2(setup, tmp_path, capsys):
 def test_a_failed_build_exits_nonzero(setup, tmp_path, capsys):
     client, Session, s3, ffmpeg, futures = setup
     ffmpeg.fail = {"-2k.mp4"}
-    publish_video(client, tmp_path)
+    publish_live(client, tmp_path, Session, futures)
     ffmpeg.gate.set()
-    futures[0].result(timeout=10)
     assert batch_vr2k.main([]) == 1
     assert "Built 0, already 2k or less 0, failed 1." in capsys.readouterr().out
 
@@ -118,10 +115,8 @@ def test_only_sources_over_2048_squared_pixels_per_eye_shrink(width, height, ste
 
 def test_a_video_found_to_be_2k_or_less_is_not_reencoded(setup, tmp_path, monkeypatch, capsys):
     client, Session, s3, ffmpeg, futures = setup
-    ffmpeg.fail = {"-2k.mp4"}
-    publish_video(client, tmp_path)
+    publish_live(client, tmp_path, Session, futures)
     ffmpeg.gate.set()
-    futures[0].result(timeout=10)
     # The record has no size (ffprobe fails in tests): build() probes the fetched original.
     monkeypatch.setattr(SM, "probe_media_info", lambda src: {"duration_ms": 1000, "width": 1920, "height": 1080})
     encodes = len(ffmpeg.encodes)

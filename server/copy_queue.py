@@ -50,6 +50,8 @@ def finish(db: Session, post: Post) -> None:
     post.copies_claimed_at = None
     if post.status == "processing":
         post.status = "published"
+        # Publish left the hidden post out of its owner's count.
+        post.owner.post_count = max(0, int(post.owner.post_count or 0) + 1)
 
 
 def release(db: Session, post: Post) -> None:

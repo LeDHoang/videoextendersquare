@@ -18,10 +18,10 @@ from sqlalchemy.orm import sessionmaker
 
 from verified_signup import register_verified
 from server import quotas, stage_convert, upload_parts
-from server import media as SM
 from server.routers import image, social, upload_parts as parts_router, video
 from server.social import auth
 from server.social.database import Base, get_db
+from server.stage_labels import REFUSE_LENS_FILES
 
 
 PASSWORD = "correct-horse-battery"
@@ -200,15 +200,6 @@ def test_abandoned_uploads_are_swept(app, monkeypatch):
 @pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
 def test_a_video_and_a_lens_pair_sent_in_parts(app, tmp_path, monkeypatch):
     body = tiny_mp4(tmp_path / "src.mp4")
-    joined = []
-
-    def join(first, second, names):
-        joined.append((open(first, "rb").read() == body, open(second, "rb").read() == body, names))
-        out = SM.staging_dir() / "joined.mp4"
-        shutil.copy(first, out)
-        return str(out)
-
-    monkeypatch.setattr(stage_convert, "join_lens_pair", join)
     with TestClient(app) as client:
         signed_in(client, "parts_video")
         one = send_all(client, "clip.mp4", body, kind="video", piece=4096)
@@ -221,8 +212,8 @@ def test_a_video_and_a_lens_pair_sent_in_parts(app, tmp_path, monkeypatch):
             "/api/video/upload", data={"upload_id": first}, files={"pair": ("VID_1_10_1.insv", body, "video/mp4")},
             headers=csrf(client),
         )
-        assert response.status_code == 200, response.text
-        assert joined == [(True, True, ("VID_1_00_1.insv", "VID_1_10_1.insv"))]
+        assert response.status_code == 400
+        assert response.json()["detail"] == REFUSE_LENS_FILES
 
 
 @pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")

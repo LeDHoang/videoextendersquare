@@ -1,4 +1,5 @@
-"""Video publish returns before the derived encodes; they land afterwards through commit."""
+"""Video publish stores the original and hides the post until the media worker
+has made its copies; only captions run here, in the background."""
 
 from __future__ import annotations
 
@@ -23,10 +24,9 @@ from server.routers import video as video_router
 from server.social import auth, database
 from server.social.database import Base, get_db
 from server.social.models import Post
-from server.social.services import post_card, post_media_items
+from server.social.safety import unavailable_media_paths_for_viewer
+from server.social.services import post_media_items
 from test_media_store import FakeS3, register
-
-DERIVED = ("-poster.jpg", "-explore.mp4", "-preview.mp4", "-2k.mp4")
 
 
 class OrderedS3(FakeS3):
@@ -73,9 +73,11 @@ def setup(tmp_path, monkeypatch):
     ffmpeg = FakeFfmpeg()
     monkeypatch.setattr(SM.subprocess, "run", ffmpeg)
     futures = []
-    monkeypatch.setattr(uploads, "_submit_derived_assets", lambda fn: futures.append(uploads._derived_pool.submit(fn)))
-    # Captions run inline here, so futures[0] covers them; their own worker is tested in test_graceful_shutdown.
-    monkeypatch.setattr(uploads, "_submit_captions", uploads._build_captions)
+    monkeypatch.setattr(uploads, "_submit_derived_assets", lambda fn: pytest.fail("publish queued a derived encode"))
+    # futures[0] is the captions job; their own worker is tested in test_graceful_shutdown.
+    monkeypatch.setattr(
+        uploads, "_submit_captions", lambda dest: futures.append(uploads._captions_pool.submit(uploads._build_captions, dest))
+    )
 
     engine = create_engine("sqlite:///" + str(tmp_path / "publish.db"), connect_args={"check_same_thread": False})
     Base.metadata.create_all(engine)
@@ -136,6 +138,19 @@ def publish_video(client, tmp_path):
     return response.json()
 
 
+def publish_live(client, tmp_path, Session, futures):
+    """A published video as the media worker leaves it: live, its original only in R2."""
+    body = publish_video(client, tmp_path)
+    futures[0].result(timeout=10)
+    with Session() as db:
+        post = db.query(Post).one()
+        post.status, post.copies_state = "published", "ready"
+        post.owner.post_count = int(post.owner.post_count or 0) + 1
+        db.commit()
+    media_store.drop_local([stored_path(body)])
+    return body
+
+
 def stored_path(body) -> Path:
     return Path("output") / body["rel_path"]
 
@@ -148,156 +163,63 @@ def part_files() -> list[Path]:
     return list(Path("output/uploads").glob(".*.part"))
 
 
-def test_publish_returns_before_encodes_and_assets_land_after(setup, tmp_path):
+def test_publish_stores_the_original_and_hides_the_post_until_ready(setup, tmp_path):
     client, Session, s3, ffmpeg, futures = setup
     body = publish_video(client, tmp_path)
     stored = stored_path(body)
-
-    # Returned while the first encode is still blocked inside ffmpeg.
-    assert len(futures) == 1 and not futures[0].done()
-    assert body["preview_url"] is None and body["poster_url"] is None
+    futures[0].result(timeout=10)
+    assert body["processing"] is True
+    assert (body["media_url"], body["preview_url"], body["poster_url"]) == (None, None, None)
     assert set(s3.objects) == {body["rel_path"]}
-    assert stored.exists()
-    assert not any(sibling(stored, suffix).exists() for suffix in DERIVED)
-    assert SM.derived_pending(stored)
-    # Cards fall back to the original, no poster.
-    with Session() as db:
-        card = post_card(db.query(Post).one(), db)
-    assert card["preview_url"] == body["media_url"]
-    assert card["poster_url"] is None
-    # The grid's request-time generator leaves the pending upload alone.
-    encodes_before = list(ffmpeg.encodes)
-    assert reels._gen_explore_assets(body["rel_path"]) == (body["rel_path"], None, None, "pending")
-    assert ffmpeg.encodes == encodes_before
-
-    ffmpeg.gate.set()
-    futures[0].result(timeout=10)
-
-    assert [name for name in ffmpeg.encodes] == [
-        f".{stored.stem}-poster.jpg.part",
-        f".{stored.stem}-explore.mp4.part",
-        f".{stored.stem}-preview.mp4.part",
-        f".{stored.stem}-2k.mp4.part",
-    ]
-    for suffix in DERIVED:
-        assert media_store.rel_path(sibling(stored, suffix)) in s3.objects
-    # R2 holds the post now: this disk keeps no copy.
-    assert not any(path.exists() for path in SM.derived_files(stored))
-    assert part_files() == []
-    assert not SM.derived_pending(stored)
-    with Session() as db:
-        card = post_card(db.query(Post).one(), db)
-    assert card["preview_url"] == f"https://media.example.com/uploads/{stored.stem}-explore.mp4"
-    assert card["poster_url"] == f"https://media.example.com/uploads/{stored.stem}-poster.jpg"
-
-
-def test_the_post_records_its_files_as_they_land(setup, tmp_path):
-    client, Session, s3, ffmpeg, futures = setup
-    body = publish_video(client, tmp_path)
-    stored = stored_path(body)
-    with Session() as db:
-        files = db.query(Post).one().media_files
-    assert files == {body["rel_path"]: {"bytes": 4096, "codec": "hevc", "width": None, "height": None}}
-
-    ffmpeg.gate.set()
-    futures[0].result(timeout=10)
-    with Session() as db:
-        files = db.query(Post).one().media_files
-    assert set(files) == {body["rel_path"], *(media_store.rel_path(sibling(stored, s)) for s in DERIVED)}
-    poster = media_store.rel_path(sibling(stored, "-poster.jpg"))
-    assert files[poster] == {"bytes": len(s3.objects[poster]["body"])}
-    assert files[media_store.rel_path(sibling(stored, "-preview.mp4"))]["codec"] == "hevc"
-
-    # Readers trust the record: the dropped poster is still served (from R2).
-    assert not sibling(stored, "-poster.jpg").exists()
-    with Session() as db:
-        card = post_card(db.query(Post).one(), db)
-    assert card["poster_url"] == f"https://media.example.com/uploads/{stored.stem}-poster.jpg"
-
-
-def test_a_post_with_no_local_files_still_lists_and_previews(setup, tmp_path):
-    client, Session, s3, ffmpeg, futures = setup
-    body = publish_video(client, tmp_path)
-    ffmpeg.gate.set()
-    futures[0].result(timeout=10)
-    stored = stored_path(body)
-    assert not any(path.exists() for path in SM.derived_files(stored))
-
-    with Session() as db:
-        files = db.query(Post).one().media_files
-        items = post_media_items(db)
-    assert [(item["rel_path"], item["size_bytes"]) for item in items] == [(body["rel_path"], 4096)]
-    # The Explore tile is answered from the record: nothing is fetched or encoded.
-    encodes = len(ffmpeg.encodes)
-    rel, preview_url, poster_url, error = reels._gen_explore_assets(body["rel_path"], "mono", files)
-    assert error is None
-    assert preview_url == f"https://media.example.com/uploads/{stored.stem}-explore.mp4"
-    assert poster_url == f"https://media.example.com/uploads/{stored.stem}-poster.jpg"
-    assert not stored.exists() and len(ffmpeg.encodes) == encodes
-
-
-def test_failed_encodes_are_logged_and_leave_a_usable_post(setup, tmp_path, caplog):
-    client, Session, s3, ffmpeg, futures = setup
-    ffmpeg.fail.add("-explore.mp4")
-    original_upload = s3.upload_file
-
-    def upload_file(filename, bucket, key, ExtraArgs=None):
-        if key.endswith("-preview.mp4"):
-            raise RuntimeError("R2 down")
-        original_upload(filename, bucket, key, ExtraArgs)
-
-    s3.upload_file = upload_file
-    body = publish_video(client, tmp_path)
-    stored = stored_path(body)
-    with caplog.at_level(logging.WARNING, logger="server.routers.uploads"):
-        ffmpeg.gate.set()
-        futures[0].result(timeout=10)
-
-    assert "Could not build the explore preview" in caplog.text
-    assert "Could not build the web preview" in caplog.text
-    landed = {body["rel_path"], *(media_store.rel_path(sibling(stored, s)) for s in ("-poster.jpg", "-2k.mp4"))}
-    assert set(s3.objects) == landed
-    assert not any(path.exists() for path in SM.derived_files(stored))
+    assert ffmpeg.encodes == []
     assert part_files() == []
     with Session() as db:
         post = db.query(Post).one()
-        assert post.status == "published"
-        assert set(post.media_files) == landed
-        card = post_card(post, db)
-    assert card["preview_url"] == body["media_url"]
-    assert card["poster_url"].endswith("-poster.jpg")
+        assert (post.status, post.copies_state) == ("processing", "pending")
+        assert post.media_files == {body["rel_path"]: {"bytes": 4096, "codec": "hevc", "width": None, "height": None}}
+        # Every reader hides it until it is published.
+        assert body["rel_path"] in unavailable_media_paths_for_viewer(None, db=db)
 
 
-def test_a_raising_build_still_cleans_up(setup, tmp_path, monkeypatch, caplog):
-    client, _Session, _s3, ffmpeg, futures = setup
-
-    def explode(src, *args, **kwargs):
-        SM._part_path(SM.explore_preview_path(src)).write_bytes(b"half")
-        raise RuntimeError("encoder crashed")
-
-    monkeypatch.setattr(SM, "make_explore_preview", explode)
+def test_post_deleted_while_processing_keeps_its_r2_media(setup, tmp_path):
+    client, Session, s3, ffmpeg, futures = setup
     body = publish_video(client, tmp_path)
-    with caplog.at_level(logging.ERROR, logger="server.routers.uploads"):
-        ffmpeg.gate.set()
-        futures[0].result(timeout=10)
-    assert "Building the explore preview" in caplog.text
-    assert part_files() == []
-    assert media_store.rel_path(sibling(stored_path(body), "-preview.mp4")) in _s3.objects
-    assert not SM.derived_pending(stored_path(body))
+    response = client.delete(
+        f"/api/posts/{body['post_id']}", headers={"x-csrf-token": client.cookies.get("echo_csrf")}
+    )
+    assert response.status_code == 200, response.text
+    futures[0].result(timeout=10)
+    assert media_store.rel_path(stored_path(body)) in s3.objects
+    with Session() as db:
+        assert db.query(Post).one().deleted_at is not None
+
+
+def test_captions_fetch_an_original_the_worker_dropped(setup, tmp_path, monkeypatch):
+    client, Session, s3, ffmpeg, futures = setup
+    speech = FakeSpeech([(0.0, 1.0, "Hi")])
+    speech_model(monkeypatch, speech)
+    queued = []
+    monkeypatch.setattr(uploads, "_submit_captions", queued.append)
+    body = publish_video(client, tmp_path)
+    stored = stored_path(body)
+    media_store.drop_local([stored])
+    assert not stored.exists()
+    assert uploads._build_captions(queued[0]) is True
+    assert not stored.exists()
+    assert speech.calls[0][0] == str(stored)
+    assert media_store.rel_path(sibling(stored, ".vtt")) in s3.objects
 
 
 def test_captions_land_last_and_reach_the_feed(setup, tmp_path, monkeypatch):
     client, Session, s3, ffmpeg, futures = setup
     speech = FakeSpeech([(0.0, 1.5, " Hello there "), (2.0, 2.4, "   "), (3.25, 4.0, "Fish & <chips>")])
     speech_model(monkeypatch, speech)
-    body = publish_video(client, tmp_path)
+    body = publish_live(client, tmp_path, Session, futures)
     stored = stored_path(body)
-    ffmpeg.gate.set()
-    futures[0].result(timeout=10)
 
     vtt = media_store.rel_path(sibling(stored, ".vtt"))
     assert speech.calls == [(str(stored), {"vad_filter": True, "word_timestamps": True})]
-    # After every encode, through R2 like the other siblings, served as WebVTT.
+    # Through R2 like the other siblings, served as WebVTT.
     assert list(s3.objects)[-1] == vtt
     assert s3.objects[vtt]["ContentType"] == "text/vtt"
     assert s3.objects[vtt]["body"].decode() == (
@@ -317,18 +239,14 @@ def test_no_speech_model_publishes_without_captions(setup, tmp_path, monkeypatch
     client, Session, s3, ffmpeg, futures = setup
     monkeypatch.setattr(SM, "_caption_model", lambda: None)
     monkeypatch.setattr(SM, "has_audio", lambda src: True)
-    body = publish_video(client, tmp_path)
     with caplog.at_level(logging.WARNING, logger="server.routers.uploads"):
-        ffmpeg.gate.set()
-        futures[0].result(timeout=10)
+        body = publish_live(client, tmp_path, Session, futures)
     stored = stored_path(body)
     # Skipping is the expected outcome, not a failure.
     assert [r.getMessage() for r in caplog.records if r.name == "server.routers.uploads" and r.levelno >= logging.WARNING] == []
     assert media_store.rel_path(sibling(stored, ".vtt")) not in s3.objects
     with Session() as db:
-        assert set(db.query(Post).one().media_files) == {
-            body["rel_path"], *(media_store.rel_path(sibling(stored, s)) for s in DERIVED)
-        }
+        assert set(db.query(Post).one().media_files) == {body["rel_path"]}
         payload = reels._build_payload(post_media_items(db), "h264", db=db)
     assert [item["captions_url"] for item in payload] == [None]
 
@@ -336,35 +254,14 @@ def test_no_speech_model_publishes_without_captions(setup, tmp_path, monkeypatch
 def test_a_failing_transcription_is_logged_and_the_post_stays_up(setup, tmp_path, monkeypatch, caplog):
     client, Session, s3, ffmpeg, futures = setup
     speech_model(monkeypatch, FakeSpeech(error=RuntimeError("decoder crashed")))
-    body = publish_video(client, tmp_path)
     with caplog.at_level(logging.ERROR, logger="server.routers.uploads"):
-        ffmpeg.gate.set()
-        futures[0].result(timeout=10)
+        body = publish_live(client, tmp_path, Session, futures)
     stored = stored_path(body)
     assert f"Building the captions of {stored.name} raised" in caplog.text
     assert part_files() == []
     assert media_store.rel_path(sibling(stored, ".vtt")) not in s3.objects
     with Session() as db:
-        post = db.query(Post).one()
-        assert post.status == "published"
-        assert media_store.rel_path(sibling(stored, "-preview.mp4")) in post.media_files
-
-
-def test_post_deleted_while_encoding_keeps_its_r2_media(setup, tmp_path):
-    client, Session, s3, ffmpeg, futures = setup
-    body = publish_video(client, tmp_path)
-    stored = stored_path(body)
-    response = client.delete(
-        f"/api/posts/{body['post_id']}", headers={"x-csrf-token": client.cookies.get("echo_csrf")}
-    )
-    assert response.status_code == 200, response.text
-    ffmpeg.gate.set()
-    futures[0].result(timeout=10)
-    # A deleted post is only hidden: R2 keeps every file, so the disk drops them.
-    assert media_store.rel_path(stored) in s3.objects
-    assert media_store.rel_path(sibling(stored, "-poster.jpg")) in s3.objects
-    assert not stored.exists()
-    assert not sibling(stored, "-poster.jpg").exists()
+        assert db.query(Post).one().status == "published"
 
 
 def test_startup_sweep_removes_stale_part_files(tmp_path, monkeypatch):
@@ -377,7 +274,7 @@ def test_startup_sweep_removes_stale_part_files(tmp_path, monkeypatch):
     assert [path.name for path in uploads_dir.iterdir()] == ["clip.mp4"]
 
 
-def test_publish_and_its_encodes_land_in_the_upload_log(setup, tmp_path, monkeypatch):
+def test_publish_lands_in_the_upload_log(setup, tmp_path, monkeypatch):
     from server import upload_log
     from test_upload_log import FakeLogS3
 
@@ -389,7 +286,6 @@ def test_publish_and_its_encodes_land_in_the_upload_log(setup, tmp_path, monkeyp
     try:
         client, Session, s3, ffmpeg, futures = setup
         body = publish_video(client, tmp_path)
-        ffmpeg.gate.set()
         futures[0].result(timeout=10)
         upload_log.flush()
 
@@ -398,40 +294,8 @@ def test_publish_and_its_encodes_land_in_the_upload_log(setup, tmp_path, monkeyp
         events = {event["event"]: event for event in trace["events"]}
         assert events["publish"]["rel_path"] == body["rel_path"]
         assert isinstance(events["publish"]["ms"], int)
-        assert events["assets_built"]["outcome"] == "ok"
-        assert any(name.endswith("-explore.mp4") for name in events["assets_built"]["files"])
     finally:
         upload_log.set_client(None)
-
-
-def test_the_vr_rendition_lands_last_and_reaches_the_feed(setup, tmp_path):
-    client, Session, s3, ffmpeg, futures = setup
-    body = publish_video(client, tmp_path)
-    stored = stored_path(body)
-    with Session() as db:
-        payload = reels._build_payload(post_media_items(db), "h264", db=db)
-    assert [item["vr2k_url"] for item in payload] == [None]
-
-    ffmpeg.gate.set()
-    futures[0].result(timeout=10)
-    assert ffmpeg.encodes[-1] == f".{stored.stem}-2k.mp4.part"
-    with Session() as db:
-        payload = reels._build_payload(post_media_items(db), "h264", db=db)
-    assert [item["vr2k_url"] for item in payload] == [f"https://media.example.com/uploads/{stored.stem}-2k.mp4"]
-
-
-def test_a_video_of_2k_or_less_gets_no_vr_rendition(setup, tmp_path, monkeypatch):
-    client, Session, s3, ffmpeg, futures = setup
-    monkeypatch.setattr(SM, "probe_media_info", lambda src: {"duration_ms": 1000, "width": 1920, "height": 1080})
-    body = publish_video(client, tmp_path)
-    stored = stored_path(body)
-    ffmpeg.gate.set()
-    futures[0].result(timeout=10)
-    assert f".{stored.stem}-2k.mp4.part" not in ffmpeg.encodes
-    assert f".{stored.stem}-preview.mp4.part" in ffmpeg.encodes
-    with Session() as db:
-        payload = reels._build_payload(post_media_items(db), "h264", db=db)
-    assert [item["vr2k_url"] for item in payload] == [None]
 
 
 @pytest.mark.parametrize(("stereo", "size", "scale", "maxrate"), [

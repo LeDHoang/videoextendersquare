@@ -151,7 +151,6 @@ def test_reader_starts_no_jobs_and_no_periodic_tasks(monkeypatch):
     monkeypatch.setattr(jobs.job_manager, "shutdown", record("jobs drain"))
     monkeypatch.setattr(uploads, "start_derived_pool", record("encodes"))
     monkeypatch.setattr(uploads, "shutdown_derived_pool", record("encodes drain"))
-    monkeypatch.setattr(uploads, "requeue_missing_derived", record("requeue"))
     monkeypatch.setattr(media, "sweep_part_files", record("part sweep"))
     monkeypatch.setattr(runtime, "reconcile_pending_requests", record("billing reconcile"))
     monkeypatch.setattr(runtime, "reap_stale_reservations", record("billing reap"))
@@ -175,7 +174,7 @@ def test_reader_starts_no_jobs_and_no_periodic_tasks(monkeypatch):
         asyncio.run(run_lifespan())
     assert set(started) == {
         "legacy import", "billing reconcile", "billing reap", "part sweep", "jobs", "encodes",
-        "loop", "backfill", "requeue", "jobs drain", "encodes drain",
+        "loop", "backfill", "jobs drain", "encodes drain",
     }
 
 

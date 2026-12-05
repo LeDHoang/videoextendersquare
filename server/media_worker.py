@@ -41,11 +41,12 @@ def request_stop(*_args) -> None:
 
 
 def _source(src: Path, post: dict) -> CopySource:
-    spatial = mvhevc.spatial_probe(str(src)) is not None
-    width, height, duration = get_video_dimensions_and_duration(str(src), display=True)
     layout = post["layout"] if post["layout"] in ("sbs", "tb") else "mono"
+    # An Apple spatial video posted in 2D plays its first view, as decoded.
+    spatial = layout == "sbs" and mvhevc.spatial_probe(str(src)) is not None
+    width, height, duration = get_video_dimensions_and_duration(str(src), display=True)
     if spatial:
-        width, layout = width * 2, "sbs"
+        width *= 2
     return CopySource(
         src=src, width=width, height=height, sar=pixel_aspect(src) or Fraction(1), duration=duration,
         has_audio=SM._audio_state(str(src)) is not False, layout=layout, projection=post["projection"] or "flat",
@@ -93,6 +94,15 @@ def _release(post_id: str, *, count_attempt: bool = True) -> None:
         db.commit()
 
 
+def _view(post: Post) -> tuple:
+    """What the copies are built for; labels alone never change them."""
+    return post.stereo_layout, post.projection, post.stereo_half
+
+
+def _view_of(job: dict) -> tuple:
+    return job["layout"], job["projection"], job["half"]
+
+
 def run_once(now: datetime | None = None) -> str | None:
     """Build the copies of one pending post; its id, or None when nothing waits."""
     from server.social.services import rerecord_media_files
@@ -114,7 +124,7 @@ def run_once(now: datetime | None = None) -> str | None:
         _release(job["id"])
         return job["id"]
 
-    paths = copy_paths(src)
+    paths = copy_paths(src, job["layout"])
     parts = {key: path.with_name(f".{path.name}.part") for key, path in paths.items()}
     started = time.monotonic()
     try:
@@ -131,6 +141,14 @@ def run_once(now: datetime | None = None) -> str | None:
         post = db.query(Post).filter(Post.id == job["id"]).with_for_update().first()
         if post is None or post.deleted_at is not None:
             _unlink(parts.values())
+            db.commit()
+            return job["id"]
+        if _view(post) != _view_of(job):
+            # Edited while this job ran: these copies show the old view. The
+            # post stays pending and the next claim builds anew, uncounted.
+            _unlink(parts.values())
+            post.copies_attempts = max(0, (post.copies_attempts or 0) - 1)
+            post.copies_claimed_at = None
             db.commit()
             return job["id"]
         try:

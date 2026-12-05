@@ -3,6 +3,7 @@
 import functools
 import json
 import os
+import shutil
 import time
 import uuid
 from pathlib import Path
@@ -29,7 +30,7 @@ from server import media as SM
 from server import mvhevc
 from server import upload_log
 from server import output
-from server import insta360, kill_switch, quotas, render_index, stage_convert, trust, upload_work
+from server import insta360, kill_switch, quotas, render_index, stage_convert, stage_labels, trust, upload_work
 from server.jobs import JobStatus, QueueFull, job_manager, public_result
 from server.sse import job_progress_stream
 from server.social.auth import AuthContext, get_optional_auth, require_auth, require_auth_csrf, stage_owner_identity, stage_owner_matches, validate_origin
@@ -219,59 +220,45 @@ def upload_result(stage_id: str, response: Response, context: AuthContext = Depe
 
 
 def _finish_upload(stage_id: str, staged_paths: list[str], names: list[str | None], owner: str, user_id: int, started: float) -> dict:
-    """Join, convert and read a staged upload: the reply of upload_video.
+    """Remux and read a staged upload, and save its geometry labels: the reply of upload_video.
 
-    Runs in upload_work, after the request may have replied.
+    Nothing is re-encoded: the labels tell the player how to draw the file,
+    and the media worker makes its copies once it is posted. Runs in
+    upload_work, after the request may have replied.
     """
     dest_path, filename = staged_paths[0], names[0]
-    is_pair = len(staged_paths) == 2
-    if is_pair:
-        try:
-            dest_path = stage_convert.join_lens_pair(*staged_paths, tuple(names))
-        except stage_convert.ConvertFailed as ex:
-            for path in staged_paths:
-                Path(path).unlink(missing_ok=True)
-            raise HTTPException(status_code=400, detail=str(ex)) from ex
+    if len(staged_paths) == 2:
+        # One video per lens (_00_ / _10_): only the camera's software joins them well.
+        for path in staged_paths:
+            Path(path).unlink(missing_ok=True)
+        raise HTTPException(status_code=400, detail=stage_labels.REFUSE_LENS_FILES)
     size_bytes = os.path.getsize(dest_path)
     # An MKV becomes an MP4. Its stereo and spherical metadata are read first:
     # the remux does not carry Matroska's StereoMode over.
-    converted = stage_convert.needs_convert(dest_path)
     file_meta, projection = probe_metadata(dest_path), None
-    # A right-eye-first file, a cubemap 360 or one of non-square pixels is
-    # re-encoded into a frame the player shows as it is; the response then
-    # describes the new file.
+    remuxed = False
     try:
-        if converted:
+        if stage_convert.needs_convert(dest_path):
             projection = detect_projection(dest_path)
-            dest_path = stage_convert.convert_video(dest_path)
-        fix = bool(file_meta["swapped"] or file_meta["cubemap"] or stage_convert.pixel_aspect(dest_path) != 1)
-        if fix:
-            _w, raw_h, _d = get_video_dimensions_and_duration(dest_path)
-            dest_path, file_meta = stage_convert.fix_video(dest_path, file_meta, raw_h)
-            projection = {"projection": file_meta["projection"], "method": "metadata"} if file_meta["projection"] else projection
+            converted_path = stage_convert.convert_video(dest_path)
+            remuxed, dest_path = converted_path != dest_path, converted_path
     except stage_convert.ConvertFailed as ex:
         Path(dest_path).unlink(missing_ok=True)
         raise HTTPException(status_code=400, detail=str(ex)) from ex
-    # A joined lens pair is shown from the server's copy, like any converted file.
-    converted = converted or fix or is_pair
-    if converted:
+    if remuxed:
         size_bytes = os.path.getsize(dest_path)
-    # Apple spatial video also gets a left | right copy: the response below
-    # describes it, so the dialog proposes SBS, and only a post published as
-    # SBS uses it. The original stays the source of every 2D path.
-    sbs_path, spatial = mvhevc.stage_as_sbs(dest_path, started)
-    shown_path = sbs_path or dest_path
-    if sbs_path:
-        size_bytes = os.path.getsize(sbs_path)
+    # Apple spatial video: the worker stacks its two views left | right, so
+    # the dialog proposes SBS; the original stays the source of every 2D path.
+    spatial = "sbs" if mvhevc.spatial_probe(dest_path) is not None else None
 
-    STAGED_UPLOADS[stage_id] = (
-        dest_path, time.time(), owner, filename, sbs_path,
-    )
+    STAGED_UPLOADS[stage_id] = (dest_path, time.time(), owner, filename, None, {})
 
     # Dims, padding and the stereo layout follow the frame as shown (rotation
     # applied): ffmpeg decodes rotated, so the left-eye crop sees display
     # orientation too, and the quote prices that shape.
-    w, h, dur = get_video_dimensions_and_duration(shown_path, display=True)
+    w, h, dur = get_video_dimensions_and_duration(dest_path, display=True)
+    if spatial:
+        w *= 2
     shown_w, shown_h = w, h
     top, bottom, left, right = calculate_square_padding(w, h)
     orientation = "LANDSCAPE" if w > h else ("PORTRAIT" if h > w else "SQUARE")
@@ -283,15 +270,37 @@ def _finish_upload(stage_id: str, staged_paths: list[str], names: list[str | Non
     )
     upload_log.attach(stage_id, "source", dest_path, filename=filename)
 
-    stereo = detect_stereo(shown_path, shown_w, shown_h, kind="video", duration=dur, meta=file_meta if converted else None)
-    projection = projection or detect_projection(shown_path)
-    # Two circles of one scene that the content pass missed are a 3D pair.
-    stereo = fisheye_pair_stereo(shown_path, shown_w, shown_h, stereo, projection["projection"], kind="video", duration=dur)
-    fisheye = fisheye_verdict(shown_path, shown_w, shown_h, stereo, projection["projection"], kind="video", duration=dur)
-    fisheye360 = fisheye360_verdict(shown_path, shown_w, shown_h, stereo, projection["projection"], kind="video", duration=dur)
-    # No metadata names a view: a 2:1 picture (per eye) whose edges meet is 360°.
-    if not (fisheye or fisheye360):
-        projection = content_projection(shown_path, shown_w, shown_h, stereo, projection, kind="video", duration=dur)
+    projection = projection or detect_projection(dest_path)
+    if file_meta["cubemap"]:
+        # YouTube's equi-angular cubemap: a 360° view the player unfolds (lens eac).
+        projection = {"projection": "equirect360", "method": "metadata"}
+    fisheye = fisheye360 = False
+    if spatial:
+        # Each decoded frame holds one view: nothing in it shows the pair.
+        stereo = {"candidate": "sbs", "detected": True, "method": "mvhevc", "score": None}
+    else:
+        stereo_meta = file_meta if remuxed else None
+        if file_meta["swapped"]:
+            # Right eye first is still a pair: the eye_order label draws it.
+            stereo_meta = {**file_meta, "layout": file_meta["swapped"], "inverted": False}
+        stereo = detect_stereo(dest_path, shown_w, shown_h, kind="video", duration=dur, meta=stereo_meta)
+        # Two circles of one scene that the content pass missed are a 3D pair.
+        stereo = fisheye_pair_stereo(dest_path, shown_w, shown_h, stereo, projection["projection"], kind="video", duration=dur)
+        fisheye = fisheye_verdict(dest_path, shown_w, shown_h, stereo, projection["projection"], kind="video", duration=dur)
+        fisheye360 = fisheye360_verdict(dest_path, shown_w, shown_h, stereo, projection["projection"], kind="video", duration=dur)
+        # No metadata names a view: a 2:1 picture (per eye) whose edges meet is 360°.
+        if not (fisheye or fisheye360):
+            projection = content_projection(dest_path, shown_w, shown_h, stereo, projection, kind="video", duration=dur)
+    geometry = stage_labels.detect_labels(
+        dest_path, file_meta, stereo, projection["projection"],
+        stage_labels.fisheye_arrangement(stereo, fisheye, fisheye360), "video",
+    )
+    STAGED_UPLOADS[stage_id] = (dest_path, STAGED_UPLOADS[stage_id][1], owner, filename, None, geometry)
+    if geometry.get("pixel_aspect"):
+        # The shape as shown, which the render squares the pixels to at its start.
+        w = round(w * geometry["pixel_aspect"])
+        top, bottom, left, right = calculate_square_padding(w, h)
+        orientation = "LANDSCAPE" if w > h else ("PORTRAIT" if h > w else "SQUARE")
     return {
         "stage_id": stage_id,
         "filename": filename,
@@ -314,8 +323,11 @@ def _finish_upload(stage_id: str, staged_paths: list[str], names: list[str | Non
         # scenes): pre-selects 360° and ticks its conversion.
         "fisheye360": fisheye360,
         "spatial": _spatial_meta(spatial, dest_path),
-        # A converted file: the browser plays this copy, not the one picked.
-        **({"preview_url": f"/api/video/staged/{stage_id}"} if converted else {}),
+        # What the player needs to draw this file (server/social/geometry.py);
+        # publish stores them on the post.
+        "geometry": geometry,
+        # A remuxed file: the browser plays this copy, not the one picked.
+        **({"preview_url": f"/api/video/staged/{stage_id}"} if remuxed else {}),
     }
 
 
@@ -325,6 +337,43 @@ def staged_video(stage_id: str, request: Request, context: AuthContext | None = 
     from server.routers.image import _staged_file
 
     return _staged_file(STAGED_UPLOADS, stage_id, request, context)
+
+
+def _process_normalized(video_path: str, **kwargs):
+    """process_video on a copy of *video_path* left eye first, of square
+    pixels and equirectangular (stage_convert.fix_video), which the upload
+    no longer makes: the render pipeline reads the frame as stored. The copy
+    is removed once the render has read it."""
+    meta = probe_metadata(video_path)
+    if not (meta["swapped"] or meta["cubemap"] or stage_convert.pixel_aspect(video_path) != 1):
+        return process_video(video_path, **kwargs)
+    source = Path(video_path)
+    copy = source.with_name(f".{source.stem}-render-{uuid.uuid4().hex[:6]}{source.suffix}")
+    shutil.copyfile(source, copy)
+    fixed = str(copy)
+    try:
+        _w, raw_h, _d = get_video_dimensions_and_duration(fixed)
+        fixed, _meta = stage_convert.fix_video(fixed, meta, raw_h)
+        return process_video(fixed, **kwargs)
+    finally:
+        Path(fixed).unlink(missing_ok=True)
+        copy.unlink(missing_ok=True)
+
+
+def _spatial_sbs_copy(stage_id: str) -> str | None:
+    """The left | right copy of a staged Apple spatial video, made on first
+    use by a 3D render (server/mvhevc.py); None for any other upload or when
+    it cannot be made in time."""
+    from server.routers.uploads import staged_sbs_path
+
+    made = staged_sbs_path(stage_id)
+    entry = STAGED_UPLOADS.get(stage_id)
+    if made or entry is None:
+        return made
+    sbs_path, _outcome = mvhevc.stage_as_sbs(entry[0])
+    if sbs_path:
+        STAGED_UPLOADS[stage_id] = (*entry[:4], sbs_path, *entry[5:])
+    return sbs_path
 
 
 def _spatial_meta(outcome: str | None, base_path: str) -> dict | None:
@@ -430,12 +479,12 @@ def start_video_process(
     # A foreign stage gets the same error as a missing one (no oracle).
     if not stage_owner_matches(staged[2] if len(staged) > 2 else None, request, context):
         raise HTTPException(status_code=400, detail="Invalid or expired stage_id")
-    from server.routers.uploads import check_stereo_make, staged_sbs_path
+    from server.routers.uploads import check_stereo_make
 
     check_stereo_make(stereo_layout, upscale_only)
     # An Apple spatial video is upscaled as its left | right copy; the quote
     # and fingerprint stay on the staged upload.
-    job_src = (staged_sbs_path(stage_id) if stereo_layout == "sbs" else None) or src_path
+    job_src = (_spatial_sbs_copy(stage_id) if stereo_layout == "sbs" else None) or src_path
     width, height, _duration = get_video_dimensions_and_duration(src_path, display=True)
     submit_fingerprint = stage_fingerprint(src_path, width=width, height=height, duration=_duration)
     extend = (not upscale_only) and needs_extend(width, height, target_aspect or "1:1")
@@ -627,7 +676,7 @@ def start_video_process(
     try:
         job_manager.submit(
             job_id,
-            process_video,
+            _process_normalized,
             kwargs,
             postprocess=postprocess,
             on_success=on_success,

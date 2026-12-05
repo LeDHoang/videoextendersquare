@@ -26,6 +26,16 @@ def test_copy_paths_use_todays_sibling_names():
     }
 
 
+def test_stereo_grid_and_poster_sit_beside_the_2d_copy():
+    # The feed reads a stereo post's grid assets from its left-eye 2D copy.
+    for layout in ("sbs", "tb"):
+        paths = copy_paths(Path("/x/clip.mp4"), layout)
+        assert {k: p.name for k, p in paths.items()} == {
+            "headset": "clip-2k.mp4", "flat": "clip-mono.mp4", "grid": "clip-mono-explore.mp4",
+            "poster": "clip-mono-poster.jpg",
+        }
+
+
 def test_sbs_8k_headset_is_4096x2048_and_2d_is_left_half_1080():
     cmd = _cmd(_src(width=7680, height=3840, layout="sbs", projection="equirect180"))
     assert "scale=4096:2048" in cmd

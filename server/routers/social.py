@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 from server import settings
 from server.settings import env_int
 from server.billing.service import flag_enabled, grant_credits
+from server import media_store
 from server.media_store import public_url
 from server.read_limit import HEAVY_READ
 from server import media as media_service
@@ -1228,10 +1229,9 @@ def update_post(
         (req.projection or post.projection, req.stereo_layout or post.stereo_layout)
         != (post.projection, post.stereo_layout)
     ):
-        # The conversion writes 180° 3D in the layout posted and nothing else.
-        error(409, "POST_NOT_PUBLISHED", "A dual-fisheye post keeps its 180° 3D view until it is published.")
+        # The media worker is building copies of the view posted.
+        error(409, "POST_NOT_PUBLISHED", "This video keeps its view until it is ready.")
     if pending is not None and req.geometry is not None:
-        # The conversion may bake the picture; a lens label would apply twice.
         error(409, "POST_NOT_PUBLISHED", "A post takes geometry labels once it is published.")
     projection = req.projection or post.projection
     layout = req.stereo_layout or post.stereo_layout
@@ -1281,13 +1281,17 @@ def update_post(
     if visibility_changed or view_changed or geometry_changed:
         invalidate_reel_records()
     if view_changed and (layout_changed or layout != "mono") and post.media_type == "video":
-        # A new layout needs its own encodes (the left-eye rendition, or the
-        # 2D poster and previews); until they land 2D crops the full frame.
-        # A stereo view edit can also change the left eye's shape.
-        uploads.queue_missing_derived(
-            post.media_path, post.stereo_layout, post.media_files, post.projection, force=layout != "mono",
-            half=post.stereo_half,
-        )
+        # A new layout needs new copies (the 2D copy is one eye); the media
+        # worker makes them, and the post keeps its old ones meanwhile.
+        post.copies_state, post.copies_attempts, post.copies_claimed_at = "pending", 0, None
+        if layout_changed:
+            # Except the 2D copy, which shows the old layout's eye (or both
+            # eyes): until the new one lands, 2D crops the original.
+            stale = media_service.mono_sibling_path(str(Path("output") / post.media_path))
+            if post.media_files is not None:
+                post.media_files = {rel: info for rel, info in post.media_files.items() if rel != media_store.rel_path(stale)}
+            stale.unlink(missing_ok=True)
+        db.commit()
     elif view_changed and (layout_changed or layout != "mono") and post.media_type == "image":
         # Stills are a fast PIL crop: rebuild the 2D view before answering.
         uploads.rebuild_image_views(db, post)
@@ -1315,11 +1319,6 @@ def delete_post(
         context.user.post_count = max(0, int(context.user.post_count or 0) - 1)
     record_event(db, event_type="delete_post", post_id=post.id, user_id=context.user.id, source="profile")
     db.commit()
-    if pending is not None:
-        from server.routers import uploads
-
-        # Stops a running conversion and frees its raw file.
-        uploads.cancel_fisheye(post.media_path)
     return {"ok": True}
 
 

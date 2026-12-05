@@ -8,9 +8,10 @@ from pathlib import Path
 import pytest
 from PIL import Image, ImageChops, ImageDraw, ImageStat
 
-from server import fisheye, insta360, stage_convert
+from server import fisheye, insta360
 from server.routers import uploads
 from server.routers import video as video_router
+from server.stage_labels import REFUSE_LENS_FILES
 from test_fisheye import _back_to_back_frame, _clear_stages, _first_frame, _register, _sphere, client, needs_ffmpeg  # noqa: F401
 
 # The ONE X2 photo the axes were found on read about this, held still.
@@ -216,82 +217,20 @@ def _lens_files(tmp_path: Path, frame: Path, *, trailer: bytes | None = None) ->
 
 
 @needs_ffmpeg
-def test_two_lens_files_join_side_by_side_the_00_lens_first(tmp_path):
-    _sphere(tmp_path / "sphere.png")
-    frame = tmp_path / "b2b.png"
-    _back_to_back_frame(frame, tmp_path / "sphere.png")
-    trailer = _trailer(model=b"Insta360 OneRS", accel=RS_ACCEL, samples=50, packed=True)
-    lens00, lens10 = _lens_files(tmp_path, frame, trailer=trailer)
-    # Given in either order, by their uploaded names.
-    out = stage_convert.join_lens_pair(lens10, lens00, (lens10.name, lens00.name))
-    assert not lens00.exists() and not lens10.exists()
-    joined = _first_frame(Path(out), tmp_path / "joined.png").resize(Image.open(frame).size)
-    gap = ImageStat.Stat(ImageChops.difference(joined.convert("L"), Image.open(frame).convert("L"))).mean[0]
-    assert gap < 4, gap
-    assert insta360.trailer(out) == trailer
-
-
-@needs_ffmpeg
-def test_lens_files_of_different_recordings_are_refused(tmp_path):
-    _sphere(tmp_path / "sphere.png")
-    frame = tmp_path / "b2b.png"
-    _back_to_back_frame(frame, tmp_path / "sphere.png")
-    lens00, lens10 = _lens_files(tmp_path, frame)
-    for names in ((lens00.name, "VID_20220625_140411_10_008.insv"), (lens00.name, lens00.name), ("a.mp4", lens10.name)):
-        with pytest.raises(stage_convert.ConvertFailed):
-            stage_convert.join_lens_pair(lens00, lens10, names)
-    assert lens00.exists() and lens10.exists()
-
-
-@needs_ffmpeg
-def test_a_picked_lens_pair_stages_as_one_back_to_back_video_and_converts_level(client, tmp_path, monkeypatch):
+def test_a_picked_lens_pair_is_refused_with_the_export_message(client, tmp_path, monkeypatch):
     monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
     client.app.include_router(video_router.router)
     _register(client, "lenspair")
     _sphere(tmp_path / "sphere.png")
     frame = tmp_path / "b2b.png"
     _back_to_back_frame(frame, tmp_path / "sphere.png")
-    trailer = _trailer(model=b"Insta360 OneRS", accel=RS_ACCEL, samples=50, packed=True)
-    lens00, lens10 = _lens_files(tmp_path, frame, trailer=trailer)
+    lens00, lens10 = _lens_files(tmp_path, frame)
     response = client.post(
         "/api/video/upload",
         files={"file": (lens00.name, lens00.read_bytes()), "pair": (lens10.name, lens10.read_bytes())},
         headers={"x-csrf-token": client.cookies.get("echo_csrf")},
     )
-    assert response.status_code == 200, response.text
-    body = response.json()
-    width, height = Image.open(frame).size
-    assert (body["width"], body["height"], body["fisheye360"]) == (width, height, True)
-    assert body["preview_url"] == f"/api/video/staged/{body['stage_id']}"
-    staged = Path(video_router.STAGED_UPLOADS[body["stage_id"]][0])
-    assert insta360.trailer(staged) == trailer
-    # Converted (as its post is), the picture is turned by the camera's gravity:
-    # the same as the plain conversion turned by level_angles.
-    plain = tmp_path / "plain.mp4"
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(staged), "-c", "copy", "-map", "0", str(plain)], check=True)
-    assert insta360.trailer(plain) is None
-    level_out, plain_out = tmp_path / "level.mp4", tmp_path / "plain-360.mp4"
-    fisheye.convert(staged, level_out, layout="360")
-    fisheye.convert(plain, plain_out, layout="360")
-    level_img = _first_frame(level_out, tmp_path / "level.png")
-    plain_img = _first_frame(plain_out, tmp_path / "plain.png")
-    pitch, roll = insta360.level_angles(insta360.gravity_up(staged))
-    w, h = plain_img.size
-    turned = tmp_path / "turned.png"
-    subprocess.run(
-        ["ffmpeg", "-y", "-v", "error", "-i", str(tmp_path / "plain.png"), "-vf",
-         f"v360=input=equirect:output=equirect:pitch={pitch:.3f}:roll={roll:.3f}:rorder=rpy:w={w}:h={h}", str(turned)],
-        check=True,
-    )
-    gap = lambda a, b: ImageStat.Stat(ImageChops.difference(a.convert("L"), b.convert("L"))).mean[0]
-    assert gap(level_img, Image.open(turned)) < 4
-    assert gap(level_img, plain_img) > 10
-    # A wrong pair is refused and nothing stays staged.
-    response = client.post(
-        "/api/video/upload",
-        files={"file": (lens00.name, lens00.read_bytes()), "pair": ("VID_9_10_001.insv", lens10.read_bytes())},
-        headers={"x-csrf-token": client.cookies.get("echo_csrf")},
-    )
-    assert response.status_code == 400 and "_00_ and _10_" in response.json()["detail"]
-    left = {p.name for p in (tmp_path / "square_extender_api" / "uploads").iterdir()}
-    assert left == {staged.name}, left
+    assert response.status_code == 400
+    assert response.json()["detail"] == REFUSE_LENS_FILES
+    # Nothing stays staged.
+    assert not list((tmp_path / "square_extender_api" / "uploads").iterdir())

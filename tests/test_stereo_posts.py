@@ -14,7 +14,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from verified_signup import register_verified
-from server import media
+from server import media, media_worker
 from server.routers import image as image_router
 from server.routers import reels, social, uploads
 from server.routers import video as video_router
@@ -44,12 +44,11 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(auth, "PASSWORD_HASHER", PasswordHasher(time_cost=1, memory_cost=1024, parallelism=1))
     monkeypatch.setattr(uploads, "OUTPUT_DIR", Path("output"))
     monkeypatch.setattr(uploads, "UPLOAD_DIR", Path("output") / "uploads")
-    # Video assets build in the background; run that job inline here.
-    monkeypatch.setattr(uploads, "_submit_derived_assets", lambda fn: fn())
     engine = create_engine("sqlite:///" + str(tmp_path / "stereo.db"), connect_args={"check_same_thread": False})
     Base.metadata.create_all(engine)
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     monkeypatch.setattr(database, "SessionLocal", Session)
+    monkeypatch.setattr(media_worker, "SessionLocal", Session)
     application = FastAPI()
     for router in (social.router, uploads.router, image_router.router, video_router.router):
         application.include_router(router)
@@ -72,6 +71,12 @@ def _register(client, username):
     })
     assert response.status_code == 200, response.text
     return response.json()["user"]
+
+
+def _build_copies() -> None:
+    """Run the media worker until no post waits on its copies."""
+    while media_worker.run_once() is not None:
+        pass
 
 
 def _publish(client, body):
@@ -247,18 +252,15 @@ def test_stereo_video_post_and_feed_payload(client, tmp_path, layout):
     body = response.json()
     meta = body["meta"]
     assert meta["stereo_layout"] == layout
-    assert meta["url"].endswith("-mono.mp4")
-    # H.264 within the proxy cap plays as-is in VR.
-    assert meta["stereo_url"] == f"/media/{meta['path']}"
-    # The response poster is the left eye of the original, made before the
-    # background job; the feed then serves the rendition's grid assets.
-    poster = Path("output") / body["poster_url"].removeprefix("/media/")
-    poster_info = media.probe_media_info(str(poster))
-    assert poster_info["width"] == poster_info["height"]
-    assert media.explore_poster_path(str(Path("output") / meta["url"].removeprefix("/media/"))).is_file()
-    assert media.explore_preview_path(str(Path("output") / meta["url"].removeprefix("/media/"))).is_file()
+    # Hidden until the media worker has made its copies.
+    assert body["processing"] is True and meta["url"] is None and body["poster_url"] is None
+    _build_copies()
 
-    mono = Path("output") / meta["url"].removeprefix("/media/")
+    stored = Path("output") / meta["path"]
+    mono = media.mono_sibling_path(str(stored))
+    poster_info = media.probe_media_info(str(media.explore_poster_path(str(mono))))
+    assert poster_info["width"] == poster_info["height"]
+    assert media.explore_preview_path(str(mono)).is_file()
     info = media.probe_media_info(str(mono))
     assert (info["width"], info["height"]) == (128, 128)
     frame = subprocess.run(
@@ -276,10 +278,12 @@ def test_stereo_video_post_and_feed_payload(client, tmp_path, layout):
     assert len(payload) == 1
     item = payload[0]
     assert item["stereo_layout"] == layout
-    assert item["url"] == meta["url"]
-    assert item["stereo_url"] == meta["stereo_url"]
+    assert item["url"].endswith("-mono.mp4")
+    # H.264 within the proxy cap plays as-is in VR.
+    assert item["stereo_url"] == f"/media/{meta['path']}"
     assert item["stereo_crop"] is False
     assert item["poster_url"].endswith("-mono-poster.jpg")
+    assert item["preview_url"].endswith("-mono-explore.mp4")
 
 
 @needs_ffmpeg
@@ -295,34 +299,6 @@ def test_oversized_h264_stereo_gets_capped_proxy(tmp_path, monkeypatch):
     assert mono_path is None and str(stereo_path) == proxy
     # Mono uploads keep the old rule: H.264 plays as-is.
     assert media.make_web_preview(str(tmp_path / "big.mp4")) == str(source)
-
-
-@needs_ffmpeg
-def test_grid_assets_of_stereo_video_come_from_the_left_eye(client, tmp_path):
-    """Profile/feed cards and the lazy grid generator never build 2:1 tiles."""
-    user = _register(client, "stereo_grid")
-    source = tmp_path / "grid-sbs.mp4"
-    _stereo_video(source, "sbs")
-    video_router.STAGED_UPLOADS["grid"] = (str(source), time.time(), f"user:{user['id']}")
-    meta = _publish(client, {"kind": "video", "title": "Grid", "stage_id": "grid", "stereo_layout": "sbs"}).json()["meta"]
-    mono = Path("output") / meta["url"].removeprefix("/media/")
-    # Drop the grid assets publish made, as if they had never been built.
-    media.explore_preview_path(str(mono)).unlink()
-    media.explore_poster_path(str(mono)).unlink()
-
-    rel, preview_url, poster_url, err = reels._gen_explore_assets(meta["path"])
-    assert err is None
-    assert preview_url.endswith("-mono-explore.mp4")
-    assert poster_url.endswith("-mono-poster.jpg")
-    info = media.probe_media_info(str(Path("output") / poster_url.removeprefix("/media/")))
-    assert info["width"] == info["height"]
-    assert not media.explore_preview_path(str(Path("output") / meta["path"])).exists()
-
-    with client.testing_session() as db:
-        card = social.media_card(db.query(Post).one(), db)
-    assert card["preview_url"] == preview_url
-    assert card["poster_url"] == poster_url
-    assert card["url"] == meta["url"]
 
 
 def test_profile_card_of_stereo_still_keeps_left_eye_poster(client, tmp_path):
@@ -430,35 +406,6 @@ def test_exif_rotated_still_probes_detects_and_crops_as_shown(tmp_path):
 
     mono = media.make_left_eye_rendition(str(still), "sbs")
     assert mono and Image.open(mono).size == (240, 240)
-
-
-@needs_ffmpeg
-def test_stereo_video_publish_returns_before_the_encode(client, tmp_path, monkeypatch):
-    """Publishing does not wait for ffmpeg: 2D crops until the job lands."""
-    queued = []
-    monkeypatch.setattr(uploads, "_submit_derived_assets", queued.append)
-    user = _register(client, "stereo_async")
-    source = tmp_path / "async-sbs.mp4"
-    _stereo_video(source, "sbs")
-    video_router.STAGED_UPLOADS["async"] = (str(source), time.time(), f"user:{user['id']}")
-
-    response = _publish(client, {"kind": "video", "title": "Async", "stage_id": "async", "stereo_layout": "sbs"})
-    assert response.status_code == 200, response.text
-    meta = response.json()["meta"]
-    stored = Path("output") / meta["path"]
-    assert len(queued) == 1
-    assert not media.mono_sibling_path(str(stored)).exists()
-    assert meta["stereo_crop"] is True
-    assert meta["url"] == meta["stereo_url"] == f"/media/{meta['path']}"
-    poster = media.probe_media_info(str(Path("output") / response.json()["poster_url"].removeprefix("/media/")))
-    assert poster["width"] == poster["height"]
-
-    queued[0]()
-    with client.testing_session() as db:
-        card = post_card(db.query(Post).one(), db)
-    assert card["stereo_crop"] is False
-    assert card["url"].endswith("-mono.mp4")
-    assert card["poster_url"].endswith("-mono-poster.jpg")
 
 
 @needs_ffmpeg
@@ -619,6 +566,7 @@ def test_projection_is_stored_and_reaches_the_feed(client, tmp_path):
     with client.testing_session() as db:
         assert {post.title: post.projection for post in db.query(Post)} == {"Pano": "equirect360", "Flat": "flat"}
 
+    _build_copies()
     payload = reels._build_payload(list(media.scan_output_media("output")), "h264")
     assert {item["title"]: item["projection"] for item in payload} == {"Pano": "equirect360", "Flat": "flat"}
 
@@ -698,17 +646,13 @@ def _feed_item(title):
 
 
 @needs_ffmpeg
-def test_owner_switches_a_video_to_3d_and_back(client, tmp_path, monkeypatch):
-    queued = []
-    monkeypatch.setattr(uploads, "_submit_derived_assets", queued.append)
+def test_owner_switches_a_video_to_3d_and_back(client, tmp_path):
     user = _register(client, "view_owner")
     source = tmp_path / "wide.mp4"
     _stereo_video(source, "sbs")
     video_router.STAGED_UPLOADS["wide"] = (str(source), time.time(), f"user:{user['id']}")
     meta = _publish(client, {"kind": "video", "title": "Wide", "stage_id": "wide"}).json()["meta"]
-    for job in queued:
-        job()
-    queued.clear()
+    _build_copies()
     with client.testing_session() as db:
         post_id = db.query(Post).one().id
     before = _feed_item("Wide")
@@ -725,9 +669,10 @@ def test_owner_switches_a_video_to_3d_and_back(client, tmp_path, monkeypatch):
     assert item["stereo_crop"] is True
     assert item["stereo_url"] == f"/media/{meta['path']}"
     assert item["depth_url"] is None
-    assert len(queued) == 1
+    with client.testing_session() as db:
+        assert db.query(Post).one().copies_state == "pending"
 
-    queued.pop()()
+    _build_copies()
     item = _feed_item("Wide")
     assert item["stereo_crop"] is False
     assert item["url"].endswith("-mono.mp4")
@@ -745,13 +690,13 @@ def test_owner_switches_a_video_to_3d_and_back(client, tmp_path, monkeypatch):
 
 
 @needs_ffmpeg
-def test_view_edits_follow_the_publish_rules(client, tmp_path, monkeypatch):
-    monkeypatch.setattr(uploads, "_submit_derived_assets", lambda fn: None)
+def test_view_edits_follow_the_publish_rules(client, tmp_path):
     user = _register(client, "view_rules")
     tall = tmp_path / "tall.mp4"
     _plain_video(tall, "100x256")
     video_router.STAGED_UPLOADS["tall"] = (str(tall), time.time(), f"user:{user['id']}")
     _publish(client, {"kind": "video", "title": "Tall", "stage_id": "tall"})
+    _build_copies()
     with client.testing_session() as db:
         post_id = db.query(Post).one().id
 
@@ -772,17 +717,13 @@ def test_view_edits_follow_the_publish_rules(client, tmp_path, monkeypatch):
 
 
 @needs_ffmpeg
-def test_a_stereo_view_edit_rebuilds_a_left_eye_of_the_old_shape(client, tmp_path, monkeypatch):
-    queued = []
-    monkeypatch.setattr(uploads, "_submit_derived_assets", queued.append)
+def test_a_stereo_view_edit_rebuilds_a_left_eye_of_the_old_shape(client, tmp_path):
     user = _register(client, "view_reshape")
     source = tmp_path / "half.mp4"
     _plain_video(source, "256x144")
     video_router.STAGED_UPLOADS["half"] = (str(source), time.time(), f"user:{user['id']}")
     meta = _publish(client, {"kind": "video", "title": "Half", "stage_id": "half", "stereo_layout": "sbs"}).json()["meta"]
-    for job in queued:
-        job()
-    queued.clear()
+    _build_copies()
     mono = media.mono_sibling_path(str(Path("output") / meta["path"]))
     # A 16:9 side-by-side file is half-width: the 128x144 eye is shown 16:9.
     info = media.probe_media_info(str(mono))
@@ -795,8 +736,7 @@ def test_a_stereo_view_edit_rebuilds_a_left_eye_of_the_old_shape(client, tmp_pat
 
     # Same layout, new projection: every file exists, but the eye is now shown 1:1.
     assert _patch_post(client, post_id, {"projection": "equirect180"}).status_code == 200
-    assert len(queued) == 1
-    queued.pop()()
+    _build_copies()
     info = media.probe_media_info(str(mono))
     assert (info["width"], info["height"]) == (144, 144)
     poster = media.probe_media_info(str(media.explore_poster_path(str(mono))))
@@ -861,18 +801,14 @@ def _right_edge_is_blue(path: Path, tmp_path: Path) -> bool:
 
 @needs_ffmpeg
 @pytest.mark.parametrize(("size", "projection"), [((256, 144), "flat"), ((512, 256), "equirect360")])
-def test_an_sbs_to_tb_edit_rebuilds_a_video_left_eye_of_the_same_shape(client, tmp_path, monkeypatch, size, projection):
-    queued = []
-    monkeypatch.setattr(uploads, "_submit_derived_assets", queued.append)
+def test_an_sbs_to_tb_edit_rebuilds_a_video_left_eye_of_the_same_shape(client, tmp_path, size, projection):
     user = _register(client, f"swap_{projection}")
     source = tmp_path / "pair.mp4"
     _halves_video(source, *size)
     video_router.STAGED_UPLOADS["pair"] = (str(source), time.time(), f"user:{user['id']}")
     body = {"kind": "video", "title": "Pair", "stage_id": "pair", "stereo_layout": "sbs", "projection": projection}
     meta = _publish(client, body).json()["meta"]
-    for job in queued:
-        job()
-    queued.clear()
+    _build_copies()
     mono = media.mono_sibling_path(str(Path("output") / meta["path"]))
     poster = media.explore_poster_path(str(mono))
     shape = media.probe_media_info(str(mono))["width"], media.probe_media_info(str(mono))["height"]
@@ -882,37 +818,10 @@ def test_an_sbs_to_tb_edit_rebuilds_a_video_left_eye_of_the_same_shape(client, t
 
     # SBS and TB eyes of this frame are shown at the same shape: only the crop differs.
     assert _patch_post(client, post_id, {"stereo_layout": "tb"}).status_code == 200
-    assert len(queued) == 1
-    queued.pop()()
+    _build_copies()
     info = media.probe_media_info(str(mono))
     assert (info["width"], info["height"]) == shape
     assert _right_edge_is_blue(mono, tmp_path) and _right_edge_is_blue(poster, tmp_path)
-
-
-@needs_ffmpeg
-def test_a_view_edit_during_the_publish_job_rebuilds_after_it(client, tmp_path, monkeypatch):
-    queued = []
-    monkeypatch.setattr(uploads, "_submit_derived_assets", queued.append)
-    user = _register(client, "edit_while_pending")
-    source = tmp_path / "half.mp4"
-    _halves_video(source, 256, 144)
-    video_router.STAGED_UPLOADS["half"] = (str(source), time.time(), f"user:{user['id']}")
-    meta = _publish(client, {"kind": "video", "title": "Half", "stage_id": "half", "stereo_layout": "sbs"}).json()["meta"]
-    assert len(queued) == 1  # the publish job, not run yet
-    with client.testing_session() as db:
-        post_id = db.query(Post).one().id
-    assert _patch_post(client, post_id, {"projection": "equirect180"}).status_code == 200
-    assert len(queued) == 1  # nothing runs beside the publish job
-
-    queued.pop()()  # the publish job builds the old (flat) view, then queues the edit
-    mono = media.mono_sibling_path(str(Path("output") / meta["path"]))
-    info = media.probe_media_info(str(mono))
-    assert (info["width"], info["height"]) == (256, 144)
-    assert len(queued) == 1
-    queued.pop()()
-    info = media.probe_media_info(str(mono))
-    assert (info["width"], info["height"]) == (144, 144)
-    assert not queued
 
 
 @needs_ffmpeg
@@ -1111,7 +1020,7 @@ def test_an_mkv_keeps_its_stereo_mode_through_the_remux(client, tmp_path):
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg not installed")
-def test_a_right_eye_first_mkv_is_staged_left_eye_first(client, tmp_path):
+def test_a_right_eye_first_mkv_is_staged_as_it_is_with_an_eye_order_label(client, tmp_path):
     _register(client, "rl_stager")
     src = tmp_path / "rl.mkv"
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=256x128:d=0.5:r=10",
@@ -1120,12 +1029,16 @@ def test_a_right_eye_first_mkv_is_staged_left_eye_first(client, tmp_path):
     assert staged.status_code == 200, staged.text
     meta = staged.json()
     assert meta["stereo"] == {"candidate": "sbs", "detected": True, "method": "metadata", "score": None}
+    assert meta["geometry"] == {"eye_order": "rl"}
+    # Remuxed to MP4, not re-encoded: the player swaps the eyes.
     assert meta["preview_url"] == f"/api/video/staged/{meta['stage_id']}"
-    assert video_router.STAGED_UPLOADS[meta["stage_id"]][0].endswith("-fixed.mp4")
+    staged = video_router.STAGED_UPLOADS[meta["stage_id"]]
+    assert staged[0].endswith(".mp4") and not staged[0].endswith("-fixed.mp4")
+    assert staged[5] == {"eye_order": "rl"}
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg not installed")
-def test_a_video_of_wide_pixels_is_staged_at_its_shown_shape(client, tmp_path):
+def test_a_video_of_wide_pixels_is_staged_at_its_shown_shape_with_a_pixel_aspect_label(client, tmp_path):
     _register(client, "sar_stager")
     src = tmp_path / "dv.mp4"
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=128x96:d=0.5:r=10",
@@ -1134,8 +1047,10 @@ def test_a_video_of_wide_pixels_is_staged_at_its_shown_shape(client, tmp_path):
     assert staged.status_code == 200, staged.text
     meta = staged.json()
     assert (meta["width"], meta["height"]) == (256, 96)
-    assert meta["preview_url"] == f"/api/video/staged/{meta['stage_id']}"
-    assert video_router.STAGED_UPLOADS[meta["stage_id"]][0].endswith("-fixed.mp4")
+    assert meta["geometry"] == {"pixel_aspect": 2.0}
+    # Not re-encoded: an MP4 the browser plays is staged as sent.
+    assert "preview_url" not in meta or meta["preview_url"] is None
+    assert Path(video_router.STAGED_UPLOADS[meta["stage_id"]][0]).read_bytes() == src.read_bytes()
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg not installed")

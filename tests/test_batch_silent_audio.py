@@ -10,7 +10,7 @@ from server import media_store
 from server.routers import uploads
 from server.social.models import Post
 from test_media_store import FakeS3
-from test_publish_background import publish_video, setup, stored_path  # noqa: F401  (setup is a fixture)
+from test_publish_background import publish_live, setup, stored_path  # noqa: F401  (setup is a fixture)
 
 _SPEC = importlib.util.spec_from_file_location(
     "batch_silent_audio", Path(__file__).resolve().parents[1] / "scripts" / "batch_silent_audio.py")
@@ -47,14 +47,13 @@ def test_plan_lists_the_recorded_mp4s_without_audio(tmp_path, monkeypatch):
 
 def test_remux_replaces_the_r2_copy_and_keeps_the_record(setup, tmp_path, monkeypatch, capsys):
     client, Session, s3, ffmpeg, futures = setup
-    body = publish_video(client, tmp_path)
+    body = publish_live(client, tmp_path, Session, futures)
     stored = stored_path(body)
     ffmpeg.gate.set()
-    futures[0].result(timeout=10)
     rel = body["rel_path"]
     with Session() as db:
         before = dict(db.query(Post).one().media_files)
-    assert len(before) > 1 and not stored.exists()
+    assert rel in before and not stored.exists()
 
     remuxed = []
     # Only the original lacks audio, until it is remuxed.

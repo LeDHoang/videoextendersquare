@@ -10,6 +10,7 @@ from PIL import Image, ImageChops, ImageStat
 
 from pipeline.stereo_detect import probe_metadata
 from server import stage_convert
+from server.stage_labels import REFUSE_LENS_FILES
 
 FIXTURES = Path(__file__).parent / "fixtures"
 needs_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg not installed")
@@ -113,7 +114,7 @@ def test_a_jps_descriptor_names_over_under_left_first(tmp_path):
 
 
 @needs_ffmpeg
-def test_an_insv_with_one_track_per_lens_joins_them_side_by_side(tmp_path):
+def test_an_insv_with_one_track_per_lens_is_refused(tmp_path):
     lenses = []
     for name, colour in (("front", "red"), ("back", "blue")):
         lens = tmp_path / f"{name}.mp4"
@@ -123,18 +124,9 @@ def test_an_insv_with_one_track_per_lens_joins_them_side_by_side(tmp_path):
     video = tmp_path / "VID_20261205_0002.insv"
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(lenses[0]), "-i", str(lenses[1]),
                     "-map", "0:v", "-map", "1:v", "-c", "copy", "-f", "mp4", str(video)], check=True)
-    out = stage_convert.convert_video(video)
-    assert Path(out).suffix == ".mp4" and not video.exists()
-    sizes = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "stream=width,height",
-                            "-of", "csv=p=0", out], capture_output=True, text=True).stdout.split()
-    assert sizes == ["256,128"]
-    frame = tmp_path / "frame.png"
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", out, "-frames:v", "1", str(frame)], check=True)
-    img = Image.open(frame).convert("RGB")
-    # First track left, second right.
-    assert img.getpixel((64, 64))[0] > 200 and img.getpixel((192, 64))[2] > 200
-
-
+    with pytest.raises(stage_convert.ConvertFailed) as refused:
+        stage_convert.convert_video(video)
+    assert str(refused.value) == REFUSE_LENS_FILES
 @pytest.mark.skipif(not _heif_decodes(), reason="ffmpeg cannot read HEIF (needs 7.1+)")
 def test_a_heic_photo_becomes_a_jpeg(tmp_path):
     src = tmp_path / "IMG_1.HEIC"
@@ -174,8 +166,6 @@ def test_a_heic_with_a_thumbnail_or_a_tile_grid_is_one_photo(tmp_path, fixture, 
     assert layout is None
     with Image.open(out) as img:
         assert img.size == size
-
-
 
 
 @needs_heif
@@ -270,18 +260,15 @@ def test_an_unreadable_still_is_refused_with_a_reason(tmp_path):
 
 
 @needs_ffmpeg
-def test_a_wmv_is_re_encoded_to_an_mp4_the_browser_plays(tmp_path):
+def test_a_wmv_is_staged_as_it_is_for_the_media_worker(tmp_path):
     src = tmp_path / "movie.wmv"
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=256x72:d=0.5:r=10",
                     "-f", "lavfi", "-i", "sine=d=0.5", "-c:v", "wmv2", "-c:a", "wmav2", str(src)], check=True)
+    kept = src.read_bytes()
     assert stage_convert.needs_convert(src)
-    out = stage_convert.convert_video(src)
-    assert Path(out).suffix == ".mp4" and not src.exists()
-    codecs = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name", "-of", "csv=p=0", out],
-                            capture_output=True, text=True).stdout.split()
-    assert codecs == ["h264", "aac"]
-
-
+    # Nothing is encoded at upload: the worker's copies make it playable.
+    assert stage_convert.convert_video(src) == str(src)
+    assert src.read_bytes() == kept
 @needs_ffmpeg
 def test_an_mkv_becomes_an_mp4_after_its_stereo_mode_is_read(tmp_path):
     src = tmp_path / "movie.mkv"
@@ -472,9 +459,7 @@ def test_a_google_vr_photo_keeps_both_eyes_and_its_view(tmp_path):
 
 
 @needs_ffmpeg
-def test_a_vr180_photo_shot_tilted_is_leveled(tmp_path):
-    # Shot rolled 90°: the left eye's ground (dark) and sky (light) meet in
-    # a vertical line. Leveled, they meet in a horizontal one.
+def test_a_vr180_photo_shot_tilted_keeps_its_pose_for_the_tilt_label(tmp_path):
     eye = Image.new("RGB", (320, 320), (230, 230, 230))
     eye.paste((20, 20, 20), (160, 0, 320, 320))
     src = _vr_photo(tmp_path / "tilted.vr.jpg", left_eye=eye, pose='GPano:PoseRollDegrees="90"')
@@ -482,13 +467,8 @@ def test_a_vr180_photo_shot_tilted_is_leveled(tmp_path):
     assert layout == "sbs"
     with Image.open(out) as img:
         assert img.size == (640, 320)
-        assert b"PoseRoll" not in (img.info.get("xmp") or b"")
-    top, bottom = _pixel(out, (160, 100)), _pixel(out, (160, 220))
-    left, right = _pixel(out, (100, 160)), _pixel(out, (220, 160))
-    assert abs(top[0] - bottom[0]) > 150, (top, bottom)
-    assert abs(left[0] - right[0]) < 60, (left, right)
-
-
+    # Not leveled in the pixels: the player turns it by the tilt label.
+    assert stage_convert.pano_tilt(Path(out)) == {"pitch": 0, "roll": -90}
 def _pano(path, frame, pose=""):
     """A 360° photo as phone and 360 cameras write it: GPano naming the
     whole sphere, with the camera's pose when it was tilted."""
@@ -502,28 +482,6 @@ def _pano(path, frame, pose=""):
     ).encode()
     frame.save(path, "JPEG", xmp=xmp)
     return path
-
-
-@needs_ffmpeg
-def test_a_360_photo_shot_tilted_is_leveled(tmp_path):
-    from pipeline.stereo_detect import detect_image_projection
-
-    # Rolled 90°, the horizon runs through the poles: sky fills one half of
-    # the panorama's width, ground the other. Leveled, sky is on top all round.
-    frame = Image.new("RGB", (640, 320), (230, 230, 230))
-    frame.paste((20, 20, 20), (320, 0, 640, 320))
-    src = _pano(tmp_path / "PANO_1.jpg", frame, pose='GPano:PoseRollDegrees="90"')
-    assert stage_convert.needs_convert(src)
-    out, layout = stage_convert.convert_still(src)
-    assert layout is None and not src.exists()
-    with Image.open(out) as img:
-        assert img.size == (640, 320)
-        assert b"PoseRoll" not in (img.info.get("xmp") or b"")
-    for x in (160, 480):
-        top, bottom = _pixel(out, (x, 60)), _pixel(out, (x, 260))
-        assert abs(top[0] - bottom[0]) > 150, (x, top, bottom)
-    assert abs(_pixel(out, (160, 60))[0] - _pixel(out, (480, 60))[0]) < 60
-    assert detect_image_projection(out) == {"projection": "equirect360", "method": "metadata"}
 
 
 def test_a_level_360_photo_is_not_converted(tmp_path):

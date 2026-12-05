@@ -123,10 +123,17 @@ def _priced_size(kind: str, stage_id: str, params: dict, width: int, height: int
     """The frame a job upscales. An Apple spatial video made in 3D is upscaled
     from its left | right copy, so it is priced on that frame, both eyes; the
     fingerprint stays on the upload as staged."""
-    from server.routers.uploads import staged_sbs_path
+    from server.routers.uploads import staged_is_spatial, staged_labels, staged_sbs_path
 
+    aspect = staged_labels(stage_id, "video").get("pixel_aspect") if kind == "video" else None
+    if aspect:
+        # The render squares the pixels at its start: the frame as shown.
+        width = round(width * aspect)
     sbs_path = staged_sbs_path(stage_id) if kind == "video" and params.get("stereo_layout") == "sbs" else None
     if not sbs_path:
+        # Not made yet (the render makes it): both views side by side.
+        if kind == "video" and params.get("stereo_layout") == "sbs" and staged_is_spatial(stage_id):
+            return 2 * width, height
         return width, height
     sbs_w, sbs_h, _duration = _cached_probe(f"sbs:{stage_id}", sbs_path, lambda: get_video_dimensions_and_duration(sbs_path, display=True))
     return sbs_w, sbs_h

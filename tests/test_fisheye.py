@@ -16,14 +16,13 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from verified_signup import register_verified
-from server import fisheye, media
+from server import fisheye
 from server.routers import image as image_router
-from server.routers import reels, social, uploads
+from server.routers import social, uploads
 from server.routers import video as video_router
 from server.social import auth, database
 from server.social.database import Base, get_db
 from server.social.models import Post, User
-from server.social.services import post_card
 
 needs_ffmpeg = pytest.mark.skipif(
     not (shutil.which("ffmpeg") and shutil.which("ffprobe")),
@@ -284,100 +283,6 @@ def _post_count(client, user):
     with client.testing_session() as db:
         return db.get(User, user["id"]).post_count
 
-
-@needs_ffmpeg
-def test_fisheye_post_stays_hidden_until_converted(client, tmp_path, monkeypatch):
-    queued = []
-    monkeypatch.setattr(uploads, "_submit_derived_assets", queued.append)
-    user = _register(client, "fisheye_owner")
-    stage = _stage_fisheye(tmp_path, user, "canon")
-
-    response = _publish(client, {**FISHEYE_POST, "title": "Canon", "stage_id": stage})
-    assert response.status_code == 200, response.text
-    body = response.json()
-    assert body["processing"] is True
-    # Nothing to link yet.
-    assert (body["media_url"], body["preview_url"], body["poster_url"]) == (None, None, None)
-    assert body["meta"]["url"] is None and body["meta"]["processing"] is True
-    dest = Path("output") / body["rel_path"]
-    raw = fisheye.raw_path(dest)
-    assert dest.suffix == ".mp4"
-    assert raw.is_file() and not dest.exists()
-    assert len(queued) == 1
-    with client.testing_session() as db:
-        assert db.get(Post, body["post_id"]).status == "processing"
-    assert _post_count(client, user) == 0
-    # Its owner sees it converting, with no media to open.
-    mine = client.get(f"/api/posts/{body['post_id']}").json()["post"]
-    assert (mine["status"], mine["processing"], mine["url"], mine["poster_url"]) == ("processing", True, None, None)
-    # Its owner's profile lists it apart, as converting.
-    profile = client.get("/api/users/fisheye_owner/posts").json()
-    assert profile["items"] == []
-    assert [(item["id"], item["status"], item["processing"]) for item in profile["pending"]] == [
-        (body["post_id"], "processing", True)
-    ]
-    # Nobody else sees it yet: not its page, the profile grid or the media scan.
-    client.cookies.clear()
-    assert client.get(f"/api/posts/{body['post_id']}").status_code == 404
-    assert client.get("/api/users/fisheye_owner/posts").json() == {"items": [], "next_cursor": None, "pending": []}
-    assert reels._build_payload(list(media.scan_output_media("output")), "h264") == []
-
-    queued.pop()()
-
-    assert not raw.exists()
-    video = next(s for s in _streams(dest) if s["codec_type"] == "video")
-    assert (video["codec_name"], video["width"], video["height"]) == ("hevc", 1000, 500)
-    _assert_eyes(_first_frame(dest, tmp_path / "out.png"))
-    with client.testing_session() as db:
-        post = db.get(Post, body["post_id"])
-        assert (post.status, post.width, post.height) == ("published", 1000, 500)
-        card = post_card(post, db)
-    assert (card["stereo_layout"], card["projection"]) == ("sbs", "equirect180")
-    # The background job also built the left-eye 2D rendition.
-    assert card["stereo_crop"] is False
-    assert card["url"].endswith("-mono.mp4")
-    assert _post_count(client, user) == 1
-    assert client.get(f"/api/posts/{body['post_id']}").status_code == 200
-    published = client.get("/api/users/fisheye_owner/posts").json()
-    assert ([item["id"] for item in published["items"]], published["pending"]) == ([body["post_id"]], [])
-
-
-@needs_ffmpeg
-def test_failed_fisheye_conversion_shows_its_owner_a_failed_post(client, tmp_path, monkeypatch):
-    def broken(src, dst, **kwargs):
-        Path(dst).write_bytes(b"half an mp4")
-        raise RuntimeError("ffmpeg fisheye conversion failed (1)")
-
-    monkeypatch.setattr(fisheye, "convert", broken)
-    user = _register(client, "fisheye_fail")
-    stage = _stage_fisheye(tmp_path, user, "broken")
-
-    response = _publish(client, {**FISHEYE_POST, "title": "Broken", "stage_id": stage})
-    assert response.status_code == 200, response.text
-    body = response.json()
-    dest = Path("output") / body["rel_path"]
-    with client.testing_session() as db:
-        post = db.get(Post, body["post_id"])
-        assert (post.status, post.deleted_at) == ("failed", None)
-    assert _post_count(client, user) == 0
-    assert not dest.exists()
-    assert not fisheye.raw_path(dest).exists()
-    assert not media._part_path(dest).exists()
-    assert not media.derived_pending(dest)
-    assert list((Path("output") / "uploads").iterdir()) == []
-    # Its owner sees why it never appeared, and can clear it away.
-    mine = client.get(f"/api/posts/{body['post_id']}").json()["post"]
-    assert (mine["status"], mine["processing"], mine["url"]) == ("failed", False, None)
-    profile = client.get("/api/users/fisheye_fail/posts").json()
-    assert profile["items"] == []
-    assert [(item["id"], item["status"]) for item in profile["pending"]] == [(body["post_id"], "failed")]
-    deleted = client.delete(f"/api/posts/{body['post_id']}", headers={"x-csrf-token": client.cookies.get("echo_csrf")})
-    assert deleted.status_code == 200, deleted.text
-    assert client.get(f"/api/posts/{body['post_id']}").status_code == 404
-    assert client.get("/api/users/fisheye_fail/posts").json()["pending"] == []
-    assert _post_count(client, user) == 0
-
-
 def _csrf(client):
     return {"x-csrf-token": client.cookies.get("echo_csrf")}
 
@@ -390,99 +295,6 @@ def _publish_queued(client, tmp_path, monkeypatch, username):
     assert response.status_code == 200, response.text
     body = response.json()
     return user, body, Path("output") / body["rel_path"], queued
-
-
-@needs_ffmpeg
-def test_a_storage_error_retries_and_keeps_the_upload(client, tmp_path, monkeypatch):
-    monkeypatch.setattr(uploads, "FISHEYE_COMMIT_RETRY_S", (0, 0))
-    commit = uploads.media_store.commit
-    calls = []
-
-    def flaky(part, dest):
-        calls.append(dest)
-        if len(calls) <= 2:
-            raise uploads.media_store.MediaStoreError("R2 is down")
-        commit(part, dest)
-
-    monkeypatch.setattr(uploads.media_store, "commit", flaky)
-    user, body, dest, queued = _publish_queued(client, tmp_path, monkeypatch, "fisheye_flaky")
-
-    queued.pop()()
-
-    # Two failed tries, then the stored one; later commits are the 2D rendition's.
-    assert [Path(target) for target in calls[:3]] == [dest] * 3
-    with client.testing_session() as db:
-        assert db.get(Post, body["post_id"]).status == "published"
-    assert dest.is_file() and not fisheye.raw_path(dest).exists()
-    assert _post_count(client, user) == 1
-
-
-@needs_ffmpeg
-def test_a_storage_outage_leaves_the_post_processing_for_the_next_boot(client, tmp_path, monkeypatch):
-    monkeypatch.setattr(uploads, "FISHEYE_COMMIT_RETRY_S", (0, 0))
-    commit = uploads.media_store.commit
-
-    def down(part, dest):
-        raise uploads.media_store.MediaStoreError("R2 is down")
-
-    monkeypatch.setattr(uploads.media_store, "commit", down)
-    user, body, dest, queued = _publish_queued(client, tmp_path, monkeypatch, "fisheye_outage")
-
-    queued.pop()()
-
-    with client.testing_session() as db:
-        assert db.get(Post, body["post_id"]).status == "processing"
-    raw = fisheye.raw_path(dest)
-    assert raw.is_file() and not dest.exists() and not media._part_path(dest).exists()
-    assert not media.derived_pending(dest)
-
-    # Storage is back after a restart.
-    monkeypatch.setattr(uploads.media_store, "commit", commit)
-    assert uploads.requeue_missing_derived() == 1
-    queued.pop()()
-    with client.testing_session() as db:
-        assert db.get(Post, body["post_id"]).status == "published"
-    assert dest.is_file() and not raw.exists() and not fisheye.tries_path(raw).exists()
-    assert _post_count(client, user) == 1
-
-
-@needs_ffmpeg
-def test_owner_deletes_a_queued_conversion(client, tmp_path, monkeypatch):
-    converted = []
-    monkeypatch.setattr(fisheye, "convert", lambda *a, **kw: converted.append(a))
-    user, body, dest, queued = _publish_queued(client, tmp_path, monkeypatch, "fisheye_cancel")
-
-    response = client.delete(f"/api/posts/{body['post_id']}", headers=_csrf(client))
-    assert response.status_code == 200, response.text
-    assert not fisheye.raw_path(dest).exists()
-    queued.pop()()
-
-    assert converted == []
-    with client.testing_session() as db:
-        assert db.get(Post, body["post_id"]).status == "deleted"
-    assert _post_count(client, user) == 0
-    assert list((Path("output") / "uploads").iterdir()) == []
-
-
-@needs_ffmpeg
-def test_owner_deletes_a_running_conversion(client, tmp_path, monkeypatch):
-    user, body, dest, queued = _publish_queued(client, tmp_path, monkeypatch, "fisheye_stop")
-
-    def running(src, dst, *, layout=None, cancelled):
-        Path(dst).write_bytes(b"half an mp4")
-        # The owner deletes the post while ffmpeg runs.
-        assert client.delete(f"/api/posts/{body['post_id']}", headers=_csrf(client)).status_code == 200
-        assert cancelled()
-        raise fisheye.Cancelled("withdrawn")
-
-    monkeypatch.setattr(fisheye, "convert", running)
-    queued.pop()()
-
-    with client.testing_session() as db:
-        assert db.get(Post, body["post_id"]).status == "deleted"
-    assert _post_count(client, user) == 0
-    assert list((Path("output") / "uploads").iterdir()) == []
-
 
 @needs_ffmpeg
 def test_a_converting_post_keeps_its_180_side_by_side_view(client, tmp_path, monkeypatch):
@@ -515,16 +327,6 @@ def test_staff_removal_of_a_converting_post_keeps_the_count(client, tmp_path, mo
         assert staff.remove_target(db, "post", body["post_id"])
         db.commit()
     assert _post_count(client, user) == 0
-
-
-@needs_ffmpeg
-def test_upload_log_says_converting_not_published(client, tmp_path, monkeypatch):
-    events = []
-    monkeypatch.setattr(uploads.upload_log, "record", lambda trace, name, **kw: events.append(name))
-    _publish_queued(client, tmp_path, monkeypatch, "fisheye_log")
-    assert "fisheye_queued" in events and "publish" not in events
-    assert uploads.upload_log.STATUS_BY_EVENT["fisheye_queued"] == "processing"
-
 
 @needs_ffmpeg
 @pytest.mark.parametrize("change", [
@@ -561,20 +363,16 @@ def test_stacked_fisheye_posts_as_180_top_bottom(client, tmp_path, monkeypatch):
     response = _publish(client, {**FISHEYE_POST, "stereo_layout": "tb", "title": "Q", "stage_id": "q360"})
     assert response.status_code == 200, response.text
     body = response.json()
-    assert body["processing"] is True
-    built = []
-    monkeypatch.setattr(uploads, "_build_stereo_video_assets", lambda dest, layout, **kw: built.append((layout, kw)))
-    queued.pop()()
-    # The 2D view and posters come from the top (left) eye.
-    assert built == [("tb", {"projection": "equirect180"})]
-
+    assert body["processing"] is True and queued == []
+    # Stored as staged (a stream-copy remux at most): still two raw circles, stacked.
     dest = Path("output") / body["rel_path"]
-    _assert_stacked_eyes(_first_frame(dest, tmp_path / "out.png"))
+    assert _first_frame(dest, tmp_path / "out.png").size == (512, 1024)
     with client.testing_session() as db:
         post = db.get(Post, body["post_id"])
-        assert (post.status, post.projection, post.stereo_layout, post.width, post.height) == (
-            "published", "equirect180", "tb", 512, 1024,
+        assert (post.status, post.projection, post.stereo_layout, post.copies_state) == (
+            "processing", "equirect180", "tb", "pending",
         )
+        assert post.geometry == {"lens": {"kind": "fisheye", "arrangement": "tb", "fov": fisheye.FOV, "circle": fisheye.CIRCLE_TB}}
 
 
 def test_fisheye_rule_names_the_layout_it_needs(client):
@@ -590,53 +388,6 @@ def test_fisheye_rule_takes_staged_and_upscaled_files():
     for kind in ("video", "image"):
         for pointer in ({"stage_id": "stage"}, {"stage_id": None, "job_id": "job-123"}):
             uploads._check_fisheye(uploads.PublishRequest(**{**FISHEYE_POST, "title": "Either", "kind": kind, **pointer}))
-
-
-@needs_ffmpeg
-def test_an_upscaled_fisheye_video_converts_at_its_larger_size(client, tmp_path, monkeypatch):
-    from server.jobs import JobStatus, job_manager
-
-    queued = []
-    monkeypatch.setattr(uploads, "_submit_derived_assets", queued.append)
-    user = _register(client, "fisheye_upscaled")
-    frame = tmp_path / "frame.png"
-    _dual_fisheye_frame(frame)
-    video = tmp_path / "staged.mp4"
-    _dual_fisheye_video(video, frame)
-    # The upscale's result: the whole frame at twice the size, both circles in place.
-    upscaled = tmp_path / "upscaled.mp4"
-    subprocess.run(
-        ["ffmpeg", "-y", "-v", "error", "-i", str(video), "-vf", "scale=2048:1024",
-         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "copy", str(upscaled)],
-        check=True,
-    )
-    job_id = "fisheyeupjob1"
-    job_manager.create_job(kind="video", owner_id=user["id"], job_id=job_id)
-    record = job_manager.get_job(job_id)
-    with record._lock:
-        record.status = JobStatus.COMPLETE
-        record.result = {"path": str(upscaled), "upscaled": True, "stereo_layout": "sbs", "projection": "equirect180"}
-    try:
-        response = _publish(client, {**FISHEYE_POST, "title": "Upscaled", "job_id": job_id})
-        assert response.status_code == 200, response.text
-        body = response.json()
-        assert body["processing"] is True
-        dest = Path("output") / body["rel_path"]
-        assert fisheye.raw_path(dest).is_file() and not dest.exists()
-
-        queued.pop()()
-
-        video_stream = next(s for s in _streams(dest) if s["codec_type"] == "video")
-        # The staged file converts to 1000x500; twice the circles, twice the eyes.
-        assert (video_stream["width"], video_stream["height"]) == (2004, 1002)
-        _assert_eyes(_first_frame(dest, tmp_path / "out.png").resize((1000, 500)))
-        with client.testing_session() as db:
-            post = db.get(Post, body["post_id"])
-            assert (post.status, post.projection, post.stereo_layout) == ("published", "equirect180", "sbs")
-            assert (post.width, post.height) == (2004, 1002)
-    finally:
-        job_manager.discard_job(job_id)
-
 
 @needs_ffmpeg
 def test_fisheye_rejects_a_frame_that_is_not_two_circles_wide(client, tmp_path):
@@ -655,78 +406,6 @@ def test_fisheye_rejects_a_frame_that_is_not_two_circles_wide(client, tmp_path):
     with client.testing_session() as db:
         assert db.query(Post).count() == 0
     assert not (Path("output") / "uploads").exists() or list((Path("output") / "uploads").iterdir()) == []
-
-
-@needs_ffmpeg
-def test_boot_requeues_a_fisheye_conversion_a_restart_lost(client, tmp_path, monkeypatch):
-    queued = []
-    monkeypatch.setattr(uploads, "_submit_derived_assets", queued.append)
-    user = _register(client, "fisheye_boot")
-    ids, dests = {}, {}
-    for name in ("kept", "lost"):
-        response = _publish(client, {**FISHEYE_POST, "title": name, "stage_id": _stage_fisheye(tmp_path, user, name)})
-        assert response.status_code == 200, response.text
-        ids[name] = response.json()["post_id"]
-        dests[name] = Path("output") / response.json()["rel_path"]
-    # A restart drops the queued jobs and the in-memory pending marks.
-    queued.clear()
-    for dest in dests.values():
-        media.clear_derived_pending(dest)
-    fisheye.raw_path(dests["lost"]).unlink()
-
-    assert uploads.requeue_missing_derived() == 1
-    with client.testing_session() as db:
-        assert db.get(Post, ids["lost"]).status == "failed"
-        assert db.get(Post, ids["kept"]).status == "processing"
-
-    queued.pop()()
-    with client.testing_session() as db:
-        assert db.get(Post, ids["kept"]).status == "published"
-    assert dests["kept"].is_file() and not fisheye.raw_path(dests["kept"]).exists()
-    assert _post_count(client, user) == 1
-
-
-@needs_ffmpeg
-def test_boot_fails_a_conversion_that_keeps_crashing(client, tmp_path, monkeypatch):
-    _user, body, dest, queued = _publish_queued(client, tmp_path, monkeypatch, "fisheye_crash")
-    queued.clear()
-    media.clear_derived_pending(dest)
-    raw = fisheye.raw_path(dest)
-    # Each start counts; a crash leaves the count behind.
-    fisheye.tries_path(raw).write_text(str(uploads.FISHEYE_MAX_ATTEMPTS))
-
-    assert uploads.requeue_missing_derived() == 0
-    assert queued == []
-    with client.testing_session() as db:
-        assert db.get(Post, body["post_id"]).status == "failed"
-    assert not raw.exists() and not fisheye.tries_path(raw).exists()
-
-
-@needs_ffmpeg
-def test_boot_sweeps_raw_files_with_no_converting_post(client, tmp_path, monkeypatch):
-    _user, body, dest, queued = _publish_queued(client, tmp_path, monkeypatch, "fisheye_sweep")
-    queued.clear()
-    media.clear_derived_pending(dest)
-    uploads_dir = Path("output") / "uploads"
-    orphan = uploads_dir / ".gone-20260101-000000-abcdef.fisheye"
-    orphan.write_bytes(b"raw")
-    fisheye.tries_path(orphan).write_text("1")
-    stray_tries = uploads_dir / ".older.fisheye.tries"
-    stray_tries.write_text("2")
-
-    # A young raw file may belong to a publish still in flight.
-    uploads.requeue_missing_derived()
-    assert orphan.exists()
-
-    queued.clear()
-    media.clear_derived_pending(dest)
-    monkeypatch.setattr(uploads, "FISHEYE_ORPHAN_GRACE_S", 0)
-    uploads.requeue_missing_derived()
-    assert not orphan.exists() and not fisheye.tries_path(orphan).exists()
-    assert not stray_tries.exists()
-    # The converting post keeps its raw file.
-    assert fisheye.raw_path(dest).is_file()
-
 
 # ─── One circle (a circular fisheye lens) and fisheye photos ────────────────
 
@@ -816,12 +495,14 @@ def test_single_fisheye_photo_posts_as_180_now(client, tmp_path):
     response = _publish(client, body)
     assert response.status_code == 200, response.text
     stored = Path("output") / response.json()["rel_path"]
-    assert stored.suffix == ".jpg" and not response.json()["processing"]
-    _assert_single_eye(Image.open(stored).convert("RGB"))
+    # Stored as it is, with the lens label the player draws it by.
+    assert stored.read_bytes() == src.read_bytes() and not response.json()["processing"]
     with client.testing_session() as db:
         post = db.query(Post).one()
         assert (post.status, post.projection, post.stereo_layout or "mono") == ("published", "equirect180", "mono")
-    assert not list((Path("output") / "uploads").glob(".fisheye-*"))
+        lens = post.geometry["lens"]
+    assert (lens["kind"], lens["arrangement"]) == ("fisheye", "mono")
+    assert lens["circle"] == pytest.approx(fisheye.measure_circle(Image.open(src).convert("RGB")), abs=1e-3)
 
 
 @needs_ffmpeg
@@ -836,87 +517,6 @@ def test_a_photo_without_a_circle_is_not_posted_as_single_fisheye(client, tmp_pa
     assert "image circle" in response.json()["detail"]
     with client.testing_session() as db:
         assert db.query(Post).count() == 0
-
-
-@needs_ffmpeg
-def test_single_fisheye_video_converts_in_the_background_as_mono(client, tmp_path, monkeypatch):
-    queued, layouts = [], []
-    monkeypatch.setattr(uploads, "_submit_derived_assets", queued.append)
-    user = _register(client, "fisheye_single_video")
-    frame, video = tmp_path / "circle.png", tmp_path / "circle.mp4"
-    _single_fisheye_frame(frame)
-    _dual_fisheye_video(video, frame)
-    video_router.STAGED_UPLOADS["single"] = (str(video), time.time(), f"user:{user['id']}")
-
-    response = _publish(client, {**FISHEYE_POST, "stereo_layout": "mono", "title": "Single", "stage_id": "single"})
-    assert response.status_code == 200, response.text
-    assert response.json()["processing"]
-    convert = fisheye.convert
-    monkeypatch.setattr(fisheye, "convert", lambda src, dst, *, layout=None, cancelled=None: (layouts.append(layout), convert(src, dst, layout=layout, cancelled=cancelled)))
-    built = []
-    monkeypatch.setattr(uploads, "_build_stereo_video_assets", lambda *a, **kw: built.append("stereo"))
-    monkeypatch.setattr(uploads, "_build_video_assets", lambda *a, **kw: built.append("2d"))
-    queued.pop(0)()
-    assert layouts == ["mono"]
-    # One eye: its posters and previews are those of any 2D video.
-    assert built == ["2d"]
-    stored = Path("output") / response.json()["rel_path"]
-    _assert_single_eye(_first_frame(stored, tmp_path / "stored.png"))
-    with client.testing_session() as db:
-        assert db.query(Post).one().status == "published"
-
-
-@needs_ffmpeg
-def test_a_restart_reconverts_a_single_fisheye_video_as_mono(client, tmp_path, monkeypatch):
-    queued, layouts = [], []
-    monkeypatch.setattr(uploads, "_submit_derived_assets", queued.append)
-    user = _register(client, "fisheye_single_boot")
-    frame, video = tmp_path / "circle.png", tmp_path / "circle.mp4"
-    _single_fisheye_frame(frame)
-    _dual_fisheye_video(video, frame)
-    video_router.STAGED_UPLOADS["boot"] = (str(video), time.time(), f"user:{user['id']}")
-    response = _publish(client, {**FISHEYE_POST, "stereo_layout": "mono", "title": "Boot", "stage_id": "boot"})
-    assert response.status_code == 200, response.text
-    # The server stops before the job runs.
-    queued.clear()
-    media.clear_derived_pending(Path("output") / response.json()["rel_path"])
-
-    monkeypatch.setattr(fisheye, "convert", lambda src, dst, *, layout=None, cancelled=None: layouts.append(layout) or Path(dst).write_bytes(b"x"))
-    assert uploads.requeue_missing_derived() == 1
-    queued.pop(0)()
-    assert layouts == ["mono"]
-
-
-@needs_ffmpeg
-def test_converted_fisheye_videos_get_2d_assets_from_the_right_picture(client, tmp_path, monkeypatch):
-    queued = []
-    monkeypatch.setattr(uploads, "_submit_derived_assets", queued.append)
-    monkeypatch.setattr(uploads, "_submit_captions", lambda dest: None)
-    user = _register(client, "fisheye_assets")
-    stacked_png, stacked = tmp_path / "q360.png", tmp_path / "q360.mp4"
-    _stacked_fisheye_frame(stacked_png)
-    _dual_fisheye_video(stacked, stacked_png)
-    single_png, single = tmp_path / "circle.png", tmp_path / "circle.mp4"
-    _single_fisheye_frame(single_png)
-    _dual_fisheye_video(single, single_png)
-    video_router.STAGED_UPLOADS["tb"] = (str(stacked), time.time(), f"user:{user['id']}")
-    video_router.STAGED_UPLOADS["one"] = (str(single), time.time(), f"user:{user['id']}")
-
-    tb = _publish(client, {**FISHEYE_POST, "stereo_layout": "tb", "title": "TB", "stage_id": "tb"}).json()
-    queued.pop()()
-    one = _publish(client, {**FISHEYE_POST, "stereo_layout": "mono", "title": "One", "stage_id": "one"}).json()
-    queued.pop()()
-
-    # Stacked: the 2D copy is the top (left) eye, a square, not half of both.
-    tb_dest = Path("output") / tb["rel_path"]
-    left = _first_frame(media.mono_sibling_path(str(tb_dest)), tmp_path / "left.png")
-    assert left.size[0] == left.size[1]
-    assert _close(left.getpixel((left.size[0] // 4, left.size[1] // 2)), TOP_CIRCLE)
-    # One circle: the whole frame is the 2D picture, with a poster of its own.
-    one_dest = Path("output") / one["rel_path"]
-    assert not media.mono_sibling_path(str(one_dest)).exists()
-    assert media.explore_poster_path(str(one_dest)).is_file()
-
 
 @needs_ffmpeg
 def test_a_single_fisheye_video_with_a_dark_middle_still_posts(client, tmp_path, monkeypatch):
@@ -979,7 +579,6 @@ def _back_to_back_frame(
         x, y = (half[0] - across) // 2, (half[1] - across) // 2
         out.paste(circle, (index * half[0] + x, y) if layout == "sbs" else (x, index * half[1] + y), mask)
     out.save(path)
-
 
 
 def _theta_frame(path: Path, sphere: Path) -> None:
@@ -1264,11 +863,15 @@ def test_back_to_back_photo_posts_as_360_now(client, tmp_path):
     response = _publish(client, body)
     assert response.status_code == 200, response.text
     stored = Path("output") / response.json()["rel_path"]
-    assert stored.suffix == ".jpg" and not response.json()["processing"]
-    _assert_sphere(Image.open(stored).convert("RGB"), sphere)
+    assert stored.read_bytes() == src.read_bytes() and not response.json()["processing"]
     with client.testing_session() as db:
         post = db.query(Post).one()
         assert (post.status, post.projection, post.stereo_layout or "mono") == ("published", "equirect360", "mono")
+        lens = post.geometry["lens"]
+    # Measured as the bake measured it: the circle, and the lens fov fitted on the seam.
+    frame = Image.open(src).convert("RGB")
+    assert (lens["kind"], lens["arrangement"]) == ("fisheye", "360")
+    assert lens["fov"] == fisheye.fit_fov(frame, fisheye.frame_circle(frame, "360"))
 
 
 @needs_ffmpeg
@@ -1296,56 +899,3 @@ def test_back_to_back_needs_a_wide_or_tall_frame(client, tmp_path):
     assert "back-to-back" in response.json()["detail"]
     with client.testing_session() as db:
         assert db.query(Post).count() == 0
-
-
-@needs_ffmpeg
-def test_back_to_back_video_converts_in_the_background_as_360(client, tmp_path, monkeypatch):
-    queued, layouts, built = [], [], []
-    monkeypatch.setattr(uploads, "_submit_derived_assets", queued.append)
-    user = _register(client, "b2b_video")
-    sphere = _sphere(tmp_path / "sphere.png")
-    frame, video = tmp_path / "b2b.png", tmp_path / "b2b.mp4"
-    _back_to_back_frame(frame, tmp_path / "sphere.png")
-    _dual_fisheye_video(video, frame)
-    video_router.STAGED_UPLOADS["b2b"] = (str(video), time.time(), f"user:{user['id']}")
-
-    body = {**FISHEYE_POST, "projection": "equirect360", "stereo_layout": "mono", "title": "B2B", "stage_id": "b2b"}
-    response = _publish(client, body)
-    assert response.status_code == 200, response.text
-    assert response.json()["processing"]
-    convert = fisheye.convert
-    monkeypatch.setattr(fisheye, "convert", lambda src, dst, *, layout=None, cancelled=None: (layouts.append(layout), convert(src, dst, layout=layout, cancelled=cancelled)))
-    monkeypatch.setattr(uploads, "_build_stereo_video_assets", lambda *a, **kw: built.append("stereo"))
-    monkeypatch.setattr(uploads, "_build_video_assets", lambda *a, **kw: built.append("2d"))
-    queued.pop(0)()
-    assert layouts == ["360"]
-    # One 2:1 picture, not a side-by-side pair: the assets of any 2D video.
-    assert built == ["2d"]
-    stored = Path("output") / response.json()["rel_path"]
-    _assert_sphere(_first_frame(stored, tmp_path / "stored.png"), sphere)
-    with client.testing_session() as db:
-        post = db.query(Post).one()
-        assert (post.status, post.projection, post.stereo_layout or "mono") == ("published", "equirect360", "mono")
-
-
-
-@needs_ffmpeg
-def test_a_restart_reconverts_a_back_to_back_video_as_360(client, tmp_path, monkeypatch):
-    queued, layouts = [], []
-    monkeypatch.setattr(uploads, "_submit_derived_assets", queued.append)
-    user = _register(client, "b2b_boot")
-    _sphere(tmp_path / "sphere.png")
-    frame, video = tmp_path / "b2b.png", tmp_path / "b2b.mp4"
-    _back_to_back_frame(frame, tmp_path / "sphere.png")
-    _dual_fisheye_video(video, frame)
-    video_router.STAGED_UPLOADS["boot"] = (str(video), time.time(), f"user:{user['id']}")
-    body = {**FISHEYE_POST, "projection": "equirect360", "stereo_layout": "mono", "title": "Boot", "stage_id": "boot"}
-    again = _publish(client, body)
-    assert again.status_code == 200, again.text
-    # The server stops before the job runs; it is converted as 360 again, not as one circle.
-    queued.clear()
-    media.clear_derived_pending(Path("output") / again.json()["rel_path"])
-    monkeypatch.setattr(fisheye, "convert", lambda src, dst, *, layout=None, cancelled=None: layouts.append(layout) or Path(dst).write_bytes(b"x"))
-    assert uploads.requeue_missing_derived() == 1
-    queued.pop(0)()
-    assert layouts == ["360"]

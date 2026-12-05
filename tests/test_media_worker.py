@@ -101,6 +101,28 @@ def test_deleted_during_job_is_not_recorded(env, monkeypatch):
     assert _no_parts(uploads)
 
 
+def test_view_edit_during_job_discards_its_copies_and_builds_again(env, monkeypatch):
+    Session, uploads = env
+    real = media_worker.copies_command
+    def edit_then_run(source, parts):
+        with Session() as db:
+            post = db.get(Post, "p1")
+            post.stereo_layout, post.copies_attempts, post.copies_claimed_at = "sbs", 0, None
+            db.commit()
+        return real(source, parts)
+    monkeypatch.setattr(media_worker, "copies_command", edit_then_run)
+    media_worker.run_once(NOW)
+    post = _post(Session)
+    assert (post.status, post.copies_state, post.copies_attempts, post.copies_claimed_at) == ("processing", "pending", 0, None)
+    assert not post.media_files
+    for name in COPIES:
+        assert not (uploads / name).exists()
+    assert _no_parts(uploads)
+    monkeypatch.setattr(media_worker, "copies_command", real)
+    assert media_worker.run_once(NOW) == "p1"
+    assert _post(Session).copies_state == "ready"
+
+
 def test_r2_only_master_is_fetched(env, monkeypatch):
     Session, uploads = env
     master = uploads / "clip.mp4"
@@ -138,6 +160,20 @@ def test_stop_during_job_does_not_count_the_attempt(env, monkeypatch):
         media_worker._stop.clear()
     post = _post(Session)
     assert (post.copies_state, post.copies_attempts, post.copies_claimed_at) == ("pending", 0, None)
+
+
+def test_mvhevc_views_are_stacked_only_when_posted_sbs(env, monkeypatch):
+    Session, uploads = env
+    monkeypatch.setattr(media_worker.mvhevc, "spatial_probe", lambda path: {"streams": []})
+    seen = []
+    monkeypatch.setattr(media_worker, "copies_command", lambda source, parts: seen.append(source) or ["false"])
+    media_worker.run_once(NOW)
+    with Session() as db:
+        post = db.get(Post, "p1")
+        post.stereo_layout, post.copies_claimed_at = "sbs", None
+        db.commit()
+    media_worker.run_once(NOW)
+    assert [(s.mvhevc, s.layout, s.width) for s in seen] == [(False, "mono", 640), (True, "sbs", 1280)]
 
 
 def test_stale_claims_released_at_start(env):

@@ -44,13 +44,17 @@ class CopySource:
     mvhevc: bool
 
 
-def copy_paths(src: Path) -> dict[str, Path]:
+def copy_paths(src: Path, layout: str = "mono") -> dict[str, Path]:
+    """Where the copies go. A stereo post's grid clip and poster sit beside
+    its 2D copy, where the feed reads them (server/social/services.py)."""
     s = str(src)
+    flat = mono_sibling_path(s).with_suffix(".mp4")
+    grid_of = str(flat) if layout in ("sbs", "tb") else s
     return {
         "headset": vr2k_path(s),
-        "flat": mono_sibling_path(s).with_suffix(".mp4"),
-        "grid": explore_preview_path(s),
-        "poster": explore_poster_path(s),
+        "flat": flat,
+        "grid": explore_preview_path(grid_of),
+        "poster": explore_poster_path(grid_of),
     }
 
 

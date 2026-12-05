@@ -20,6 +20,7 @@ from server import mvhevc
 from server.routers import billing, social, uploads, video
 from server.social import auth
 from server.social.database import Base, get_db
+from server.social.models import Post
 from verified_signup import register_verified
 
 
@@ -324,6 +325,7 @@ def client(tmp_path, monkeypatch):
             "accept_terms": True, "display_name": "spatial",
         })
         assert response.status_code == 200, response.text
+        test_client.Session = Session
         yield test_client
     for stage_id in set(video.STAGED_UPLOADS) - before:
         video.STAGED_UPLOADS.pop(stage_id, None)
@@ -349,7 +351,7 @@ def publish(client, stage_id, stereo_layout):
 
 
 @needs_mvhevc
-def test_upload_proposes_sbs_and_keeps_the_original(client):
+def test_upload_proposes_sbs_and_stages_only_the_original(client):
     body = upload_spatial(client)
 
     assert (body["width"], body["height"]) == (640, 180)
@@ -361,23 +363,10 @@ def test_upload_proposes_sbs_and_keeps_the_original(client):
         "base": {"width": 320, "height": 180, "padding": {"top": 70, "bottom": 70, "left": 0, "right": 0}},
     }
     staged = video.STAGED_UPLOADS[body["stage_id"]]
-    # Every 2D path reads staged[0]: the original, byte for byte.
+    # Nothing is encoded at upload: the media worker stacks the two views.
     assert Path(staged[0]).read_bytes() == FIXTURE.read_bytes()
-    assert staged[4].endswith("-sbs.mp4")
-    assert body["size_bytes"] == os.path.getsize(staged[4])
-
-
-@needs_mvhevc
-def test_upload_stays_2d_when_conversion_is_skipped(client, monkeypatch):
-    monkeypatch.setattr(mvhevc, "EYE_PIXELS_PER_SECOND", 0)
-
-    body = upload_spatial(client)
-
-    assert (body["width"], body["height"]) == (320, 180)
-    assert body["stereo"]["candidate"] is None
-    assert body["spatial"] == {"converted": False, "reason": "over the time budget"}
-    staged = video.STAGED_UPLOADS[body["stage_id"]]
-    assert staged[0].endswith(".mov") and staged[4] is None
+    assert staged[4] is None
+    assert body["size_bytes"] == os.path.getsize(staged[0])
 
 
 @needs_ffmpeg
@@ -400,15 +389,20 @@ def test_plain_upload_has_no_spatial_meta(client, tmp_path):
 
 
 @needs_mvhevc
-def test_published_as_sbs_uses_the_sbs_copy(client, tmp_path):
+def test_published_as_sbs_keeps_the_original_at_both_views_width(client, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)  # the post's size is probed under ./output
     stage_id = upload_spatial(client)["stage_id"]
 
     response = publish(client, stage_id, "sbs")
 
     assert response.status_code == 200, response.text
     published = tmp_path / "output" / response.json()["rel_path"]
-    assert published.suffix == ".mp4"
-    assert probe_metadata(str(published))["layout"] == "sbs"
+    # The original, both views kept: the media worker stacks them.
+    assert published.suffix == ".mov" and mvhevc.spatial_probe(str(published)) is not None
+    with client.Session() as db:
+        post = db.get(Post, response.json()["post_id"])
+        assert (post.stereo_layout, post.width, post.height) == ("sbs", 640, 180)
+        assert (post.status, post.copies_state) == ("processing", "pending")
 
 
 @needs_mvhevc
@@ -436,6 +430,8 @@ def test_quote_prices_the_original(client, monkeypatch):
 @needs_mvhevc
 def test_expired_stage_removes_both_files(client, monkeypatch):
     stage_id = upload_spatial(client)["stage_id"]
+    # A 3D render makes the left | right copy on first use.
+    assert video._spatial_sbs_copy(stage_id).endswith("-sbs.mp4")
     staged = video.STAGED_UPLOADS[stage_id]
     video.STAGED_UPLOADS[stage_id] = (staged[0], time.time() - video.STAGE_TTL_S - 1, *staged[2:])
 
