@@ -32,10 +32,15 @@ WORKDIR /app
 # in 1:1.3.dfsg+really1.3.1-1+deb13u1).
 # libzstd1 is listed for the same reason (CVE-2026-124851, fixed in
 # 1.5.7+dfsg-1+deb13u1).
+# libssl3t64, openssl and openssl-provider-legacy are listed for the same
+# reason (CVE-2026-107494, CVE-2026-124709, fixed in 3.5.10-1~deb13u1).
 RUN apt-get update && apt-get install -y --no-install-recommends \
     apt \
     ffmpeg \
+    libssl3t64 \
     libzstd1 \
+    openssl \
+    openssl-provider-legacy \
     procps \
     zlib1g \
     && rm -rf /var/lib/apt/lists/*
