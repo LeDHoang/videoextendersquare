@@ -506,7 +506,30 @@
   stroke: var(--sx-spot);
 }
 
+/* A file on its way in: the badge ring fills with the upload, then turns while the server works. */
+.sx-media-tile.sx-adding .sx-media-open {
+  cursor: default;
+}
+
+.sx-media-adding-ring .sx-media-ring-left {
+  transition: stroke-dasharray var(--sx-duration-normal) var(--sx-ease-out);
+}
+
+.sx-media-tile.sx-process .sx-media-adding-ring svg {
+  animation: sx-media-turn 1.1s linear infinite;
+}
+
+@keyframes sx-media-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .sx-media-tile.sx-process .sx-media-adding-ring svg {
+    animation: none;
+  }
+
   .sx-media-open img,
   .sx-media-open video {
     transition: none;

@@ -73,6 +73,33 @@ function request(path, options = {}) {
   }).then(handle);
 }
 
+// fetch cannot report how much of a request body has gone out; XMLHttpRequest can.
+// `onProgress` gets the share sent (0 to 1); the reply is read as `request` reads it.
+function send(path, method, body, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open(method, path);
+    const csrf = cookie('echo_csrf');
+    if (csrf) xhr.setRequestHeader('X-CSRF-Token', csrf);
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && e.total) onProgress(e.loaded / e.total);
+    };
+    xhr.upload.onload = () => onProgress(1);
+    xhr.onload = () => {
+      const retryAfter = xhr.getResponseHeader('Retry-After');
+      const res = new Response(xhr.status === 204 ? null : xhr.responseText, {
+        status: xhr.status,
+        statusText: xhr.statusText,
+        headers: retryAfter ? { 'Retry-After': retryAfter } : {},
+      });
+      handle(res).then(resolve, reject);
+    };
+    xhr.onerror = () => reject(new TypeError('Failed to fetch'));
+    xhr.onabort = xhr.onerror;
+    xhr.send(body);
+  });
+}
+
 export const api = {
   get(path, params) {
     const q = params
@@ -115,12 +142,13 @@ export const api = {
           }),
     });
   },
-  form(path, formData, method = 'POST') {
+  form(path, formData, method = 'POST', { onProgress } = {}) {
+    if (onProgress) return send(path, method, formData, onProgress);
     return request(path, { method, body: formData });
   },
-  upload(path, file, field = 'file') {
+  upload(path, file, field = 'file', options) {
     const formData = new FormData();
     formData.append(field, file);
-    return request(path, { method: 'POST', body: formData });
+    return api.form(path, formData, 'POST', options);
   },
 };

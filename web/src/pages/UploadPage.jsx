@@ -17,7 +17,7 @@ import { MODES, useImageExtendConfig, useVideoExtendConfig } from '../components
 import { useRenderFunding } from '../components/upload/useRenderFunding.js';
 import { useMediaLibrary } from '../components/upload/useMediaLibrary.js';
 import JobWatcher from '../components/upload/JobWatcher.jsx';
-import MediaTile from '../components/upload/MediaTile.jsx';
+import MediaTile, { AddingTile } from '../components/upload/MediaTile.jsx';
 import MediaDialog from '../components/upload/MediaDialog.jsx';
 import OptionsPanel from '../components/upload/OptionsPanel.jsx';
 import {
@@ -51,7 +51,8 @@ export default function UploadPage() {
 
   const [tab, setTab] = useState('todo');
   const [sort, setSort] = useState('added');
-  const [staging, setStaging] = useState(0);
+  // Files on their way in: { key, name, kind, phase: 'upload' | 'process' | 'done', share }.
+  const [adding, setAdding] = useState([]);
   const [pickError, setPickError] = useState('');
   // The open dialog: { ids (post order), view, redo, draft (several images) }.
   const [open, setOpen] = useState(null);
@@ -137,12 +138,15 @@ export default function UploadPage() {
       setPickError(`Unsupported file type: ${unsupported.name}. Use PNG/JPG/WEBP/HEIC/MPO/JPS or MP4/MOV/AVI/WEBM/MKV/WMV.`);
       return;
     }
-    const entries = pairLensFiles(list);
-    setStaging((count) => count + entries.length);
     // One time for the whole pick, so the files keep the order they were picked in.
     const addedAt = Date.now();
+    const entries = pairLensFiles(list).map((entry, index) => ({ ...entry, key: `${addedAt}-${index}` }));
+    const setPhase = (key, phase, share = 1) => setAdding((rows) => rows.map((row) => (row.key === key ? { ...row, phase, share } : row)));
+    // Upload share first; once every byte is sent, the server converts and reads the file.
+    const onProgress = (key) => (share) => setPhase(key, share < 1 ? 'upload' : 'process', share);
+    setAdding((rows) => [...rows, ...entries.map(({ key, file }) => ({ key, name: file.name, kind: kindOf(file.name), phase: 'upload', share: 0 }))]);
     const errors = [];
-    const staged = (await Promise.all(entries.map(async ({ file, pair }) => {
+    const staged = (await Promise.all(entries.map(async ({ file, pair, key }) => {
       const kind = kindOf(file.name);
       try {
         assertUploadSize(file, kind, cfgCtx?.config);
@@ -153,19 +157,22 @@ export default function UploadPage() {
           const form = new FormData();
           form.append('file', file);
           form.append('pair', pair);
-          meta = await api.form('/api/video/upload', form);
+          meta = await api.form('/api/video/upload', form, 'POST', { onProgress: onProgress(key) });
         } else {
-          meta = await api.upload(kind === 'image' ? '/api/image/upload' : '/api/video/upload', file);
+          meta = await api.upload(kind === 'image' ? '/api/image/upload' : '/api/video/upload', file, 'file', { onProgress: onProgress(key) });
         }
+        // Shown with the rest of the pick, when all of it is in.
+        setPhase(key, 'done');
         // A converted upload (HEIC, MPO, JPS, MKV) is shown from the server's copy.
         return { ...stagedItem(file, meta, kind, addedAt), url: meta.preview_url || URL.createObjectURL(file) };
       } catch (e) {
         errors.push(`Could not add ${file.name}: ${billingErrorMessage(e)}`);
+        setAdding((rows) => rows.filter((row) => row.key !== key));
         return null;
-      } finally {
-        setStaging((count) => count - 1);
       }
     }))).filter(Boolean);
+    const keys = new Set(entries.map(({ key }) => key));
+    setAdding((rows) => rows.filter((row) => !keys.has(row.key)));
     if (errors.length) setPickError(errors.join(' '));
     if (!staged.length) return;
     // New files arrive checked; earlier checks are cleared so an action covers what was just added.
@@ -484,9 +491,13 @@ export default function UploadPage() {
           <div>{pickError}</div>
         </div>
       ) : null}
-      {staging > 0 ? <p className="sx-media-staging" role="status" aria-busy="true">Adding {staging} file{staging > 1 ? 's' : ''}…</p> : null}
+      {adding.length ? (
+        <ul className="sx-media-grid" aria-label="Being added" aria-busy="true">
+          {adding.map((row) => <AddingTile key={row.key} {...row} />)}
+        </ul>
+      ) : null}
 
-      {!items.length && !staging ? (
+      {!items.length && !adding.length ? (
         <div className="sx-media-empty">
           <p className="sx-media-empty-line">Nothing here yet.</p>
           <UploadZone accept={ACCEPT} multiple onFiles={onFiles} caption="Photos and videos. Keep the original, or extend to 1:1, 16:9 or 9:16." />

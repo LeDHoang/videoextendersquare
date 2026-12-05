@@ -18,6 +18,46 @@ export function CountdownRing({ left }) {
   );
 }
 
+const ADDING = {
+  upload: 'Uploading',
+  process: 'Processing',
+  done: 'Added',
+};
+
+// A file on its way in, as a tile with the small ring of the corner badge: it fills as
+// the file uploads, then turns while the server converts and reads it.
+export function AddingTile({ name, kind, phase, share }) {
+  const KindIcon = kind === 'video' ? IndustrialVideoIcon : IndustrialImageIcon;
+  const pct = Math.round(share * 100);
+  const r = 8;
+  const around = 2 * Math.PI * r;
+  const fraction = phase === 'upload' ? share : phase === 'process' ? 0.25 : 1;
+  const word = phase === 'upload' ? `${pct}%` : phase === 'process' ? 'Processing…' : 'Added';
+  return (
+    <li className={`sx-media-tile sx-adding sx-${phase}`} title={name}>
+      <div className="sx-media-open">
+        <KindIcon className="sx-media-placeholder" />
+      </div>
+      <div className="sx-media-marks">
+        <span
+          className="sx-media-badge sx-accent"
+          role="progressbar"
+          aria-label={`${ADDING[phase]} ${name}`}
+          {...(phase === 'process' ? {} : { 'aria-valuenow': phase === 'upload' ? pct : 100, 'aria-valuemin': 0, 'aria-valuemax': 100 })}
+        >
+          <span className="sx-media-ring sx-media-adding-ring" aria-hidden="true">
+            <svg viewBox="0 0 20 20">
+              <circle cx="10" cy="10" r={r} className="sx-media-ring-track" />
+              <circle cx="10" cy="10" r={r} className="sx-media-ring-left" strokeDasharray={`${around * fraction} ${around}`} transform="rotate(-90 10 10)" />
+            </svg>
+          </span>
+          <span aria-hidden="true">{word}</span>
+        </span>
+      </div>
+    </li>
+  );
+}
+
 function Mark({ label, children }) {
   return <span className="sx-media-mark" role="img" aria-label={label} title={label}>{children}</span>;
 }

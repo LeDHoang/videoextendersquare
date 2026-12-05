@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import UploadPage from './UploadPage.jsx';
@@ -1818,5 +1818,39 @@ describe('UploadPage — depth version for VR', () => {
     await waitFor(() => isView('FLAT SBS'));
     expect(screen.queryByRole('button', { name: /ADD DEPTH FOR VR/ })).toBeNull();
     expect(convertCalls()).toHaveLength(0);
+  });
+});
+
+describe('UploadPage — files being added', () => {
+  it('shows a tile per file with its upload share, then that the server is working on it', async () => {
+    let reportShare;
+    let finish;
+    mocks.upload.mockImplementation((_path, file, _field, { onProgress }) => {
+      reportShare = onProgress;
+      return new Promise((resolve) => { finish = () => resolve({ ...META[file.name] }); });
+    });
+    renderPage();
+    await pick(['wide.png']);
+    const ring = await screen.findByRole('progressbar', { name: 'Uploading wide.png' });
+    expect(ring).toHaveAttribute('aria-valuenow', '0');
+    act(() => reportShare(0.42));
+    expect(ring).toHaveAttribute('aria-valuenow', '42');
+    expect(screen.getByText('42%')).toBeInTheDocument();
+    act(() => reportShare(1));
+    // Every byte is sent: the server converts and reads the file, with no share to show.
+    const working = screen.getByRole('progressbar', { name: 'Processing wide.png' });
+    expect(working).not.toHaveAttribute('aria-valuenow');
+    expect(screen.getByText('Processing…')).toBeInTheDocument();
+    await act(async () => finish());
+    await waitFor(() => expect(screen.queryByRole('progressbar', { name: /wide\.png/ })).toBeNull());
+    expect(screen.getByRole('button', { name: 'Open wide.png' })).toBeInTheDocument();
+  });
+
+  it('takes the tile away when a file cannot be added', async () => {
+    mocks.upload.mockRejectedValue(new Error('Too big.'));
+    renderPage();
+    await pick(['wide.png']);
+    expect(await screen.findByText(/Could not add wide\.png/)).toBeInTheDocument();
+    expect(screen.queryByRole('progressbar', { name: /wide\.png/ })).toBeNull();
   });
 });
