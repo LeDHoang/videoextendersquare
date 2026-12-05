@@ -248,7 +248,7 @@ def test_valid_views_pass(): ...  # fisheye sbs/tb on equirect180 + same layout;
 **Interfaces:**
 - Consumes: `VRLens.labels`, `buildSphere`, `orientation`.
 - Produces:
-  - `WebXRVR.setSourceGeometry(geometry: object | null)`, the host call per post, beside `setSourceHalf`.
+  - `WebXRVR.setSourceGeometry(geometry: object | null, eyeWindowAspect: number)`, the host call per post, beside `setSourceHalf`. `eyeWindowAspect` comes from the post's own frame (final-review fix I1).
   - Pure seams, because `vm` has no scene (`scene` is made only at XR setup, `webxr_vr.js:7163`):
     - `spherePlan(element) -> {key: string, labels: Labels, windowAspect: number}`: reads the current projection, layout and geometry state. `ensureSphereMeshes` builds from it and rebuilds when `key` changes.
     - `sphereQuaternion(yaw: number, labels: Labels) -> THREE.Quaternion`: `updateSpherePose` uses it.
@@ -283,7 +283,7 @@ def test_valid_views_pass(): ...  # fisheye sbs/tb on equirect180 + same layout;
 **Interfaces:**
 - Consumes: `WebXRVR.setSourceGeometry`, `VRLens.labels`, `buildSphere`, `orientation`; feed `item.geometry`.
 - Produces:
-  - `applyEntryStereo` calls `WebXRVR.setSourceGeometry(playback.projection ? null : (item && item.geometry) || null)`.
+  - `applyEntryStereo` calls `WebXRVR.setSourceGeometry(playback.projection ? null : (item && item.geometry) || null, eyeWindowAspect(item))`.
   - `lookMesh(projection, geometry, windowAspect)` returns a `THREE.Group` holding the `ahead` mesh, plus `behind` when present. Its quaternion is `orientation(labels)`; radius 10.
   - `windowAspect` follows `look.crop`: `(w/2)/h` for `sbs`, `w/(h/2)` for `tb`, else `w/h`, from the element's intrinsic size.
 
