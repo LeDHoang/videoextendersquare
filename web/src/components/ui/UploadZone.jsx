@@ -31,6 +31,8 @@ export default function UploadZone({ accept, multiple = true, onFiles, caption }
       onDragLeave={() => setDragging(false)}
       onDrop={(e) => {
         e.preventDefault();
+        // A page that also takes drops anywhere would add the files again.
+        e.stopPropagation();
         setDragging(false);
         handleFiles(e.dataTransfer.files);
       }}
