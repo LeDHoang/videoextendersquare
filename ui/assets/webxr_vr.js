@@ -8242,8 +8242,10 @@ window.WebXRVR = window.WebXRVR || (function () {
     const layout = sourceStereoLayout(source);
     if (directVideoTexture && directVideoElement === el && directVideoVersion === source.version &&
         screenMesh.material.map === monoScreenMap(directVideoTexture)) {
+      // A mono commit leaves eyeTextures as they were: only a split frame
+      // compares their eye order, or a stale pair would recommit every frame.
       if (layout !== textureStereo || sourceProjection !== textureProjection ||
-        (eyeTextures && eyeTextures.eyeOrder !== sourceEyeOrder)) {
+        (layout !== 'mono' && eyeTextures && eyeTextures.eyeOrder !== sourceEyeOrder)) {
         commitTextureStereo(directVideoTexture, layout, source);
       }
       return true;
