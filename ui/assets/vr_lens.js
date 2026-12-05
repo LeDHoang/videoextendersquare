@@ -139,7 +139,8 @@
     return { u: (face[0] + fu) / 3, v: (1 - face[1] + fv) / 2 };
   }
 
-  // dir is in the source frame, the mesh's own frame before orientation().
+  // dir is in the source frame, the mesh's own frame before orientation():
+  // a vertex position as it stands after plainSphere's inside-out X flip.
   function directionToUv(dir, L, windowAspect, lens) {
     const n = Math.hypot(dir[0], dir[1], dir[2]) || 1;
     const x = dir[0] / n;

@@ -6,6 +6,7 @@ import vm from 'node:vm';
 
 const threeSource = readFileSync(new URL('../../ui/assets/three.min.js', import.meta.url), 'utf8');
 const uiCanvasSource = readFileSync(new URL('../../ui/assets/vr_ui_canvas.js', import.meta.url), 'utf8');
+const lensSource = readFileSync(new URL('../../ui/assets/vr_lens.js', import.meta.url), 'utf8');
 const rendererSource = readFileSync(new URL('../../ui/assets/webxr_vr.js', import.meta.url), 'utf8');
 const eyeVectors = JSON.parse(readFileSync(new URL('../../tests/fixtures/eye_aspect_vectors.json', import.meta.url), 'utf8'));
 
@@ -52,6 +53,7 @@ function loadEngine() {
   });
   vm.runInContext(threeSource, context, { filename: 'three.min.js' });
   vm.runInContext(uiCanvasSource, context, { filename: 'vr_ui_canvas.js' });
+  vm.runInContext(lensSource, context, { filename: 'vr_lens.js' });
   vm.runInContext(rendererSource, context, { filename: 'webxr_vr.js' });
   const engine = window.WebXRVR;
   engine.init({}, {});

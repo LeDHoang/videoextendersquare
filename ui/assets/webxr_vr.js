@@ -705,7 +705,7 @@ window.WebXRVR = window.WebXRVR || (function () {
   let stereoCtx = null;
   let stereoTexture = null;
   let stereoCanvasLayout = ''; // layout + frame size of the stereo proxy
-  let eyeTextures = null; // { base, layout, L, R }
+  let eyeTextures = null; // { base, layout, eyeOrder, L, R }
   // Per-post screen aspect (width/height of one eye) from the host
   // (setSourceAspect); 0 = unknown. It takes effect at the first committed
   // frame of a new source (aspectAppliedFor), never mid-post.
@@ -713,6 +713,8 @@ window.WebXRVR = window.WebXRVR || (function () {
   // The post's half / full call (Post.stereo_half, setSourceHalf); null
   // leaves a flat SBS / TB eye to the frame rule (eyeAspect).
   let sourceHalfCall = null;
+  // The post's geometry labels (setSourceGeometry); null shows it as today.
+  let sourceGeometry = null;
   let aspectAppliedFor = null;
   const ASPECT_TOLERANCE = 0.01; // pipeline/utils.py, web/src/utils/aspect.js
   const VR_PROXY_LONG_MAX = 4096; // proxy long side; the short side keeps its cap
@@ -7663,11 +7665,13 @@ window.WebXRVR = window.WebXRVR || (function () {
   }
 
   // UV window of each eye inside a stereo frame (CanvasTexture flipY: v=1 is
-  // the top row, so the top-bottom left eye sits at offset y = 0.5).
-  function stereoEyeUv(layout) {
-    if (layout === 'tb') return { repeat: [1, 0.5], L: [0, 0.5], R: [0, 0] };
-    if (layout === 'sbsd') return { repeat: [0.5, 1], L: [0, 0], R: [0, 0] };
-    return { repeat: [0.5, 1], L: [0, 0], R: [0.5, 0] };
+  // the top row, so the top-bottom left eye sits at offset y = 0.5). Eye
+  // order 'rl' (VRLens labels) has the left eye in the right / bottom half.
+  function stereoEyeUv(layout, eyeOrder = 'lr') {
+    let uv = { repeat: [0.5, 1], L: [0, 0], R: [0.5, 0] };
+    if (layout === 'tb') uv = { repeat: [1, 0.5], L: [0, 0.5], R: [0, 0] };
+    if (layout === 'sbsd') uv = { repeat: [0.5, 1], L: [0, 0], R: [0, 0] };
+    return eyeOrder === 'rl' ? { repeat: uv.repeat, L: uv.R, R: uv.L } : uv;
   }
 
   function releaseEyeTextures() {
@@ -7681,9 +7685,11 @@ window.WebXRVR = window.WebXRVR || (function () {
   // uploaded once and each eye samples its own half.
   function ensureEyeTextures(base, layout) {
     if (!base || layout === 'mono') return null;
-    if (eyeTextures && eyeTextures.base === base && eyeTextures.layout === layout) return eyeTextures;
+    const eyeOrder = VRLens.labels(sourceGeometry, sourceProjection, layout).eyeOrder;
+    if (eyeTextures && eyeTextures.base === base && eyeTextures.layout === layout &&
+      eyeTextures.eyeOrder === eyeOrder) return eyeTextures;
     releaseEyeTextures();
-    const uv = stereoEyeUv(layout);
+    const uv = stereoEyeUv(layout, eyeOrder);
     const make = (offset) => {
       const tex = base.clone();
       tex.repeat.set(uv.repeat[0], uv.repeat[1]);
@@ -7691,7 +7697,7 @@ window.WebXRVR = window.WebXRVR || (function () {
       tex.needsUpdate = true;
       return tex;
     };
-    eyeTextures = { base, layout, L: make(uv.L), R: make(uv.R) };
+    eyeTextures = { base, layout, eyeOrder, L: make(uv.L), R: make(uv.R) };
     return eyeTextures;
   }
 
@@ -7909,6 +7915,13 @@ window.WebXRVR = window.WebXRVR || (function () {
     sourceHalfCall = half === true || half === false ? half : null;
   }
 
+  // Host call for the post being loaded: its geometry labels
+  // (server/social/geometry.py) or null. The sphere, the eye order and the
+  // pixel aspect follow them from the next frame.
+  function setSourceGeometry(geometry) {
+    sourceGeometry = geometry || null;
+  }
+
   // ─── 180°/360° sphere ───────────────────────────────────────────────
   // An equirect post plays on an inward sphere (360) or hemisphere (180)
   // centred on the head instead of the flat screen. It reuses the screen's
@@ -7916,11 +7929,16 @@ window.WebXRVR = window.WebXRVR || (function () {
   // keeps the yaw the head had when the post started (or on XR entry and
   // recenter); it does not follow the head-locked screen.
   const SPHERE_RADIUS_M = 25;
+  // Geometry labels to texture coordinates (vr_lens.js, loaded before this file).
+  const VRLens = window.VRLens;
   let sourceProjection = 'flat';
   let sphereMesh = null;
   let sphereEyeL = null;
   let sphereEyeR = null;
-  let sphereGeoFor = '';
+  let sphereBehind = null; // a back-to-back pair's second lens, drawn under sphereMesh
+  let sphereKey = ''; // spherePlan key the meshes were built for
+  let sphereLabels = null; // labels of the post on the sphere
+  let sphereYaw = 0; // head yaw the sphere faces; a label change keeps it
   let sphereYawPending = true;
   let sphereYawPost; // host post key the yaw was last set for
 
@@ -7943,21 +7961,32 @@ window.WebXRVR = window.WebXRVR || (function () {
     return sourceProjection !== 'flat' && sceneMode === 'reels' && getVisualSource().kind !== 'static-card';
   }
 
-  // u = 0.5 lands straight ahead (-Z) and u grows to the right (+X); the X
-  // flip turns the sphere inside out so FrontSide faces the viewer unmirrored.
-  function sphereGeometry(projection) {
-    const half = projection === 'equirect180';
-    const geo = new THREE.SphereGeometry(SPHERE_RADIUS_M, half ? 64 : 128, 64,
-      half ? Math.PI : Math.PI / 2, half ? Math.PI : Math.PI * 2);
-    geo.scale(-1, 1, 1);
-    return geo;
+  // What the sphere is built from: the post's labels and the shape (w/h)
+  // of one eye's window of the element's frame. While the size is unknown
+  // the window is 0 and the labels neutral (today's sphere). The meshes are
+  // rebuilt when key changes; a tilt only turns them (sphereQuaternion).
+  function spherePlan(element, layout = sourceStereo) {
+    const [w, h] = intrinsicSize(element);
+    let windowAspect = 0;
+    if (w > 0 && h > 0) windowAspect = layout === 'tb' ? w / (h / 2) : layout === 'mono' ? w / h : w / 2 / h;
+    const labels = VRLens.labels(windowAspect > 0 ? sourceGeometry : null, sourceProjection, layout);
+    const key = sourceProjection + '|' + JSON.stringify(labels.lens) + '|' + windowAspect.toFixed(4);
+    return { key, labels, windowAspect };
   }
 
+  // The sphere's turn: the head yaw it faces, then the picture's own
+  // orientation (VRLens.orientation: the tilt, a top-mounted pair's roll).
+  function sphereQuaternion(yaw, labels) {
+    return new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw)
+      .multiply(VRLens.orientation(THREE, labels));
+  }
+
+  // Runs every frame the sphere shows (applySceneVisibility).
   function ensureSphereMeshes() {
     if (!THREE || !scene) return;
     if (!sphereMesh) {
       const make = () => {
-        const m = new THREE.Mesh(sphereGeometry(sourceProjection),
+        const m = new THREE.Mesh(new THREE.BufferGeometry(),
           new THREE.MeshBasicMaterial({ side: THREE.FrontSide }));
         m.renderOrder = -5;
         m.frustumCulled = false;
@@ -7967,21 +7996,38 @@ window.WebXRVR = window.WebXRVR || (function () {
       sphereMesh = make();
       sphereEyeL = make();
       sphereEyeR = make();
-      sphereEyeL.geometry.dispose();
-      sphereEyeR.geometry.dispose();
+      sphereBehind = make();
       sphereEyeL.geometry = sphereEyeR.geometry = sphereMesh.geometry;
       sphereEyeL.layers.set(1);
       sphereEyeR.layers.set(2);
-      sphereMesh.add(sphereEyeL, sphereEyeR);
+      // Mono (layer 0) and drawn first, so the lens ahead blends over it.
+      sphereBehind.renderOrder = -6;
+      sphereBehind.material.depthWrite = false;
+      sphereBehind.visible = false;
+      sphereMesh.add(sphereEyeL, sphereEyeR, sphereBehind);
       sphereMesh.visible = false;
       scene.add(sphereMesh);
-      sphereGeoFor = sourceProjection;
     }
-    if (sphereGeoFor !== sourceProjection && sourceProjection !== 'flat') {
-      const old = sphereMesh.geometry;
-      sphereMesh.geometry = sphereEyeL.geometry = sphereEyeR.geometry = sphereGeometry(sourceProjection);
-      old.dispose();
-      sphereGeoFor = sourceProjection;
+    if (sourceProjection === 'flat') return;
+    const source = getVisualSource();
+    const plan = spherePlan(source.element, sourceStereoLayout(source));
+    sphereLabels = plan.labels;
+    if (plan.key === sphereKey) return;
+    sphereKey = plan.key;
+    const { ahead, behind } = VRLens.buildSphere(THREE,
+      { labels: plan.labels, windowAspect: plan.windowAspect, radius: SPHERE_RADIUS_M });
+    sphereMesh.geometry.dispose();
+    sphereMesh.geometry = sphereEyeL.geometry = sphereEyeR.geometry = ahead;
+    sphereBehind.geometry.dispose();
+    sphereBehind.geometry = behind || new THREE.BufferGeometry();
+    sphereBehind.visible = !!behind;
+    // A seam colour (alpha = the lens ahead's weight) blends over sphereBehind.
+    const seam = !!ahead.attributes.color;
+    for (const m of [sphereMesh, sphereEyeL, sphereEyeR]) {
+      if (m.material.vertexColors === seam) continue;
+      m.material.transparent = m.material.vertexColors = seam;
+      m.material.depthWrite = !seam;
+      m.material.needsUpdate = true;
     }
   }
 
@@ -7994,6 +8040,7 @@ window.WebXRVR = window.WebXRVR || (function () {
     if (!sphereMesh) return;
     const eyes = !!(split && textureStereo !== 'mono' && eyeTextures);
     setSphereMap(sphereMesh, screenMesh && screenMesh.material ? screenMesh.material.map : null);
+    setSphereMap(sphereBehind, sphereMesh.material.map);
     sphereMesh.material.visible = !eyes;
     sphereEyeL.visible = eyes;
     sphereEyeR.visible = eyes;
@@ -8004,15 +8051,16 @@ window.WebXRVR = window.WebXRVR || (function () {
   }
 
   // Translation follows the head every frame; yaw is set once per post,
-  // XR entry or recenter.
+  // XR entry or recenter. The labels' orientation turns on top of the yaw.
   function updateSpherePose() {
     if (!sphereMesh || !sphereMesh.visible) return;
     const h = getHeadPosition();
     sphereMesh.position.set(h.x, h.y, h.z);
     if (sphereYawPending) {
-      sphereMesh.rotation.set(0, headYaw(), 0);
+      sphereYaw = headYaw();
       sphereYawPending = false;
     }
+    sphereMesh.quaternion.copy(sphereQuaternion(sphereYaw, sphereLabels));
   }
 
   function intrinsicSize(el) {
@@ -8043,11 +8091,17 @@ window.WebXRVR = window.WebXRVR || (function () {
     return w / h;
   }
 
+  // A flat screen widens by the labels' pixel aspect (non-square pixels);
+  // a sphere's texture coordinates already span the frame.
+  function flatPixelAspect() {
+    return sourceProjection === 'flat' ? VRLens.labels(sourceGeometry, sourceProjection, 'mono').pixelAspect : 1;
+  }
+
   // Shown width/height of one eye of the element's frame; 0 when unknown.
   function intrinsicEyeAspect(el, layout) {
     const [w, h] = intrinsicSize(el);
     if (!(w > 0 && h > 0)) return 0;
-    return eyeAspect(w, h, layout, sourceProjection, sourceHalfCall);
+    return eyeAspect(w, h, layout, sourceProjection, sourceHalfCall) * flatPixelAspect();
   }
 
   // Static cards are square; else the host hint, else the element's own
@@ -8057,7 +8111,7 @@ window.WebXRVR = window.WebXRVR || (function () {
     // takes the paused post's shape so the screen keeps its size).
     if (!source) return 1;
     if (source.kind === 'static-card') return source.aspect > 0 ? snapAspect(source.aspect) : 1;
-    const a = sourceAspectHint || intrinsicEyeAspect(source.element, layout);
+    const a = sourceAspectHint ? sourceAspectHint * flatPixelAspect() : intrinsicEyeAspect(source.element, layout);
     return a > 0 ? snapAspect(a) : 1;
   }
 
@@ -12834,9 +12888,9 @@ window.WebXRVR = window.WebXRVR || (function () {
     orbitControls = null;
     raycaster = null;
     screenMesh = null;
-    if (sphereMesh) { try { sphereMesh.geometry.dispose(); } catch (e) {} }
-    sphereMesh = sphereEyeL = sphereEyeR = null;
-    sphereGeoFor = '';
+    if (sphereMesh) { try { sphereMesh.geometry.dispose(); sphereBehind.geometry.dispose(); } catch (e) {} }
+    sphereMesh = sphereEyeL = sphereEyeR = sphereBehind = null;
+    sphereKey = '';
     ambilightMesh = null;
     overlayMesh = null;
     guideMesh = null;
@@ -13474,6 +13528,8 @@ window.WebXRVR = window.WebXRVR || (function () {
     setSourceAspect,
     // The post's half / full call for a flat SBS / TB eye (Post.stereo_half).
     setSourceHalf,
+    // The post's geometry labels (fisheye, EAC, eye order, tilt, pixel aspect) or null.
+    setSourceGeometry,
     getScreenAspect() { return screenAspect; },
     // Projection of the loaded visual: 'flat' | 'equirect180' | 'equirect360'.
     setSourceProjection,
@@ -13492,7 +13548,13 @@ window.WebXRVR = window.WebXRVR || (function () {
       makeEarthTileUniforms,
       buildEarthBase: (image) => buildHolographicEarthBase(image),
       eyeMeshes: () => ({ L: eyeMeshL, R: eyeMeshR }),
-      sphereGeometry,
+      // The unlabelled sphere of a projection.
+      sphereGeometry: (projection) => VRLens.buildSphere(THREE,
+        { labels: VRLens.labels(null, projection, 'mono'), windowAspect: 0, radius: SPHERE_RADIUS_M }).ahead,
+      spherePlan,
+      sphereQuaternion,
+      stereoEyeUv,
+      resolveScreenAspect,
       earthAtmosphere() {
         const m = earthAtmosphereMesh && earthAtmosphereMesh.material;
         return m ? { color: m.color.getHexString(), blending: m.blending } : null;
@@ -13759,17 +13821,20 @@ window.WebXRVR = window.WebXRVR || (function () {
           mapIsScreen: !!(screenMesh && mesh.material.map && mesh.material.map === screenMesh.material.map),
           mapIsLeftEye: !!(eyeTextures && mesh.material.map === eyeTextures.L),
           mapIsRightEye: !!(eyeTextures && mesh.material.map === eyeTextures.R),
+          transparent: !!mesh.material.transparent,
         } : null;
         return {
           projection: sourceProjection,
-          geometryFor: sphereGeoFor,
+          geometryFor: sphereKey.split('|')[0],
           position: sphereMesh ? [sphereMesh.position.x, sphereMesh.position.y, sphereMesh.position.z] : null,
-          yaw: sphereMesh ? sphereMesh.rotation.y : null,
+          yaw: sphereMesh ? sphereYaw : null,
+          quaternion: sphereMesh ? sphereMesh.quaternion.toArray() : null,
           screenVisible: !!(screenMesh && screenMesh.visible),
           groundGlobeVisible: !!(groundGlobe && groundGlobe.mesh.visible),
           mono: part(sphereMesh),
           left: part(sphereEyeL),
           right: part(sphereEyeR),
+          behind: part(sphereBehind),
         };
       },
       // Run the renderer's real upload check on both eye maps (what a draw

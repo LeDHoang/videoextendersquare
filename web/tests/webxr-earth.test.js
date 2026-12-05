@@ -6,6 +6,7 @@ import vm from 'node:vm';
 const threeSource = readFileSync(new URL('../../ui/assets/three.min.js', import.meta.url), 'utf8');
 const threeR186BuildSource = readFileSync(new URL('../node_modules/three/build/three.module.js', import.meta.url), 'utf8');
 const uiCanvasSource = readFileSync(new URL('../../ui/assets/vr_ui_canvas.js', import.meta.url), 'utf8');
+const lensSource = readFileSync(new URL('../../ui/assets/vr_lens.js', import.meta.url), 'utf8');
 const rendererSource = readFileSync(new URL('../../ui/assets/webxr_vr.js', import.meta.url), 'utf8');
 const shellCanvasSource = readFileSync(new URL('../../ui/assets/vr_shell_canvas.js', import.meta.url), 'utf8');
 const shellSource = readFileSync(new URL('../../ui/assets/vr_shell.js', import.meta.url), 'utf8');
@@ -204,6 +205,7 @@ function loadRenderer(options = {}) {
     vm.runInContext(shellSource, context, { filename: 'vr_shell.js' });
   }
   if (options.beforeRenderer) options.beforeRenderer(window);
+  vm.runInContext(lensSource, context, { filename: 'vr_lens.js' });
   vm.runInContext(rendererSource, context, { filename: 'webxr_vr.js' });
   window.WebXRVR.__runScheduledFrame = (time) => {
     const callback = scheduledFrame;
@@ -6445,6 +6447,56 @@ test('a stereo 360 post gives each XR eye its own half on the sphere', () => {
   assert.equal(state.left.mapIsLeftEye && state.right.mapIsRightEye, true);
   assert.equal(api.getSphereState().screenVisible, false);
   api.setXrSessionForTest(null);
+  renderer.stopPreview();
+});
+
+test('a labelled right-left post gives each XR eye the other half', () => {
+  const { renderer, api, frame, setSource } = stereoHarness(stereoVideo('rl-1', 'sbs'));
+  renderer.setSourceGeometry({ eye_order: 'rl' });
+  api.setXrSessionForTest({});
+  frame();
+  let state = api.getStereoState();
+  assert.deepEqual([...state.left.offset], [0.5, 0]);
+  assert.deepEqual([...state.right.offset], [0, 0]);
+  // The next post has no labels: each eye its own half again.
+  renderer.setSourceGeometry(null);
+  setSource(stereoVideo('lr-1', 'sbs'));
+  frame();
+  state = api.getStereoState();
+  assert.deepEqual([...state.left.offset], [0, 0]);
+  assert.deepEqual([...state.right.offset], [0.5, 0]);
+  api.setXrSessionForTest(null);
+  renderer.stopPreview();
+});
+
+test('a back-to-back 360 draws its second lens under the first; a tilt turns it in place', () => {
+  const { renderer, api, frame } = stereoHarness(stereoVideo('b2b-1', 'mono', 4096, 2048));
+  const lens = { kind: 'fisheye', arrangement: '360' };
+  api.setPreviewLook(0.6, 0);
+  renderer.setSourceProjection('equirect360');
+  renderer.setSourceGeometry({ lens });
+  frame();
+  let state = api.getSphereState();
+  assert.equal(state.behind.visible && state.behind.materialVisible, true);
+  assert.equal(state.behind.mapIsScreen, true);
+  assert.equal(state.behind.transparent, false);
+  assert.equal(state.mono.transparent, true, 'the seam blends over the second lens');
+  // A tilt label turns the sphere; it keeps facing where the post started.
+  api.setPreviewLook(-1.1, 0);
+  renderer.setSourceGeometry({ lens, tilt: { pitch: 10, roll: 0 } });
+  frame();
+  state = api.getSphereState();
+  closeTo(state.yaw, 0.6);
+  const want = api.sphereQuaternion(0.6, api.spherePlan({ videoWidth: 4096, videoHeight: 2048 }).labels).toArray();
+  state.quaternion.forEach((q, i) => closeTo(q, want[i], 1e-9));
+  // Without labels: one opaque sphere, facing as before.
+  renderer.setSourceGeometry(null);
+  frame();
+  state = api.getSphereState();
+  assert.equal(state.behind.visible, false);
+  assert.equal(state.mono.transparent, false);
+  closeTo(state.yaw, 0.6);
+  closeTo(state.quaternion[0], 0, 1e-12);
   renderer.stopPreview();
 });
 
