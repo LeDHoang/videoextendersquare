@@ -430,17 +430,30 @@ def convert_image(
 
 
 def _middle_frame(src: str | Path, duration_ms: int | None) -> Image.Image | None:
-    """A middle frame of the video *src*, or None when it cannot be read."""
+    """A middle frame of the video *src*, at most 2048 px long, or None when
+    it cannot be read.
+
+    A keyframe near the middle, decoded on one thread (stereo_detect.GRAB_DECODE) and
+    scaled down: a full 10-bit 3840x7680 frame took 2.2 GB on the default
+    threads. Circle and fov fits measure in fractions of the frame, so its
+    size does not change them.
+    """
     seek = ["-ss", f"{(duration_ms or 0) / 2000:.3f}"] if duration_ms else []
-    cmd = ["ffmpeg", "-v", "error", *seek, "-i", str(src), "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "-"]
-    try:
-        proc = subprocess.run(cmd, capture_output=True, timeout=60, creationflags=SM._NO_WINDOW)
-        if proc.returncode != 0 or not proc.stdout:
-            return None
-        with Image.open(io.BytesIO(proc.stdout)) as img:
-            return img.convert("RGB")
-    except (OSError, subprocess.SubprocessError):
-        return None
+    cap = "scale='if(gte(iw,ih),min(2048,iw),-2)':'if(gte(iw,ih),-2,min(2048,ih))'"
+    for decode in stereo_detect.GRAB_DECODE:
+        cmd = [
+            "ffmpeg", "-v", "error", *decode, *seek, "-i", str(src),
+            "-frames:v", "1", "-vf", cap, "-pix_fmt", "rgb24", "-f", "image2pipe", "-vcodec", "png", "-",
+        ]
+        try:
+            proc = subprocess.run(cmd, capture_output=True, timeout=60, creationflags=SM._NO_WINDOW)
+            if proc.returncode != 0 or not proc.stdout:
+                continue
+            with Image.open(io.BytesIO(proc.stdout)) as img:
+                return img.convert("RGB")
+        except (OSError, subprocess.SubprocessError):
+            continue
+    return None
 
 
 class Cancelled(RuntimeError):

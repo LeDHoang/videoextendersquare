@@ -135,6 +135,15 @@ def test_poster_is_cut_from_the_grid_clip():
     assert "-ss 0.6 " in " ".join(poster_command(_src(duration=1.2), Path("g"), Path("p")))
 
 
+def test_headset_encoder_holds_few_frames():
+    # Sliced threads and a short lookahead: the 4096 px headset encoder held
+    # ~750 MB of frames at veryfast's defaults.
+    args = copies_command(_src(width=7680, height=3840, layout="sbs"), {k: Path(k) for k in ("headset", "flat", "grid", "poster")})
+    headset = args[: args.index("headset") + 1]
+    assert headset[headset.index("-x264-params") + 1] == "sliced-threads=1:rc-lookahead=5"
+    assert args.count("-x264-params") == 1
+
+
 def test_threads_are_limited():
     cmd = _cmd(_src())
     assert cmd.startswith("ffmpeg")

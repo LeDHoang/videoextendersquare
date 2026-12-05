@@ -565,6 +565,12 @@ def _wraps_around(frames: list[Image.Image]) -> bool:
     return votes * 2 > len(frames)
 
 
+# How a detection grab decodes: one thread, keyframes only (a 10-bit
+# 3840x7680 file took 1.8 GB on the default threads); then, when no keyframe
+# follows the seek point (one long GOP), one thread decoding every frame.
+GRAB_DECODE = (["-threads", "1", "-skip_frame", "nokey"], ["-threads", "1"])
+
+
 def _video_frames(src: str, duration: float | None, layout: str, eye: str = "1:1") -> list[Image.Image]:
     """Grab up to three small frames (15/50/85% through the clip)."""
     points = [0.15, 0.5, 0.85] if duration and duration > 0 else [None]
@@ -574,20 +580,22 @@ def _video_frames(src: str, duration: float | None, layout: str, eye: str = "1:1
     frames: list[Image.Image] = []
     for point in points:
         seek = ["-ss", f"{duration * point:.3f}"] if point is not None else []
-        cmd = [
-            "ffmpeg", "-v", "error", *seek, "-i", src,
-            "-frames:v", "1", "-vf", scale, "-f", "image2pipe", "-vcodec", "png", "-",
-        ]
-        try:
-            p = subprocess.run(cmd, capture_output=True, timeout=30, creationflags=_NO_WINDOW)
-        except (OSError, subprocess.SubprocessError):
-            continue
-        if p.returncode != 0 or not p.stdout:
-            continue
-        try:
-            frames.append(Image.open(io.BytesIO(p.stdout)).convert("RGB"))
-        except OSError:
-            continue
+        for decode in GRAB_DECODE:
+            cmd = [
+                "ffmpeg", "-v", "error", *decode, *seek, "-i", src,
+                "-frames:v", "1", "-vf", scale, "-f", "image2pipe", "-vcodec", "png", "-",
+            ]
+            try:
+                p = subprocess.run(cmd, capture_output=True, timeout=30, creationflags=_NO_WINDOW)
+            except (OSError, subprocess.SubprocessError):
+                continue
+            if p.returncode != 0 or not p.stdout:
+                continue
+            try:
+                frames.append(Image.open(io.BytesIO(p.stdout)).convert("RGB"))
+            except OSError:
+                continue
+            break
     return frames
 
 

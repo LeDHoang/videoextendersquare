@@ -278,7 +278,7 @@ This is a convention; GitHub does not enforce it.
 - Stop SIT and free its RAM: `docker compose stop` as `echosit` in `~/echo-sit`. The next `dev` deploy starts it again (`up -d`).
 - Logs: `docker compose logs --tail 100 app` as `echosit` in `~/echo-sit`.
 - Rollback to an earlier SIT build: `deploy.sh` keeps the newest 3 `echo-app:<sha>` tags. Retag one as `echo-app:latest`, then run `docker compose up -d`.
-- Media worker (`media-worker` service, `server/media_worker.py`): builds every video post's copies (`-2k.mp4` headset, `-mono.mp4` 2D, `-explore.mp4`, `-poster.jpg`) in one ffmpeg pass, outside the app, under its own memory limit (1280m on SIT, 2g on prod). Logs: `docker compose logs --tail 100 media-worker`. Queue: `posts.copies_state` (`pending`, `ready`, `failed`); new posts go before the backfill. Requeue one post: `UPDATE posts SET copies_state='pending', copies_attempts=0, copies_claimed_at=NULL WHERE id='<id>';` in `docker compose exec postgres psql -U echo echo`.
+- Media worker (`media-worker` service, `server/media_worker.py`): builds every video post's copies (`-2k.mp4` headset, `-mono.mp4` 2D, `-explore.mp4`, `-poster.jpg`) in one ffmpeg pass, outside the app, under its own memory limit (1792m on SIT, 2g on prod). Logs: `docker compose logs --tail 100 media-worker`. Queue: `posts.copies_state` (`pending`, `ready`, `failed`); new posts go before the backfill. Requeue one post: `UPDATE posts SET copies_state='pending', copies_attempts=0, copies_claimed_at=NULL WHERE id='<id>';` in `docker compose exec postgres psql -U echo echo`.
 - Use SIT to try the "anonymous list responses" Cache Rule before it goes on prod (`docs/deploy-runbook.md`).
 
 ## Known limits
@@ -288,3 +288,21 @@ This is a convention; GitHub does not enforce it.
 - Rootless networking (slirp4netns or pasta) is slower than the root bridge. That is acceptable for SIT.
 - SIT has no platform fal key: platform generation reports "temporarily unavailable". A tester's own fal key (BYOK) still works.
 - `web/index.html` preconnects to `media.echomultiverse.com`. On SIT this does nothing useful and causes no harm.
+
+## Media worker memory (measured 2026-12-06)
+
+Prod image, `docker run --memory 1792m --cpus 2`, the worker's one pass plus its poster cut. Peak is ffmpeg's max RSS; no run was OOM-killed.
+
+| Sample | Peak | Time |
+|---|---|---|
+| Q360 3840×7680 TB, 10-bit HEVC, 5.4 s | 1382 MB | 61 s |
+| 8K SBS 7680×3840 HEVC, 6 s | 1214 MB | 23 s |
+| 5.7K 360 5760×2880 HEVC, 5 s | 1034 MB | 13 s |
+| 4K phone 3840×2160 H.264, rotated, 5 s | 792 MB | 9 s |
+| MV-HEVC fixture | 170 MB | 1 s |
+
+- Most of the peak is the HEVC decoder (0.5–0.6 GB on 8K) and the 4096 px headset encoder. The headset encoder runs with `sliced-threads=1:rc-lookahead=5` (`server/media_copies.py`), which saves ~300 MB.
+- The poster is cut from the finished grid clip, not by a branch of the pass: a branch that waits for its frame made ffmpeg hold about 1 s of every branch's frames (+620 MB on 8K).
+- Limits: 1792m on SIT (SIT's other containers use ~1.25 GB of the 3 GB slice), 2g on prod.
+
+Upload detection (frame grabs in the app): one decoder thread, keyframes only, frames at most 2048 px. Q360: 313 MB (was 1.85 GB). A clip with a single keyframe falls back to decoding every frame on one thread: ~500 MB on 8K (was 1.4 GB).

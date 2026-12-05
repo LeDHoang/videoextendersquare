@@ -24,7 +24,7 @@ services:
   # Inside the echosit slice; killed first when SIT runs out of memory.
   media-worker:
     oom_score_adj: 1000
-    mem_limit: 1280m
+    mem_limit: 1792m
 
   proxy:
     oom_score_adj: 500

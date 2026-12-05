@@ -30,6 +30,9 @@ GRID_SHORT_SIDE = 720
 THREADS = 2
 
 _X264 = ["-c:v", "libx264", "-profile:v", "high", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-threads", str(THREADS)]
+# The 4096 px headset encoder held ~750 MB of frames at veryfast's defaults
+# (frame threads + a 10-frame lookahead); these hold ~300 MB fewer.
+_HEADSET_X264 = ["-x264-params", "sliced-threads=1:rc-lookahead=5"]
 
 
 @dataclass(frozen=True)
@@ -118,7 +121,7 @@ def copies_command(s: CopySource, parts: dict[str, Path]) -> list[str]:
         "ffmpeg", "-y", "-hide_banner", "-v", "error",
         "-threads", str(THREADS), "-i", str(s.src), *audio_in,
         "-filter_threads", "1", "-filter_complex", graph,
-        "-map", "[hv]", *audio, *_X264, "-crf", "21", "-maxrate", "12M", "-bufsize", "24M", *aac,
+        "-map", "[hv]", *audio, *_X264, *_HEADSET_X264, "-crf", "21", "-maxrate", "12M", "-bufsize", "24M", *aac,
         "-movflags", "+faststart", "-f", "mp4", str(parts["headset"]),
         "-map", "[fv]", *audio, *_X264, "-crf", "23", "-maxrate", "3M", "-bufsize", "6M", *aac,
         "-movflags", "+faststart", "-f", "mp4", str(parts["flat"]),
