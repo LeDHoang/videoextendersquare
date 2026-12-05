@@ -318,6 +318,7 @@ _RECORD_POST = Bundle(
     Post.dwell_ms,
     Post.stereo_layout,
     Post.stereo_half,
+    Post.geometry,
     Post.projection,
     Post.media_files,
 )
@@ -422,6 +423,7 @@ def _load_reel_records(db: Session, normalized: list[str], include_comments: boo
             "aspect": post_aspect(post.width, post.height, post.stereo_layout, post.projection, post.stereo_half),
             "stereo_layout": post.stereo_layout or "mono",
             "stereo_half": post.stereo_half,
+            "geometry": post.geometry,
             "projection": post.projection or "flat",
             "media_files": post.media_files,
             **post_image_fields(post, slides_by_post.get(post.id, [])),
@@ -1097,6 +1099,7 @@ def post_card(
         "height": post.height,
         "aspect": post_aspect(post.width, post.height, post.stereo_layout, post.projection, post.stereo_half),
         "stereo_half": post.stereo_half,
+        "geometry": post.geometry,
         **post_image_fields(post),
         "author_name": post.owner.username,
         "creator": creator,

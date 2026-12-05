@@ -56,3 +56,88 @@ def test_valid_views_pass():
         check_geometry({"lens": {"kind": "eac"}}, "equirect360", layout)
     check_geometry({"eye_order": "rl", "pixel_aspect": 2.0}, "flat", "sbs")
     check_geometry(None, "flat", "mono")
+
+
+# ─── Owner edits and the feed ───────────────────────────────────────────
+
+from PIL import Image
+
+from server.routers import uploads
+from server.social.models import Post
+from test_stereo_posts import (  # noqa: F401  (client is a fixture)
+    _clear_stages, _feed_item, _patch_post, _publish, _register, _stage_image, _stereo_still, client,
+)
+
+FISHEYE_SBS = {"lens": {"kind": "fisheye", "arrangement": "sbs"}, "eye_order": "rl"}
+STORED_SBS = {"eye_order": "rl", "lens": {"kind": "fisheye", "arrangement": "sbs", "fov": 190, "circle": 0.979}}
+
+
+def _vr_post(client, tmp_path, name, projection="equirect180", layout="sbs"):
+    user = _register(client, name)
+    stage = _stage_image(tmp_path, user, name, _stereo_still("sbs") if layout == "sbs" else Image.new("RGB", (128, 64)))
+    response = _publish(client, {"kind": "image", "title": name, "stage_id": stage,
+                                 "projection": projection, "stereo_layout": layout})
+    assert response.status_code == 200, response.text
+    with client.testing_session() as db:
+        return db.query(Post).one().id
+
+
+def test_owner_sets_and_feed_serves_geometry(client, tmp_path):
+    post_id = _vr_post(client, tmp_path, "geo_owner")
+    response = _patch_post(client, post_id, {"geometry": FISHEYE_SBS})
+    assert response.status_code == 200, response.text
+    assert response.json()["post"]["geometry"] == STORED_SBS
+    assert _feed_item("geo_owner")["geometry"] == STORED_SBS
+
+
+def test_geometry_edit_never_encodes(client, tmp_path, monkeypatch):
+    post_id = _vr_post(client, tmp_path, "geo_quiet")
+
+    def fail(*args, **kwargs):
+        raise AssertionError("a label edit must not encode")
+
+    monkeypatch.setattr(uploads, "queue_missing_derived", fail)
+    monkeypatch.setattr(uploads, "rebuild_image_views", fail)
+    assert _patch_post(client, post_id, {"geometry": FISHEYE_SBS}).status_code == 200
+
+
+def test_geometry_reset_restores_neutral(client, tmp_path):
+    post_id = _vr_post(client, tmp_path, "geo_reset")
+    assert _patch_post(client, post_id, {"geometry": FISHEYE_SBS}).status_code == 200
+    assert _patch_post(client, post_id, {"geometry": {}}).status_code == 200
+    with client.testing_session() as db:
+        assert db.query(Post).one().geometry is None
+    assert _feed_item("geo_reset")["geometry"] is None
+
+
+def test_bad_geometry_is_422(client, tmp_path):
+    post_id = _vr_post(client, tmp_path, "geo_flat", projection="flat", layout="mono")
+    response = _patch_post(client, post_id, {"geometry": FISHEYE_SBS})
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "GEOMETRY_NEEDS_SPHERE"
+
+
+def test_fisheye_lens_without_arrangement_is_422(client, tmp_path):
+    post_id = _vr_post(client, tmp_path, "geo_shape")
+    assert _patch_post(client, post_id, {"geometry": {"lens": {"kind": "fisheye"}}}).status_code == 422
+
+
+def test_view_edit_must_keep_labels_valid(client, tmp_path):
+    post_id = _vr_post(client, tmp_path, "geo_view")
+    assert _patch_post(client, post_id, {"geometry": FISHEYE_SBS}).status_code == 200
+    response = _patch_post(client, post_id, {"projection": "equirect360"})
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "GEOMETRY_LAYOUT"
+    # An 128x64 frame is a valid mono 360 too.
+    response = _patch_post(client, post_id, {"projection": "equirect360", "stereo_layout": "mono", "geometry": {}})
+    assert response.status_code == 200, response.text
+
+
+def test_existing_posts_are_neutral(client, tmp_path):
+    user = _register(client, "geo_plain")
+    stage = _stage_image(tmp_path, user, "plain", Image.new("RGB", (64, 64)))
+    response = _publish(client, {"kind": "image", "title": "plain", "stage_id": stage})
+    assert response.status_code == 200, response.text
+    assert _feed_item("plain")["geometry"] is None
+    with client.testing_session() as db:
+        assert db.query(Post).one().geometry is None

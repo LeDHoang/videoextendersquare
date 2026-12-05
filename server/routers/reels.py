@@ -1580,6 +1580,7 @@ def _build_payload_entries(
             src_path, SM.vr2k_path(src_path), output_root, files)
         base["stereo_layout"] = stereo["stereo_layout"]
         base["stereo_half"] = social_row.get("stereo_half") if social_row is not None else None
+        base["geometry"] = social_row.get("geometry") if social_row is not None else None
         base["aspect"] = post_aspect(
             meta.get("width"), meta.get("height"), stereo["stereo_layout"],
             social_row.get("projection") if social_row is not None else None, base["stereo_half"],

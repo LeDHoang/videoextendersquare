@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
 from PIL import Image, ImageOps
-from pydantic import BaseModel, EmailStr, Field, StrictBool
+from pydantic import BaseModel, EmailStr, Field, StrictBool, model_validator
 from sqlalchemy import and_, func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, selectinload
@@ -56,6 +56,7 @@ from server.social.auth import (
     verify_password,
 )
 from server.social.database import get_db
+from server.social.geometry import GeometryError, check_geometry, normalize_geometry
 from server.social.email import send_account_exists_email, send_verification_email, verification_ttl_minutes
 from server.social.models import (
     AuthSession,
@@ -418,6 +419,32 @@ class ProfileUpdateRequest(BaseModel):
     website: str | None = None
 
 
+class LensLabel(BaseModel):
+    kind: Literal["fisheye", "eac"]
+    fov: float | None = Field(None, ge=180, le=230)
+    circle: float | None = Field(None, ge=0.5, le=1.2)
+    arrangement: Literal["sbs", "tb", "mono", "360"] | None = None
+    top: bool = False
+
+    @model_validator(mode="after")
+    def _fisheye_needs_arrangement(self):
+        if self.kind == "fisheye" and self.arrangement is None:
+            raise ValueError("A fisheye lens needs an arrangement.")
+        return self
+
+
+class TiltLabel(BaseModel):
+    pitch: float = Field(0, ge=-90, le=90)
+    roll: float = Field(0, ge=-180, le=180)
+
+
+class GeometryLabels(BaseModel):
+    eye_order: Literal["lr", "rl"] = "lr"
+    pixel_aspect: float = Field(1, ge=0.25, le=4)
+    tilt: TiltLabel | None = None
+    lens: LensLabel | None = None
+
+
 class PostUpdateRequest(BaseModel):
     title: str | None = None
     caption: str | None = None
@@ -429,6 +456,9 @@ class PostUpdateRequest(BaseModel):
     # A flat SBS / TB post's eyes: squeezed to half width, full width, or
     # "auto" to follow the frame (16:9 / 9:16 are half). None keeps it.
     stereo_half: Literal["auto", "half", "full"] | None = None
+    # Geometry labels for the player. Present replaces the stored labels
+    # whole; {} resets them to neutral. None keeps them.
+    geometry: GeometryLabels | None = None
 
 
 class CommentRequest(BaseModel):
@@ -1194,6 +1224,17 @@ def update_post(
     ):
         # The conversion writes 180° 3D in the layout posted and nothing else.
         error(409, "POST_NOT_PUBLISHED", "A dual-fisheye post keeps its 180° 3D view until it is published.")
+    projection = req.projection or post.projection
+    layout = req.stereo_layout or post.stereo_layout
+    geometry = (
+        normalize_geometry(req.geometry.model_dump(exclude_none=True))
+        if req.geometry is not None
+        else post.geometry
+    )
+    try:
+        check_geometry(geometry, projection, layout)
+    except GeometryError as exc:
+        error(422, exc.code, exc.message)
     if req.title is not None:
         post.title = req.title.strip()[:100]
     if req.caption is not None:
@@ -1205,8 +1246,9 @@ def update_post(
     visibility_changed = req.visibility is not None and req.visibility != post.visibility
     if visibility_changed:
         post.visibility = req.visibility
-    projection = req.projection or post.projection
-    layout = req.stereo_layout or post.stereo_layout
+    geometry_changed = geometry != post.geometry
+    if geometry_changed:
+        post.geometry = geometry
     asked_half = post.stereo_half if req.stereo_half is None else {"auto": None, "half": True, "full": False}[req.stereo_half]
     half = stereo_half_for(asked_half, layout, projection)
     view_changed = (projection, layout, half) != (post.projection, post.stereo_layout, post.stereo_half)
@@ -1220,7 +1262,7 @@ def update_post(
         layout_changed = layout != post.stereo_layout
         post.projection, post.stereo_layout, post.stereo_half = projection, layout, half
     db.commit()
-    if visibility_changed or view_changed:
+    if visibility_changed or view_changed or geometry_changed:
         invalidate_reel_records()
     if view_changed and (layout_changed or layout != "mono") and post.media_type == "video":
         # A new layout needs its own encodes (the left-eye rendition, or the
