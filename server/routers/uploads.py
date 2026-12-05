@@ -261,8 +261,8 @@ def _fisheye_layout(req: "PublishRequest") -> str:
 
 
 def _check_fisheye(req: "PublishRequest") -> None:
-    """A fisheye upload is one staged video, or one photo (staged or upscaled),
-    converted into 180°: 3D (side-by-side or top-bottom) from two circles, 2D
+    """A fisheye upload is one video or photo, staged or upscaled (the
+    upscaled circles are converted), converted into 180°: 3D (side-by-side or top-bottom) from two circles, 2D
     from one; or into a 2D 360° picture from a back-to-back pair."""
     if not req.fisheye:
         return
@@ -274,8 +274,6 @@ def _check_fisheye(req: "PublishRequest") -> None:
                 "circles, mono for one) or, from a back-to-back 360° camera, as 360° (equirect360, mono)."
             ),
         )
-    if req.kind == "video" and (req.job_id or not req.stage_id):
-        raise HTTPException(status_code=422, detail="Only a staged video upload can be converted from fisheye.")
     if req.extras():
         raise HTTPException(status_code=422, detail="A fisheye photo is converted on its own: post it without other photos.")
 

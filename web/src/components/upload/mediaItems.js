@@ -186,9 +186,9 @@ export function publishBody(items, draft, spatialJobIds) {
       ? { stereo_half: cover.stereoHalf } : {}),
     ...(projection !== 'flat' ? { projection } : {}),
     // A raw fisheye file (two circles, SBS or TB; or one the server found, 2D;
-    // or a back-to-back pair, as 360° 2D), sent only when ticked: a video as
-    // uploaded, a photo as uploaded or upscaled, on its own.
-    ...(cover.fisheye && !extras.length && (source.stage_id || (cover.kind === 'image' && source.job_id)) && (
+    // or a back-to-back pair, as 360° 2D), sent only when ticked: as uploaded
+    // or upscaled, on its own.
+    ...(cover.fisheye && !extras.length && (source.stage_id || source.job_id) && (
       projection === 'equirect180'
         ? (stereo || cover.meta?.fisheye) && fisheyeFrameOk(cover.meta?.width, cover.meta?.height, stereo || 'mono')
         : projection === 'equirect360' && !stereo && fisheyeFrameOk(cover.meta?.width, cover.meta?.height, '360')

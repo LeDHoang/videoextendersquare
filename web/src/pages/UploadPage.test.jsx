@@ -1326,13 +1326,13 @@ describe('UploadPage — 3D stereo posts', () => {
     expect(mocks.post.mock.calls[0][1].stereo_layout).toBeUndefined();
   });
 
-  it('starts a back-to-back video ticked, without an upscale; on 180° the choice goes', async () => {
+  it('starts a back-to-back video ticked, with an upscale; on 180° the choice goes', async () => {
     renderPage();
     await pick(['b2b.mp4']);
     await waitFor(() => checked('360° 2D'));
     expect(b2bBox()).toBeChecked();
-    expect(screen.getByText('Posted as it is, then converted: no upscale.')).toBeInTheDocument();
-    expect(screen.queryByRole('radio', { name: 'Fast' })).toBeNull();
+    expect(screen.getByText('Posted, then converted to 360°.')).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Fast' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('radio', { name: '180°' }));
     await waitFor(() => expect(b2bBox()).toBeNull());
     expect(screen.getByRole('radio', { name: 'Fast' })).toBeInTheDocument();
@@ -1346,13 +1346,14 @@ describe('UploadPage — 3D stereo posts', () => {
     expect(screen.queryByText(/Detected: two back-to-back/)).toBeNull();
   });
 
-  it('starts a detected single fisheye video ticked, without an upscale', async () => {
+  it('starts a detected single fisheye video ticked, with its upscale kept', async () => {
     renderPage();
     await pick(['circle.mp4']);
     await waitFor(() => checked('180° 2D'));
     expect(circleBox()).toBeChecked();
-    expect(screen.getByText('Posted as it is, then converted: no upscale.')).toBeInTheDocument();
-    expect(screen.queryByRole('radio', { name: 'Fast' })).toBeNull();
+    expect(screen.getByText('Posted, then converted to 180°.')).toBeInTheDocument();
+    // The upscaled circles are converted.
+    expect(screen.getByRole('radio', { name: 'Fast' })).toBeInTheDocument();
   });
 
   it('offers the single-circle choice only for a detected circle', async () => {
@@ -1363,14 +1364,13 @@ describe('UploadPage — 3D stereo posts', () => {
     expect(circleBox()).toBeNull();
   });
 
-  it('lets a detected fisheye pre-tick be undone, and offers an upscale only then', async () => {
+  it('lets a detected fisheye pre-tick be undone, with the upscale offered either way', async () => {
     mocks.post.mockResolvedValue({ meta: { title: 'q' }, rel_path: 'uploads/q.mp4', media_url: '/m' });
     renderPage();
     await pick(['q360.mp4']);
     await waitFor(() => checked('180° TB'));
-    // An upscale would post the raw circles unconverted.
-    expect(screen.queryByRole('radio', { name: 'Fast' })).toBeNull();
-    expect(screen.getByText('Posted as it is, then converted: no upscale.')).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Fast' })).toBeInTheDocument();
+    expect(screen.getByText('Posted, then converted to 180°.')).toBeInTheDocument();
     fireEvent.click(fisheyeBox());
     expect(fisheyeBox()).not.toBeChecked();
     expect(screen.getByRole('radio', { name: 'Fast' })).toBeInTheDocument();
@@ -1396,7 +1396,7 @@ describe('UploadPage — 3D stereo posts', () => {
     checked('180° SBS');
     fireEvent.click(fisheyeBox());
     expect(screen.getByText('Converted to 180° as it is posted.')).toBeTruthy();
-    expect(screen.queryByText('Posted as it is, then converted: no upscale.')).toBeNull();
+    expect(screen.queryByText('Posted, then converted to 180°.')).toBeNull();
     expect(screen.getByText('Quality')).toBeTruthy();
   });
 

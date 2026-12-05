@@ -193,9 +193,9 @@ export default function MediaDialog({
                 >
                   {note ? <p className="sx-monospace-sm">{note}</p> : null}
                   {makeIn2d ? <p className="sx-studio-note">SBS and TB keep the frame: no Extend, and an upscale keeps both eyes.</p> : null}
-                  {/* A video converts from the file as uploaded (an upscale would post the
-                      circles unconverted); a photo converts as posted, upscaled or not. */}
-                  {!makeMode && items.length === 1 && (cover.kind === 'image' || !render) && fisheyeLayout && fisheyeFrameOk(cover.meta?.width, cover.meta?.height, fisheyeLayout) ? (
+                  {/* The file converts as posted, upscaled or not: a photo at once, a video
+                      in the background. */}
+                  {!makeMode && items.length === 1 && fisheyeLayout && fisheyeFrameOk(cover.meta?.width, cover.meta?.height, fisheyeLayout) ? (
                     <>
                       <ToggleRow
                         label={{
@@ -207,7 +207,7 @@ export default function MediaDialog({
                       />
                       {cover.fisheye ? (
                         <p className="sx-studio-note">
-                          {cover.kind === 'video' ? 'Posted as it is, then converted: no upscale.' : `Converted to ${fisheyeLayout === '360' ? '360°' : '180°'} as it is posted.`}
+                          {cover.kind === 'video' ? `Posted, then converted to ${fisheyeLayout === '360' ? '360°' : '180°'}.` : `Converted to ${fisheyeLayout === '360' ? '360°' : '180°'} as it is posted.`}
                         </p>
                       ) : null}
                     </>
@@ -216,7 +216,7 @@ export default function MediaDialog({
               </Step>
             ) : null}
             {modeChoice ? <ModeChoice value={shownMode} onChange={pickMode} isVideo={cover.kind === 'video'} originalOnly={isSpherical(cover) || !!stereo} /> : null}
-            {asIsChoice && !makeMode && !(cover.fisheye && cover.kind === 'video') ? (
+            {asIsChoice && !makeMode ? (
               <Step title="Quality">
                 <QualityChoice engines={cfg.engines} value="" onChange={(engine) => onPick(shownMode, engine)} />
               </Step>

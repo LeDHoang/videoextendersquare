@@ -583,15 +583,58 @@ def test_fisheye_rule_names_the_layout_it_needs(client):
     assert "equirect180" in response.json()["detail"] and "sbs" in response.json()["detail"]
 
 
-def test_fisheye_rule_takes_staged_videos_only():
-    req = uploads.PublishRequest(**{**FISHEYE_POST, "title": "Only video", "stage_id": None, "job_id": "job-123"})
-    with pytest.raises(HTTPException) as caught:
-        uploads._check_fisheye(req)
-    assert caught.value.status_code == 422
-    assert "staged video" in caught.value.detail
-    # A photo may come from its stage or from an upscale.
-    for pointer in ({"stage_id": "stage"}, {"stage_id": None, "job_id": "job-123"}):
-        uploads._check_fisheye(uploads.PublishRequest(**{**FISHEYE_POST, "title": "Photo", "kind": "image", **pointer}))
+def test_fisheye_rule_takes_staged_and_upscaled_files():
+    # A video or photo may come from its stage or from an upscale: the
+    # upscaled circles are converted.
+    for kind in ("video", "image"):
+        for pointer in ({"stage_id": "stage"}, {"stage_id": None, "job_id": "job-123"}):
+            uploads._check_fisheye(uploads.PublishRequest(**{**FISHEYE_POST, "title": "Either", "kind": kind, **pointer}))
+
+
+@needs_ffmpeg
+def test_an_upscaled_fisheye_video_converts_at_its_larger_size(client, tmp_path, monkeypatch):
+    from server.jobs import JobStatus, job_manager
+
+    queued = []
+    monkeypatch.setattr(uploads, "_submit_derived_assets", queued.append)
+    user = _register(client, "fisheye_upscaled")
+    frame = tmp_path / "frame.png"
+    _dual_fisheye_frame(frame)
+    video = tmp_path / "staged.mp4"
+    _dual_fisheye_video(video, frame)
+    # The upscale's result: the whole frame at twice the size, both circles in place.
+    upscaled = tmp_path / "upscaled.mp4"
+    subprocess.run(
+        ["ffmpeg", "-y", "-v", "error", "-i", str(video), "-vf", "scale=2048:1024",
+         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "copy", str(upscaled)],
+        check=True,
+    )
+    job_id = "fisheyeupjob1"
+    job_manager.create_job(kind="video", owner_id=user["id"], job_id=job_id)
+    record = job_manager.get_job(job_id)
+    with record._lock:
+        record.status = JobStatus.COMPLETE
+        record.result = {"path": str(upscaled), "upscaled": True, "stereo_layout": "sbs", "projection": "equirect180"}
+    try:
+        response = _publish(client, {**FISHEYE_POST, "title": "Upscaled", "job_id": job_id})
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["processing"] is True
+        dest = Path("output") / body["rel_path"]
+        assert fisheye.raw_path(dest).is_file() and not dest.exists()
+
+        queued.pop()()
+
+        video_stream = next(s for s in _streams(dest) if s["codec_type"] == "video")
+        # The staged file converts to 1000x500; twice the circles, twice the eyes.
+        assert (video_stream["width"], video_stream["height"]) == (2004, 1002)
+        _assert_eyes(_first_frame(dest, tmp_path / "out.png").resize((1000, 500)))
+        with client.testing_session() as db:
+            post = db.get(Post, body["post_id"])
+            assert (post.status, post.projection, post.stereo_layout) == ("published", "equirect180", "sbs")
+            assert (post.width, post.height) == (2004, 1002)
+    finally:
+        job_manager.discard_job(job_id)
 
 
 @needs_ffmpeg

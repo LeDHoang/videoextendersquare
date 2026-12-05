@@ -237,6 +237,9 @@ describe('publishBody', () => {
     expect('fisheye' in publishBody([{ ...stacked, stereoPick: 'mono' }], draft, null)).toBe(false);
     const staged = stagedItem({ name: 'q360.mp4' }, { stage_id: 'st-q', width: 3840, height: 7680, fisheye: true }, 'video', 1);
     expect(staged).toMatchObject({ projectionPick: 'equirect180', fisheye: true });
+    // A video converts from its upscale too.
+    expect(publishBody([{ ...stacked, render: ready('j-up', { result: { upscaled: true, stereo_layout: 'tb' } }) }], draft, null))
+      .toMatchObject({ job_id: 'j-up', stereo_layout: 'tb', projection: 'equirect180', fisheye: true });
     expect(stagedItem({ name: 'a.mp4' }, { stage_id: 'st-a', width: 3840, height: 7680 }, 'video', 1))
       .toMatchObject({ projectionPick: null, fisheye: false });
   });
