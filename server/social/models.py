@@ -163,6 +163,10 @@ class Post(Base):
     # reads this instead of the disk (docs/storage-design.md). NULL means
     # not recorded yet; readers then fall back to the local files.
     media_files = Column(JSON, nullable=True)
+    # Geometry labels the player draws from (server/social/geometry.py):
+    # {"eye_order", "pixel_aspect", "tilt": {"pitch", "roll"}, "lens": {...}},
+    # any subset. NULL means no labels: the player keeps today's geometry.
+    geometry = Column(JSON, nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, index=True)
     updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
     deleted_at = Column(DateTime(timezone=True), nullable=True, index=True)
