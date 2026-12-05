@@ -6,7 +6,10 @@ One run decodes the original once and splits it into
   flat     <stem>-mono.mp4    one eye (the left, per the effective eye
                               order), shown shape, short side 1080
   grid     <stem>-explore.mp4 muted Explore tile, from the 2D branch
-  poster   <stem>-poster.jpg  one frame of the grid tile
+  poster   <stem>-poster.jpg  one frame of the grid tile, cut from it after
+                              the pass (poster_command): a branch that waits
+                              for its frame makes ffmpeg hold every branch's
+                              frames until then (+620 MB on an 8K source)
 All H.264 High, yuv420p, faststart; the two playable copies carry AAC.
 Spec: docs/superpowers/specs/2026-12-05-media-pipeline-rethink-design.md §3.
 """
@@ -98,15 +101,13 @@ def copies_command(s: CopySource, parts: dict[str, Path]) -> list[str]:
         eye_w, eye_h, crop = width, height, ""
     fw, fh = _flat_size(eye_w, eye_h)
     gw, gh = tile_size(eye_w, eye_h, GRID_SHORT_SIDE)
-    poster_at = min(1.0, s.duration / 2) if s.duration else 0.0
 
     source = f"{mvhevc.FILTER.replace('[v]', '')}," if s.mvhevc else "[0:v:0]"
     graph = (
         f"{source}split=2[h][f];"
         f"[h]scale={hw}:{hh},setsar=1[hv];"
         f"[f]{crop}scale={fw}:{fh},setsar=1,split=2[fv][g];"
-        f"[g]scale={gw}:{gh},setsar=1,split=2[gv][p];"
-        f"[p]trim=start={poster_at:g},setpts=PTS-STARTPTS[pv]"
+        f"[g]scale={gw}:{gh},setsar=1[gv]"
     )
     if s.has_audio:
         audio_in, audio = [], ["-map", "0:a:0?"]
@@ -122,5 +123,14 @@ def copies_command(s: CopySource, parts: dict[str, Path]) -> list[str]:
         "-map", "[fv]", *audio, *_X264, "-crf", "23", "-maxrate", "3M", "-bufsize", "6M", *aac,
         "-movflags", "+faststart", "-f", "mp4", str(parts["flat"]),
         "-map", "[gv]", "-an", *_X264, "-crf", "28", "-movflags", "+faststart", "-f", "mp4", str(parts["grid"]),
-        "-map", "[pv]", "-frames:v", "1", "-q:v", "5", "-f", "mjpeg", str(parts["poster"]),
+    ]
+
+
+def poster_command(s: CopySource, grid: Path, poster: Path) -> list[str]:
+    """The ffmpeg argv that cuts the poster from the finished grid clip: at
+    1 s, or a shorter clip's middle."""
+    poster_at = min(1.0, s.duration / 2) if s.duration else 0.0
+    return [
+        "ffmpeg", "-y", "-hide_banner", "-v", "error", "-ss", f"{poster_at:g}", "-i", str(grid),
+        "-frames:v", "1", "-q:v", "5", "-f", "mjpeg", str(poster),
     ]

@@ -22,7 +22,7 @@ from pathlib import Path
 from pipeline.utils import get_video_dimensions_and_duration
 from server import copy_queue, media_store, mvhevc
 from server import media as SM
-from server.media_copies import CopySource, copies_command, copy_paths
+from server.media_copies import CopySource, copies_command, copy_paths, poster_command
 from server.social.database import SessionLocal
 from server.social.models import Post
 from server.stage_convert import pixel_aspect
@@ -128,7 +128,10 @@ def run_once(now: datetime | None = None) -> str | None:
     parts = {key: path.with_name(f".{path.name}.part") for key, path in paths.items()}
     started = time.monotonic()
     try:
-        outcome = _run(copies_command(_source(src, job), parts))
+        source = _source(src, job)
+        outcome = _run(copies_command(source, parts))
+        if outcome == "ok":
+            outcome = _run(poster_command(source, parts["grid"], parts["poster"]))
     except Exception:
         logger.exception("Could not build the copies of post %s", job["id"])
         outcome = "failed"

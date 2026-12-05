@@ -2,7 +2,7 @@ from fractions import Fraction
 from pathlib import Path
 
 from server import mvhevc
-from server.media_copies import CopySource, copies_command, copy_paths
+from server.media_copies import CopySource, copies_command, copy_paths, poster_command
 
 
 def _src(**kw) -> CopySource:
@@ -123,7 +123,16 @@ def test_grid_and_poster_come_from_2d_branch():
     assert "crop=iw/2:ih:0:0" in cmd and cmd.count("crop=") == 1
     assert "scale=1280:720" in cmd
     assert "-an" in cmd
-    assert "-frames:v 1" in cmd and "mjpeg" in cmd
+    # No poster branch: one that waits for its frame makes ffmpeg hold every
+    # branch's frames until then (+620 MB on an 8K source).
+    assert "trim=" not in cmd and "mjpeg" not in cmd
+
+
+def test_poster_is_cut_from_the_grid_clip():
+    cmd = " ".join(poster_command(_src(duration=10.0), Path("/x/.g.part"), Path("/x/.p.part")))
+    assert cmd == "ffmpeg -y -hide_banner -v error -ss 1 -i /x/.g.part -frames:v 1 -q:v 5 -f mjpeg /x/.p.part"
+    # A clip under two seconds: its middle.
+    assert "-ss 0.6 " in " ".join(poster_command(_src(duration=1.2), Path("g"), Path("p")))
 
 
 def test_threads_are_limited():
