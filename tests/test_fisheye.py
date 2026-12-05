@@ -6,6 +6,7 @@ import subprocess
 import time
 from pathlib import Path
 
+import numpy as np
 import pytest
 from argon2 import PasswordHasher
 from fastapi import FastAPI, HTTPException
@@ -1119,6 +1120,50 @@ def test_back_to_back_photos_and_videos_convert_to_360(tmp_path, layout):
     fisheye.convert(video, converted, layout="360")
     _assert_sphere(_first_frame(converted, tmp_path / "out.png"), sphere)
 
+
+@needs_ffmpeg
+@pytest.mark.parametrize("theta, up", [(False, None), (False, (0.3, 0.93, 0.18)), (True, (0.3, 0.93, 0.18))])
+def test_a_360_photo_is_converted_one_v360_at_a_time(tmp_path, monkeypatch, theta, up):
+    # Each v360 holds a lookup table the size of its picture (about 0.7 GB
+    # for a 6000 x 3000 photo): run together in one ffmpeg they outgrew
+    # SIT's memory. One per run now, and the same picture as one run.
+    frame, out = tmp_path / "b2b.png", tmp_path / "out.jpg"
+    _sphere(tmp_path / "sphere.png")
+    (_theta_frame if theta else _back_to_back_frame)(frame, tmp_path / "sphere.png")
+    img = Image.open(frame).convert("RGB")
+    circle = fisheye.frame_circle(img, "360")
+    top = fisheye.circles_on_top(img)
+    assert top == theta
+    level = fisheye.insta360.level_angles(up) if up else None
+    graph = fisheye.filter_graph(
+        *img.size, layout="360", fov=fisheye.fit_fov(img, circle, top), circle=circle,
+        eye_max=fisheye.EYE_MAX_PHOTO, top=top, level=level,
+    )
+    # The one-run picture, lossless and as the JPEG it was written as.
+    for ref in ("ref.png", "ref.jpg"):
+        subprocess.run(
+            ["ffmpeg", "-y", "-v", "error", "-i", str(frame), "-filter_complex", graph,
+             "-map", "[v]", "-frames:v", "1", "-q:v", "2", "-f", "image2", str(tmp_path / ref)],
+            check=True,
+        )
+    runs = []
+    real = subprocess.run
+
+    def spy(cmd, *args, **kwargs):
+        if cmd and cmd[0] == "ffmpeg":
+            runs.append(" ".join(map(str, cmd)))
+        return real(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(fisheye.subprocess, "run", spy)
+    fisheye.convert_image(frame, out, "360", up=up)
+    assert runs and all(run.count("v360=") <= 1 for run in runs)
+    assert len(runs) == 2 + 1 + theta + bool(up)
+    # The same picture: as near the lossless one as the one-run JPEG (the
+    # two JPEGs differ only by rounding).
+    got, lossless, before = (np.asarray(Image.open(p).convert("RGB"), np.int16) for p in (out, tmp_path / "ref.png", tmp_path / "ref.jpg"))
+    assert got.shape == lossless.shape
+    assert np.abs(got - lossless).mean() <= np.abs(before - lossless).mean() + 0.25
+    assert not list(tmp_path.glob(".*"))
 
 
 @needs_ffmpeg

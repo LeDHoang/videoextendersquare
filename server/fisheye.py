@@ -180,22 +180,16 @@ def filter_graph(
         # ahead of the viewer, the second turned to face behind. A fixed
         # mask then blends them across SEAM_BLEND degrees either side of the
         # seam, where both lenses see the scene.
-        (x, y), second = _pair_crops(width, height, side, x, y, top)
-        roll = f"v360=input=equirect:output=equirect:roll={ROLL_TOP}:w={2 * eye}:h={eye}," if top and width > height else ""
-        lens = f"v360=input=fisheye:output=equirect:ih_fov={fov}:iv_fov={fov}"
+        (crop_first, lens_ahead), (crop_second, lens_behind), seam, turns = _steps_360(width, height, fov, side, x, y, eye, top, level)
         return (
-            _seam_mask(2 * eye, eye, min(SEAM_BLEND, fov / 2 - 90))
+            seam
             + f"[0:v]format=yuv444p,split[a][b];"
-            f"[a]crop={side}:{side}:{x}:{y}[first];"
-            f"[b]crop={side}:{side}:{second[0]}:{second[1]}[second];"
-            f"[first]{lens}:w={2 * eye}:h={eye}[ahead];"
-            f"[second]{lens}:yaw=180:w={2 * eye}:h={eye}[behind];"
+            f"[a]{crop_first}[first];"
+            f"[b]{crop_second}[second];"
+            f"[first]{lens_ahead}[ahead];"
+            f"[second]{lens_behind}[behind];"
             f"[behind][ahead][seam]maskedmerge,"
-            + roll
-            + (
-                f"v360=input=equirect:output=equirect:pitch={level[0]:.3f}:roll={level[1]:.3f}:rorder=rpy:w={2 * eye}:h={eye},"
-                if level else ""
-            )
+            + "".join(f"{turn}," for turn in turns)
             + "setsar=1[v]"
         )
     remap = f"v360=input=fisheye:output=hequirect:ih_fov={fov}:iv_fov={fov}:w={eye}:h={eye}"
@@ -218,6 +212,51 @@ def filter_graph(
         # The optics swap the eyes: the right circle is the left eye.
         f"[sensor_right][sensor_left]hstack,setsar=1[v]"
     )
+
+
+def _steps_360(
+    width: int, height: int, fov: float, side: int, x: int, y: int, eye: int, top: bool,
+    level: tuple[float, float] | None,
+) -> tuple[tuple[str, str], tuple[str, str], str, list[str]]:
+    """The filters of filter_graph's 360° picture: (crop, v360) for the lens
+    ahead and for the one behind, the ``[seam]`` mask source, then the turns
+    (each a v360) that set the merged picture upright and level."""
+    (x, y), second = _pair_crops(width, height, side, x, y, top)
+    lens = f"v360=input=fisheye:output=equirect:ih_fov={fov}:iv_fov={fov}"
+    turns = [f"v360=input=equirect:output=equirect:roll={ROLL_TOP}:w={2 * eye}:h={eye}"] if top and width > height else []
+    if level:
+        turns.append(f"v360=input=equirect:output=equirect:pitch={level[0]:.3f}:roll={level[1]:.3f}:rorder=rpy:w={2 * eye}:h={eye}")
+    return (
+        (f"crop={side}:{side}:{x}:{y}", f"{lens}:w={2 * eye}:h={eye}"),
+        (f"crop={side}:{side}:{second[0]}:{second[1]}", f"{lens}:yaw=180:w={2 * eye}:h={eye}"),
+        _seam_mask(2 * eye, eye, min(SEAM_BLEND, fov / 2 - 90)),
+        turns,
+    )
+
+
+def passes_360(
+    width: int, height: int, *, fov: float | None = None, circle: float | None = None,
+    eye_max: int = EYE_MAX, top: bool = False, level: tuple[float, float] | None = None,
+) -> list[tuple[tuple[int, ...], str]]:
+    """filter_graph's 360° picture as ffmpeg runs of one v360 each, for a
+    photo: each v360 holds a lookup table the size of its picture (about
+    0.7 GB at 6000 x 3000), too many for one run on a small server.
+
+    One (inputs, graph) per run, in order. Input -1 is the photo; input k
+    the picture run k made. Each graph maps its inputs to ``[v]``.
+    """
+    fov = FOV_360 if fov is None else fov
+    side, x, y, eye, _ = _geometry(width, height, layout_of(width, height), 1.0 if circle is None else circle, eye_max)
+    (crop_first, lens_ahead), (crop_second, lens_behind), seam, turns = _steps_360(width, height, fov, side, x, y, eye, top, level)
+    runs = [
+        ((-1,), f"[0:v]format=yuv444p,{crop_first},{lens_ahead}[v]"),
+        ((-1,), f"[0:v]format=yuv444p,{crop_second},{lens_behind}[v]"),
+        ((1, 0), seam + "[0:v][1:v][seam]maskedmerge[v]"),
+    ]
+    runs += [((len(runs) + k - 1,), f"[0:v]{turn}[v]") for k, turn in enumerate(turns)]
+    inputs, graph = runs[-1]
+    runs[-1] = (inputs, graph.removesuffix("[v]") + ",setsar=1[v]")
+    return runs
 
 
 def _pair_crops(
@@ -285,9 +324,11 @@ def _seam_mask(width: int, height: int, blend: float) -> str:
     # Degrees from straight ahead of an equirect pixel.
     off = "180/PI*acos(cos(PI/2-(Y+0.5)/H*PI)*cos((X+0.5)/W*2*PI-PI))"
     weight = f"255*clip(0.5+(90-{off})/{2 * blend:g},0,1)" if blend > 0 else f"255*lt({off},90)"
+    # Worked out on one plane and copied to the other two: geq takes seconds
+    # per plane on a 6000 x 3000 picture.
     return (
-        f"color=c=black:s={width}x{height}:d=1,format=yuv444p,"
-        f"geq=lum='{weight}':cb='{weight}':cr='{weight}'[seam];"
+        f"color=c=black:s={width}x{height}:d=1,format=gray,geq=lum='{weight}',split=3[seam0][seam1][seam2];"
+        f"[seam0][seam1][seam2]mergeplanes=map0s=0:map0p=0:map1s=1:map1p=0:map2s=2:map2p=0:format=yuv444p[seam];"
     )
 
 
@@ -355,22 +396,35 @@ def convert_image(
     circle = frame_circle(upright.copy(), layout)
     top = layout == "360" and circles_on_top(upright)
     flat = Path(dst).with_name(f".{Path(dst).stem}.upright.png")
+    # A 360° picture is made in runs of one v360 each (passes_360), handing
+    # each picture on uncompressed.
+    steps = [Path(dst).with_name(f".{Path(dst).stem}.step{k}.nut") for k in range(5)]
     try:
         upright.save(flat)
         up = up or (insta360.gravity_up(src) if layout == "360" else None)
         level = insta360.level_angles(up) if up and layout == "360" else None
-        fov = fit_fov(upright, circle, top) if layout == "360" else None
-        graph = filter_graph(width, height, layout=layout, fov=fov, circle=circle, eye_max=EYE_MAX_PHOTO, top=top, level=level)
-        cmd = [
-            "ffmpeg", "-y", "-hide_banner", "-v", "error", "-i", str(flat),
-            "-filter_complex", graph, "-map", "[v]", "-frames:v", "1", "-q:v", "2", "-f", "image2", str(dst),
-        ]
-        try:
-            proc = subprocess.run(cmd, capture_output=True, timeout=300, creationflags=SM._NO_WINDOW)
-        except (OSError, subprocess.SubprocessError) as exc:
-            raise RuntimeError(f"ffmpeg fisheye photo conversion did not run: {exc}") from exc
+        if layout == "360":
+            runs = passes_360(width, height, fov=fit_fov(upright, circle, top), circle=circle, eye_max=EYE_MAX_PHOTO, top=top, level=level)
+        else:
+            runs = [((-1,), filter_graph(width, height, layout=layout, circle=circle, eye_max=EYE_MAX_PHOTO))]
+        for k, (inputs, graph) in enumerate(runs):
+            last = k == len(runs) - 1
+            cmd = [
+                "ffmpeg", "-y", "-hide_banner", "-v", "error",
+                *(arg for i in inputs for arg in ("-i", str(flat if i < 0 else steps[i]))),
+                "-filter_complex", graph, "-map", "[v]", "-frames:v", "1",
+                *(("-q:v", "2", "-f", "image2", str(dst)) if last else ("-c:v", "rawvideo", "-f", "nut", str(steps[k]))),
+            ]
+            try:
+                proc = subprocess.run(cmd, capture_output=True, timeout=300, creationflags=SM._NO_WINDOW)
+            except (OSError, subprocess.SubprocessError) as exc:
+                raise RuntimeError(f"ffmpeg fisheye photo conversion did not run: {exc}") from exc
+            if proc.returncode != 0:
+                break
     finally:
         flat.unlink(missing_ok=True)
+        for step in steps:
+            step.unlink(missing_ok=True)
     if proc.returncode != 0 or not Path(dst).is_file() or Path(dst).stat().st_size == 0:
         raise RuntimeError(f"ffmpeg fisheye photo conversion failed ({proc.returncode}): {proc.stderr.decode(errors='replace')[-500:]}")
 
