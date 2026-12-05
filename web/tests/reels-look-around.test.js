@@ -136,7 +136,7 @@ function loadLook(items) {
   };
   vm.createContext(context);
   context.VRLens = recordingLens(context);
-  vm.runInContext(`${block('reels-look-around')}
+  vm.runInContext(`${block('reels-eye-window')}\n${block('reels-look-around')}
     this.api = { look, syncLookAround, startLookAround, stopLookAround, clampLook };`, context);
   return { ...context.api, context, button, canvases, calls, lens: context.VRLens };
 }
@@ -259,7 +259,7 @@ test('a paused photo stays paused after looking around', () => {
 });
 
 test('LOOK AROUND builds the sphere from the post labels', () => {
-  const eac = { ...pano360, geometry: { lens: { kind: 'eac' } } };
+  const eac = { ...pano360, width: 3072, height: 2048, geometry: { lens: { kind: 'eac' } } };
   const { syncLookAround, look, button, context, lens } = loadLook([eac]);
   Object.assign(context.video, { videoWidth: 3072, videoHeight: 2048 });
   syncLookAround({ url: eac.url }, eac);
@@ -275,7 +275,7 @@ test('LOOK AROUND builds the sphere from the post labels', () => {
 });
 
 test('a side-by-side frame passes the shape of one eye', () => {
-  const post = { ...pano360, geometry: { eye_order: 'rl' } };
+  const post = { ...pano360, width: 2048, height: 1024, stereo_layout: 'sbs', geometry: { eye_order: 'rl' } };
   const { syncLookAround, button, context, lens } = loadLook([post]);
   Object.assign(context.video, { videoWidth: 2048, videoHeight: 1024 });
   syncLookAround({ url: post.url, crop: 'sbs' }, post);
@@ -284,7 +284,7 @@ test('a side-by-side frame passes the shape of one eye', () => {
   assert.equal(lens.calls.spheres.at(-1).labels.eyeOrder, 'rl');
 });
 
-test('a post without labels, or a frame of unknown size, gets the neutral sphere', () => {
+test('a post without labels, or of unknown size, gets the neutral sphere', () => {
   const { syncLookAround, button, context, lens } = loadLook([pano360]);
   Object.assign(context.video, { videoWidth: 2048, videoHeight: 1024 });
   syncLookAround({ url: pano360.url }, pano360);
@@ -301,7 +301,7 @@ test('a post without labels, or a frame of unknown size, gets the neutral sphere
 });
 
 test('a back-to-back pair draws its lens behind first and frees both', () => {
-  const pair = { ...pano360, geometry: { lens: { kind: 'fisheye', arrangement: '360' } } };
+  const pair = { ...pano360, width: 3840, height: 1920, geometry: { lens: { kind: 'fisheye', arrangement: '360', fov: 190, circle: 1 } } };
   const { syncLookAround, look, button, context, stopLookAround } = loadLook([pair]);
   Object.assign(context.video, { videoWidth: 3840, videoHeight: 1920 });
   syncLookAround({ url: pair.url }, pair);
@@ -318,4 +318,26 @@ test('a back-to-back pair draws its lens behind first and frees both', () => {
     assert.equal(mesh.geometry.disposed, true);
     assert.equal(mesh.material.disposed, true);
   }
+});
+
+test('LOOK AROUND measures the post\'s own frame, not the stretched copy playing', () => {
+  // A Canon 8192x4320 side-by-side post: its 2D left eye plays stretched to 1:1.
+  const canon = { ...pano180, media_type: 'video', width: 8192, height: 4320, stereo_layout: 'sbs',
+    geometry: { lens: { kind: 'fisheye', arrangement: 'sbs', fov: 190, circle: 0.979 } } };
+  const { syncLookAround, button, context, lens } = loadLook([canon]);
+  Object.assign(context.video, { videoWidth: 2048, videoHeight: 2048 });
+  syncLookAround({ url: '/b-left.mp4', crop: '' }, canon);
+  button.fire('click');
+  const sphere = lens.calls.spheres.at(-1);
+  assert.equal(sphere.windowAspect, 4096 / 4320);
+  assert.equal(sphere.labels.lens.kind, 'fisheye');
+});
+
+test('LOOK AROUND under a screen override drops the post labels', () => {
+  const eac = { ...pano360, width: 3072, height: 2048, geometry: { lens: { kind: 'eac' } } };
+  const { syncLookAround, button, context, lens } = loadLook([eac]);
+  Object.assign(context.video, { videoWidth: 3072, videoHeight: 2048 });
+  syncLookAround({ url: eac.url, crop: '', projection: 'equirect360' }, eac);
+  button.fire('click');
+  assert.equal(lens.isNeutral(lens.calls.spheres.at(-1).labels), true);
 });

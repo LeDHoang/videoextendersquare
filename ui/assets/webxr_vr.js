@@ -715,6 +715,10 @@ window.WebXRVR = window.WebXRVR || (function () {
   let sourceHalfCall = null;
   // The post's geometry labels (setSourceGeometry); null shows it as today.
   let sourceGeometry = null;
+  // Shape (w/h) of one eye's window of the post's own frame (setSourceGeometry); 0 = unknown.
+  let sourceEyeAspect = 0;
+  // Which half of a stereo frame each eye shows, from the labels ('lr' | 'rl').
+  let sourceEyeOrder = 'lr';
   let aspectAppliedFor = null;
   const ASPECT_TOLERANCE = 0.01; // pipeline/utils.py, web/src/utils/aspect.js
   const VR_PROXY_LONG_MAX = 4096; // proxy long side; the short side keeps its cap
@@ -7685,7 +7689,7 @@ window.WebXRVR = window.WebXRVR || (function () {
   // uploaded once and each eye samples its own half.
   function ensureEyeTextures(base, layout) {
     if (!base || layout === 'mono') return null;
-    const eyeOrder = VRLens.labels(sourceGeometry, sourceProjection, layout).eyeOrder;
+    const eyeOrder = sourceEyeOrder;
     if (eyeTextures && eyeTextures.base === base && eyeTextures.layout === layout &&
       eyeTextures.eyeOrder === eyeOrder) return eyeTextures;
     releaseEyeTextures();
@@ -7916,10 +7920,16 @@ window.WebXRVR = window.WebXRVR || (function () {
   }
 
   // Host call for the post being loaded: its geometry labels
-  // (server/social/geometry.py) or null. The sphere, the eye order and the
-  // pixel aspect follow them from the next frame.
-  function setSourceGeometry(geometry) {
+  // (server/social/geometry.py) or null, and the shape (w/h) of one eye's
+  // window of the post's own frame. The element may play a copy stretched
+  // to another shape (the 2D left eye), so the labels measure the post's
+  // frame. The sphere, the eye order and the pixel aspect follow them from
+  // the next frame.
+  function setSourceGeometry(geometry, eyeWindowAspect) {
     sourceGeometry = geometry || null;
+    const a = Number(eyeWindowAspect);
+    sourceEyeAspect = Number.isFinite(a) && a > 0 ? a : 0;
+    sourceEyeOrder = VRLens.labels(sourceGeometry, 'flat', 'mono').eyeOrder;
   }
 
   // ─── 180°/360° sphere ───────────────────────────────────────────────
@@ -7941,6 +7951,8 @@ window.WebXRVR = window.WebXRVR || (function () {
   let sphereYaw = 0; // head yaw the sphere faces; a label change keeps it
   let sphereYawPending = true;
   let sphereYawPost; // host post key the yaw was last set for
+  let spherePlanMemo = null; // the last spherePlan and what it was made from
+  let spherePoseMemo = null; // the last sphereQuaternion and its yaw and labels
 
   function normalizeProjection(p) {
     return p === 'equirect180' || p === 'equirect360' ? p : 'flat';
@@ -7962,23 +7974,35 @@ window.WebXRVR = window.WebXRVR || (function () {
   }
 
   // What the sphere is built from: the post's labels and the shape (w/h)
-  // of one eye's window of the element's frame. While the size is unknown
-  // the window is 0 and the labels neutral (today's sphere). The meshes are
-  // rebuilt when key changes; a tilt only turns them (sphereQuaternion).
+  // of one eye's window of the post's frame (setSourceGeometry). Until the
+  // element reports a size, or without that shape, the window is 0 and the
+  // labels neutral (today's sphere). The meshes are rebuilt when key
+  // changes; a tilt only turns them (sphereQuaternion). Runs every frame:
+  // the same inputs return the same plan.
   function spherePlan(element, layout = sourceStereo) {
     const [w, h] = intrinsicSize(element);
-    let windowAspect = 0;
-    if (w > 0 && h > 0) windowAspect = layout === 'tb' ? w / (h / 2) : layout === 'mono' ? w / h : w / 2 / h;
+    const ready = w > 0 && h > 0;
+    const memo = spherePlanMemo;
+    if (memo && memo.geometry === sourceGeometry && memo.eyeAspect === sourceEyeAspect &&
+      memo.projection === sourceProjection && memo.layout === layout && memo.ready === ready) return memo.plan;
+    const windowAspect = ready ? sourceEyeAspect : 0;
     const labels = VRLens.labels(windowAspect > 0 ? sourceGeometry : null, sourceProjection, layout);
-    const key = sourceProjection + '|' + JSON.stringify(labels.lens) + '|' + windowAspect.toFixed(4);
-    return { key, labels, windowAspect };
+    const key = sourceProjection + '|' + JSON.stringify(labels.lens) + '|' + (labels.lens ? windowAspect.toFixed(4) : '0');
+    const plan = { key, labels, windowAspect };
+    spherePlanMemo = { geometry: sourceGeometry, eyeAspect: sourceEyeAspect, projection: sourceProjection, layout, ready, plan };
+    return plan;
   }
 
   // The sphere's turn: the head yaw it faces, then the picture's own
   // orientation (VRLens.orientation: the tilt, a top-mounted pair's roll).
+  // Runs every frame: the same yaw and labels return the same quaternion.
   function sphereQuaternion(yaw, labels) {
-    return new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw)
-      .multiply(VRLens.orientation(THREE, labels));
+    const memo = spherePoseMemo;
+    if (memo && memo.yaw === yaw && memo.labels === labels) return memo.quaternion;
+    const quaternion = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+    if (!VRLens.isNeutral(labels)) quaternion.multiply(VRLens.orientation(THREE, labels));
+    spherePoseMemo = { yaw, labels, quaternion };
+    return quaternion;
   }
 
   // Runs every frame the sphere shows (applySceneVisibility).
@@ -8218,7 +8242,8 @@ window.WebXRVR = window.WebXRVR || (function () {
     const layout = sourceStereoLayout(source);
     if (directVideoTexture && directVideoElement === el && directVideoVersion === source.version &&
         screenMesh.material.map === monoScreenMap(directVideoTexture)) {
-      if (layout !== textureStereo || sourceProjection !== textureProjection) {
+      if (layout !== textureStereo || sourceProjection !== textureProjection ||
+        (eyeTextures && eyeTextures.eyeOrder !== sourceEyeOrder)) {
         commitTextureStereo(directVideoTexture, layout, source);
       }
       return true;
@@ -13528,7 +13553,8 @@ window.WebXRVR = window.WebXRVR || (function () {
     setSourceAspect,
     // The post's half / full call for a flat SBS / TB eye (Post.stereo_half).
     setSourceHalf,
-    // The post's geometry labels (fisheye, EAC, eye order, tilt, pixel aspect) or null.
+    // The post's geometry labels (fisheye, EAC, eye order, tilt, pixel aspect) or
+    // null, and the shape (w/h) of one eye's window of the post's own frame.
     setSourceGeometry,
     getScreenAspect() { return screenAspect; },
     // Projection of the loaded visual: 'flat' | 'equirect180' | 'equirect360'.

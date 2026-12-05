@@ -25,8 +25,6 @@
   const SEAM_BLEND = 4;
   // v360 roll that sets upright a back-to-back pair whose circles sit at the top of their halves.
   const ROLL_TOP = -90;
-  // arrangement -> [fov, circle] the bake takes when a label leaves them out.
-  const FISHEYE_DEFAULTS = { sbs: [190, 0.979], tb: [190, 1.021], mono: [180, 1], 360: [190, 1] };
   const DEG = Math.PI / 180;
 
   // EAC cells, 3 x 2 as ffmpeg's default eac layout: [column, row, face
@@ -54,12 +52,13 @@
     let lens = null;
     if (g.lens && g.lens.kind === 'eac') {
       lens = { kind: 'eac' };
-    } else if (g.lens && g.lens.kind === 'fisheye') {
-      const defaults = FISHEYE_DEFAULTS[g.lens.arrangement];
+    } else if (g.lens && g.lens.kind === 'fisheye' && g.lens.fov > 0 && g.lens.circle > 0) {
+      // The server fills fov and circle (geometry.normalize_geometry); a lens
+      // without them is drawn neutral.
       lens = {
         kind: 'fisheye',
-        fov: g.lens.fov != null ? g.lens.fov : defaults[0],
-        circle: g.lens.circle != null ? g.lens.circle : defaults[1],
+        fov: g.lens.fov,
+        circle: g.lens.circle,
         arrangement: g.lens.arrangement,
         top: !!g.lens.top,
       };

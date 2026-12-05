@@ -3158,6 +3158,22 @@
       return blobUrlMap[index] && blobSourceMap[index] === url ? blobUrlMap[index] : '';
     }
 
+    // <reels-eye-window>
+    // The shape (w/h) of one eye's window of the post's own frame, from its
+    // stored size and layout; 0 when the size is unknown. Geometry labels
+    // measure this frame: the file playing may be a copy stretched to
+    // another shape (the 2D left eye of a 180° post is square).
+    function eyeWindowAspect(item) {
+      const w = Number(item && item.width) || 0;
+      const h = Number(item && item.height) || 0;
+      if (!(w > 0 && h > 0)) return 0;
+      const layout = item.stereo_layout;
+      if (layout === 'sbs') return w / 2 / h;
+      if (layout === 'tb') return w / (h / 2);
+      return w / h;
+    }
+    // </reels-eye-window>
+
     // Record what the element now shows and tell the VR engine how to
     // sample it; in 2D a raw stereo file is cropped to the left eye. The
     // post's aspect (eye-adjusted) shapes the VR screen for the whole post.
@@ -3182,7 +3198,7 @@
       }
       // The post's geometry labels describe its own file, not an override.
       if (typeof WebXRVR !== 'undefined' && WebXRVR.setSourceGeometry) {
-        WebXRVR.setSourceGeometry(playback.projection ? null : (item && item.geometry) || null);
+        WebXRVR.setSourceGeometry(playback.projection ? null : (item && item.geometry) || null, eyeWindowAspect(item));
       }
       // Every entry sets it, so a 180/360 post never leaves a flat one on the
       // sphere. A photo post's key keeps the sphere's yaw across its slides.
@@ -3200,7 +3216,7 @@
     // stereo file cropped to its left eye until that rendition exists). It
     // turns off on every new post and never runs in VR.
     const lookBtn = document.getElementById('lookAroundBtn');
-    const look = { on: false, held: '', key: '', projection: '', crop: '', canvas: null, renderer: null, scene: null, camera: null, mesh: null, texture: null, raf: 0, lon: 0, lat: 0, fov: 75, drag: null };
+    const look = { on: false, held: '', key: '', projection: '', crop: '', geometry: null, canvas: null, renderer: null, scene: null, camera: null, mesh: null, texture: null, raf: 0, lon: 0, lat: 0, fov: 75, drag: null };
     let lookGl = null;
 
     function lookGlOk() {
@@ -3267,21 +3283,10 @@
       look.raf = requestAnimationFrame(drawLook);
     }
 
-    // The shape (w/h) of one eye's window of the element on screen, 0 while
-    // its size is unknown.
-    function lookWindowAspect(element) {
-      const w = Number(element && (element.videoWidth || element.naturalWidth)) || 0;
-      const h = Number(element && (element.videoHeight || element.naturalHeight)) || 0;
-      if (!(w > 0 && h > 0)) return 0;
-      if (look.crop === 'sbs') return w / 2 / h;
-      if (look.crop === 'tb') return w / (h / 2);
-      return w / h;
-    }
-
     // The sphere from the post's labels (VRLens), inside out, with the
     // frame's middle straight ahead (-z), turned by its tilt. A back-to-back
     // pair adds the lens behind, drawn first under the blended one ahead.
-    // Until the frame's size is known it is the neutral sphere, as in VR.
+    // Without the post's frame size it is the neutral sphere.
     function lookMesh(projection, geometry, windowAspect) {
       const labels = VRLens.labels(windowAspect > 0 ? geometry : null, projection, look.crop || 'mono');
       const sphere = VRLens.buildSphere(THREE, { labels: labels, windowAspect: windowAspect, radius: 10 });
@@ -3340,7 +3345,7 @@
       const scene = new THREE.Scene();
       const camera = new THREE.PerspectiveCamera(look.fov, 1, 0.1, 100);
       Object.assign(look, { on: true, canvas: canvas, renderer: renderer, scene: scene, camera: camera, lon: 0, lat: 0, fov: 75 });
-      look.mesh = lookMesh(look.projection, item && item.geometry, lookWindowAspect(isImageItem(item) ? reelsImage : video));
+      look.mesh = lookMesh(look.projection, look.geometry, eyeWindowAspect(item));
       look.texture = lookTexture(item);
       look.mesh.children.forEach((mesh) => { mesh.material.map = look.texture; });
       scene.add(look.mesh);
@@ -3394,6 +3399,8 @@
       look.key = key;
       look.projection = projection;
       look.crop = (playback && playback.crop) || '';
+      // The post's labels describe its own file, not a screen override.
+      look.geometry = playback && playback.projection ? null : (item && item.geometry) || null;
       lookBtn.hidden = !sphere;
     }
 

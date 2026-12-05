@@ -57,10 +57,18 @@ test('labels fill defaults', () => {
   assert.equal(L.tilt.roll, 0);
   assert.equal(L.lens, null);
   assert.equal(VRLens.isNeutral(VRLens.labels({ tilt: { pitch: 10, roll: 0 } }, 'equirect360', 'mono')), false);
-  const fisheye = VRLens.labels({ lens: { kind: 'fisheye', arrangement: 'tb' } }, 'equirect180', 'tb').lens;
+  const fisheye = VRLens.labels({ lens: { kind: 'fisheye', arrangement: 'tb', fov: 190, circle: 1.021 } }, 'equirect180', 'tb').lens;
   assert.equal(fisheye.fov, 190);
   assert.equal(fisheye.circle, 1.021);
   assert.equal(fisheye.top, false);
+  // The server fills fov and circle; a lens without them draws neutral.
+  for (const lens of [{ kind: 'fisheye', arrangement: 'tb' }, { kind: 'fisheye', arrangement: 'sbs', fov: 190 },
+    { kind: 'fisheye', arrangement: '360', circle: 1 }]) {
+    const L = VRLens.labels({ lens }, 'equirect180', lens.arrangement);
+    assert.equal(L.lens, null, JSON.stringify(lens));
+    assert.equal(L.eyeOrder, 'lr', JSON.stringify(lens));
+    assert.equal(VRLens.isNeutral(L), true, JSON.stringify(lens));
+  }
 });
 
 test('fisheye eye order', () => {
@@ -75,12 +83,12 @@ test('fisheye eye order', () => {
 });
 
 test('seam', () => {
-  const L = VRLens.labels({ lens: { kind: 'fisheye', arrangement: '360', fov: 190 } }, 'equirect360', 'mono');
+  const L = VRLens.labels({ lens: { kind: 'fisheye', arrangement: '360', fov: 190, circle: 1 } }, 'equirect360', 'mono');
   const at = (theta) => VRLens.seamWeight([Math.sin(theta * RAD), 0, -Math.cos(theta * RAD)], L);
   assert.ok(Math.abs(at(86) - 1) < 1e-9);
   assert.ok(Math.abs(at(90) - 0.5) < 1e-9);
   assert.ok(Math.abs(at(94)) < 1e-9);
-  const hard = VRLens.labels({ lens: { kind: 'fisheye', arrangement: '360', fov: 180 } }, 'equirect360', 'mono');
+  const hard = VRLens.labels({ lens: { kind: 'fisheye', arrangement: '360', fov: 180, circle: 1 } }, 'equirect360', 'mono');
   assert.equal(VRLens.seamWeight([Math.sin(89 * RAD), 0, -Math.cos(89 * RAD)], hard), 1);
   assert.equal(VRLens.seamWeight([Math.sin(91 * RAD), 0, -Math.cos(91 * RAD)], hard), 0);
 });
@@ -237,7 +245,7 @@ test('unknown size stays neutral', () => {
 });
 
 test('uvs stay in the eye window', () => {
-  const { ahead } = build({ lens: { kind: 'fisheye', arrangement: 'tb', circle: 1.2 } }, 'equirect180', 'tb', 1);
+  const { ahead } = build({ lens: { kind: 'fisheye', arrangement: 'tb', fov: 190, circle: 1.2 } }, 'equirect180', 'tb', 1);
   for (const { p, uv } of vertices(ahead)) {
     assert.ok(uv[0] >= 0 && uv[0] <= 1 && uv[1] >= 0 && uv[1] <= 1, `${p}: ${uv}`);
   }

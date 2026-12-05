@@ -65,7 +65,8 @@ function loadStereo(items, { presenting = false, hevc = false } = {}) {
     halves: [],
     setSourceHalf(half) { this.halves.push(half); },
     geometries: [],
-    setSourceGeometry(geometry) { this.geometries.push(geometry); },
+    eyeWindows: [],
+    setSourceGeometry(geometry, eyeWindow) { this.geometries.push(geometry); this.eyeWindows.push(eyeWindow); },
   };
   const calls = { preload: 0, notify: 0, slides: [], viewTracking: 0, flashes: [], timers: [] };
   const context = {
@@ -666,6 +667,30 @@ test('the post geometry labels go to the engine; an override drops them', () => 
   vm.runInContext('idx = 1;', context);
   applyEntryStereo(playbackFor(plain, plain), plain);
   assert.equal(engine.geometries.at(-1), null, 'a post without labels sends none');
+});
+
+test('the engine gets the eye window of the post\'s own frame, whatever plays', () => {
+  const canon = { ...sbsPost, post_id: 'p-canon', projection: 'equirect180', width: 8192, height: 4320,
+    geometry: { lens: { kind: 'fisheye', arrangement: 'sbs', fov: 190, circle: 0.979 } } };
+  const stacked = { ...canon, post_id: 'p-tb', stereo_layout: 'tb', width: 4000, height: 4000 };
+  const still = { ...canon, post_id: 'p-mono', stereo_layout: 'mono', stereo_url: null, width: 8192, height: 5464 };
+  const sizeless = { ...canon, post_id: 'p-old', width: undefined, height: 0 };
+  const { applyEntryStereo, playbackFor, context, engine } = loadStereo([canon, stacked, still, sizeless], { presenting: true });
+  context.video.src = canon.stereo_url;
+  applyEntryStereo(playbackFor(canon, canon), canon);
+  assert.equal(engine.eyeWindows.at(-1), 4096 / 4320);
+  // Its stereo file failed: the 2D copy plays (stretched to 1:1), the window is the post's.
+  canon.stereoFailed = true;
+  const fallback = playbackFor(canon, canon);
+  assert.equal(fallback.layout, 'mono');
+  applyEntryStereo(fallback, canon);
+  assert.equal(engine.eyeWindows.at(-1), 4096 / 4320);
+  applyEntryStereo(playbackFor(stacked, stacked), stacked);
+  assert.equal(engine.eyeWindows.at(-1), 2);
+  applyEntryStereo(playbackFor(still, still), still);
+  assert.equal(engine.eyeWindows.at(-1), 8192 / 5464);
+  applyEntryStereo(playbackFor(sizeless, sizeless), sizeless);
+  assert.equal(engine.eyeWindows.at(-1), 0, 'no size: the labels stay neutral');
 });
 
 test('a screen override skips the spatial version', () => {

@@ -6471,10 +6471,10 @@ test('a labelled right-left post gives each XR eye the other half', () => {
 
 test('a back-to-back 360 draws its second lens under the first; a tilt turns it in place', () => {
   const { renderer, api, frame } = stereoHarness(stereoVideo('b2b-1', 'mono', 4096, 2048));
-  const lens = { kind: 'fisheye', arrangement: '360' };
+  const lens = { kind: 'fisheye', arrangement: '360', fov: 190, circle: 1 };
   api.setPreviewLook(0.6, 0);
   renderer.setSourceProjection('equirect360');
-  renderer.setSourceGeometry({ lens });
+  renderer.setSourceGeometry({ lens }, 2);
   frame();
   let state = api.getSphereState();
   assert.equal(state.behind.visible && state.behind.materialVisible, true);
@@ -6483,7 +6483,7 @@ test('a back-to-back 360 draws its second lens under the first; a tilt turns it 
   assert.equal(state.mono.transparent, true, 'the seam blends over the second lens');
   // A tilt label turns the sphere; it keeps facing where the post started.
   api.setPreviewLook(-1.1, 0);
-  renderer.setSourceGeometry({ lens, tilt: { pitch: 10, roll: 0 } });
+  renderer.setSourceGeometry({ lens, tilt: { pitch: 10, roll: 0 } }, 2);
   frame();
   state = api.getSphereState();
   closeTo(state.yaw, 0.6);
@@ -6875,6 +6875,26 @@ test('SBS and top-bottom videos in XR split the direct texture into per-eye vide
     api.setXrSessionForTest(null);
     renderer.stopPreview();
   }
+});
+
+test('a label edit on the playing video swaps the direct texture\'s eyes', () => {
+  const { renderer, api, frame } = directHarness(stereoVideo('direct-rl', 'sbs'));
+  api.setXrSessionForTest({});
+  frame();
+  let state = api.getStereoState();
+  assert.equal(state.eyesAreVideo, true);
+  assert.deepEqual([...state.left.offset], [0, 0]);
+  // The same element and view, new labels: each eye takes the other half.
+  renderer.setSourceGeometry({ eye_order: 'rl' });
+  frame();
+  state = api.getStereoState();
+  assert.deepEqual([...state.left.offset], [0.5, 0]);
+  assert.deepEqual([...state.right.offset], [0, 0]);
+  renderer.setSourceGeometry(null);
+  frame();
+  assert.deepEqual([...api.getStereoState().left.offset], [0, 0]);
+  api.setXrSessionForTest(null);
+  renderer.stopPreview();
 });
 
 test('images keep the canvas proxy while videos use the direct texture', () => {
