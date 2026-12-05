@@ -183,6 +183,7 @@ def test_valid_views_pass(): ...  # fisheye sbs/tb on equirect180 + same layout;
 - Produces on `window.VRLens`:
   - `SEAM_BLEND = 4`, `ROLL_TOP = -90`.
   - `labels(geometry: object | null, projection: string, layout: string) -> Labels`, where `Labels = {projection, layout, eyeOrder: 'lr'|'rl', pixelAspect: number, tilt: {pitch, roll}, lens: null | {kind: 'fisheye', fov, circle, arrangement, top} | {kind: 'eac'}}` (degrees).
+  - `eyeOrder` in `Labels` is the EFFECTIVE order: the label's `eye_order`, inverted when `lens` is fisheye with arrangement `sbs`. The bake's optics swap those eyes (`server/fisheye.py`: "The optics swap the eyes: the right circle is the left eye"); the fixture's `eye_out` field records it.
   - `isNeutral(L: Labels) -> boolean`.
   - `directionToUv(dir: [x, y, z], L: Labels, windowAspect: number, lens?: 'ahead'|'behind') -> {u, v}`. `dir` is in the sphere's own frame: -Z ahead, +X right, +Y up. `u`/`v` are in the eye window, `v = 1` top.
   - `orientation(THREE, L: Labels) -> THREE.Quaternion`: the tilt, plus `ROLL_TOP` when `lens.top` and arrangement `sbs`, in the bake's order.
@@ -192,6 +193,7 @@ def test_valid_views_pass(): ...  # fisheye sbs/tb on equirect180 + same layout;
   - `fixture: every case`: for each point, `R = orientation(L)`, `d = R⁻¹ · dir(lon, lat)`, `directionToUv(d, L, case.window_aspect, point.lens)` is within 0.004 of `(u, v)` on both axes.
   - `neutral equirect`: `directionToUv` of lon 0 / lat 0 is `(0.5, 0.5)` for 180 and 360; 360 lon 90 is `u = 0.75`; 180 lon 45 is `u = 0.75`.
   - `labels fill defaults`: `labels(null, 'equirect360', 'mono')` is neutral; `eyeOrder` `'lr'`, `pixelAspect` 1, tilt 0/0.
+  - `fisheye eye order`: for each fixture case with `eye_out`, `labels(case.geometry, ...).eyeOrder` is `'rl'` when `eye_out` is `"R"` and `'lr'` when `"L"`; adding label `eye_order: 'rl'` flips it.
   - `seam`: `seamWeight` at θ = 86°, 90°, 94° with fov 190 is 1, 0.5, 0.
 - [ ] **Step 2: Run** `cd web && node --test tests/vr-lens.test.js`; **expect FAIL.**
 - [ ] **Step 3: Implement** as an IIFE assigning `window.VRLens`, the style of `vr_ui_canvas.js`. The equations:
