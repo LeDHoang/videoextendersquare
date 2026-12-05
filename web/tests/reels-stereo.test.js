@@ -104,7 +104,7 @@ function loadStereo(items, { presenting = false, hevc = false } = {}) {
   vm.runInContext(`${block('reels-stereo')}\n${block('reels-stereo-sync')}
     this.api = {
       playbackFor, playbackUrlFor, itemPlaybackUrl, blobFor, applyEntryStereo, syncStereoSource,
-      handleStereoFailure, handleVr2kFailure, clearStereoFailure, noteDownload,
+      handleStereoFailure, handleSourceFailure, recoverFromMediaError, clearStereoFailure, noteDownload,
       screenState, setScreen, resetScreen, spatialState,
       layout: () => activeVisualLayout,
       crop: () => activeCropLayout,
@@ -241,7 +241,7 @@ test('2D plays the full-resolution file, and the 2k rendition of a mono post on 
 
 test('a 2k rendition that fails in 2D falls back to the post url', () => {
   const mono = { media_type: 'video', url: '/media/a.mp4', stereo_layout: 'mono', vr2k_url: '/media/a-2k.mp4' };
-  const { syncStereoSource, handleVr2kFailure, playbackFor, noteDownload, context } = loadStereo([mono], { hevc: true });
+  const { syncStereoSource, handleSourceFailure: handleVr2kFailure, playbackFor, noteDownload, context } = loadStereo([mono], { hevc: true });
   for (const name of ['b', 'c', 'd']) noteDownload(`/media/${name}.mp4`, 5e6, 8000);
   syncStereoSource();
   assert.equal(context.video.src, mono.vr2k_url);
@@ -259,6 +259,85 @@ test('a 2k rendition that fails in 2D falls back to the post url', () => {
   // Nor is a post that was not playing its 2k file.
   const plain = { media_type: 'video', url: '/media/p.mp4', stereo_layout: 'mono', vr2k_url: null };
   assert.equal(handleVr2kFailure(plain), false);
+});
+
+// A worker-era mono post: the master, its headset copy and its 2D copy.
+const copied = (extra = {}) => ({
+  media_type: 'video', url: '/media/m.mp4', display_url: '/media/m-mono.mp4', vr2k_url: '/media/m-2k.mp4',
+  stereo_layout: 'mono', master_codec: 'h264', master_mbps: 50, ...extra,
+});
+const fastLink = (noteDownload) => { for (const name of ['b', 'c', 'd']) noteDownload(`/media/${name}.mp4`, 10e6, 1000); }; // 80 Mbps
+
+test('headset plays master when decodable and link is 1.5x its bitrate', () => {
+  const { playbackFor, noteDownload } = loadStereo([], { presenting: true, hevc: true });
+  const post = copied();
+  // Not measured yet: the master, never the 2D copy.
+  assert.equal(playbackFor(post, post).url, post.url);
+  fastLink(noteDownload);
+  assert.equal(playbackFor(post, post).url, post.url);
+  const hevc = copied({ master_codec: 'hevc' });
+  assert.equal(playbackFor(hevc, hevc).url, hevc.url);
+  const sbs = { ...sbsPost, vr2k_url: '/media/uploads/clip-2k.mp4', master_codec: 'h264', master_mbps: 50 };
+  assert.equal(playbackFor(sbs, sbs).url, sbs.stereo_url);
+});
+
+test('headset plays copy when link is under 1.5x master bitrate', () => {
+  const { playbackFor, noteDownload } = loadStereo([], { presenting: true, hevc: true });
+  fastLink(noteDownload);
+  // 80 Mbps carries 50 Mbps with room (75), not 60 Mbps (90).
+  const heavy = copied({ master_mbps: 60 });
+  assert.equal(playbackFor(heavy, heavy).url, heavy.vr2k_url);
+  const sbs = { ...sbsPost, vr2k_url: '/media/uploads/clip-2k.mp4', master_codec: 'h264', master_mbps: 60 };
+  assert.equal(playbackFor(sbs, sbs).url, sbs.vr2k_url);
+  // No copy yet: the master whatever the link.
+  const bare = copied({ master_mbps: 60, vr2k_url: null });
+  assert.equal(playbackFor(bare, bare).url, bare.url);
+});
+
+test('headset plays copy when master codec is not decodable (mvhevc, vc1)', () => {
+  const { playbackFor } = loadStereo([], { presenting: true, hevc: false });
+  for (const codec of ['mvhevc', 'vc1', 'unknown', 'hevc']) {
+    const post = copied({ master_codec: codec });
+    assert.equal(playbackFor(post, post).url, post.vr2k_url, codec);
+  }
+});
+
+test('media error on master in VR moves to the headset copy', () => {
+  const post = copied();
+  const { handleSourceFailure, playbackFor, context } = loadStereo([post], { presenting: true });
+  assert.equal(playbackFor(post, post).url, post.url);
+  context.video.currentTime = 3;
+  assert.equal(handleSourceFailure(post), true);
+  assert.equal(post.masterFailed, true);
+  assert.equal(context.video.src, post.vr2k_url);
+  // The copy failing too is not this fallback's.
+  assert.equal(handleSourceFailure(post), false);
+});
+
+test('media error on the 2D copy moves to the master', () => {
+  const post = copied();
+  const { handleSourceFailure, playbackFor, context } = loadStereo([post]);
+  assert.equal(playbackFor(post, post).url, post.display_url);
+  assert.equal(handleSourceFailure(post), true);
+  assert.equal(post.copyFailed, true);
+  assert.equal(context.video.src, post.url);
+  assert.equal(handleSourceFailure(post), false);
+  // A 3D post's 2D copy is its url: the master is cropped to the left eye.
+  const sbs = { ...sbsPost };
+  const { handleSourceFailure: fail3d, playbackFor: play3d } = loadStereo([sbs]);
+  assert.equal(fail3d(sbs), true);
+  assert.deepEqual({ ...play3d(sbs, sbs) }, { url: sbs.stereo_url, layout: 'sbs', crop: 'sbs' });
+});
+
+test('no overlay while a fallback remains', () => {
+  const post = copied();
+  const { recoverFromMediaError } = loadStereo([post], { presenting: true });
+  // Master, then the headset copy: one fallback, then none.
+  assert.equal(recoverFromMediaError(post), true);
+  assert.equal(recoverFromMediaError(post), false);
+  const plain = { media_type: 'video', url: '/media/p.mp4', stereo_layout: 'mono' };
+  const { recoverFromMediaError: recoverPlain } = loadStereo([plain]);
+  assert.equal(recoverPlain(plain), false);
 });
 
 test('image renditions: 2D WebP in 2D, VR WebP in the headset, original without them', () => {

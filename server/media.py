@@ -578,6 +578,8 @@ def local_media_files(stored: str | Path) -> dict[str, dict]:
 
     Shape (posts.media_files): {output-relative path: {"bytes": n}}; a video
     original and its -preview.mp4 also carry "codec", "width" and "height".
+    An Apple spatial (MV-HEVC) original's codec is "mvhevc": no browser
+    decodes its two views.
     Missing, empty and stale siblings (older than the original) are left out,
     so readers of the record never need the disk.
     """
@@ -594,8 +596,13 @@ def local_media_files(stored: str | Path) -> dict[str, dict]:
             continue
         entry = {"bytes": size}
         if path in probed and path.suffix.lstrip(".").lower() in VIDEO_EXTS:
+            from server import mvhevc
+
             info = probe_media_info(str(path)) or {}
-            entry.update(codec=get_video_codec(str(path)), width=info.get("width"), height=info.get("height"))
+            codec = get_video_codec(str(path))
+            if codec == "hevc" and path == stored and mvhevc.spatial_probe(str(path)) is not None:
+                codec = "mvhevc"
+            entry.update(codec=codec, width=info.get("width"), height=info.get("height"))
         files[rel] = entry
     return files
 

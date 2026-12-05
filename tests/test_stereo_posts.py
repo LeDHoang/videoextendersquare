@@ -480,23 +480,15 @@ def test_grid_assets_crop_the_left_eye_before_the_rendition_exists(client, tmp_p
     monkeypatch.setattr(reels, "OUTPUT_DIR", Path("output"))
     folder = Path("output") / "uploads"
     folder.mkdir(parents=True, exist_ok=True)
+    # Videos wait for the media worker's grid clip: nothing is encoded here.
     _stereo_video(folder / "raw-sbs.mp4", "sbs")
-    rel, preview_url, poster_url, err = reels._gen_explore_assets("uploads/raw-sbs.mp4", "sbs")
-    assert err is None
-    for url in (preview_url, poster_url):
-        info = media.probe_media_info(str(Path("output") / url.removeprefix("/media/")))
-        assert info["width"] == info["height"]
-    # Video renditions are left to the publish job / batch (a full encode).
+    assert reels._gen_explore_assets("uploads/raw-sbs.mp4", "sbs")[3] == "pending"
     assert not media.mono_sibling_path(str(folder / "raw-sbs.mp4")).exists()
 
     # Stills: the left eye is a cheap crop, so the rendition is made now.
     _stereo_still("tb").save(folder / "raw-tb.png")
     rel, preview_url, poster_url, err = reels._gen_explore_assets("uploads/raw-tb.png", "tb")
     assert err is None and preview_url.endswith("raw-tb-mono.png")
-
-    # Mono tiles keep the full frame.
-    rel, preview_url, poster_url, err = reels._gen_explore_assets("uploads/raw-sbs.mp4")
-    assert err is None
 
 
 def test_stereo_layouts_cover_slides(client, tmp_path):
@@ -849,19 +841,6 @@ def test_a_layout_edit_rebuilds_the_2d_view_of_a_still(client, tmp_path):
     assert response.status_code == 200, response.text
     assert media.explore_poster_path(str(original)).is_file()
     assert media.image_rendition_path(str(original), "tile").is_file()
-
-
-@needs_ffmpeg
-def test_grid_assets_crop_the_left_eye_at_the_post_projection(client, tmp_path, monkeypatch):
-    monkeypatch.setattr(reels, "OUTPUT_DIR", Path("output"))
-    folder = Path("output") / "uploads"
-    folder.mkdir(parents=True, exist_ok=True)
-    _stereo_video(folder / "raw-pano.mp4", "sbs")  # 256x128: two square eyes
-    rel, preview_url, poster_url, err = reels._gen_explore_assets("uploads/raw-pano.mp4", "sbs", None, "equirect360")
-    assert err is None
-    for url in (preview_url, poster_url):
-        info = media.probe_media_info(str(Path("output") / url.removeprefix("/media/")))
-        assert abs(info["width"] / info["height"] - 2) <= 0.02
 
 
 @needs_ffmpeg

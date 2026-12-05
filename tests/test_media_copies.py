@@ -46,6 +46,13 @@ def test_sbs_8k_headset_is_4096x2048_and_2d_is_left_half_1080():
     assert "libx265" not in cmd
 
 
+def test_stereo_360_2d_copy_and_grid_keep_the_sphere_shape():
+    # Two square eyes of a 360 post: the left eye is drawn back to 2:1.
+    cmd = _cmd(_src(width=256, height=128, layout="sbs", projection="equirect360"))
+    assert "crop=iw/2:ih:0:0,scale=256:128" in cmd
+    assert "scale=1280:640" in cmd
+
+
 def test_q360_tb_headset_is_2048x4096():
     cmd = _cmd(_src(width=3840, height=7680, layout="tb", projection="equirect180"))
     assert "scale=2048:4096" in cmd

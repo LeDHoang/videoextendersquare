@@ -211,3 +211,14 @@ test('pixel aspect', () => {
   engine.setSourceProjection('equirect360');
   assert.equal(api.resolveScreenAspect(source, 'mono'), 4 / 3, 'a sphere keeps the frame');
 });
+
+test('pixel_aspect post on the square-pixel copy keeps the master\'s screen shape', () => {
+  const { engine, api } = loadEngine();
+  engine.setSourceGeometry({ pixel_aspect: 1.333 });
+  // The post's stored size is the master's (1440x1080): the host hint.
+  engine.setSourceAspect(4 / 3);
+  const master = { kind: 'video', element: { videoWidth: 1440, videoHeight: 1080 } };
+  const copy = { kind: 'video', element: { videoWidth: 1920, videoHeight: 1080 } };
+  closeTo(api.resolveScreenAspect(master, 'mono'), 16 / 9, 0.01, 'master');
+  closeTo(api.resolveScreenAspect(copy, 'mono'), 16 / 9, 0.01, 'copy, no double stretch');
+});

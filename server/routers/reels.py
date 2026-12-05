@@ -1494,6 +1494,14 @@ def _build_payload(
     return payload
 
 
+def _master_mbps(src_path: str, files: dict | None, duration_ms: int | None) -> float | None:
+    """The master's average bitrate in Mbit/s, from the post's media record; None when unknown."""
+    size = ((files or {}).get(media_store.rel_path(src_path)) or {}).get("bytes")
+    if not size or not duration_ms:
+        return None
+    return round(size * 8 / (duration_ms / 1000) / 1e6, 3)
+
+
 def _build_payload_entries(
     videos: list[dict],
     codec: str | None,
@@ -1588,6 +1596,10 @@ def _build_payload_entries(
         )
         base["stereo_url"] = stereo["stereo_url"]
         base["stereo_crop"] = stereo["stereo_crop"]
+        # What a headset weighs before playing the master over the headset
+        # copy: whether it decodes it, and whether the link carries it.
+        base["master_codec"] = None if _is_image_item(item) else SM.video_codec(src_path, files)
+        base["master_mbps"] = None if _is_image_item(item) else _master_mbps(src_path, files, meta.get("duration_ms"))
         base["depth_url"] = stereo["depth_url"]
         base["projection"] = (social_row.get("projection") if social_row is not None else None) or "flat"
         is_stereo = stereo["stereo_layout"] != "mono"
@@ -1639,6 +1651,9 @@ def _build_payload_entries(
         codec_name = SM.video_codec(src_path, files)
         play_path = src_path
         is_proxy = False
+        # The media worker's 2D copy (H.264, about 1080p): 2D plays it.
+        flat_copy = SM.mono_sibling_path(src_path)
+        has_flat_copy = SM.has_media_file(flat_copy, files)
 
         if mode in ("h264", "all"):
             if codec_name not in {"h264", "avc1"}:
@@ -1646,9 +1661,13 @@ def _build_payload_entries(
                 if SM.has_media_file(preview_p, files):
                     play_path = str(preview_p)
                     is_proxy = True
+                elif has_flat_copy:
+                    play_path = str(flat_copy)
+                    is_proxy = True
 
         rel = Path(play_path).resolve().relative_to(output_root).as_posix()
-        play_codec = SM.video_codec(play_path, files)
+        # The 2D copy is H.264 by construction (server/media_copies.py).
+        play_codec = "h264" if play_path == str(flat_copy) else SM.video_codec(play_path, files)
 
         # Lightweight Explore-grid assets: reference the cached
         # <stem>-explore.mp4 / <stem>-poster.jpg if present and fresh, else
@@ -1660,6 +1679,7 @@ def _build_payload_entries(
             **base,
             "media_type": "video",
             "url": public_url(rel),
+            "display_url": _sibling_media_url(src_path, flat_copy, output_root, files) if has_flat_copy else None,
             "preview_url": preview_url,
             "poster_url": poster_url,
             "codec": play_codec.upper(),
@@ -2715,10 +2735,10 @@ def _gen_explore_assets(
     rel: str, layout: str = "mono", files: dict | None = None, projection: str | None = "flat",
     half: bool | None = None,
 ) -> tuple[str, str | None, str | None, str | None]:
-    """Generate one item's Explore assets. Returns
-    (rel, preview_url, poster_url, error). Posters are cheap single frames;
-    previews are full re-encodes — both run in parallel across videos.
-    Image tiles only need a poster (the full image is its own preview).
+    """One item's Explore assets. Returns (rel, preview_url, poster_url, error).
+    A video's grid clip and poster are the media worker's: until they exist
+    the tile keeps its fallback ("pending"); nothing is encoded here. Image
+    tiles only need a poster (the full image is its own preview).
 
     Assets the post's media record (*files*) already lists are answered from
     it; the source is fetched back from R2 only when something must be built.
@@ -2733,22 +2753,17 @@ def _gen_explore_assets(
     # A 3D original's grid assets come from its left-eye 2D rendition, so
     # tiles show one eye at its own aspect (the rendition only exists for
     # stereo posts).
-    # Before that rendition exists, crop the left eye of the original.
     mono, _stereo = SM.stereo_paths(str(p), files)
-    crop = None
     if mono is not None:
         p = mono.resolve()
-    elif layout in SM.STEREO_LAYOUTS and layout != "mono":
-        if p.suffix.lstrip(".").lower() in SM.IMAGE_EXTS:
-            # A still's left eye is a cheap PIL crop: build the rendition now.
-            built = (
-                SM.make_left_eye_rendition(str(p), layout, projection or "flat", half=half)
-                if media_store.fetch_local(p) else None
-            )
-            if built:
-                p = Path(built).resolve()
-        else:
-            crop = SM.left_eye_crop(layout)
+    elif layout in SM.STEREO_LAYOUTS and layout != "mono" and p.suffix.lstrip(".").lower() in SM.IMAGE_EXTS:
+        # A still's left eye is a cheap PIL crop: build the rendition now.
+        built = (
+            SM.make_left_eye_rendition(str(p), layout, projection or "flat", half=half)
+            if media_store.fetch_local(p) else None
+        )
+        if built:
+            p = Path(built).resolve()
 
     def _url(local: str | None) -> str | None:
         if not local:
@@ -2775,22 +2790,16 @@ def _gen_explore_assets(
                 return rel, None, None, str(ex)
         # The tile uses the full image (or its left eye) as its own preview.
         return rel, _url(str(p)), poster_url, None
-    preview_url = _recorded(SM.explore_preview_path(str(p)))
-    poster_url = _recorded(SM.explore_poster_path(str(p)))
-    if not (preview_url and poster_url) and not media_store.fetch_local(p):
-        return rel, None, None, "not found"
+    if files is None:
+        # A loose file or an unrecorded post: what is on disk.
+        preview, poster = SM.explore_preview_path(str(p)), SM.explore_poster_path(str(p))
+        preview_url = _url(str(preview)) if SM.has_media_file(preview, None) else None
+        poster_url = _url(str(poster)) if SM.has_media_file(poster, None) else None
+    else:
+        preview_url = _recorded(SM.explore_preview_path(str(p)))
+        poster_url = _recorded(SM.explore_poster_path(str(p)))
     if not preview_url:
-        try:
-            preview_url = _url(SM.make_explore_preview(str(p), crop=crop, projection=projection or "flat", half=half))
-        except Exception as ex:  # noqa: BLE001
-            return rel, None, None, str(ex)
-    if not poster_url:
-        try:
-            poster_url = _url(SM.make_explore_poster(str(p), crop=crop, projection=projection or "flat", half=half))
-        except Exception:  # noqa: BLE001
-            poster_url = None  # poster is best-effort; the tile still works
-    if not preview_url:
-        return rel, None, poster_url, "transcode failed"
+        return rel, None, poster_url, "pending"
     return rel, preview_url, poster_url, None
 
 
