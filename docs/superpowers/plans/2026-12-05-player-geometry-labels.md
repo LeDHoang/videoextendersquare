@@ -186,7 +186,7 @@ def test_valid_views_pass(): ...  # fisheye sbs/tb on equirect180 + same layout;
   - `eyeOrder` in `Labels` is the EFFECTIVE order: the label's `eye_order`, inverted when `lens` is fisheye with arrangement `sbs`. The bake's optics swap those eyes (`server/fisheye.py`: "The optics swap the eyes: the right circle is the left eye"); the fixture's `eye_out` field records it.
   - `isNeutral(L: Labels) -> boolean`.
   - `directionToUv(dir: [x, y, z], L: Labels, windowAspect: number, lens?: 'ahead'|'behind') -> {u, v}`. `dir` is in the sphere's own frame: -Z ahead, +X right, +Y up. `u`/`v` are in the eye window, `v = 1` top.
-  - `orientation(THREE, L: Labels) -> THREE.Quaternion`: the tilt, plus `ROLL_TOP` when `lens.top` and arrangement `sbs`, in the bake's order.
+  - `orientation(THREE, L: Labels) -> THREE.Quaternion`: the tilt, plus `ROLL_TOP` when `lens.top` and arrangement `360` (a back-to-back pair side by side in its frame), in the bake's order.
   - `seamWeight(dir, L) -> number`: weight of the ahead lens, `clip(0.5 + (90 - θ)/(2·blend), 0, 1)` with θ = degrees from straight ahead and `blend = min(SEAM_BLEND, fov/2 - 90)`; a hard step at 90° when `blend <= 0` (as `fisheye._seam_mask`).
 
 - [ ] **Step 1: Write the failing tests:**
@@ -333,5 +333,6 @@ No code. This proves the labels on real devices.
 - **My calls, open to change:**
   - No owner UI for labels in step 1, only the edit endpoint. While the server still bakes, a Lens control would let owners double-apply geometry on existing posts. The controls come with step 3.
   - `fov` is limited to 180–230°. A narrower lens would leave a hemisphere's rim outside its circle.
-  - Circles are centred as `fisheye._geometry` / `_pair_crops` place them; there is no free circle centre. Detection measures only the diameter (`frame_circle`), so a centre field would have nothing to fill it.
+  - Circles are centred as `fisheye._geometry` / `_pair_crops` place them; there is no free circle centre. Detection measures only the diameter (`frame_circle`), so a centre field would have nothing to fill it. The centres are fixed: when step 3's detection fills labels it must revisit off-centre lenses.
+  - `pixel_aspect` is VR-only in step 1. The 2D player and the grid show a squeezed frame until step 2's square-pixel copies.
   - Lens defaults are filled server-side, so the player holds no copy of the `fisheye.py` numbers except `SEAM_BLEND` and `ROLL_TOP`.
