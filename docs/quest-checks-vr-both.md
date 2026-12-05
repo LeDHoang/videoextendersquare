@@ -132,7 +132,9 @@ Depth must look right (near things in front, no eye swap).
       A real Insta360 ONE RS 1-Inch 360 `.insv` lens pair (`_00_` + `_10_`),
       picked together: joined, detected, posted as `equirect360 · mono`
       5760×2880, upright and level from its gravity reading (desktop 360°
-      viewer; PRD "Fifth round"; not viewed in the headset).
+      viewer; PRD "Fifth round"). Viewed in the headset (3 s cut of the
+      pair, uploaded together): `equirect360` / mono, playing, no render
+      error, horizon level, trees and people upright (§9).
       An `.insv` holding one track per lens (made from the Gear 360 clip,
       two 1920×1920 tracks): joined, detected, posted as 3840×1920
       `equirect360`, on the sphere. No real `.insv` was found.
@@ -275,3 +277,18 @@ real Insta360 file.
   the Quest; a two-track `.insv` (one track per lens) joins and posts (§1).
 - Still open: a hand ray on each SCREEN tile, depth and comfort, the join
   behind the viewer (*wearer*); a real `.insv` video.
+
+## 9. Fourth round (2026-12-05)
+
+- A real Insta360 ONE RS 1-Inch 360 `.insv` lens pair (3 s cut, `_00_` with
+  its camera trailer) uploaded as `file` + `pair`: detected as a 360°
+  fisheye pair, posted `equirect360 · mono` 5760×2880. On the Quest it
+  entered VR as `equirect360` / mono, playing, no render error; the park
+  scene is level and upright.
+- Picker on the same post, driven through the dock's control handler:
+  360° kept `equirect360`/mono; SBS, 180°, TB, FLAT and 2D each switched
+  the projection and eye split live; DEFAULT brought back
+  `equirect360`/mono; closing the picker left no picker tile showing.
+- Still open: a hand ray on each SCREEN tile, depth and comfort, the join
+  behind the viewer (*wearer*); a real single-file two-track `.insv`; tilt
+  axes for Insta360 models other than the ONE X2 and ONE RS.

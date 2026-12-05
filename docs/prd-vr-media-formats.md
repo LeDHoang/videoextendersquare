@@ -806,5 +806,8 @@ Details per row in [quest-checks-vr-both.md](quest-checks-vr-both.md) §1,
   the same), and the post published as `equirect360 · mono` 5760×2880,
   upright and level. Test: `test_an_insta360_video_upscale_keeps_the_camera_trailer`
   (fails with the trailer copy removed).
-- Headset: the Quest was on its lock screen (`SensorLockActivity`); it
-  was not unlocked, so the RS posts were not viewed in VR this round.
+- Headset: a 3 s cut of the RS pair, uploaded as a pair and posted
+  `equirect360 · mono` 5760×2880, played on the Quest as `equirect360` /
+  mono with no render error, level and upright. The viewer-mode picker on
+  that post switched 360° / SBS / 180° / TB / FLAT / 2D live, and DEFAULT
+  restored `equirect360` / mono (quest-checks §9).
