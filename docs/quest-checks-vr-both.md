@@ -137,7 +137,9 @@ Depth must look right (near things in front, no eye swap).
       error, horizon level, trees and people upright (§9).
       An `.insv` holding one track per lens (made from the Gear 360 clip,
       two 1920×1920 tracks): joined, detected, posted as 3840×1920
-      `equirect360`, on the sphere. No real `.insv` was found.
+      `equirect360`, on the sphere. A real one (Insta360 X5, two 3840×3840
+      tracks): joined, detected, posted 5760×2880 `equirect360`, level
+      (PRD "Sixth round").
       *Wearer*: the join behind the viewer.
 
 ## 2. Every layout × view, shape on the VR screen
@@ -289,6 +291,17 @@ real Insta360 file.
   360° kept `equirect360`/mono; SBS, 180°, TB, FLAT and 2D each switched
   the projection and eye split live; DEFAULT brought back
   `equirect360`/mono; closing the picker left no picker tile showing.
-- Still open: a hand ray on each SCREEN tile, depth and comfort, the join
-  behind the viewer (*wearer*); a real single-file two-track `.insv`; tilt
-  axes for Insta360 models other than the ONE X2 and ONE RS.
+- Still open: tilt axes for Insta360 models other than the ONE X2, ONE RS
+  and X5 (now §10).
+
+## 10. Fifth round (2026-12-05): wearer checks
+
+- [x] 360 photo: no visible seam behind the viewer (*wearer*).
+- [x] Picker by controller ray on the 360 photo: SBS and TB taps took
+      (headset state `equirect360/sbs`, then `/tb`); DEFAULT returns to
+      360° 2D, the post's own layout (*wearer*).
+- [x] 180° SBS video: clean (*wearer*).
+- [x] TB video: fine (*wearer*).
+- [x] Real single-file two-track `.insv` (Insta360 X5): joined, posted,
+      level (desktop check of the published frame).
+- Still open: tilt axes for Insta360 X3, X4, ONE R and GO (no real file).

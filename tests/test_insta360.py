@@ -168,6 +168,30 @@ def test_the_one_rs_gravity_is_read_from_packed_samples(tmp_path):
     assert insta360.gravity_up(copy) == insta360.gravity_up(path)
 
 
+# The X5 recording read about this (1024 to the g): about 20° off upright.
+X5_ACCEL = (-976, 187, 326)
+
+
+def test_the_x5_gravity_is_read_through_its_record_index(tmp_path):
+    # A version 3 trailer leaves gaps between records; its record 0 lists
+    # (id, size, offset from the trailer's start) for each of them.
+    imu = b"".join(struct.pack("<Q6H", 8000 + k, *(0x8000 + v for v in X5_ACCEL), 0x8000, 0x8000, 0x8000) for k in range(50))
+    name = b"\x0a\x0eIAHEA2501H6EPY\x12\x0bInsta360 X5"
+    gap = b"\xff" * 40
+    body = gap + imu + struct.pack("<HI", 0x300, len(imu)) + gap + name + struct.pack("<HI", 0x101, len(name))
+    index = struct.pack("<HII", 0x0003, len(imu), len(gap)) + struct.pack("<HII", 0x0101, len(name), len(body) - 6 - len(name))
+    body += index + struct.pack("<HI", 0, len(index))
+    path = tmp_path / "VID_1_00_005.insv"
+    path.write_bytes(b"\0" * 64 + body + bytes(32) + struct.pack("<II", len(body) + 72, 3) + insta360.MAGIC)
+    x, y, z = X5_ACCEL
+    g = math.sqrt(x * x + y * y + z * z)
+    assert insta360.gravity_up(path) == pytest.approx((z / g, -x / g, y / g))
+    # Without the index the gap stops the walk before the IMU record.
+    cut = path.read_bytes().replace(index + struct.pack("<HI", 0, len(index)), bytes(len(index) + 6))
+    path.write_bytes(cut)
+    assert insta360.gravity_up(path) is None
+
+
 def _lens_files(tmp_path: Path, frame: Path, *, trailer: bytes | None = None) -> tuple[Path, Path]:
     """The two lens files of one recording, cut from a back-to-back *frame*:
     the first circle in _00_ (with *trailer*), the second in _10_."""

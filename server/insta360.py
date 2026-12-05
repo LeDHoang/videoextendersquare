@@ -20,7 +20,11 @@ picture. The ONE RS's on a 2022 1-Inch 360 recording
 (VID_20220625_140410_00_008.insv, upside down): its 1 g lies along -x, so
 x is the camera's long axis; of the two orders that keep the X2's
 handedness, one set the posts, a bin and people upright, the other left
-them about 4° over. A video is levelled as a whole, by its mean reading.
+them about 4° over. The X5's on a 2025 recording kept as one file with a
+track per lens (VID_20250416_143628_00_005.insv, a motorbike ride, about
+20° off upright): of the two orders with that handedness, one set the
+horizon on the middle line and the trees upright, the other doubled the
+tilt. A video is levelled as a whole, by its mean reading.
 """
 from __future__ import annotations
 
@@ -39,6 +43,7 @@ _PACKED = struct.Struct("<Q6H")
 CAMERA_AXES = {
     b"Insta360 ONE X2": lambda x, y, z: (-x, z, -y),
     b"Insta360 OneRS": lambda x, y, z: (-z, x, y),
+    b"Insta360 X5": lambda x, y, z: (z, -x, y),
 }
 # A reading this far from 1 g was taken moving: no level is trusted.
 _STILL = (0.8, 1.2)
@@ -58,6 +63,17 @@ def _records(data: bytes) -> dict[int, bytes]:
             break
         records.setdefault(rid, data[pos - 6 - rsize:pos - 6])
         pos -= 6 + rsize
+    # A version 3 trailer (X5) leaves gaps between records, which stops the
+    # walk; its record 0 lists each record as (u16 id, u32 size, u32 offset
+    # from the trailer's start). Each listed record still ends in its header.
+    index = records.get(0, b"")
+    for k in range(0, len(index) - len(index) % 10, 10):
+        rsize, offset = struct.unpack_from("<II", index, k + 2)
+        head = start + offset + rsize
+        if rsize and head + 6 <= len(data) - _TAIL:
+            rid, size = struct.unpack_from("<HI", data, head)
+            if size == rsize:
+                records.setdefault(rid, data[head - rsize:head])
     return records
 
 

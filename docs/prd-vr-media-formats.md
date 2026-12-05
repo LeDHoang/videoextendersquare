@@ -570,12 +570,12 @@ also uploaded live.
   proven.
 
 ### Not done / not verified
-- Back-to-back 360° fisheye: five real cameras proven (MADV360 photo,
-  Gear 360 video, Theta S video, Insta360 ONE X2 `.insp` photo, Insta360
-  ONE RS 1-Inch 360 `.insv` lens pair); no real single-file two-track
-  `.insv`, and no newer Theta (V, Z1, X) raw file.
-  Only the Insta360 ONE X2's (photo) and ONE RS's (video) gravity is
-  read; other Insta360 models keep the camera's tilt. A video is levelled
+- Back-to-back 360° fisheye: seven real cameras proven (MADV360 photo,
+  Gear 360 video, Theta S video, Insta360 ONE X2 `.insp` photo and `.insv`
+  lens pair, Insta360 ONE RS 1-Inch 360 `.insv` lens pair, Insta360 X5
+  single-file two-track `.insv`); no newer Theta (V, Z1, X) raw file.
+  Only the Insta360 ONE X2's, ONE RS's and X5's gravity is read; other
+  Insta360 models (X3, X4, ONE R, GO) keep the camera's tilt. A video is levelled
   by one mean turn, not per frame from the gyro stream. The ONE RS axes
   were matched on a 1-Inch 360 recording held near upright (upside down):
   its side axes rest on a ~2° tilt and the X2's handedness; a strongly
@@ -811,3 +811,29 @@ Details per row in [quest-checks-vr-both.md](quest-checks-vr-both.md) §1,
   mono with no render error, level and upright. The viewer-mode picker on
   that post switched 360° / SBS / 180° / TB / FLAT / 2D live, and DEFAULT
   restored `equirect360` / mono (quest-checks §9).
+
+## Sixth round (2026-12-05): X5 single file, X2 video, wearer checks
+
+- A real Insta360 X5 `.insv` (VID_20250416_143628_00_005.insv, a public
+  review sample: two 3840×3840 HEVC tracks, one per lens, 25 fps, 24.4 s)
+  in a 4 s cut with its trailer: staged as one 7680×3840 back-to-back
+  video, detected as 360° fisheye, posted `equirect360 · mono` 5760×2880.
+- The X5 trailer is version 3: records sit apart, so the walk back from
+  the end stops after three; record 0 indexes every record as (id, size,
+  offset). `insta360._records` now reads the index too; the X5's IMU is
+  the ONE RS's 20-byte layout at about 1 kHz. Its axes, `(z, -x, y)`,
+  were picked by eye on the real file (the other order of the same
+  handedness doubled the ~20° tilt); the post converts with pitch -10.3°,
+  roll 18.5°, horizon on the middle line. The ride leans in its bends, so
+  a frame in a bend stays tilted by the lean (one mean turn per video).
+  Test: `test_the_x5_gravity_is_read_through_its_record_index` (fails
+  without the index).
+- A real ONE X2 `.insv` lens pair (VID_20201031_094049, 2880×2880 per lens,
+  a public sample): the trailer gives the photo's 56-byte samples; the
+  photo axes level the video (camera about 50° off; columns and people
+  upright once levelled).
+- Wearer checks on the Quest (the user in the headset): the 360 photo has
+  no visible seam behind the viewer; picker taps by controller ray
+  register (SBS, TB seen in the headset state) and DEFAULT returns to the
+  post's own layout (360° 2D); the 180° SBS video looks clean; the TB
+  video looks fine.
