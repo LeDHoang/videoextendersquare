@@ -112,6 +112,29 @@ def test_a_jps_descriptor_names_over_under_left_first(tmp_path):
     assert _pixel(out, (10, 10))[0] > 200 and _pixel(out, (10, 80))[2] > 200
 
 
+@needs_ffmpeg
+def test_an_insv_with_one_track_per_lens_joins_them_side_by_side(tmp_path):
+    lenses = []
+    for name, colour in (("front", "red"), ("back", "blue")):
+        lens = tmp_path / f"{name}.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c={colour}:s=128x128:d=0.5:r=10",
+                        "-c:v", "libx264", "-pix_fmt", "yuv420p", str(lens)], check=True)
+        lenses.append(lens)
+    video = tmp_path / "VID_20261205_0002.insv"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(lenses[0]), "-i", str(lenses[1]),
+                    "-map", "0:v", "-map", "1:v", "-c", "copy", "-f", "mp4", str(video)], check=True)
+    out = stage_convert.convert_video(video)
+    assert Path(out).suffix == ".mp4" and not video.exists()
+    sizes = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "stream=width,height",
+                            "-of", "csv=p=0", out], capture_output=True, text=True).stdout.split()
+    assert sizes == ["256,128"]
+    frame = tmp_path / "frame.png"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", out, "-frames:v", "1", str(frame)], check=True)
+    img = Image.open(frame).convert("RGB")
+    # First track left, second right.
+    assert img.getpixel((64, 64))[0] > 200 and img.getpixel((192, 64))[2] > 200
+
+
 @pytest.mark.skipif(not _heif_decodes(), reason="ffmpeg cannot read HEIF (needs 7.1+)")
 def test_a_heic_photo_becomes_a_jpeg(tmp_path):
     src = tmp_path / "IMG_1.HEIC"

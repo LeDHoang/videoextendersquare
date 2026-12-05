@@ -715,10 +715,23 @@ def convert_still(path: str | Path) -> tuple[str, str | None]:
     return _replace(src, dest), layout
 
 
+def _video_tracks(src: Path) -> list[tuple[str, str, str]]:
+    """(codec, width, height) of each video track, as ffprobe reads them."""
+    out = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "stream=codec_name,width,height",
+         "-of", "csv=p=0", str(src)],
+        capture_output=True, text=True, timeout=60, creationflags=_NO_WINDOW,
+    ).stdout
+    return [tuple(line.split(",")[:3]) for line in out.splitlines() if line.count(",") >= 2]
+
+
 def convert_video(path: str | Path) -> str:
     """Turn a staged MKV / WMV / Insta360 .insv into an MP4 beside it; the
-    original is removed. Only the first video track is kept: an .insv that
-    stores each lens as its own track posts one lens.
+    original is removed. Only the first video track is kept, except an .insv
+    that stores each lens as its own track (two tracks of one size): the two
+    are joined side by side, first track left, into one frame of two
+    circles, as a back-to-back 360° file holds them (each track's rotation
+    applied). Unproven on a real camera's file.
 
     Video the player can show is copied (HEVC tagged hvc1 so Apple and Quest
     players accept it); any other (VC-1, WMV, MPEG-2...) is re-encoded to
@@ -727,17 +740,18 @@ def convert_video(path: str | Path) -> str:
     src = Path(path)
     dest = src.with_suffix(".mp4")
     failed = f"This {_ext(src).upper()} could not be read. Export it as MP4 and try again."
-    codec = subprocess.run(
-        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name", "-of", "csv=p=0", str(src)],
-        capture_output=True, text=True, timeout=60, creationflags=_NO_WINDOW,
-    ).stdout.strip()
-    if codec in _PLAYABLE_CODECS:
-        video = ["-c:v", "copy", *(["-tag:v", "hvc1"] if codec == "hevc" else [])]
+    tracks = _video_tracks(src)
+    codec = tracks[0][0] if tracks else ""
+    encode = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p"]
+    if _ext(src) == "insv" and len(tracks) == 2 and tracks[0][1:] == tracks[1][1:]:
+        video = ["-filter_complex", "[0:v:0][0:v:1]hstack[v]", "-map", "[v]", *encode]
+    elif codec in _PLAYABLE_CODECS:
+        video = ["-map", "0:v:0", "-c:v", "copy", *(["-tag:v", "hvc1"] if codec == "hevc" else [])]
     else:
-        video = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p"]
+        video = ["-map", "0:v:0", *encode]
     cmd = [
         "ffmpeg", "-y", "-hide_banner", "-v", "error", "-i", str(src),
-        "-map", "0:v:0", "-map", "0:a:0?", *video,
+        *video, "-map", "0:a:0?",
         "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(dest),
     ]
     try:
