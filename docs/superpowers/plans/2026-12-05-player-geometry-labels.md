@@ -106,7 +106,7 @@ def test_valid_views_pass(): ...  # fisheye sbs/tb on equirect180 + same layout;
 - Consumes: Task 1 `normalize_geometry`, `check_geometry`, `GeometryError`.
 - Produces:
   - `PostUpdateRequest.geometry: GeometryLabels | None = None`. Present = replace the stored labels whole; `{}` = reset to neutral.
-  - Pydantic models: `LensLabel(kind: Literal["fisheye","eac"], fov: float | None [120, 230], circle: float | None [0.5, 1.2], arrangement: Literal["sbs","tb","mono","360"] | None, top: bool = False)`, with fisheye requiring `arrangement`. `TiltLabel(pitch [-90, 90] = 0, roll [-180, 180] = 0)`. `GeometryLabels(eye_order: Literal["lr","rl"] = "lr", pixel_aspect [0.25, 4] = 1, tilt: TiltLabel | None, lens: LensLabel | None)`.
+  - Pydantic models: `LensLabel(kind: Literal["fisheye","eac"], fov: float | None [180, 230], circle: float | None [0.5, 1.2], arrangement: Literal["sbs","tb","mono","360"] | None, top: bool = False)`, with fisheye requiring `arrangement`. `TiltLabel(pitch [-90, 90] = 0, roll [-180, 180] = 0)`. `GeometryLabels(eye_order: Literal["lr","rl"] = "lr", pixel_aspect [0.25, 4] = 1, tilt: TiltLabel | None, lens: LensLabel | None)`.
   - Feed items and post cards carry `"geometry": dict | None`.
 
 - [ ] **Step 1: Write the failing tests:**
@@ -147,7 +147,11 @@ def test_valid_views_pass(): ...  # fisheye sbs/tb on equirect180 + same layout;
   - For each dot: a black source PNG of the case size with one white disc (radius 3 px) at the source point.
   - Run the case's real filter: `fisheye.filter_graph(...)` through `-filter_complex ... -map [v]`, `stage_convert._cubemap_filter(...)`, or the tilt `v360`.
   - The dot's output position is the intensity-weighted centroid of pixels above 64.
-  - About 24 dots per case, each at most 80° from its lens axis. Keep them clear of the 360 seam blend and of the ±180° wrap.
+  - Dot placement, per kind:
+    - Fisheye: about 24 dots per circle, each at most 80° from its lens axis. The b2b cases place them in both circles, at least 10 per lens; 80° keeps them clear of the 86–94° seam blend.
+    - EAC: 4 off-centre, asymmetric dots per face, at face coordinates (0.3, 0.5), (-0.5, 0.2), (0.1, -0.4) and (-0.25, -0.6). A face drawn rotated or mirrored then fails.
+    - Equirect (`tilt`): about 24 dots spread over the frame.
+  - After measuring, drop any dot whose output |lat| > 70° or |lon| > 150°: the lon centroid breaks near the poles and across the ±180° wrap.
   - Cases:
 
 | name | source size | projection / layout | filter / labels |
@@ -215,6 +219,8 @@ def test_valid_views_pass(): ...  # fisheye sbs/tb on equirect180 + same layout;
   - Fisheye `360`: two full spheres. `ahead` has UVs from the ahead lens and a 4-component `color` attribute whose alpha is `seamWeight`. `behind` has UVs from the behind lens and no colour.
   - EAC: an inward `BoxGeometry` (16 segments per side) with vertices pushed onto the sphere, and UVs per face from `directionToUv`. Faces stay unshared, so no triangle crosses a face edge.
   - `windowAspect <= 0` with a lens: returns the neutral sphere.
+  - Every lens UV is clamped to [0, 1] in the eye window, so a circle larger than its window (`circle` up to 1.2) never samples the other eye.
+  - Materials, set by the caller (Tasks 6–7): `behind` uses `depthWrite: false`. `ahead`, when it has the colour attribute, uses `transparent: true`, `vertexColors: true`, `depthWrite: false` and keeps `depthTest`. The two coincident spheres never depend on depth ties, and the opaque scene still covers them.
 - The player template gets placeholder `__VR_LENS_JS__` → `vr_lens.js`, loaded after `three.min.js` and before `webxr_vr.js`.
 
 - [ ] **Step 1: Write the failing tests:**
@@ -223,6 +229,7 @@ def test_valid_views_pass(): ...  # fisheye sbs/tb on equirect180 + same layout;
   - `b2b alpha`: `ahead.attributes.color.itemSize === 4`; alpha is 1 at the vertex nearest straight ahead and 0 nearest straight behind.
   - `eac covers six faces`: every UV is finite and inside [0, 1]; the 6 face centres map to the 6 cell centres of the 3×2 grid.
   - `unknown size stays neutral`: a lens with `windowAspect 0` returns the neutral sphere.
+  - `uvs stay in the eye window`: fisheye `tb` with `circle: 1.2` gives every UV inside [0, 1].
   - Python: extend the order check in `tests/test_reel_packs.py:986` to `["vr_ui_canvas.js", "vr_shell_canvas.js", "vr_shell.js", "vr_lens.js", "webxr_vr.js"]`.
 - [ ] **Step 2: Run** `cd web && node --test tests/vr-lens.test.js` and `PYTHON_DOTENV_DISABLED=1 pytest tests/test_reel_packs.py -k inline -v`; **expect FAIL.**
 - [ ] **Step 3: Implement** `buildSphere`. Register the script in `PLAYER_SCRIPTS`. Add `<script>__VR_LENS_JS__</script>` to `reels.html` just before the `__WEBXR_VR_JS__` tag.
@@ -240,23 +247,26 @@ def test_valid_views_pass(): ...  # fisheye sbs/tb on equirect180 + same layout;
 - Consumes: `VRLens.labels`, `buildSphere`, `orientation`.
 - Produces:
   - `WebXRVR.setSourceGeometry(geometry: object | null)`, the host call per post, beside `setSourceHalf`.
-  - `__test.sphereState() -> {ahead: BufferGeometry, behind: BufferGeometry | null, quaternion: THREE.Quaternion, key: string}`.
-  - `__test.eyeUv(layout) -> {repeat, L, R}`.
+  - Pure seams, because `vm` has no scene (`scene` is made only at XR setup, `webxr_vr.js:7163`):
+    - `spherePlan(element) -> {key: string, labels: Labels, windowAspect: number}`: reads the current projection, layout and geometry state. `ensureSphereMeshes` builds from it and rebuilds when `key` changes.
+    - `sphereQuaternion(yaw: number, labels: Labels) -> THREE.Quaternion`: `updateSpherePose` uses it.
+  - `__test` exports `spherePlan`, `sphereQuaternion`, `stereoEyeUv`, and `resolveScreenAspect` (already pure over state).
 - Behaviour:
   - `stereoEyeUv(layout, eyeOrder)` swaps `L` and `R` when `'rl'`; the eye-texture cache key includes the eye order.
   - Sphere key: `projection | JSON(lens) | windowAspect` (rounded to 4 decimals). It is rebuilt when the key changes; the check runs in the existing per-frame sphere update.
   - `windowAspect` comes from `intrinsicSize` of the playing element: `(w/2)/h` for sbs, `w/(h/2)` for tb, `w/h` for mono.
   - For a 360 lens, a mono child `sphereBehind` (renderOrder -6, opaque) shares the yaw. The mono sphere's material becomes `transparent` + `vertexColors` while `ahead` has a colour attribute, and is reset otherwise.
   - Pose: `sphereMesh.quaternion = yaw(headYaw) × VRLens.orientation(labels)`. The yaw angle is kept so a geometry change re-applies orientation without re-facing the head.
-  - Flat only: `intrinsicEyeAspect` multiplies by `labels.pixelAspect`.
+  - Flat only: `resolveScreenAspect` multiplies its result by `labels.pixelAspect`, for both the host hint (`sourceAspectHint`, which the host always sets from `item.aspect`) and the measured aspect.
 
 - [ ] **Step 1: Write the failing tests:**
-  - `neutral is unchanged`: after `setSourceProjection('equirect360')` with no geometry call, `sphereState().ahead` has the same `position` and `uv` arrays as `new THREE.SphereGeometry(25, 128, 64, Math.PI / 2, Math.PI * 2)` scaled `(-1, 1, 1)`, `behind` is `null`, and the quaternion is identity after yaw 0.
-  - `eye swap`: `setSourceGeometry({eye_order: 'rl'})` makes `eyeUv('sbs')` give `L: [0.5, 0], R: [0, 0]`. For tb: `L: [0, 0], R: [0, 0.5]`.
-  - `tilt`: with `{tilt: {pitch: 10, roll: -5}}`, the sphere quaternion equals `VRLens.orientation` for those labels (yaw 0).
-  - `neutral after labelled` (Review Focus 1, 3): fisheye labels, then `setSourceGeometry(null)` gives the neutral arrays and the identity quaternion.
-  - `size unknown` (Review Focus 2): with fisheye labels and a 0×0 element, the neutral sphere is used. After the element reports 2048×1024, the next frame update rebuilds with `windowAspect` 1, and every UV is finite.
-  - `pixel aspect`: a flat mono 1440×1080 element with `{pixel_aspect: 1.333}` gives a screen aspect within 0.001 of 1.777. With `equirect360` the aspect is the same as without labels.
+  - `neutral is unchanged`: after `setSourceProjection('equirect360')` with no geometry call, `spherePlan(el)` has neutral labels. `VRLens.buildSphere` of that plan has the same `position` and `uv` arrays as `new THREE.SphereGeometry(25, 128, 64, Math.PI / 2, Math.PI * 2)` scaled `(-1, 1, 1)`. `sphereQuaternion(0, labels)` is identity.
+  - `eye swap`: after `setSourceGeometry({eye_order: 'rl'})`, `stereoEyeUv('sbs', 'rl')` gives `L: [0.5, 0], R: [0, 0]`, and `stereoEyeUv('tb', 'rl')` gives `L: [0, 0], R: [0, 0.5]`. `'lr'` gives today's values.
+  - `tilt`: with `{tilt: {pitch: 10, roll: -5}}`, `sphereQuaternion(0, plan.labels)` equals `VRLens.orientation(THREE, plan.labels)`. With yaw 0.7 it equals `yaw(0.7) × orientation`.
+  - `neutral after labelled` (Review Focus 1, 3): fisheye labels, then `setSourceGeometry(null)`, give a neutral plan and a different `key`.
+  - `size unknown` (Review Focus 2): with fisheye labels, a fake element `{videoWidth: 0, videoHeight: 0}` gives `windowAspect 0` and neutral labels. `{videoWidth: 2048, videoHeight: 1024}` under layout `sbs` gives `windowAspect 1` and a new `key`.
+  - `pixel aspect`: on flat mono with `{pixel_aspect: 1.333}`, `resolveScreenAspect({kind: 'video', element: {videoWidth: 1440, videoHeight: 1080}}, 'mono')` is within 0.01 of 16/9. The same holds after `setSourceAspect(4 / 3)` (the host path). Under `equirect360` the labels leave the aspect unchanged.
+  - The scene wiring itself (`ensureSphereMeshes`, `updateSpherePose`, the `sphereBehind` child) is checked live in Task 8.
 - [ ] **Step 2: Run** `cd web && node --test tests/vr-geometry-engine.test.js`; **expect FAIL.**
 - [ ] **Step 3: Implement** in `webxr_vr.js`. Delete the local `sphereGeometry` body; keep the `__test.sphereGeometry` export, now delegating to `VRLens.buildSphere(...).ahead`.
 - [ ] **Step 4: Run** `cd web && npm test`; **expect PASS** across all suites.
@@ -272,11 +282,12 @@ def test_valid_views_pass(): ...  # fisheye sbs/tb on equirect180 + same layout;
 - Consumes: `WebXRVR.setSourceGeometry`, `VRLens.labels`, `buildSphere`, `orientation`; feed `item.geometry`.
 - Produces:
   - `applyEntryStereo` calls `WebXRVR.setSourceGeometry(playback.projection ? null : (item && item.geometry) || null)`.
-  - `lookMesh(projection, geometry, windowAspect)` returns a `THREE.Group` holding the `ahead` mesh, plus `behind` when present. Its quaternion is `orientation(labels)`; radius 10. The window is the frame of the element LOOK AROUND samples (mono).
+  - `lookMesh(projection, geometry, windowAspect)` returns a `THREE.Group` holding the `ahead` mesh, plus `behind` when present. Its quaternion is `orientation(labels)`; radius 10.
+  - `windowAspect` follows `look.crop`: `(w/2)/h` for `sbs`, `w/(h/2)` for `tb`, else `w/h`, from the element's intrinsic size.
 
 - [ ] **Step 1: Write the failing tests:**
   - `reels-stereo`: an item with `geometry: {eye_order: 'rl'}` makes the fake engine record `setSourceGeometry({eye_order: 'rl'})`. Under a SCREEN override it records `null` (Review Focus 4). An item without `geometry` records `null`.
-  - `reels-look-around`: turning LOOK AROUND on for a 360 item with `{lens: {kind: 'eac'}}` builds a mesh whose UVs equal `VRLens.buildSphere` for those labels. A neutral item gives today's sphere.
+  - `reels-look-around`: the harness uses a fake three.js, so add a fake `VRLens` that records its calls. Turning LOOK AROUND on for a 360 item with `{lens: {kind: 'eac'}}` calls `buildSphere` with those labels. With crop `sbs` on a 2048×1024 element it passes `windowAspect` 1. An item without `geometry` passes neutral labels.
 - [ ] **Step 2: Run** `cd web && node --test tests/reels-stereo.test.js tests/reels-look-around.test.js`; **expect FAIL.**
 - [ ] **Step 3: Implement.** Dispose the group's geometries and materials in `stopLookAround`.
 - [ ] **Step 4: Run** `cd web && npm test` and `PYTHON_DOTENV_DISABLED=1 make test`; **expect PASS.**
@@ -290,15 +301,18 @@ No code. This proves the labels on real devices.
   - `fisheye-sbs.mp4`: two `v360=input=e:output=fisheye:h_fov=190:v_fov=190` circles, `hstack`, 4096×2048.
   - `b2b.mp4`: `v360=input=e:output=dfisheye:h_fov=190:v_fov=190`.
   - `eac.mp4`: `v360=input=e:output=eac`.
-  - `tilted.mp4`: equirect turned with `pitch=10:roll=-5`.
-- [ ] **Step 2: Deploy.** Confirm no SIT upload of the user's is in flight or staged, then push `dev` and wait for the SIT deploy to go green.
+  - `pitch.mp4`: equirect turned with `pitch=10`. `roll.mp4`: turned with `roll=-5`. One axis each, so the inverse label is exact under `rpy`.
+  - `swapped-sbs.mp4`: flat SBS 3840×1080 with the right eye first: "R" drawn in the first half, "L" in the second (`drawtext`).
+  - `squeezed.mp4`: 1440×1080 with square pixels, holding a 16:9 testsrc squeezed to 4:3, so circles look like tall ovals.
+- [ ] **Step 2: Deploy.** Confirm no SIT upload of the user's is in flight or staged. Then run `git push origin HEAD:dev` from `check/vr-both` (a fast-forward; `dev` is its ancestor) and wait for the SIT deploy job to go green.
 - [ ] **Step 3: Upload.**
-  - Upload each sample on SIT with the fisheye conversion off: fisheye-sbs as 180° SBS, the others as 360° 2D.
+  - Upload each sample on SIT with the fisheye conversion off: fisheye-sbs as 180° SBS, swapped-sbs as flat SBS, squeezed as flat 2D, the others as 360° 2D.
   - Confirm each stored file kept its source size (ffprobe through the media URL).
   - EAC: if staging converted it anyway, record that; the fixture test is then step 1's evidence, and step 3 checks it live.
-- [ ] **Step 4: Label.** PATCH each post's `geometry` from the signed-in browser session (`fetch` with the app's CSRF header): fisheye sbs; `{lens: {kind: 'fisheye', arrangement: '360'}}`; `{lens: {kind: 'eac'}}`; `{tilt: {pitch: -10, roll: 5}}` (the inverse turn).
+- [ ] **Step 4: Label.** PATCH each post's `geometry` from the signed-in browser session (`fetch` with the app's CSRF header): fisheye sbs; `{lens: {kind: 'fisheye', arrangement: '360'}}`; `{lens: {kind: 'eac'}}`; `{tilt: {pitch: -10}}`; `{tilt: {roll: 5}}`; `{eye_order: 'rl'}`; `{pixel_aspect: 1.333}`.
 - [ ] **Step 5: Quest check via adb/CDP.** Screenshot each post in VR.
   - Grid lines straight, numbers upright, horizon level.
+  - The swapped post's left-eye capture shows "L"; the squeezed post shows round circles on a 16:9 screen.
   - No visible seam on b2b.
   - Then PATCH `{"geometry": {}}` and confirm the raw frame returns.
 - [ ] **Step 6: Desktop check.** LOOK AROUND on the same posts shows the same geometry. A neutral older post plays as before.
@@ -313,7 +327,9 @@ No code. This proves the labels on real devices.
   - Fisheye single / dual / back-to-back with blend, and EAC: Tasks 3–5.
   - Swap, tilt, aspect: Task 6. LOOK AROUND shares the builder: Task 7.
   - Neutral for existing posts: Global Constraints plus the regression tests in Tasks 5–6.
-- **Deferred by the spec to later steps:** detection filling labels, upload-dialog controls, the source choice, MV-HEVC, the copies, and prefetch.
-- **Deliberate narrowing (my call):**
+- **Deferred by the spec to later steps:** detection filling labels, the source choice, MV-HEVC, the copies, and prefetch.
+- **My calls, open to change:**
+  - No owner UI for labels in step 1, only the edit endpoint. While the server still bakes, a Lens control would let owners double-apply geometry on existing posts. The controls come with step 3.
+  - `fov` is limited to 180–230°. A narrower lens would leave a hemisphere's rim outside its circle.
   - Circles are centred as `fisheye._geometry` / `_pair_crops` place them; there is no free circle centre. Detection measures only the diameter (`frame_circle`), so a centre field would have nothing to fill it.
   - Lens defaults are filled server-side, so the player holds no copy of the `fisheye.py` numbers except `SEAM_BLEND` and `ROLL_TOP`.
