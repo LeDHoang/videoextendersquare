@@ -22,6 +22,7 @@ from server import insta360, kill_switch, quotas, render_index, stage_convert, t
 from server.jobs import JobStatus, QueueFull, job_manager, public_result
 from server.sse import job_progress_stream
 from server.social.auth import AuthContext, get_optional_auth, require_auth_csrf, stage_owner_identity, stage_owner_matches, validate_origin
+from server.routers import upload_parts as upload_parts_router
 from server.social.database import get_db
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -52,7 +53,9 @@ def cleanup_stale_uploads() -> int:
 def upload_image(
     request: Request,
     response: Response,
-    file: UploadFile = File(...),
+    file: UploadFile | None = File(None),
+    # Or a file sent in parts (routers/upload_parts.py), by its id.
+    upload_id: str | None = Form(None),
     context: AuthContext = Depends(require_auth_csrf),
     db: Session = Depends(get_db),
 ):
@@ -65,18 +68,26 @@ def upload_image(
     why (blocking I/O needs FastAPI's worker-thread dispatch).
     """
     validate_origin(request)
-    quotas.check_upload_rate(db, request, context)
     started = time.monotonic()
     stage_id = uuid.uuid4().hex[:10]
-    try:
-        dest_path, size_bytes = SM.stage_upload_stream(
-            file.filename or "upload.png", file.file,
-            SM.IMAGE_EXTS | stage_convert.STILL_EXTS, SM.max_image_upload_bytes(),
-        )
-    except SM.UploadRejected as ex:
-        raise HTTPException(status_code=400, detail=str(ex)) from ex
-    except SM.StagingFull as ex:
-        raise quotas.storage_full_error(str(ex)) from ex
+    if upload_id is not None:
+        # Counted against the hourly budget when it was opened.
+        dest_path, filename = upload_parts_router.claim(upload_id, context, "image")
+        size_bytes = os.path.getsize(dest_path)
+    elif file is None:
+        raise HTTPException(status_code=400, detail="No file was sent")
+    else:
+        quotas.check_upload_rate(db, request, context)
+        filename = file.filename
+        try:
+            dest_path, size_bytes = SM.stage_upload_stream(
+                file.filename or "upload.png", file.file,
+                SM.IMAGE_EXTS | stage_convert.STILL_EXTS, SM.max_image_upload_bytes(),
+            )
+        except SM.UploadRejected as ex:
+            raise HTTPException(status_code=400, detail=str(ex)) from ex
+        except SM.StagingFull as ex:
+            raise quotas.storage_full_error(str(ex)) from ex
     # HEIC, MPO, JPS and Google VR photos become a JPEG; the stereo ones
     # name the eyes they hold.
     converted, file_layout = stage_convert.needs_convert(dest_path), None
@@ -88,7 +99,7 @@ def upload_image(
             raise HTTPException(status_code=400, detail=str(ex)) from ex
         size_bytes = os.path.getsize(dest_path)
 
-    STAGED_UPLOADS[stage_id] = (dest_path, time.time(), stage_owner_identity(request, response, context), file.filename)
+    STAGED_UPLOADS[stage_id] = (dest_path, time.time(), stage_owner_identity(request, response, context), filename)
 
     try:
         w, h = get_image_dimensions(dest_path)
@@ -106,10 +117,10 @@ def upload_image(
     top, bottom, left, right = calculate_square_padding(w, h)
     orientation = "LANDSCAPE" if w > h else ("PORTRAIT" if h > w else "SQUARE")
     upload_log.record(
-        stage_id, "upload", kind="image", user_id=context.user.id, filename=file.filename,
+        stage_id, "upload", kind="image", user_id=context.user.id, filename=filename,
         size_bytes=size_bytes, width=w, height=h, ms=round((time.monotonic() - started) * 1000),
     )
-    upload_log.attach(stage_id, "source", dest_path, filename=file.filename)
+    upload_log.attach(stage_id, "source", dest_path, filename=filename)
 
     stereo = stage_convert.stereo_verdict(file_layout) if file_layout else detect_stereo(dest_path, shown_w, shown_h, kind="image")
     projection = detect_image_projection(dest_path)
@@ -122,7 +133,7 @@ def upload_image(
         projection = content_projection(dest_path, shown_w, shown_h, stereo, projection, kind="image")
     return {
         "stage_id": stage_id,
-        "filename": file.filename,
+        "filename": filename,
         "size_bytes": size_bytes,
         "width": w,
         "height": h,
@@ -140,7 +151,7 @@ def upload_image(
         **({"preview_url": f"/api/image/staged/{stage_id}"} if converted else {}),
         # An MPO or Apple spatial pair is two whole photos side by side, never
         # squeezed: FULL even when the frame is 16:9, the shape of a half SBS.
-        **({"stereo_half": False} if file_layout and Path(file.filename or "").suffix.lstrip(".").lower() in stage_convert.WHOLE_EYE_EXTS else {}),
+        **({"stereo_half": False} if file_layout and Path(filename or "").suffix.lstrip(".").lower() in stage_convert.WHOLE_EYE_EXTS else {}),
     }
 
 

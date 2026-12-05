@@ -183,6 +183,8 @@ public    GET    /api/search/suggestions
 user      POST   /api/stereo/convert
 public    POST   /api/support
 user      GET    /api/uploads/mine
+user      POST   /api/uploads/parts
+user      PUT    /api/uploads/parts/{upload_id}
 user      POST   /api/uploads/publish
 user      PATCH  /api/users/me
 user      DELETE /api/users/me

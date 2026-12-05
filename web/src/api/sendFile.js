@@ -1,0 +1,92 @@
+import { api } from './client.js';
+
+// Pieces of a file sent in parts. On a slow line one request carrying a whole
+// file runs for minutes, and Cloudflare ends a request body still arriving
+// after about 125 s; a piece sized to take about `aimMs` always lands in time.
+export const PIECE = {
+  first: 1024 * 1024,
+  min: 256 * 1024,
+  max: 8 * 1024 * 1024,
+  aimMs: 30_000,
+  // A piece cut on the way can hang with no error: give up on it well before 125 s.
+  timeoutMs: 90_000,
+  // Cuts in a row before the file is given up.
+  tries: 4,
+};
+
+// Files send one at a time: pieces sent side by side share one line, so each
+// takes longer and may not land in time.
+let lane = Promise.resolve();
+function inLane(work) {
+  const run = lane.then(work, work);
+  lane = run.catch(() => {});
+  return run;
+}
+
+const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+
+// Sends *file* a piece at a time and returns its upload id. `onSent(bytes)`.
+async function sendInParts(file, kind, onSent) {
+  const { upload_id: id, part_max: partMax } = await api.post('/api/uploads/parts', { name: file.name, size: file.size, kind });
+  const most = Math.min(PIECE.max, partMax || PIECE.max);
+  let offset = 0;
+  let piece = PIECE.first;
+  let cuts = 0;
+  while (offset < file.size) {
+    const size = Math.min(piece, most, file.size - offset);
+    const from = offset;
+    const began = Date.now();
+    try {
+      const { received } = await api.sendPart(`/api/uploads/parts/${id}?offset=${from}`, file.slice(from, from + size), {
+        timeoutMs: PIECE.timeoutMs,
+        onProgress: (share) => onSent(from + share * size),
+      });
+      offset = received;
+      cuts = 0;
+      // The next piece is what this line carries in about aimMs.
+      piece = clamp(Math.round((size * PIECE.aimMs) / Math.max(Date.now() - began, 1)), PIECE.min, most);
+    } catch (e) {
+      const resync = e?.status === 409 && Number.isInteger(e.detail?.received);
+      // A refusal (a bad file, no budget left) is final; a cut, a timeout or a server hiccup is sent again.
+      if (!resync && e?.status && e.status < 500 && e.status !== 408) throw e;
+      if (++cuts >= PIECE.tries) throw e;
+      if (resync) offset = e.detail.received;
+      else piece = Math.max(PIECE.min, Math.floor(piece / 2));
+      onSent(offset);
+    }
+  }
+  return id;
+}
+
+// Uploads a picked file (and the other lens file of an Insta360 pair) to *path*.
+// A file larger than one piece goes in parts first; `onProgress(share)` counts
+// every byte sent, so it reaches 1 only when the server has the whole file.
+export async function sendFile(path, { file, pair }, kind, onProgress) {
+  const parts = [file, pair].filter(Boolean);
+  if (parts.every((part) => part.size <= PIECE.first)) {
+    if (!pair) return api.upload(path, file, 'file', { onProgress });
+    const form = new FormData();
+    form.append('file', file);
+    form.append('pair', pair);
+    return api.form(path, form, 'POST', { onProgress });
+  }
+  const total = parts.reduce((sum, part) => sum + part.size, 0);
+  let done = 0;
+  const form = await inLane(async () => {
+    const fields = new FormData();
+    for (const [field, idField, part] of [['file', 'upload_id', file], ['pair', 'pair_upload_id', pair]]) {
+      if (!part) continue;
+      if (part.size <= PIECE.first) {
+        fields.append(field, part);
+        continue;
+      }
+      const before = done;
+      fields.append(idField, await sendInParts(part, kind, (sent) => onProgress((before + sent) / total)));
+      done += part.size;
+    }
+    return fields;
+  });
+  // What is left (a small lens file) goes with the request that stages the upload.
+  const rest = total - done;
+  return api.form(path, form, 'POST', { onProgress: (share) => onProgress((done + share * rest) / total) });
+}

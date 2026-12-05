@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api/client.js';
+import { sendFile } from '../api/sendFile.js';
 import { BlockingBanner, Hero, probeLine } from '../components/ui/primitives.jsx';
 import { Button, Segmented, Tabs } from '../components/ui/controls.jsx';
 import Dialog from '../components/ui/Dialog.jsx';
@@ -150,17 +151,10 @@ export default function UploadPage() {
       const kind = kindOf(file.name);
       try {
         assertUploadSize(file, kind, cfgCtx?.config);
-        let meta;
-        if (pair) {
-          // Both lens files of one Insta360 recording: joined into one 360° video.
-          assertUploadSize(pair, kind, cfgCtx?.config);
-          const form = new FormData();
-          form.append('file', file);
-          form.append('pair', pair);
-          meta = await api.form('/api/video/upload', form, 'POST', { onProgress: onProgress(key) });
-        } else {
-          meta = await api.upload(kind === 'image' ? '/api/image/upload' : '/api/video/upload', file, 'file', { onProgress: onProgress(key) });
-        }
+        // Both lens files of one Insta360 recording: joined into one 360° video.
+        if (pair) assertUploadSize(pair, kind, cfgCtx?.config);
+        // A large file goes a piece at a time, so a slow line never cuts it.
+        const meta = await sendFile(kind === 'image' ? '/api/image/upload' : '/api/video/upload', { file, pair }, kind, onProgress(key));
         // Shown with the rest of the pick, when all of it is in.
         setPhase(key, 'done');
         // A converted upload (HEIC, MPO, JPS, MKV) is shown from the server's copy.

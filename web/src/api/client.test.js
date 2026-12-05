@@ -103,3 +103,18 @@ describe('api.upload with progress', () => {
     await expect(done).rejects.toThrow(TypeError);
   });
 });
+
+describe('api.sendPart', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('sends the piece as the raw body and gives up when it hangs', async () => {
+    vi.stubGlobal('XMLHttpRequest', FakeXhr);
+    const blob = new Blob(['piece']);
+    const done = api.sendPart('/api/uploads/parts/u1?offset=0', blob, { timeoutMs: 90000 });
+    const xhr = FakeXhr.last;
+    expect([xhr.method, xhr.timeout, xhr.body]).toEqual(['PUT', 90000, blob]);
+    expect(xhr.headers['Content-Type']).toBe('application/octet-stream');
+    xhr.ontimeout();
+    await expect(done).rejects.toThrow('timed out');
+  });
+});

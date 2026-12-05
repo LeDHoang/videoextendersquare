@@ -32,6 +32,7 @@ from server import insta360, kill_switch, quotas, render_index, stage_convert, t
 from server.jobs import JobStatus, QueueFull, job_manager, public_result
 from server.sse import job_progress_stream
 from server.social.auth import AuthContext, get_optional_auth, require_auth_csrf, stage_owner_identity, stage_owner_matches, validate_origin
+from server.routers import upload_parts as upload_parts_router
 from server.social.database import get_db
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -142,10 +143,13 @@ def cleanup_stale_uploads() -> int:
 def upload_video(
     request: Request,
     response: Response,
-    file: UploadFile = File(...),
+    file: UploadFile | None = File(None),
     # The other lens file of an Insta360 recording kept as one file per lens
     # (_00_ / _10_): the two are joined into one back-to-back 360° frame.
     pair: UploadFile | None = File(None),
+    # Either file may come sent in parts (routers/upload_parts.py), by its id.
+    upload_id: str | None = Form(None),
+    pair_upload_id: str | None = Form(None),
     context: AuthContext = Depends(require_auth_csrf),
     db: Session = Depends(get_db),
 ):
@@ -158,27 +162,42 @@ def upload_video(
     live SSE progress streams) no longer stalls while it runs.
     """
     validate_origin(request)
-    quotas.check_upload_rate(db, request, context)
+    if file is None and upload_id is None:
+        raise HTTPException(status_code=400, detail="No file was sent")
+    # A file sent in parts was counted against the hourly budget when it was opened.
+    if upload_id is None and pair_upload_id is None:
+        quotas.check_upload_rate(db, request, context)
     started = time.monotonic()
     stage_id = uuid.uuid4().hex[:10]
     staged_paths: list[str] = []
+    names: list[str | None] = []
     try:
-        for upload in (file, pair) if pair is not None else (file,):
-            path, _size = SM.stage_upload_stream(
-                upload.filename or "upload.mp4", upload.file,
-                SM.VIDEO_EXTS | stage_convert.VIDEO_EXTS, SM.max_video_upload_bytes(),
-            )
+        for upload, key in ((file, upload_id), (pair, pair_upload_id)):
+            if key is not None:
+                path, name = upload_parts_router.claim(key, context, "video")
+            elif upload is not None:
+                path, _size = SM.stage_upload_stream(
+                    upload.filename or "upload.mp4", upload.file,
+                    SM.VIDEO_EXTS | stage_convert.VIDEO_EXTS, SM.max_video_upload_bytes(),
+                )
+                name = upload.filename
+            else:
+                continue
             staged_paths.append(path)
-    except (SM.UploadRejected, SM.StagingFull) as ex:
+            names.append(name)
+    except (SM.UploadRejected, SM.StagingFull, HTTPException) as ex:
         for path in staged_paths:
             Path(path).unlink(missing_ok=True)
+        if isinstance(ex, HTTPException):
+            raise
         if isinstance(ex, SM.StagingFull):
             raise quotas.storage_full_error(str(ex)) from ex
         raise HTTPException(status_code=400, detail=str(ex)) from ex
-    dest_path = staged_paths[0]
-    if pair is not None:
+    dest_path, filename = staged_paths[0], names[0]
+    is_pair = len(staged_paths) == 2
+    if is_pair:
         try:
-            dest_path = stage_convert.join_lens_pair(*staged_paths, (file.filename, pair.filename))
+            dest_path = stage_convert.join_lens_pair(*staged_paths, tuple(names))
         except stage_convert.ConvertFailed as ex:
             for path in staged_paths:
                 Path(path).unlink(missing_ok=True)
@@ -204,7 +223,7 @@ def upload_video(
         Path(dest_path).unlink(missing_ok=True)
         raise HTTPException(status_code=400, detail=str(ex)) from ex
     # A joined lens pair is shown from the server's copy, like any converted file.
-    converted = converted or fix or pair is not None
+    converted = converted or fix or is_pair
     if converted:
         size_bytes = os.path.getsize(dest_path)
     # Apple spatial video also gets a left | right copy: the response below
@@ -216,7 +235,7 @@ def upload_video(
         size_bytes = os.path.getsize(sbs_path)
 
     STAGED_UPLOADS[stage_id] = (
-        dest_path, time.time(), stage_owner_identity(request, response, context), file.filename, sbs_path,
+        dest_path, time.time(), stage_owner_identity(request, response, context), filename, sbs_path,
     )
 
     # Dims, padding and the stereo layout follow the frame as shown (rotation
@@ -227,12 +246,12 @@ def upload_video(
     top, bottom, left, right = calculate_square_padding(w, h)
     orientation = "LANDSCAPE" if w > h else ("PORTRAIT" if h > w else "SQUARE")
     upload_log.record(
-        stage_id, "upload", kind="video", user_id=context.user.id, filename=file.filename,
+        stage_id, "upload", kind="video", user_id=context.user.id, filename=filename,
         size_bytes=size_bytes, width=w, height=h, duration=round(dur, 2),
         ms=round((time.monotonic() - started) * 1000),
         **({"mvhevc": spatial} if spatial else {}),
     )
-    upload_log.attach(stage_id, "source", dest_path, filename=file.filename)
+    upload_log.attach(stage_id, "source", dest_path, filename=filename)
 
     stereo = detect_stereo(shown_path, shown_w, shown_h, kind="video", duration=dur, meta=file_meta if converted else None)
     projection = projection or detect_projection(shown_path)
@@ -245,7 +264,7 @@ def upload_video(
         projection = content_projection(shown_path, shown_w, shown_h, stereo, projection, kind="video", duration=dur)
     return {
         "stage_id": stage_id,
-        "filename": file.filename,
+        "filename": filename,
         "size_bytes": size_bytes,
         "width": w,
         "height": h,

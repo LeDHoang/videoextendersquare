@@ -93,9 +93,10 @@ def staged_bytes_max() -> int:
 
 
 def staged_bytes(directory: Path | None = None) -> int:
-    """Bytes currently held in the staging dir."""
+    """Bytes currently held in the staging dir, uploads still arriving in parts included."""
     total = 0
-    for entry in (directory or staging_dir()).iterdir():
+    directory = directory or staging_dir()
+    for entry in [*directory.iterdir(), *((directory / "parts").glob("*"))]:
         try:
             if entry.is_file():
                 total += entry.stat().st_size

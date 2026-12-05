@@ -75,12 +75,15 @@ function request(path, options = {}) {
 
 // fetch cannot report how much of a request body has gone out; XMLHttpRequest can.
 // `onProgress` gets the share sent (0 to 1); the reply is read as `request` reads it.
-function send(path, method, body, onProgress) {
+// `timeoutMs`: give up on a request still going after this long (0: never).
+function send(path, method, body, onProgress, { timeoutMs = 0, contentType } = {}) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open(method, path);
+    xhr.timeout = timeoutMs;
     const csrf = cookie('echo_csrf');
     if (csrf) xhr.setRequestHeader('X-CSRF-Token', csrf);
+    if (contentType) xhr.setRequestHeader('Content-Type', contentType);
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable && e.total) onProgress(e.loaded / e.total);
     };
@@ -96,6 +99,7 @@ function send(path, method, body, onProgress) {
     };
     xhr.onerror = () => reject(new TypeError('Failed to fetch'));
     xhr.onabort = xhr.onerror;
+    xhr.ontimeout = () => reject(new TypeError('The request timed out'));
     xhr.send(body);
   });
 }
@@ -145,6 +149,10 @@ export const api = {
   form(path, formData, method = 'POST', { onProgress } = {}) {
     if (onProgress) return send(path, method, formData, onProgress);
     return request(path, { method, body: formData });
+  },
+  // One piece of a file sent in parts (sendFile.js), as the raw body.
+  sendPart(path, blob, { onProgress = () => {}, timeoutMs } = {}) {
+    return send(path, 'PUT', blob, onProgress, { timeoutMs, contentType: 'application/octet-stream' });
   },
   upload(path, file, field = 'file', options) {
     const formData = new FormData();
