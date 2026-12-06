@@ -56,6 +56,7 @@ const meta = (name, width, height, extra = {}) => ({
 });
 const META = {
   'clip.mp4': meta('clip.mp4', 1080, 1350),
+  'wide.mp4': meta('wide.mp4', 1280, 720),
   'pano.mp4': meta('pano.mp4', 2048, 1024, { projection: { projection: 'equirect360', method: 'metadata' } }),
   'sbs.mp4': meta('sbs.mp4', 3840, 1920, { stereo: { candidate: 'sbs', detected: true, method: 'content', score: 0.91 } }),
 };
@@ -158,6 +159,19 @@ describe('Extend+ on the Upload page', () => {
     await waitFor(() => expect(document.body.textContent).toContain('Saving 4K'), { timeout: 7000 });
     expect(screen.queryByRole('button', { name: /CANCEL JOB/ })).toBeNull();
   }, 15000);
+
+  it('submits a clip already in a target shape', async () => {
+    // A 16:9 clip "already matches" a Fill shape; Extend+ still has work to do.
+    mocks.post.mockResolvedValue({ job_id: 'ep-1' });
+    renderPage();
+    pick(['wide.mp4']);
+    await waitFor(() => expect(modeRadio()).not.toBeNull());
+    fireEvent.click(modeRadio());
+    await waitFor(() => expect(mocks.quote).toHaveBeenCalled());
+    await waitFor(() => expect(makeButton()).not.toBeDisabled());
+    fireEvent.click(makeButton());
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledWith('/api/extend-plus/jobs', expect.objectContaining({ stage_id: 'st-wide.mp4' })));
+  });
 
   it('maps_busy_error', async () => {
     mocks.post.mockRejectedValue(Object.assign(new Error('busy'), { status: 429, code: 'EXTEND_PLUS_BUSY' }));

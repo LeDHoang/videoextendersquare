@@ -127,7 +127,8 @@ export default function UploadPage() {
   const quoteStale = targetKinds.some((kind) => fundings[kind].quoteStale);
   // Files that already have their shape have nothing to fill; with no upscale nothing would change.
   const allMatch = targets.length > 0 && targets.every((item) => matchesTarget(flatMeta(item.meta), cfgs[item.kind].shapeFor(flatMeta(item.meta))));
-  const nothingToDo = allMatch && targets.every((item) => cfgs[item.kind].noUpscale);
+  // Extend+ always makes a new 4K 180° file, whatever shape the clip has.
+  const nothingToDo = allMatch && targets.every((item) => cfgs[item.kind].noUpscale && !cfgs[item.kind].extendPlus);
   // The shape the options show for a kind: the pick, else the one all its files share.
   const shownShape = (kind) => {
     const shapes = new Set(targets.filter((item) => item.kind === kind).map((item) => cfgs[kind].shapeFor(flatMeta(item.meta))));
