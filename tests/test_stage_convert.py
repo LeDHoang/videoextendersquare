@@ -141,6 +141,18 @@ needs_heif = pytest.mark.skipif(not _heif_decodes(), reason="ffmpeg cannot read 
 
 
 @needs_heif
+def test_a_display_p3_heic_is_converted_to_srgb(tmp_path):
+    # An iPhone photo is Display P3: its pixel values shown as sRGB look dull.
+    # still_p3.heic is one P3 colour, (180, 120, 80); in sRGB it is (190, 117, 72).
+    src = tmp_path / "IMG_2.HEIC"
+    shutil.copy(FIXTURES / "still_p3.heic", src)
+    out, _layout = stage_convert.convert_still(src)
+    with Image.open(out) as img:
+        r, g, b = img.convert("RGB").getpixel((32, 32))
+    assert abs(r - 190) <= 3 and abs(g - 117) <= 3 and abs(b - 72) <= 3, (r, g, b)
+
+
+@needs_heif
 @pytest.mark.parametrize("fixture, left, right", [
     ("spatial.heic", (255, 0, 0), (0, 0, 255)),     # left eye is the primary image
     ("spatial_rl.heic", (0, 0, 255), (255, 0, 0)),  # right eye is the primary image

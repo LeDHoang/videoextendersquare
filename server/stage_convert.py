@@ -27,7 +27,7 @@ import tempfile
 from fractions import Fraction
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageFilter, ImageOps, ImageStat
+from PIL import Image, ImageChops, ImageCms, ImageFilter, ImageOps, ImageStat
 
 from server import insta360
 
@@ -407,10 +407,9 @@ def _transformed(image: Image.Image, steps: list[tuple[str, int]]) -> Image.Imag
     return image
 
 
-def _heic_transforms(src: Path, target: int | None = None) -> list[tuple[str, int]]:
-    """An image's turns and flips (the primary's unless *target* names one), in
-    the order the file lists them: ("irot", degrees counter-clockwise) /
-    ("imir", 0 left-right, 1 top-bottom)."""
+def _heic_props(src: Path, target: int | None = None) -> list[tuple[bytes, bytes]]:
+    """(type, payload) of each property of an image (the primary's unless
+    *target* names one), in the order the file lists them."""
     try:
         data = src.read_bytes()
     except OSError:
@@ -440,16 +439,45 @@ def _heic_transforms(src: Path, target: int | None = None) -> list[tuple[str, in
                             assoc[item] = [int.from_bytes(data[pos + i * size:pos + (i + 1) * size], "big") & mask
                                            for i in range(n)]
                             pos += n * size
-        steps = []
-        for index in assoc.get(primary if target is None else target, []):
-            if 0 < index <= len(props):
-                prop, payload = props[index - 1]
-                if prop == b"irot" and payload:
-                    steps.append(("irot", (payload[0] & 3) * 90))
-                elif prop == b"imir" and payload:
-                    steps.append(("imir", payload[0] & 1))
-        return steps
+        return [props[index - 1] for index in assoc.get(primary if target is None else target, [])
+                if 0 < index <= len(props)]
     return []
+
+
+def _heic_transforms(src: Path, target: int | None = None) -> list[tuple[str, int]]:
+    """An image's turns and flips (the primary's unless *target* names one), in
+    the order the file lists them: ("irot", degrees counter-clockwise) /
+    ("imir", 0 left-right, 1 top-bottom)."""
+    steps = []
+    for prop, payload in _heic_props(src, target):
+        if prop == b"irot" and payload:
+            steps.append(("irot", (payload[0] & 3) * 90))
+        elif prop == b"imir" and payload:
+            steps.append(("imir", payload[0] & 1))
+    return steps
+
+
+def _heic_icc(src: Path) -> bytes | None:
+    """The primary image's ICC colour profile (an iPhone's is Display P3), else None."""
+    for prop, payload in _heic_props(src):
+        if prop == b"colr" and payload[:4] in (b"prof", b"rICC"):
+            return payload[4:]
+    return None
+
+
+def _to_srgb(dest: Path, icc: bytes) -> None:
+    """Convert the JPEG at *dest* from *icc*'s colours to sRGB, the colours a
+    browser assumes for a JPEG with no profile. ffmpeg keeps the pixel values
+    and drops the profile, so a Display P3 photo would look dull."""
+    try:
+        profile = ImageCms.ImageCmsProfile(io.BytesIO(icc))
+        if "srgb" in ImageCms.getProfileDescription(profile).lower():
+            return
+        with Image.open(dest) as img:
+            converted = ImageCms.profileToProfile(img.convert("RGB"), profile, ImageCms.createProfile("sRGB"))
+        converted.save(dest, "JPEG", quality=_JPEG_QUALITY)
+    except (ImageCms.PyCMSError, OSError, ValueError):
+        pass  # an unreadable profile: the pixels stay as they are
 
 
 def _heic_composed(src: Path, dest: Path) -> bool:
@@ -653,8 +681,10 @@ def convert_still(path: str | Path) -> tuple[str, str | None]:
         eyes = _heic_pair(src, dest)
         if eyes:
             _joined(*eyes, "sbs").save(dest, "JPEG", quality=_JPEG_QUALITY)
-            return _replace(src, dest), "sbs"
-        return _replace(src, dest), None
+        icc = _heic_icc(src)
+        if icc:
+            _to_srgb(dest, icc)
+        return _replace(src, dest), "sbs" if eyes else None
     try:
         if ext == "mpo":
             with Image.open(src) as img:
