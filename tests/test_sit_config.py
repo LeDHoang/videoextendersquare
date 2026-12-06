@@ -159,3 +159,9 @@ def test_sit_env_keeps_the_sentry_read_token_off_by_default():
     text = ENV_SIT.read_text()
     assert _env()["SENTRY_AUTH_TOKEN"] == ""
     assert "prod's issues" in text
+
+
+def test_media_worker_skips_the_app_healthcheck():
+    # The image's healthcheck polls the web port, which the worker never opens.
+    worker = yaml.safe_load((ROOT / "compose.yaml").read_text())["services"]["media-worker"]
+    assert worker["healthcheck"] == {"disable": True}
