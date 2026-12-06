@@ -1,0 +1,619 @@
+"""Extend+ dispatcher, settle and validation: FakeBackend, a fake S3 that serves presigned URLs over HTTP, SQLite."""
+from __future__ import annotations
+
+import http.server
+import logging
+import threading
+import urllib.parse
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from server import media_store, output
+from server.billing import runtime
+from server.billing import service as billing
+from server.billing.parameters import extend_plus_parameters
+from server.extend_plus import dispatcher, jobs, validate
+from server.extend_plus.backends import fake as fake_mod
+from server.extend_plus.backends.base import RemoteState
+from server.extend_plus.backends.fake import FakeBackend
+from server.social import database
+from server.social.database import Base
+from server.social.models import (
+    AppSetting,
+    CloudGenerationBilling,
+    CloudGenerationStage,
+    CreditAccount,
+    CreditLedgerEntry,
+    ExtendPlusJob,
+    User,
+    UserRender,
+    utcnow,
+)
+
+REAL_PROBE = validate._probe
+FRAMES = 17  # trim 1.0 s: min(361, 8 * ((24 - 1) // 8) + 1)
+
+
+class ClientError(Exception):
+    def __init__(self, code):
+        super().__init__(code)
+        self.response = {"Error": {"Code": code}}
+
+
+class FakeS3:
+    """The boto3 calls media_store makes, plus an HTTP server for the presigned URLs."""
+
+    def __init__(self):
+        self.objects: dict[tuple[str, str], bytes] = {}
+        self.copies: list[str] = []
+        self.probe_overrides: dict[str, dict] = {}
+        s3 = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def _key(self):
+                bucket, key = urllib.parse.urlsplit(self.path).path.lstrip("/").split("/", 1)
+                return bucket, urllib.parse.unquote(key)
+
+            def do_PUT(self):
+                data = self.rfile.read(int(self.headers["Content-Length"]))
+                s3.objects[self._key()] = data
+                self.send_response(200)
+                self.end_headers()
+
+            def do_GET(self):
+                data = s3.objects.get(self._key())
+                if data is None:
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                start, end = 0, len(data) - 1
+                rng = self.headers.get("Range")
+                if rng and rng.startswith("bytes="):
+                    a, _, b = rng[6:].partition("-")
+                    start, end = int(a or 0), int(b) if b else len(data) - 1
+                    self.send_response(206)
+                    self.send_header("Content-Range", f"bytes {start}-{end}/{len(data)}")
+                else:
+                    self.send_response(200)
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Content-Length", str(end - start + 1))
+                self.end_headers()
+                try:
+                    self.wfile.write(data[start:end + 1])
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server.daemon_threads = True
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def generate_presigned_url(self, op, Params, ExpiresIn):
+        port = self.server.server_address[1]
+        return (f"http://127.0.0.1:{port}/{Params['Bucket']}/{Params['Key']}"
+                f"?X-Amz-Expires={ExpiresIn}&X-Amz-Signature=secret")
+
+    def head_object(self, Bucket, Key):
+        if (Bucket, Key) not in self.objects:
+            raise ClientError("404")
+        return {"ContentLength": len(self.objects[(Bucket, Key)])}
+
+    def upload_file(self, filename, Bucket, Key, ExtraArgs=None):
+        self.objects[(Bucket, Key)] = Path(filename).read_bytes()
+
+    def copy_object(self, Bucket, Key, CopySource, **kwargs):
+        self.copies.append(CopySource["Key"])
+        self.objects[(Bucket, Key)] = self.objects[(CopySource["Bucket"], CopySource["Key"])]
+
+    def put_object(self, Bucket, Key, Body, ContentType=None):
+        self.objects[(Bucket, Key)] = Body
+
+    def get_object(self, Bucket, Key):
+        if (Bucket, Key) not in self.objects:
+            raise ClientError("NoSuchKey")
+        return {"Body": SimpleNamespace(read=lambda: self.objects[(Bucket, Key)])}
+
+    def list_objects_v2(self, Bucket, Prefix, **kwargs):
+        keys = [k for b, k in self.objects if b == Bucket and k.startswith(Prefix)]
+        return {"Contents": [{"Key": k} for k in keys], "IsTruncated": False}
+
+    def delete_objects(self, Bucket, Delete):
+        for item in Delete["Objects"]:
+            self.objects.pop((Bucket, item["Key"]), None)
+        return {}
+
+    def keys(self, bucket, prefix=""):
+        return sorted(k for b, k in self.objects if b == bucket and k.startswith(prefix))
+
+    def probe(self, url):
+        """Stub for validate._probe: a good report for each file, unless a test overrides it."""
+        name = urllib.parse.urlsplit(url).path.rsplit("/", 1)[-1]
+        duration = str(FRAMES / 24)
+        good = {
+            "master.mp4": {"codec_type": "video", "codec_name": "hevc", "codec_tag_string": "hvc1",
+                           "width": 3840, "height": 3840, "duration": duration},
+            "preview.mp4": {"codec_type": "video", "codec_name": "h264", "codec_tag_string": "avc1",
+                            "width": 2048, "height": 2048, "duration": duration},
+            "poster.jpg": {"codec_type": "video", "codec_name": "mjpeg", "width": 2048, "height": 2048},
+        }
+        stream = {**good[name], **self.probe_overrides.get(name, {})}
+        return {"streams": [stream], "format": {"duration": stream.get("duration", "0")}}
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    session_factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    monkeypatch.setattr(database, "SessionLocal", session_factory)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("SX_GPU_BUCKET", "gpu")
+    monkeypatch.setenv("R2_PUBLIC_BUCKET", "public")
+    monkeypatch.setenv("SX_MEDIA_BASE_URL", "https://media.test/")
+    for name in ("SX_EXTEND_PLUS_WARM", "SX_EXTEND_PLUS_DAILY_USD", "SX_EXTEND_PLUS_GPU_USD_PER_H",
+                 "SX_EXTEND_PLUS_MAX_RUNNING", "SX_EXTEND_PLUS_BACKEND"):
+        monkeypatch.delenv(name, raising=False)
+    s3 = FakeS3()
+    media_store.set_client(s3)
+    monkeypatch.setattr(FakeBackend, "script", {})
+    backend = FakeBackend()
+    monkeypatch.setattr(validate, "_probe", s3.probe)
+    monkeypatch.setattr(dispatcher, "_last_warm", None)
+    yield SimpleNamespace(Session=session_factory, s3=s3, fake=backend, backend_for=lambda name: backend,
+                          now=utcnow())
+    media_store.set_client(None)
+    s3.server.shutdown()
+
+
+_seq = iter(range(1, 10_000))
+
+
+def _make_job(env, job_id: str | None = None, *, trim: float = 1.0, at: datetime | None = None) -> str:
+    """A queued Extend+ job holding 100 credits, its UserRender row and its local source file."""
+    job_id = job_id or f"{next(_seq):012x}"
+    at = at or env.now
+    with env.Session() as db:
+        user = User(username=f"u{job_id}", username_norm=f"u{job_id}", display_name="u")
+        db.add(user)
+        db.commit()
+        billing.grant_credits(db, user.id, 100, source="purchase", idempotency_key=f"purchase:{job_id}")
+        db.commit()
+        params = extend_plus_parameters({"trim_start": 0, "trim_duration": trim})
+        quote = billing.create_quote(db, user_id=user.id, kind="extend_plus", stage_id=f"{job_id}-st",
+                                     width=1920, height=1080, duration=15, params=params)
+        billing.create_billing_job(db, user_id=user.id, job_id=job_id, kind="extend_plus",
+                                   payment_source="credits", stage_id=f"{job_id}-st", params=params,
+                                   quote_id=quote.id)
+        db.add(UserRender(id=job_id, user_id=user.id, kind="video", role="ext180", status="working",
+                          projection="equirect180"))
+        source_rel = f"extend_plus/{job_id}/source.mp4"
+        local = Path("output") / source_rel
+        local.parent.mkdir(parents=True, exist_ok=True)
+        local.write_bytes(b"source-bytes")
+        jobs.create(db, job_id=job_id, user_id=user.id, params=params, source_rel=source_rel, now=at)
+        db.commit()
+    return job_id
+
+
+def _job(env, job_id) -> ExtendPlusJob:
+    with env.Session() as db:
+        return db.get(ExtendPlusJob, job_id)
+
+
+def _tick(env, now):
+    dispatcher.tick(now, backend_for=env.backend_for)
+
+
+def _run(env, job_id, *, start=None, until=None, step=timedelta(seconds=16), limit=30):
+    """Tick until *until(job)* holds (default: terminal); returns the job and the next clock."""
+    until = until or (lambda job: job.status in jobs.TERMINAL)
+    now = start or env.now
+    for _ in range(limit):
+        _tick(env, now)
+        now += step
+        job = _job(env, job_id)
+        if until(job):
+            return job, now
+    raise AssertionError(f"job {job_id} stuck in {_job(env, job_id).status}")
+
+
+def _money(env, job_id):
+    with env.Session() as db:
+        bill = db.query(CloudGenerationBilling).filter_by(job_id=job_id).one()
+        stage = db.query(CloudGenerationStage).filter_by(billing_id=bill.id).one()
+        account = db.get(CreditAccount, bill.user_id)
+        captures = db.query(CreditLedgerEntry).filter_by(reference_id=job_id, entry_type="capture").count()
+        return SimpleNamespace(billing=bill.status, stage=stage.status, available=account.available_balance,
+                               reserved=account.reserved_balance, spent=account.lifetime_spent, captures=captures)
+
+
+def _assert_released(env, job_id):
+    money = _money(env, job_id)
+    assert money.billing == "failed"
+    assert money.stage in {"released", "failed"}
+    assert (money.available, money.reserved, money.captures) == (100, 0, 0)
+    assert env.s3.keys("gpu", f"extend-plus/{job_id}/") == []
+    assert not (Path("output") / f"extend_plus/{job_id}/source.mp4").exists()
+
+
+def _render(env, job_id) -> UserRender:
+    with env.Session() as db:
+        return db.get(UserRender, job_id)
+
+
+def test_happy_path_captures_once(env):
+    job_id = _make_job(env)
+    job, now = _run(env, job_id)
+    assert job.status == "complete" and job.attempts == 1
+    money = _money(env, job_id)
+    assert money.billing == "complete" and money.stage == "captured"
+    assert (money.available, money.reserved, money.spent, money.captures) == (0, 0, 100, 1)
+    row = _render(env, job_id)
+    assert row.status == "ready" and row.kept
+    assert (row.file_name, row.preview_name, row.thumb_name) == ("master.mp4", "preview.mp4", "poster.jpg")
+    prefix = output._r2_prefix(job_id)
+    assert env.s3.keys("public", prefix) == sorted(
+        prefix + name for name in ("job.json", "master.mp4", "poster.jpg", "preview.mp4"))
+    record = output.restore(job_id)
+    assert record.kind == "video" and record.result["projection"] == "equirect180"
+    assert record.result["path"].endswith("master.mp4") and record.result["preview"].endswith("preview.mp4")
+    payload = next(iter(env.fake._jobs.values()))["payload"]
+    assert payload["contract"] == 1 and payload["deadline_s"] == 1800
+    assert payload["source"]["trim_duration"] == 1.0
+    assert "/a1/master.mp4" in payload["outputs"]["master"]["put_url"]
+    assert not (Path("output") / f"extend_plus/{job_id}/source.mp4").exists()
+    _tick(env, now + timedelta(minutes=30))  # settled jobs stay settled
+    assert _money(env, job_id).captures == 1
+
+
+def test_retryable_then_success(env):
+    job_id = _make_job(env)
+    FakeBackend.script[job_id] = "retryable"
+    job, now = _run(env, job_id, until=lambda job: job.attempts == 2)
+    FakeBackend.script.pop(job_id)
+    job, _ = _run(env, job_id, start=now)
+    assert job.status == "complete" and job.attempts == 2
+    money = _money(env, job_id)
+    assert (money.stage, money.captures, money.available) == ("captured", 1, 0)
+
+
+def test_fatal_releases(env):
+    job_id = _make_job(env)
+    FakeBackend.script[job_id] = "fatal"
+    job, _ = _run(env, job_id)
+    assert job.status == "failed" and job.error_code == "SOURCE_UNREADABLE" and job.attempts == 1
+    _assert_released(env, job_id)
+    assert _render(env, job_id).status == "failed"
+
+
+def test_cancel_before_dispatch_releases(env):
+    job_id = _make_job(env)
+    with env.Session() as db:
+        db.get(ExtendPlusJob, job_id).cancel_requested = True
+        db.commit()
+    _tick(env, env.now)
+    assert _job(env, job_id).status == "cancelled"
+    assert env.fake._jobs == {}
+    _assert_released(env, job_id)
+    assert _render(env, job_id).status == "cancelled"
+
+
+def test_cancel_while_running_cancels_remote(env):
+    job_id = _make_job(env)
+    FakeBackend.script[job_id] = "hang"
+    job, now = _run(env, job_id, until=lambda job: job.status == "running")
+    with env.Session() as db:
+        db.get(ExtendPlusJob, job_id).cancel_requested = True
+        db.commit()
+    _tick(env, now)
+    assert _job(env, job_id).status == "cancelled"
+    assert env.fake._jobs[job.remote_id]["state"] == RemoteState.CANCELLED
+    _assert_released(env, job_id)
+
+
+def _pause(env, value):
+    with env.Session() as db:
+        db.add(AppSetting(key=dispatcher.PAUSE_KEY, value=value))
+        db.commit()
+
+
+def test_expired_while_paused_releases(env):
+    job_id = _make_job(env)
+    _pause(env, {"reason": "auth", "at": env.now.isoformat()})
+    _tick(env, env.now)
+    assert _job(env, job_id).status == "queued"
+    _tick(env, env.now + timedelta(minutes=61))
+    job = _job(env, job_id)
+    assert job.status == "failed" and job.error_code == "EXPIRED"
+    _assert_released(env, job_id)
+
+
+def test_no_capacity_releases(env):
+    job_id = _make_job(env)
+    FakeBackend.script[job_id] = "stuck_queued"
+    _tick(env, env.now)
+    _tick(env, env.now + timedelta(minutes=31))
+    job = _job(env, job_id)
+    assert job.status == "failed" and job.error_code == "NO_CAPACITY"
+    assert env.fake._jobs[job.remote_id]["state"] == RemoteState.CANCELLED
+    _assert_released(env, job_id)
+
+
+def test_timeout_releases(env):
+    job_id = _make_job(env)
+    FakeBackend.script[job_id] = "hang"
+    job, _ = _run(env, job_id, until=lambda job: job.status == "running")
+    _tick(env, env.now + timedelta(minutes=41))
+    job = _job(env, job_id)
+    assert job.status == "failed" and job.error_code == "TIMEOUT"
+    assert env.fake._jobs[job.remote_id]["state"] == RemoteState.CANCELLED
+    _assert_released(env, job_id)
+
+
+def test_validation_bad_codec_retries_then_fails(env):
+    job_id = _make_job(env)
+    FakeBackend.script[job_id] = "bad_codec"
+    env.s3.probe_overrides["master.mp4"] = {"codec_name": "h264", "codec_tag_string": "avc1"}
+    job, _ = _run(env, job_id)
+    assert job.status == "failed" and job.error_code == "VALIDATION_FAILED" and job.attempts == 2
+    _assert_released(env, job_id)
+
+
+def test_retry_ignores_attempt_one_files(env):
+    job_id = _make_job(env)
+    FakeBackend.script[job_id] = "bad_codec"
+    env.s3.probe_overrides["master.mp4"] = {"codec_name": "h264", "codec_tag_string": "avc1"}
+    job, now = _run(env, job_id, until=lambda job: job.attempts == 2)
+    FakeBackend.script.pop(job_id)
+    env.s3.probe_overrides.clear()
+    payload = env.fake._jobs[job.remote_id]["payload"]
+    assert all("/a2/" in out["put_url"] for out in payload["outputs"].values())
+    bad_master = env.s3.objects[("gpu", f"extend-plus/{job_id}/a1/master.mp4")]
+    # A late upload from attempt 1 lands after attempt 2 started.
+    env.s3.objects[("gpu", f"extend-plus/{job_id}/a1/master.mp4")] = b"late upload from attempt 1"
+    job, _ = _run(env, job_id, start=now)
+    assert job.status == "complete"
+    assert env.s3.copies and all(f"extend-plus/{job_id}/a2/" in key for key in env.s3.copies)
+    master = env.s3.objects[("public", output._r2_prefix(job_id) + "master.mp4")]
+    assert master == env.s3.objects[("gpu", f"extend-plus/{job_id}/a2/master.mp4")]
+    assert master not in (bad_master, b"late upload from attempt 1")
+
+
+class Crash(BaseException):
+    """A hard stop of the dispatcher process: not caught by the per-job error handling."""
+
+
+def _crash_once(monkeypatch, owner, name, *, after=False):
+    original = getattr(owner, name)
+    state = {"done": False}
+
+    def wrapper(*args, **kwargs):
+        if state["done"]:
+            return original(*args, **kwargs)
+        state["done"] = True
+        if after:
+            original(*args, **kwargs)
+        raise Crash(name)
+
+    monkeypatch.setattr(owner, name, wrapper)
+    return state
+
+
+CRASH_POINTS = [
+    ("media_store", "upload_to", False, None),
+    ("media_store", "presign_put", False, None),
+    ("billing", "mark_stage_submitted", False, None),
+    ("backend", "submit", False, None),
+    ("backend", "submit", True, None),
+    ("backend", "status", False, None),
+    ("validate", "check_outputs", False, None),
+    ("media_store", "copy_to_public", False, None),
+    ("media_store", "put_json", False, None),
+    ("billing", "capture_stage", False, None),
+    ("billing", "capture_stage", True, None),
+    ("billing", "finalize_job_success", False, None),
+    ("billing", "finalize_job_success", True, None),
+    ("billing", "fail_stage", False, "fatal"),
+    ("billing", "fail_stage", True, "fatal"),
+    ("billing", "finalize_job_failure", False, "fatal"),
+    ("billing", "finalize_job_failure", True, "fatal"),
+    ("media_store", "delete_prefix", False, "fatal"),
+]
+
+
+def _reap(env, job_id):
+    """The app's reaper at its TTL: it must never refund or strand an Extend+ hold the dispatcher owns."""
+    with env.Session() as db:
+        bill = db.query(CloudGenerationBilling).filter_by(job_id=job_id).one()
+        bill.created_at = utcnow() - timedelta(hours=2)
+        db.commit()
+        runtime.reap_stale_reservations(db)
+
+
+@pytest.mark.parametrize("owner,name,after,script", CRASH_POINTS,
+                         ids=[f"{o}.{n}{'-after' if a else ''}{'-' + s if s else ''}" for o, n, a, s in CRASH_POINTS])
+def test_crash_at_each_step_settles(env, monkeypatch, owner, name, after, script):
+    job_id = _make_job(env)
+    if script:
+        FakeBackend.script[job_id] = script
+    target = {"media_store": media_store, "billing": billing, "validate": validate, "backend": env.fake}[owner]
+    state = _crash_once(monkeypatch, target, name, after=after)
+    now = env.now
+    for _ in range(40):
+        try:
+            _tick(env, now)
+        except Crash:
+            # Restart: leases released, the app's reaper runs, the loop resumes.
+            dispatcher.release_leases_at_start()
+            _reap(env, job_id)
+        now += timedelta(seconds=16)
+        if _job(env, job_id).status in jobs.TERMINAL:
+            break
+    assert state["done"], f"{owner}.{name} never ran"
+    job = _job(env, job_id)
+    assert job.status in jobs.TERMINAL
+    _reap(env, job_id)
+    money = _money(env, job_id)
+    assert money.billing in {"complete", "failed"}
+    assert money.reserved == 0 and money.captures <= 1
+    if job.status == "complete":
+        assert (money.stage, money.captures, money.available, money.spent) == ("captured", 1, 0, 100)
+        assert _render(env, job_id).status == "ready"
+    else:
+        assert money.stage in {"released", "failed"}
+        assert (money.available, money.captures) == (100, 0)
+
+
+def test_finalize_stale_with_captured_stage_finishes_as_success(env, monkeypatch):
+    job_id = _make_job(env)
+    original = billing.finalize_job_success
+
+    def broken(db, job_id):
+        raise RuntimeError("db hiccup")
+
+    monkeypatch.setattr(billing, "finalize_job_success", broken)
+    job, now = _run(env, job_id, until=lambda job: job.status == "finalizing")
+    _tick(env, now)
+    assert _job(env, job_id).status == "finalizing" and _money(env, job_id).stage == "captured"
+    monkeypatch.setattr(billing, "finalize_job_success", original)
+    _tick(env, now + timedelta(minutes=11))
+    assert _job(env, job_id).status == "complete"
+    money = _money(env, job_id)
+    assert (money.billing, money.stage, money.captures) == ("complete", "captured", 1)
+    assert _render(env, job_id).status == "ready"
+
+
+def _put_fixtures(env, prefix):
+    hevc = ["-c:v", "libx265", "-preset", "ultrafast", "-tag:v", "hvc1", "-x265-params", "log-level=error"]
+    files = {
+        "master.mp4": fake_mod._make("master", FRAMES, 3840, hevc),
+        "preview.mp4": fake_mod._make("preview", FRAMES, 2048, ["-c:v", "libx264", "-preset", "ultrafast"]),
+        "poster.jpg": fake_mod._make("poster", 1, 2048, []),
+    }
+    for name, path in files.items():
+        env.s3.objects[("gpu", prefix + name)] = path.read_bytes()
+
+
+def test_validation_accepts_silent_when_source_silent(env, monkeypatch):
+    monkeypatch.setattr(validate, "_probe", REAL_PROBE)  # real ffprobe over the presigned URLs
+    prefix = "extend-plus/abc/a1/"
+    _put_fixtures(env, prefix)
+    assert validate.check_outputs("gpu", prefix, frames=FRAMES, source_has_audio=False) == (True, None)
+    ok, reason = validate.check_outputs("gpu", prefix, frames=FRAMES, source_has_audio=True)
+    assert not ok and "audio" in reason
+    ok, reason = validate.check_outputs("gpu", prefix, frames=FRAMES + 24, source_has_audio=False)
+    assert not ok and "duration" in reason
+
+
+def test_auth_error_pauses_dispatch(env):
+    first = _make_job(env, at=env.now - timedelta(minutes=1))
+    second = _make_job(env)
+    FakeBackend.script[first] = "auth"
+    _tick(env, env.now)
+    with env.Session() as db:
+        pause = db.get(AppSetting, dispatcher.PAUSE_KEY).value
+    assert pause["reason"] == "auth" and pause["at"]
+    job, now = _run(env, first)
+    assert job.status == "failed"
+    _assert_released(env, first)
+    _tick(env, now)
+    assert _job(env, second).status == "queued"  # a free slot, but dispatch is paused
+    with env.Session() as db:
+        db.delete(db.get(AppSetting, dispatcher.PAUSE_KEY))
+        db.commit()
+    _tick(env, now)
+    assert _job(env, second).status == "submitted"
+
+
+def test_daily_spend_pauses_dispatch(env, monkeypatch):
+    monkeypatch.setenv("SX_EXTEND_PLUS_DAILY_USD", "1")
+    spent = _make_job(env)
+    with env.Session() as db:
+        row = db.get(ExtendPlusJob, spent)
+        row.status, row.started_at, row.provider_cost_microusd = "complete", env.now, 1_000_000
+        db.commit()
+    job_id = _make_job(env)
+    _tick(env, env.now)
+    assert _job(env, job_id).status == "queued"
+    with env.Session() as db:
+        assert db.get(AppSetting, dispatcher.PAUSE_KEY).value["reason"] == "daily_spend"
+
+
+def test_provider_cost_from_report_total(env, monkeypatch):
+    monkeypatch.setenv("SX_EXTEND_PLUS_GPU_USD_PER_H", "3.6")
+    job = ExtendPlusJob(id="x", gpu_seconds=None, provider_cost_microusd=None)
+    dispatcher._record_cost(job, {"timings": {"total": 100.0, "model_source": "r2"}})
+    dispatcher._record_cost(job, {"ok": False, "error_code": "OOM"})  # no timings: no cost
+    assert (job.gpu_seconds, job.provider_cost_microusd) == (100.0, 100_000)
+
+
+def test_presigned_urls_not_logged(env, monkeypatch, caplog):
+    caplog.set_level(logging.DEBUG)
+    monkeypatch.setattr(validate, "_probe", REAL_PROBE)
+    good = _make_job(env)
+    bad = _make_job(env)
+    FakeBackend.script[bad] = "bad_codec"
+    monkeypatch.setenv("SX_EXTEND_PLUS_MAX_RUNNING", "2")
+    _run(env, good)
+    job, _ = _run(env, bad)
+    assert job.status == "failed"
+    env.s3.objects[("gpu", "extend-plus/junk/a1/master.mp4")] = b"not a video"
+    with pytest.raises(RuntimeError) as err:
+        validate._probe(media_store.presign_get("gpu", "extend-plus/junk/a1/master.mp4", 60))
+    assert "X-Amz-" not in str(err.value) and err.value.__cause__ is None
+    assert "X-Amz-" not in caplog.text
+    for job_id in (good, bad):
+        row = _job(env, job_id)
+        assert "X-Amz-" not in f"{row.result} {row.error_detail} {row.params}"
+
+
+def test_warm_schedule_calls_set_min_workers(env, monkeypatch):
+    base = datetime(2026, 12, 6, 13, 30, tzinfo=timezone.utc)  # 20:30 ICT
+    _tick(env, base)
+    assert env.fake.min_workers == 0  # unset: never called
+    monkeypatch.setenv("SX_EXTEND_PLUS_WARM", "19:00-23:00=1, 23:30-01:00=2")
+    env.fake.min_workers = 99
+    monkeypatch.setattr(dispatcher, "_last_warm", None)
+    _tick(env, base)
+    assert env.fake.min_workers == 1
+    env.fake.min_workers = 99
+    _tick(env, base + timedelta(seconds=30))  # once a minute
+    assert env.fake.min_workers == 99
+    _tick(env, base + timedelta(hours=4))  # 00:30 ICT, the window across midnight
+    assert env.fake.min_workers == 2
+    _tick(env, base + timedelta(hours=8))  # 04:30 ICT
+    assert env.fake.min_workers == 0
+
+
+def test_alert_metrics(env, monkeypatch):
+    from server import metrics
+
+    monkeypatch.setenv("SX_EXTEND_PLUS_DAILY_USD", "5")
+    _make_job(env, at=utcnow() - timedelta(minutes=45))  # queued for 45 min
+    stuck = _make_job(env)
+    spent = _make_job(env)
+    with env.Session() as db:
+        row = db.get(ExtendPlusJob, stuck)
+        row.status, row.run_deadline_at = "running", utcnow() - timedelta(minutes=11)
+        row = db.get(ExtendPlusJob, spent)
+        row.status, row.finished_at, row.started_at = "failed", utcnow(), utcnow()
+        row.provider_cost_microusd = 6_000_000
+        db.commit()
+    gauges = metrics.extend_plus_gauges()
+    assert gauges["oldest_queued_s"] >= 45 * 60
+    assert (gauges["failures_hour"], gauges["holds_past_deadline"], gauges["spend_usd_today"]) == (1, 1, 6.0)
+    snap = {"requests": {"count": 0}, "events": {}, "jobs": {"active": 0, "capacity": 6}, "db_pool": {},
+            "extend_plus": gauges}
+    alerts = metrics.evaluate_alerts(snap)
+    assert {"extend_plus_queue_age", "extend_plus_stuck_holds", "extend_plus_spend"} <= set(alerts)
+    assert "extend_plus_failures" not in alerts  # 1 failure, under SX_ALERT_FAILURES (3)
+    snap["extend_plus"] = {**gauges, "failures_hour": 3}
+    assert "extend_plus_failures" in metrics.evaluate_alerts(snap)

@@ -30,6 +30,12 @@ if [ "${SX_ROLE:-}" = "media-worker" ]; then
     exec python -m server.media_worker
 fi
 
+if [ "${SX_ROLE:-}" = "gpu-dispatcher" ]; then
+    # Runs Extend+ jobs on a rented GPU (server/extend_plus/dispatcher.py). The
+    # writer migrates; the compose file starts this after the writer is healthy.
+    exec python -m server.extend_plus.dispatcher
+fi
+
 # compose waits for the postgres healthcheck, but retry briefly anyway so a
 # slow first boot or a restarted database does not crash-loop the app.
 attempt=1

@@ -1,0 +1,453 @@
+"""The gpu-dispatcher: runs Extend+ jobs on a rented GPU.
+
+Runs as its own container (compose service gpu-dispatcher, SX_ROLE=gpu-dispatcher).
+Every 5 s tick does three passes, in this order:
+
+1. Enforce: cancel requests, our queue's expiry (also while paused), the provider
+   deadlines, stale ``finalizing`` jobs, and rows a crash left in ``preparing`` or
+   ``submitting``.
+2. Poll: provider status of each submitted job every 15 s. A success is validated,
+   then delivered and charged by ``settle``; a failure is retried once or released.
+3. Dispatch: claim queued jobs up to the running cap, upload the source to the
+   private GPU bucket, mint presigned URLs and submit.
+
+Each step commits before the next outside call, so a restart resumes from the
+database. Presigned URLs are never logged or stored.
+
+    python -m server.extend_plus.dispatcher
+"""
+from __future__ import annotations
+
+import logging
+import math
+import os
+import signal
+import threading
+from datetime import datetime, timedelta, timezone
+from typing import Callable
+
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from server import media as SM
+from server import media_store
+from server.billing import service as billing
+from server.extend_plus import config, jobs, settle, validate
+from server.extend_plus.backends import get_backend
+from server.extend_plus.backends.base import BackendError, GpuBackend, RemoteState
+from server.social import database
+from server.social.auth import aware
+from server.social.models import AppSetting, ExtendPlusJob, utcnow
+
+logger = logging.getLogger("sx.extend_plus")
+
+PAUSE_KEY = "extend_plus_paused"
+TICK_S = 5.0
+DEADLINE_S = 1800
+WARM_EVERY = timedelta(minutes=1)
+ICT = timezone(timedelta(hours=7))
+OUTPUTS = (("master", "master.mp4", "video/mp4"), ("preview", "preview.mp4", "video/mp4"),
+           ("poster", "poster.jpg", "image/jpeg"))
+_stop = threading.Event()
+_last_warm: datetime | None = None
+
+
+def _float_env(name: str) -> float | None:
+    try:
+        return float(os.environ[name])
+    except (KeyError, ValueError):
+        return None
+
+
+def frames_for(trim_duration: float) -> int:
+    return min(361, 8 * ((math.floor(trim_duration * 24) - 1) // 8) + 1)
+
+
+# Pause and spend
+
+
+def paused(db: Session) -> bool:
+    row = db.get(AppSetting, PAUSE_KEY)
+    return bool(row and row.value)
+
+
+def _pause(db: Session, reason: str, now: datetime) -> None:
+    """Stop new dispatches until an admin clears the pause; an existing pause is kept as is."""
+    row = db.get(AppSetting, PAUSE_KEY)
+    if row and row.value:
+        return
+    value = {"reason": reason, "at": now.isoformat()}
+    if row:
+        row.value = value
+    else:
+        db.add(AppSetting(key=PAUSE_KEY, value=value))
+    db.commit()
+    logger.error("Extend+ dispatch paused: %s", reason)
+
+
+def daily_spend_microusd(db: Session, now: datetime) -> int:
+    """GPU cost of the jobs started today (UTC)."""
+    midnight = now.astimezone(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    total = (
+        db.query(func.coalesce(func.sum(ExtendPlusJob.provider_cost_microusd), 0))
+        .filter(ExtendPlusJob.started_at >= midnight)
+        .scalar()
+    )
+    return int(total or 0)
+
+
+def _dispatch_blocked(db: Session, now: datetime) -> bool:
+    if not media_store.gpu_bucket() or paused(db):
+        return True
+    ceiling = _float_env("SX_EXTEND_PLUS_DAILY_USD")
+    if ceiling is not None and daily_spend_microusd(db, now) >= ceiling * 1_000_000:
+        _pause(db, "daily_spend", now)
+        return True
+    return False
+
+
+def _record_cost(job: ExtendPlusJob, report: dict | None) -> None:
+    """Add the attempt's GPU seconds (the worker's ``timings.total``) and their cost."""
+    seconds = ((report or {}).get("timings") or {}).get("total")
+    if not isinstance(seconds, (int, float)):
+        return
+    job.gpu_seconds = (job.gpu_seconds or 0) + float(seconds)
+    rate = _float_env("SX_EXTEND_PLUS_GPU_USD_PER_H")
+    if rate is not None:
+        job.provider_cost_microusd = int(round(job.gpu_seconds * rate / 3600 * 1_000_000))
+
+
+# Steps
+
+
+def _each(db: Session, rows: list[ExtendPlusJob], step: Callable[[ExtendPlusJob], None]) -> None:
+    """Run *step* per job; one job's error never stops the others (it is retried next tick)."""
+    for job in rows:
+        try:
+            step(job)
+        except Exception:
+            db.rollback()
+            logger.exception("Extend+ job %s: step failed", job.id)
+
+
+def _fail(db: Session, job: ExtendPlusJob, code: str, detail: str | None = None) -> None:
+    if detail:
+        job.error_detail = detail[:500]
+    logger.warning("Extend+ job %s failed: %s", job.id, code)
+    settle.settle(db, job, "failure", error_code=code)
+
+
+def _cancel_remote(job: ExtendPlusJob, backend_for: Callable[[str], GpuBackend]) -> None:
+    if not (job.remote_id and job.status in jobs.ACTIVE_REMOTE):
+        return
+    try:
+        backend_for(job.backend).cancel(job.remote_id)
+    except BackendError as ex:
+        logger.warning("Extend+ job %s: cancel of the remote job failed: %s", job.id, ex)
+
+
+def _prepare(db: Session, job: ExtendPlusJob) -> None:
+    """Upload the source to the GPU bucket once; a crash after the upload skips it."""
+    gpu = media_store.gpu_bucket()
+    if job.source_key and media_store.head(gpu, job.source_key):
+        return
+    key = f"extend-plus/{job.id}/source.mp4"
+    local = media_store.OUTPUT_ROOT / job.source_rel
+    has_audio = SM.has_audio(str(local))
+    media_store.upload_to(gpu, local, key)
+    job.source_key = key
+    job.params = {**(job.params or {}), "source_has_audio": has_audio}
+    db.commit()
+    # media_store.drop_local checks the public bucket; this copy lives in the GPU bucket.
+    if media_store.head(gpu, key) == local.stat().st_size:
+        local.unlink()
+
+
+def _submit(db: Session, job: ExtendPlusJob, now: datetime, backend: GpuBackend) -> None:
+    """Start the next attempt under its own prefix, so a late upload of an earlier one is never read."""
+    attempt = job.attempts + 1
+    prefix = f"extend-plus/{job.id}/a{attempt}/"
+    run_deadline = now + config.RUN_DEADLINE
+    ttl = int((run_deadline - now).total_seconds())
+    gpu = media_store.gpu_bucket()
+    params = job.params or {}
+    payload = {
+        "contract": 1,
+        "job_id": job.id,
+        "preset": "speed_4k",
+        "source": {"url": media_store.presign_get(gpu, job.source_key, ttl),
+                   "trim_start": float(params.get("trim_start") or 0), "trim_duration": float(params["trim_duration"])},
+        "outputs": {key: {"put_url": media_store.presign_put(gpu, prefix + name, ttl, ctype), "content_type": ctype}
+                    for key, name, ctype in OUTPUTS},
+        "deadline_s": DEADLINE_S,
+    }
+    jobs.transition(
+        db, job, "submitting", attempts=attempt, backend=backend.name, remote_id=None, result_prefix=prefix,
+        queued_deadline_at=now + config.QUEUED_DEADLINE, run_deadline_at=run_deadline, last_polled_at=None,
+        phase="starting", progress=0.0, error_detail=None,
+    )
+    db.commit()
+    billing.mark_stage_submitted(db, job.id, settle.STAGE, job.id)
+    try:
+        remote_id = backend.submit(job.id, payload)
+    except BackendError as ex:
+        if ex.auth:
+            _pause(db, "auth", now)
+        # Left in submitting: the next tick starts another attempt or fails the job.
+        logger.warning("Extend+ job %s: submit of attempt %s failed: %s", job.id, attempt, ex)
+        return
+    jobs.transition(db, job, "submitted", remote_id=remote_id, last_polled_at=now)
+    db.commit()
+
+
+def _retry_or_fail(db: Session, job: ExtendPlusJob, now: datetime, backend_for, code: str,
+                   detail: str | None = None) -> None:
+    if job.attempts < config.MAX_ATTEMPTS:
+        logger.warning("Extend+ job %s: attempt %s failed (%s), retrying", job.id, job.attempts, code)
+        _submit(db, job, now, backend_for(job.backend))
+    else:
+        _fail(db, job, code, detail)
+
+
+def _check_and_finish(db: Session, job: ExtendPlusJob, now: datetime, backend_for) -> None:
+    """Validate the attempt's files; deliver them, or retry / fail the run."""
+    params = job.params or {}
+    ok, reason = validate.check_outputs(
+        media_store.gpu_bucket(), job.result_prefix, frames=frames_for(float(params["trim_duration"])),
+        source_has_audio=bool(params.get("source_has_audio")),
+    )
+    if not ok:
+        logger.warning("Extend+ job %s: attempt %s failed validation: %s", job.id, job.attempts, reason)
+        _retry_or_fail(db, job, now, backend_for, "VALIDATION_FAILED", reason)
+        return
+    jobs.transition(db, job, "finalizing", phase="saving", heartbeat_at=now)
+    db.commit()
+    settle.settle(db, job, "success")
+
+
+# Passes
+
+
+def _enforce_one(db: Session, job: ExtendPlusJob, now: datetime, backend_for) -> None:
+    status = job.status
+    if status in jobs.TERMINAL:
+        return
+    if job.cancel_requested and status != "finalizing":
+        _cancel_remote(job, backend_for)
+        settle.settle(db, job, "cancelled")
+        return
+    if status == "queued":
+        if aware(job.expires_at) <= now:
+            _fail(db, job, "EXPIRED")
+        return
+    if status == "preparing":
+        # An error during the upload leaves the claim; past its lease the job queues again.
+        if job.claimed_at is None or aware(job.claimed_at) <= now - jobs.LEASE:
+            jobs.transition(db, job, "queued", claimed_at=None)
+            db.commit()
+        return
+    if status == "finalizing":
+        if job.heartbeat_at is None or aware(job.heartbeat_at) <= now - config.FINALIZE_STALE:
+            _fail(db, job, "FINALIZE_FAILED")
+        return
+    if job.run_deadline_at and aware(job.run_deadline_at) <= now:
+        _cancel_remote(job, backend_for)
+        _fail(db, job, "TIMEOUT")
+        return
+    if status == "submitting":
+        # A crash (or a refused call) between the submitting commit and the remote id.
+        master = job.result_prefix and media_store.head(media_store.gpu_bucket(), job.result_prefix + "master.mp4")
+        if master:
+            jobs.transition(db, job, "submitted")
+            db.commit()
+            _check_and_finish(db, job, now, backend_for)
+        elif job.attempts < config.MAX_ATTEMPTS:
+            _submit(db, job, now, backend_for(job.backend))
+        else:
+            _fail(db, job, "SUBMIT_FAILED")
+        return
+    if status == "submitted" and job.queued_deadline_at and aware(job.queued_deadline_at) <= now:
+        try:
+            state = backend_for(job.backend).status(job.remote_id).state
+        except BackendError:
+            return
+        if state == RemoteState.QUEUED:
+            _cancel_remote(job, backend_for)
+            _fail(db, job, "NO_CAPACITY")
+
+
+def _poll_one(db: Session, job: ExtendPlusJob, now: datetime, backend_for) -> None:
+    if job.status == "finalizing":
+        settle.settle(db, job, "success")  # a failed copy or a crash: try again each tick
+        return
+    if job.status not in ("submitted", "running"):
+        return
+    if job.last_polled_at and aware(job.last_polled_at) > now - config.POLL:
+        return
+    try:
+        status = backend_for(job.backend).status(job.remote_id)
+    except BackendError as ex:
+        if ex.auth:
+            _pause(db, "auth", now)
+        # Keep polling; run_deadline_at ends it.
+        logger.warning("Extend+ job %s: status failed: %s", job.id, ex)
+        job.last_polled_at = now
+        db.commit()
+        return
+    job.last_polled_at = now
+    if status.progress is not None:
+        job.progress = status.progress
+    if status.state == RemoteState.RUNNING and job.status == "submitted":
+        jobs.transition(db, job, "running", phase="generating")
+    elif status.state == RemoteState.QUEUED:
+        job.phase = "waiting_gpu"
+    if status.state not in (RemoteState.SUCCEEDED, RemoteState.FAILED, RemoteState.CANCELLED):
+        db.commit()  # QUEUED, RUNNING, UNKNOWN: keep polling until the deadlines
+        return
+    report = status.output if isinstance(status.output, dict) else None
+    job.result = report
+    _record_cost(job, report)
+    db.commit()
+    if status.state == RemoteState.SUCCEEDED:
+        _check_and_finish(db, job, now, backend_for)
+        return
+    code = (report or {}).get("error_code") or "PROVIDER_FAILED"
+    detail = (report or {}).get("detail") or status.error
+    if report and report.get("retryable") is False:
+        _fail(db, job, code, detail)
+    else:  # retryable, or a crash / preemption / cancel with no report
+        _retry_or_fail(db, job, now, backend_for, code, detail)
+
+
+def _dispatch(db: Session, now: datetime, backend_for) -> None:
+    if _dispatch_blocked(db, now):
+        return
+    while True:
+        job = jobs.claim_next(db, now)
+        if job is None:
+            return
+        # Committed before the next claim: claim_next counts preparing rows, not claimed queued ones.
+        jobs.transition(db, job, "preparing", phase="preparing", started_at=job.started_at or now)
+        db.commit()
+        try:
+            _prepare(db, job)
+            _submit(db, job, now, backend_for(job.backend))
+        except Exception:
+            db.rollback()
+            logger.exception("Extend+ job %s: dispatch failed", job.id)
+        if paused(db):
+            return
+
+
+def warm_workers(spec: str, now: datetime) -> int:
+    """Workers to keep warm now under *spec* ("HH:MM-HH:MM=N, ..." in ICT); 0 outside every window."""
+    minute = now.astimezone(ICT).hour * 60 + now.astimezone(ICT).minute
+    for part in spec.split(","):
+        try:
+            span, count = part.strip().split("=")
+            start, end = (int(h) * 60 + int(m) for h, m in (side.split(":") for side in span.split("-")))
+            count = int(count)
+        except ValueError:
+            logger.warning("Ignored SX_EXTEND_PLUS_WARM part %r", part)
+            continue
+        if (start <= minute < end) if start <= end else (minute >= start or minute < end):
+            return count
+    return 0
+
+
+def _warm(now: datetime, backend_for) -> None:
+    global _last_warm
+    spec = os.environ.get("SX_EXTEND_PLUS_WARM", "").strip()
+    if not spec or (_last_warm is not None and now - _last_warm < WARM_EVERY):
+        return
+    _last_warm = now
+    try:
+        backend_for(None).set_min_workers(warm_workers(spec, now))
+    except Exception:
+        logger.exception("Could not set the Extend+ warm workers")
+
+
+def tick(now: datetime, backend_for: Callable[[str], GpuBackend] = get_backend) -> None:
+    with database.SessionLocal() as db:
+        rows = db.query(ExtendPlusJob).filter(ExtendPlusJob.status.notin_(jobs.TERMINAL)).all()
+        _each(db, rows, lambda job: _enforce_one(db, job, now, backend_for))
+        rows = (
+            db.query(ExtendPlusJob)
+            .filter(ExtendPlusJob.status.in_(("submitted", "running", "finalizing")))
+            .order_by(ExtendPlusJob.created_at)
+            .all()
+        )
+        _each(db, rows, lambda job: _poll_one(db, job, now, backend_for))
+        try:
+            _dispatch(db, now, backend_for)
+        except Exception:
+            db.rollback()
+            logger.exception("Extend+ dispatch pass failed")
+    _warm(now, backend_for)
+
+
+# Process
+
+
+def release_leases_at_start() -> None:
+    with database.SessionLocal() as db:
+        count = jobs.release_stale_leases(db)
+        db.commit()
+    if count:
+        logger.info("Released %s Extend+ claims a stopped dispatcher held", count)
+
+
+def request_stop(*_args) -> None:
+    _stop.set()
+
+
+def _scrub_event(event, hint):
+    # Outbound HTTP spans record the raw query: a presigned URL's signature.
+    for span in event.get("spans") or ():
+        (span.get("data") or {}).pop("http.query", None)
+    return event
+
+
+def _scrub_breadcrumb(crumb, hint):
+    (crumb.get("data") or {}).pop("http.query", None)
+    return crumb
+
+
+def _init_sentry() -> None:
+    """Errors and logs, as the app sets them up; active only when SENTRY_DSN is set."""
+    dsn = os.environ.get("SENTRY_DSN", "").strip()
+    if not dsn:
+        return
+    import sentry_sdk
+
+    sentry_sdk.init(
+        dsn=dsn,
+        environment=os.environ.get("SENTRY_ENVIRONMENT", "").strip() or os.environ.get("SX_ENV", "development"),
+        release=os.environ.get("GIT_SHA") or None,
+        send_default_pii=False,
+        enable_logs=True,
+        include_local_variables=False,
+        before_send=_scrub_event,
+        before_send_transaction=_scrub_event,
+        before_breadcrumb=_scrub_breadcrumb,
+    )
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    _init_sentry()
+    signal.signal(signal.SIGTERM, request_stop)
+    signal.signal(signal.SIGINT, request_stop)
+    release_leases_at_start()
+    logger.info("GPU dispatcher started")
+    while not _stop.is_set():
+        try:
+            tick(utcnow())
+        except Exception:
+            logger.exception("GPU dispatcher loop error")
+        _stop.wait(TICK_S)
+    logger.info("GPU dispatcher stopped")
+
+
+if __name__ == "__main__":
+    main()
