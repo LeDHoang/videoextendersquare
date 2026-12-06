@@ -252,11 +252,15 @@ export function publishBody(items, draft, spatialJobIds) {
   };
 }
 
+// Rows that are a tile of their own: a made square, or an Extend+ 180° result.
+const TILE_ROLES = new Set(['square', 'ext180']);
 const ROW_STATUS = { working: 'working', ready: 'ready', failed: 'failed', cancelled: 'cancelled' };
 
 function jobFromRow(row) {
   return {
     jobId: row.job_id,
+    // An Extend+ job is followed and cancelled on its own routes, even after a reload.
+    ...(row.role === 'ext180' ? { kind: 'extend_plus' } : {}),
     status: ROW_STATUS[row.status] || 'failed',
     startedAt: Date.parse(row.created_at),
     kept: row.kept,
@@ -307,7 +311,7 @@ export function mergeServerRenders(items, rows, stages) {
     ...(row.post_id && !item.posted ? { posted: { post_id: row.post_id } } : {}),
   });
 
-  for (const row of ordered.filter((entry) => entry.role === 'square')) {
+  for (const row of ordered.filter((entry) => TILE_ROLES.has(entry.role))) {
     const id = row.source_stage_id || row.job_id;
     const existing = byId.get(id);
     if (!existing && row.status !== 'ready' && row.status !== 'working') continue;
@@ -336,7 +340,7 @@ export function mergeServerRenders(items, rows, stages) {
     byId.set(id, touch({ ...base, render, thumb: row.thumb_url || base.thumb }, row));
   }
 
-  for (const row of ordered.filter((entry) => entry.role !== 'square')) {
+  for (const row of ordered.filter((entry) => !TILE_ROLES.has(entry.role))) {
     const owner = [...byId.values()].find((item) => (
       (row.source_job_id && item.render?.jobId === row.source_job_id) || (row.source_stage_id && item.id === row.source_stage_id)
     ));

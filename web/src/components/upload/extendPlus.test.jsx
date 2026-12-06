@@ -3,6 +3,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import UploadPage from '../../pages/UploadPage.jsx';
 import JobWatcher from './JobWatcher.jsx';
+import { CancelJobButton } from '../ui/JobRunner.jsx';
 import { stereoCandidate } from '../../utils/mediaFormat.js';
 
 const mocks = vi.hoisted(() => ({
@@ -168,6 +169,28 @@ describe('Extend+ on the Upload page', () => {
     fireEvent.click(makeButton());
     expect(await screen.findByText('Extend+ is busy. Try again in a few minutes.')).toBeInTheDocument();
   });
+});
+
+describe('Extend+ job controls', () => {
+  it('cancels on the Extend+ route', async () => {
+    mocks.post.mockResolvedValue({});
+    render(<CancelJobButton jobId="ep-1" kind="extend_plus" />);
+    fireEvent.click(screen.getByRole('button', { name: /CANCEL JOB/ }));
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledWith('/api/extend-plus/jobs/ep-1/cancel'));
+  });
+
+  it('shows the failed copy on the page when the job fails', async () => {
+    mocks.post.mockResolvedValue({ job_id: 'ep-1' });
+    renderPage();
+    pick(['clip.mp4']);
+    await waitFor(() => expect(modeRadio()).not.toBeNull());
+    fireEvent.click(modeRadio());
+    await waitFor(() => expect(makeButton()).not.toBeDisabled());
+    fireEvent.click(makeButton());
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(1));
+    mocks.job = { ...mocks.job, status: 'failed', error_code: 'GPU_OOM' };
+    expect((await screen.findAllByText('Extend+ could not finish this clip. Your credits were returned.', {}, { timeout: 7000 })).length).toBeGreaterThan(0);
+  }, 15000);
 });
 
 describe('JobWatcher for Extend+', () => {
