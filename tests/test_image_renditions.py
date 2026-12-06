@@ -189,7 +189,6 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(auth, "PASSWORD_HASHER", PasswordHasher(time_cost=1, memory_cost=1024, parallelism=1))
     monkeypatch.setattr(uploads, "OUTPUT_DIR", Path("output"))
     monkeypatch.setattr(uploads, "UPLOAD_DIR", Path("output") / "uploads")
-    monkeypatch.setattr(uploads, "_submit_derived_assets", lambda fn: fn())
     engine = create_engine("sqlite:///" + str(tmp_path / "renditions.db"), connect_args={"check_same_thread": False})
     Base.metadata.create_all(engine)
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)

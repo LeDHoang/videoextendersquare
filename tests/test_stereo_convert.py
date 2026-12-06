@@ -48,7 +48,6 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(auth, "PASSWORD_HASHER", PasswordHasher(time_cost=1, memory_cost=1024, parallelism=1))
     monkeypatch.setattr(uploads, "OUTPUT_DIR", Path("output"))
     monkeypatch.setattr(uploads, "UPLOAD_DIR", Path("output") / "uploads")
-    monkeypatch.setattr(uploads, "_submit_derived_assets", lambda fn: fn())
     # Depth stub: a left-to-right ramp, so the right eye gets real parallax.
     monkeypatch.setattr(sw, "_depth_image", lambda rgb: (
         np.broadcast_to(np.linspace(0, 1, rgb.shape[1], dtype=np.float32), rgb.shape[:2]).copy(), "stub"))

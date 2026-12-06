@@ -49,8 +49,6 @@ def app(tmp_path, monkeypatch):
     monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
     monkeypatch.setattr(uploads, "OUTPUT_DIR", tmp_path / "output")
     monkeypatch.setattr(uploads, "UPLOAD_DIR", tmp_path / "output" / "uploads")
-    encodes = []
-    monkeypatch.setattr(uploads, "_submit_derived_assets", lambda fn: encodes.append(fn))
     captions = []
     monkeypatch.setattr(uploads, "_submit_captions", lambda dest: captions.append(Path(dest).name))
     engine = create_engine("sqlite:///" + str(tmp_path / "labels.db"), connect_args={"check_same_thread": False})
@@ -73,7 +71,7 @@ def app(tmp_path, monkeypatch):
         })
         assert response.status_code == 200, response.text
         client.user_id = response.json()["user"]["id"]
-        yield client, Session, encodes, captions
+        yield client, Session, captions
     for stage_id in set(video_router.STAGED_UPLOADS) - before[0]:
         video_router.STAGED_UPLOADS.pop(stage_id, None)
     for stage_id in set(image_router.STAGED_UPLOADS) - before[1]:
@@ -246,13 +244,12 @@ def test_mvhevc_upload_proposes_sbs_without_an_sbs_copy(app, tmp_path):
 
 @needs_ffmpeg
 def test_publish_video_is_processing_and_queues_no_encode(app, tmp_path):
-    client, Session, encodes, captions = app
+    client, Session, captions = app
     stage_id = _stage(client, _clip(tmp_path / "clip.mp4"), None)
     response = _publish(client, stage_id)
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["processing"] is True and body["media_url"] is None
-    assert encodes == []
     assert captions == [Path(body["rel_path"]).name]
     with Session() as db:
         post = db.query(Post).one()
@@ -327,8 +324,7 @@ def test_fisheye_photo_publish_stores_label_not_converted(app, tmp_path, monkeyp
 
 @needs_ffmpeg
 def test_video_layout_edit_requeues_copies_without_encoding(app, tmp_path, monkeypatch):
-    client, Session, encodes, _ = app
-    monkeypatch.setattr(uploads, "_submit_derived_assets", lambda fn: pytest.fail("derived encode queued"))
+    client, Session, _ = app
     stage_id = _stage(client, _clip(tmp_path / "wide.mp4", size="256x64"), None)
     post_id = _publish(client, stage_id).json()["post_id"]
     with Session() as db:
@@ -347,7 +343,6 @@ def test_video_layout_edit_requeues_copies_without_encoding(app, tmp_path, monke
     assert response.status_code == 200, response.text
     with Session() as db:
         assert db.get(Post, post_id).copies_state == "ready"
-    assert encodes == []
 
 
 @needs_ffmpeg

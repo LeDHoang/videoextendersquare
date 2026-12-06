@@ -421,28 +421,13 @@ def _discard_stored(stored_files) -> None:
             pass
 
 
-# Derived video encodes (web proxy, Explore preview and poster; for stereo
-# also the left-eye rendition) take minutes on a 4K original, past
-# Cloudflare's 100 s origin timeout. Publish returns once the original is
-# committed and the post exists; one background worker builds the rest.
-# Each built file is recorded on the post (posts.media_files), so until it
-# is a post serves its original with no poster (stereo: stereo_crop of the
-# raw file).
-_derived_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="derived-assets")
-# Captions get a worker of their own: the speech model can take minutes on a
-# long reel (and downloads its weights on first use), which must not hold up
-# the next post's poster.
+# Captions run on a worker of their own: the speech model can take minutes on
+# a long reel (and downloads its weights on first use), past Cloudflare's
+# 100 s origin timeout, so publish returns first. Copies and posters are built
+# by the media worker container (server/media_worker.py).
 _captions_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="captions")
 _derived_lock = threading.Lock()
 _derived_futures: set[Future] = set()
-
-
-def _submit_derived_assets(fn) -> Future:
-    with _derived_lock:
-        future = _derived_pool.submit(fn)
-        _derived_futures.add(future)
-    future.add_done_callback(_forget_derived_future)
-    return future
 
 
 def _submit_captions(dest: Path) -> Future:
@@ -459,27 +444,23 @@ def _forget_derived_future(future: Future) -> None:
 
 
 def start_derived_pool() -> None:
-    """Reopen the derived-asset workers after shutdown_derived_pool (new lifespan)."""
-    global _derived_pool, _captions_pool
+    """Reopen the captions worker after shutdown_derived_pool (new lifespan)."""
+    global _captions_pool
     with _derived_lock:
-        if getattr(_derived_pool, "_shutdown", False):
-            _derived_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="derived-assets")
         if getattr(_captions_pool, "_shutdown", False):
             _captions_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="captions")
 
 
 def shutdown_derived_pool(drain_s: float = 15.0) -> dict:
-    """Drop queued encodes and wait up to *drain_s* for the running one.
+    """Drop queued captions jobs and wait up to *drain_s* for the running one.
 
-    A dropped job (captions) leaves its post without them. An encode still
-    running at the deadline is killed with the process and its .part file
-    is swept at the next boot.
+    A dropped job leaves its post without captions. A job still running at
+    the deadline is killed with the process and its .part file is swept at
+    the next boot.
     """
     with _derived_lock:
-        pools = (_derived_pool, _captions_pool)
         futures = list(_derived_futures)
-    for pool in pools:
-        pool.shutdown(wait=False, cancel_futures=True)
+    _captions_pool.shutdown(wait=False, cancel_futures=True)
     running = [future for future in futures if not future.done()]
     _done, not_done = wait(running, timeout=max(0.0, drain_s)) if running else (set(), set())
     return {

@@ -96,7 +96,6 @@ def test_geometry_edit_never_encodes(client, tmp_path, monkeypatch):
     def fail(*args, **kwargs):
         raise AssertionError("a label edit must not encode")
 
-    monkeypatch.setattr(uploads, "_submit_derived_assets", fail)
     monkeypatch.setattr(uploads, "rebuild_image_views", fail)
     assert _patch_post(client, post_id, {"geometry": FISHEYE_SBS}).status_code == 200
 

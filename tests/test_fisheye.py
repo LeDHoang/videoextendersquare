@@ -229,8 +229,6 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(auth, "PASSWORD_HASHER", PasswordHasher(time_cost=1, memory_cost=1024, parallelism=1))
     monkeypatch.setattr(uploads, "OUTPUT_DIR", Path("output"))
     monkeypatch.setattr(uploads, "UPLOAD_DIR", Path("output") / "uploads")
-    # Background jobs run inline unless a test queues them.
-    monkeypatch.setattr(uploads, "_submit_derived_assets", lambda fn: fn())
     engine = create_engine("sqlite:///" + str(tmp_path / "fisheye.db"), connect_args={"check_same_thread": False})
     Base.metadata.create_all(engine)
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
@@ -288,17 +286,15 @@ def _csrf(client):
 
 
 def _publish_queued(client, tmp_path, monkeypatch, username):
-    queued = []
-    monkeypatch.setattr(uploads, "_submit_derived_assets", queued.append)
     user = _register(client, username)
     response = _publish(client, {**FISHEYE_POST, "title": username, "stage_id": _stage_fisheye(tmp_path, user, username)})
     assert response.status_code == 200, response.text
     body = response.json()
-    return user, body, Path("output") / body["rel_path"], queued
+    return user, body, Path("output") / body["rel_path"]
 
 @needs_ffmpeg
 def test_a_converting_post_keeps_its_180_side_by_side_view(client, tmp_path, monkeypatch):
-    _user, body, _dest, _queued = _publish_queued(client, tmp_path, monkeypatch, "fisheye_patch")
+    _user, body, _dest = _publish_queued(client, tmp_path, monkeypatch, "fisheye_patch")
     url = f"/api/posts/{body['post_id']}"
 
     for change in ({"projection": "flat"}, {"stereo_layout": "tb"}):
@@ -322,7 +318,7 @@ def test_a_converting_post_keeps_its_180_side_by_side_view(client, tmp_path, mon
 def test_staff_removal_of_a_converting_post_keeps_the_count(client, tmp_path, monkeypatch):
     from server.social import staff
 
-    user, body, _dest, _queued = _publish_queued(client, tmp_path, monkeypatch, "fisheye_staff")
+    user, body, _dest = _publish_queued(client, tmp_path, monkeypatch, "fisheye_staff")
     with client.testing_session() as db:
         assert staff.remove_target(db, "post", body["post_id"])
         db.commit()
@@ -347,8 +343,6 @@ def test_fisheye_needs_a_staged_180_side_by_side_video(client, tmp_path, change)
 
 @needs_ffmpeg
 def test_stacked_fisheye_posts_as_180_top_bottom(client, tmp_path, monkeypatch):
-    queued = []
-    monkeypatch.setattr(uploads, "_submit_derived_assets", queued.append)
     user = _register(client, "fisheye_stacked")
     frame = tmp_path / "q360.png"
     _stacked_fisheye_frame(frame)
@@ -363,7 +357,7 @@ def test_stacked_fisheye_posts_as_180_top_bottom(client, tmp_path, monkeypatch):
     response = _publish(client, {**FISHEYE_POST, "stereo_layout": "tb", "title": "Q", "stage_id": "q360"})
     assert response.status_code == 200, response.text
     body = response.json()
-    assert body["processing"] is True and queued == []
+    assert body["processing"] is True
     # Stored as staged (a stream-copy remux at most): still two raw circles, stacked.
     dest = Path("output") / body["rel_path"]
     assert _first_frame(dest, tmp_path / "out.png").size == (512, 1024)
@@ -522,7 +516,6 @@ def test_a_photo_without_a_circle_is_not_posted_as_single_fisheye(client, tmp_pa
 def test_a_single_fisheye_video_with_a_dark_middle_still_posts(client, tmp_path, monkeypatch):
     # The publish check votes over the same frames as the stage, so a clip
     # dark at its middle (a cut, a tunnel) is not refused after being pre-ticked.
-    monkeypatch.setattr(uploads, "_submit_derived_assets", lambda job: None)
     user = _register(client, "fisheye_dark_middle")
     frame, video = tmp_path / "circle.png", tmp_path / "dark.mp4"
     _single_fisheye_frame(frame)

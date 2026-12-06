@@ -73,7 +73,6 @@ def setup(tmp_path, monkeypatch):
     ffmpeg = FakeFfmpeg()
     monkeypatch.setattr(SM.subprocess, "run", ffmpeg)
     futures = []
-    monkeypatch.setattr(uploads, "_submit_derived_assets", lambda fn: pytest.fail("publish queued a derived encode"))
     # futures[0] is the captions job; their own worker is tested in test_graceful_shutdown.
     monkeypatch.setattr(
         uploads, "_submit_captions", lambda dest: futures.append(uploads._captions_pool.submit(uploads._build_captions, dest))

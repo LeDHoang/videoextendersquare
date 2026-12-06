@@ -67,10 +67,10 @@ def _isolate_global_session_local(monkeypatch, _fallback_session_factory):
 
 @pytest.fixture(autouse=True)
 def _own_background_workers(monkeypatch):
-    """Each test gets its own derived-asset and captions workers.
+    """Each test gets its own captions worker.
 
-    A test that publishes leaves encodes and captions on these one-thread
-    pools; shared across tests, a later test's job queued behind them and
+    A test that publishes leaves captions on this one-thread pool; shared
+    across tests, a later test's job queued behind them and
     ran under that test's patches (with pytest-xdist the order changes per
     run, so this failed now and then). At teardown, while this test's
     patches still apply, queued jobs are dropped and the running one gets
@@ -78,12 +78,10 @@ def _own_background_workers(monkeypatch):
     """
     from server.routers import uploads
 
-    monkeypatch.setattr(uploads, "_derived_pool", ThreadPoolExecutor(max_workers=1, thread_name_prefix="derived-assets"))
     monkeypatch.setattr(uploads, "_captions_pool", ThreadPoolExecutor(max_workers=1, thread_name_prefix="captions"))
     yield
-    # Read the globals again: start_derived_pool may have replaced them.
-    for pool in (uploads._derived_pool, uploads._captions_pool):
-        pool.shutdown(wait=False, cancel_futures=True)
+    # Read the global again: start_derived_pool may have replaced it.
+    uploads._captions_pool.shutdown(wait=False, cancel_futures=True)
     with uploads._derived_lock:
         pending = list(uploads._derived_futures)
     wait(pending, timeout=30)
