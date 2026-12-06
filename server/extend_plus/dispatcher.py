@@ -200,9 +200,15 @@ def _submit(db: Session, job: ExtendPlusJob, now: datetime, backend: GpuBackend)
     db.commit()
 
 
+def _released(db: Session, job: ExtendPlusJob) -> bool:
+    """True once the hold was given back: a crash or error stopped the release before the job was terminal."""
+    return settle._stage_status(db, job.id) in settle.RELEASED
+
+
 def _retry_or_fail(db: Session, job: ExtendPlusJob, now: datetime, backend_for, code: str,
                    detail: str | None = None) -> None:
-    if job.attempts < config.MAX_ATTEMPTS:
+    # A released hold never runs again: the render would be delivered for free.
+    if job.attempts < config.MAX_ATTEMPTS and not _released(db, job):
         logger.warning("Extend+ job %s: attempt %s failed (%s), retrying", job.id, job.attempts, code)
         _submit(db, job, now, backend_for(job.backend))
     else:
@@ -261,7 +267,7 @@ def _enforce_one(db: Session, job: ExtendPlusJob, now: datetime, backend_for) ->
             jobs.transition(db, job, "submitted")
             db.commit()
             _check_and_finish(db, job, now, backend_for)
-        elif job.attempts < config.MAX_ATTEMPTS:
+        elif job.attempts < config.MAX_ATTEMPTS and not _released(db, job):
             _submit(db, job, now, backend_for(job.backend))
         else:
             _fail(db, job, "SUBMIT_FAILED")
@@ -305,8 +311,9 @@ def _poll_one(db: Session, job: ExtendPlusJob, now: datetime, backend_for) -> No
         db.commit()  # QUEUED, RUNNING, UNKNOWN: keep polling until the deadlines
         return
     report = status.output if isinstance(status.output, dict) else None
-    job.result = report
-    _record_cost(job, report)
+    if (job.result or {}).get("attempt") != job.attempts:
+        _record_cost(job, report)  # once per attempt: a re-poll after an error adds nothing
+    job.result = {**(report or {}), "attempt": job.attempts}
     db.commit()
     if status.state == RemoteState.SUCCEEDED:
         _check_and_finish(db, job, now, backend_for)
@@ -435,6 +442,11 @@ def _init_sentry() -> None:
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    if not os.environ.get("SX_EXTEND_PLUS_BACKEND", "").strip():
+        # get_backend falls back to the fake backend, whose renders pass validation:
+        # a missing setting must never charge credits for fake results.
+        logger.error("SX_EXTEND_PLUS_BACKEND is not set; the GPU dispatcher will not start")
+        raise SystemExit(1)
     _init_sentry()
     signal.signal(signal.SIGTERM, request_stop)
     signal.signal(signal.SIGINT, request_stop)

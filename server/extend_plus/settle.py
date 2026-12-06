@@ -16,6 +16,7 @@ from server.social.models import CloudGenerationBilling, CloudGenerationStage, E
 
 STAGE = "extend_plus"
 FILES = ("master.mp4", "preview.mp4", "poster.jpg")
+RELEASED = {"failed", "released"}
 
 
 def _stage_status(db: Session, job_id: str) -> str | None:
@@ -32,9 +33,13 @@ def settle(db: Session, job: ExtendPlusJob, outcome: Literal["success", "failure
            error_code: str | None = None) -> None:
     if job.status in jobs.TERMINAL:
         return
-    if outcome != "success" and _stage_status(db, job.id) == "captured":
+    stage = _stage_status(db, job.id)
+    if outcome != "success" and stage == "captured":
         # Captured before a crash: the result is already public, so the job finishes as delivered.
         outcome = "success"
+    elif outcome == "success" and stage in RELEASED:
+        # Released before a crash: the hold is gone, so nothing is delivered for free.
+        outcome, error_code = "failure", "RELEASED"
     if outcome == "success":
         _deliver(db, job)
     else:

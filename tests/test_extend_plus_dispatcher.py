@@ -426,6 +426,10 @@ CRASH_POINTS = [
     ("billing", "finalize_job_failure", False, "fatal"),
     ("billing", "finalize_job_failure", True, "fatal"),
     ("media_store", "delete_prefix", False, "fatal"),
+    # NO_CAPACITY releases the hold and cancels the remote job; capacity then comes back.
+    ("billing", "fail_stage", True, "stuck_queued"),
+    ("billing", "finalize_job_failure", True, "stuck_queued"),
+    ("media_store", "delete_prefix", False, "stuck_queued"),
 ]
 
 
@@ -454,7 +458,10 @@ def test_crash_at_each_step_settles(env, monkeypatch, owner, name, after, script
             # Restart: leases released, the app's reaper runs, the loop resumes.
             dispatcher.release_leases_at_start()
             _reap(env, job_id)
-        now += timedelta(seconds=16)
+            if script == "stuck_queued":
+                FakeBackend.script.pop(job_id)
+        # A stuck job jumps past its queued deadline once, then ticks on as usual.
+        now += timedelta(minutes=31) if script == "stuck_queued" and now == env.now else timedelta(seconds=16)
         if _job(env, job_id).status in jobs.TERMINAL:
             break
     assert state["done"], f"{owner}.{name} never ran"
@@ -617,3 +624,90 @@ def test_alert_metrics(env, monkeypatch):
     assert "extend_plus_failures" not in alerts  # 1 failure, under SX_ALERT_FAILURES (3)
     snap["extend_plus"] = {**gauges, "failures_hour": 3}
     assert "extend_plus_failures" in metrics.evaluate_alerts(snap)
+
+
+def _fail_first_call(monkeypatch, owner, name, error):
+    original = getattr(owner, name)
+    calls = {"n": 0}
+
+    def wrapper(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise error
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(owner, name, wrapper)
+    return calls
+
+
+def test_released_hold_is_never_revived(env, monkeypatch):
+    """NO_CAPACITY releases the hold, then the cleanup fails: the job must not run again for free."""
+    job_id = _make_job(env)
+    FakeBackend.script[job_id] = "stuck_queued"
+    _tick(env, env.now)
+    _fail_first_call(monkeypatch, media_store, "delete_prefix", RuntimeError("R2 503"))
+    now = env.now + timedelta(minutes=31)
+    # The hold is released but the cleanup failed. The same tick's poll then sees the remote
+    # job CANCELLED, which is retried when nothing stops it.
+    _tick(env, now)
+    assert _money(env, job_id).stage == "failed"
+    FakeBackend.script.pop(job_id)  # capacity is back
+    job, _ = _run(env, job_id, start=now + timedelta(seconds=16))
+    assert job.status == "failed" and job.attempts == 1
+    assert len(env.fake._jobs) == 1  # no second attempt
+    _assert_released(env, job_id)
+    assert _render(env, job_id).status == "failed"
+
+
+def test_success_after_release_finishes_released(env):
+    job_id = _make_job(env)
+    job, now = _run(env, job_id, until=lambda job: job.status == "running")
+    with env.Session() as db:
+        billing.fail_stage(db, job_id, "extend_plus", definitive=True)
+        row = db.get(ExtendPlusJob, job_id)
+        row.status, row.heartbeat_at = "finalizing", now
+        db.commit()
+    _tick(env, now)
+    assert _job(env, job_id).status == "failed"
+    assert env.s3.keys("public", output._r2_prefix(job_id)) == []
+    _assert_released(env, job_id)
+
+
+def test_cost_recorded_once_per_attempt(env, monkeypatch):
+    monkeypatch.setenv("SX_EXTEND_PLUS_GPU_USD_PER_H", "3.6")
+    original_status = env.fake.status
+
+    def status(remote_id):
+        result = original_status(remote_id)
+        if result.output:
+            result.output["timings"]["total"] = 100.0
+        return result
+
+    monkeypatch.setattr(env.fake, "status", status)
+    calls = _fail_first_call(monkeypatch, validate, "check_outputs", media_store.MediaStoreError("Could not check"))
+    job_id = _make_job(env)
+    job, _ = _run(env, job_id)
+    assert job.status == "complete" and calls["n"] == 2  # polled again after the error
+    assert (job.gpu_seconds, job.provider_cost_microusd) == (100.0, 100_000)
+
+
+def test_main_refuses_without_backend(env, monkeypatch, caplog):
+    started = []
+    monkeypatch.setattr(dispatcher, "release_leases_at_start", lambda: started.append(True))
+    monkeypatch.setattr(dispatcher, "_init_sentry", lambda: None)
+    monkeypatch.setattr(dispatcher.signal, "signal", lambda *args: None)
+    stop = threading.Event()
+    stop.set()
+    monkeypatch.setattr(dispatcher, "_stop", stop)
+    for value in (None, "", "  "):
+        if value is None:
+            monkeypatch.delenv("SX_EXTEND_PLUS_BACKEND", raising=False)
+        else:
+            monkeypatch.setenv("SX_EXTEND_PLUS_BACKEND", value)
+        with pytest.raises(SystemExit) as exit_info:
+            dispatcher.main()
+        assert exit_info.value.code == 1
+    assert started == [] and "SX_EXTEND_PLUS_BACKEND" in caplog.text
+    monkeypatch.setenv("SX_EXTEND_PLUS_BACKEND", "fake")  # fake only when named
+    dispatcher.main()
+    assert started == [True]
