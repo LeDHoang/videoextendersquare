@@ -69,6 +69,38 @@ def test_master_on_disk_or_in_r2_is_reachable(db, tmp_path):
     assert asked == ["FAL Playground test 4K/r2.mp4"], "a master on disk needs no R2 check"
 
 
+def test_counts_only_the_posts_the_migration_marks(db, tmp_path):
+    # Migration 0033 queues published and processing videos, not failed ones.
+    _add(db, "live", "uploads/live.mp4")
+    _add(db, "broken", "uploads/broken.mp4")
+    db.get(Post, "broken").status = "failed"
+    db.commit()
+    report = backfill_preflight.preflight(db, tmp_path, stored=lambda rel: False)
+    assert report["videos"] == 1
+    assert report["unreachable"] == [{"id": "live", "media_path": "uploads/live.mp4"}]
+
+
+def test_runs_before_the_copies_migration(tmp_path):
+    # Before promotion prod runs the old image: posts have no copies_state.
+    from types import SimpleNamespace
+
+    old = SimpleNamespace(id="a", media_path="uploads/a.mp4", duration_ms=60_000)
+
+    class Query:
+        def filter(self, *args):
+            return self
+
+        def order_by(self, *args):
+            return self
+
+        def all(self):
+            return [old]
+
+    report = backfill_preflight.preflight(SimpleNamespace(query=lambda model: Query()), tmp_path,
+                                          stored=lambda rel: True)
+    assert (report["videos"], report["pending"], report["failed"]) == (1, None, None)
+
+
 def test_missing_master_is_listed(db, tmp_path):
     _add(db, "lost", "uploads/lost.mp4")
     _add(db, "gone", "uploads/gone.mp4", deleted_at=GONE)

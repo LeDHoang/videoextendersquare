@@ -131,7 +131,10 @@ def test_sit_runbook_covers_setup_isolation_and_promotion():
 
 def test_runbook_covers_the_backfill():
     text = RUNBOOK.read_text()
-    assert "scripts/backfill_preflight.py" in text
+    # Prod's checkout is on main before promotion: the script comes from dev.
+    assert "git show origin/dev:scripts/backfill_preflight.py | docker compose exec -T app python -" in text
+    # The old readers go only once no post depends on a legacy file.
+    assert "`pending` and `failed` are both 0" in text
     # A requeue must also bring a post the worker failed back to processing.
     assert "status=CASE WHEN status='failed' THEN 'processing' ELSE status END" in text
     assert "copies_attempts=0, copies_claimed_at=NULL WHERE id='<id>';" not in text

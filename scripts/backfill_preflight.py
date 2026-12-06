@@ -23,12 +23,15 @@ from server.social.models import Post  # noqa: E402
 
 
 def preflight(db, output_dir: Path, stored: Callable[[str], bool]) -> dict:
+    # The posts migration 0033 marks pending.
     videos = (
         db.query(Post)
-        .filter(Post.media_type == "video", Post.deleted_at.is_(None))
+        .filter(Post.media_type == "video", Post.deleted_at.is_(None), Post.status.in_(("published", "processing")))
         .order_by(Post.id)
         .all()
     )
+    # Before promotion the running image has no copies_state: those counts are None.
+    has_state = all(hasattr(post, "copies_state") for post in videos)
     unreachable = [
         {"id": post.id, "media_path": post.media_path}
         for post in videos
@@ -38,8 +41,8 @@ def preflight(db, output_dir: Path, stored: Callable[[str], bool]) -> dict:
         "videos": len(videos),
         "minutes": round(sum(post.duration_ms or 0 for post in videos) / 60_000, 1),
         "outside_uploads": sum(1 for post in videos if not post.media_path.startswith("uploads/")),
-        "pending": sum(1 for post in videos if post.copies_state == "pending"),
-        "failed": sum(1 for post in videos if post.copies_state == "failed"),
+        "pending": sum(1 for post in videos if post.copies_state == "pending") if has_state else None,
+        "failed": sum(1 for post in videos if post.copies_state == "failed") if has_state else None,
         "unreachable": unreachable,
     }
 

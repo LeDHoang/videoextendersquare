@@ -280,10 +280,11 @@ The first promotion that carries migration `20261206_0033` marks every live vide
 1. **Before promotion**, check that the worker can reach every master. In `/opt/echo` on the VPS:
 
    ```bash
-   docker compose exec -T app python - < scripts/backfill_preflight.py
+   git fetch origin dev
+   git show origin/dev:scripts/backfill_preflight.py | docker compose exec -T app python -
    ```
 
-   (`scripts/` is not in the image, so the script is piped in from the checkout.) It is read-only. It prints the number of live videos, their total minutes, how many sit outside `uploads/`, and every post whose master is neither in `output/` nor in R2 (`unreachable`); it exits 1 when that list is not empty. Fix or note each unreachable post before promoting: the worker would spend its 3 attempts on it and mark it `failed`.
+   (`scripts/` is not in the image, and before promotion the checkout is on `main`, which does not have the script yet: it is piped in from `dev`.) It is read-only and runs on the old image too, where `pending` and `failed` print as `null`. It prints the number of videos the migration will queue (published or processing), their total minutes, how many sit outside `uploads/`, and every post whose master is neither in `output/` nor in R2 (`unreachable`); it exits 1 when that list is not empty. Fix or note each unreachable post before promoting: the worker would spend its 3 attempts on it and mark it `failed`.
 2. **Expect a long run.** Prod held 51 minutes of video at the last count. The worker spends 2–11 s per second of video (see "Media worker memory" below), so about 2 to 9 hours.
 3. **Watch progress** in `docker compose exec postgres psql -U echo echo`:
 
@@ -299,7 +300,7 @@ The first promotion that carries migration `20261206_0033` marks every live vide
    ```
 
    The `CASE` brings a new upload the worker failed (`status='failed'`) back to `processing`, so it appears once its copies exist; a published post stays published.
-5. **Only when `pending` is 0** (and each `failed` post is fixed or accepted) may the branch that removes the old readers (`feat/drop-legacy-readers`) go to `dev`. Until then the feed still serves the old `-preview.mp4` files.
+5. **Only when `pending` and `failed` are both 0** may the branch that removes the old readers (`feat/drop-legacy-readers`) go to `dev`. Until then the feed still serves the old `-preview.mp4` files, and a `failed` post may have nothing else a browser without HEVC can play. Fix and requeue each `failed` post until it is `ready`, or delete it.
 
 ## Day-to-day
 
