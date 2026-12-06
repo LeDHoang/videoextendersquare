@@ -204,6 +204,44 @@ def test_seed_post_copies_reach_r2(env, monkeypatch):
     assert _post(Session).copies_state == "ready"
 
 
+def _copies_for_master_at(env, monkeypatch, media_path: str) -> list[str]:
+    # Moves the master to output/<media_path>, runs the worker with R2 on,
+    # and returns the keys it stored.
+    Session, uploads = env
+    target = uploads.parent / media_path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    (uploads / "clip.mp4").rename(target)
+    with Session() as db:
+        db.get(Post, "p1").media_path = media_path
+        db.commit()
+    stored = []
+    monkeypatch.setattr(media_store, "enabled", lambda: True)
+    monkeypatch.setattr(media_store, "_upload", lambda local, rel: stored.append(rel))
+    monkeypatch.setattr(media_store, "drop_local", lambda paths: 0)
+    assert media_worker.run_once(NOW) == "p1"
+    return stored
+
+
+def test_root_level_post_gets_copies(env, monkeypatch):
+    # Old seed posts sit at the top of output/ with no folder.
+    Session, _ = env
+    stored = _copies_for_master_at(env, monkeypatch, "clip.mp4")
+    assert sorted(stored) == sorted(COPIES)
+    post = _post(Session)
+    assert post.copies_state == "ready"
+    assert set(COPIES) <= set(post.media_files)
+
+
+def test_folder_with_spaces_gets_copies(env, monkeypatch):
+    Session, _ = env
+    prefix = "FAL Playground test 4K/"
+    stored = _copies_for_master_at(env, monkeypatch, f"{prefix}clip.mp4")
+    assert sorted(stored) == sorted(f"{prefix}{name}" for name in COPIES)
+    post = _post(Session)
+    assert post.copies_state == "ready"
+    assert {f"{prefix}{name}" for name in COPIES} <= set(post.media_files)
+
+
 def test_uploads_run_with_no_open_session(env, monkeypatch):
     # The post's row lock must not be held across the R2 uploads.
     Session, _ = env
