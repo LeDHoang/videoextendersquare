@@ -23,7 +23,7 @@ from server.billing.service import (
     price_job,
 )
 from server.social.database import Base
-from server.social.models import CloudGenerationBilling, CloudGenerationStage, ExtendPlusJob, User, utcnow
+from server.social.models import AppSetting, CloudGenerationBilling, CloudGenerationStage, ExtendPlusJob, User, utcnow
 
 
 @pytest.fixture
@@ -154,11 +154,16 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("SX_SECURITY_SECRET", "test-only-security-secret")
     monkeypatch.setenv("SX_FAL_KEY_ENCRYPTION_KEY", "test-only-dedicated-fal-encryption-secret")
     monkeypatch.setenv("SX_CREDITS_ENABLED", "1")
+    # The quote route refuses kind extend_plus unless the flag is on and open to the caller.
+    monkeypatch.setenv("SX_EXTEND_PLUS_ENABLED", "1")
     monkeypatch.setattr(billing, "get_video_dimensions_and_duration", lambda _path, display=True: (1920, 1080, 20.0))
     monkeypatch.setattr(billing, "get_video_frame_metadata", lambda _path: (24.0, 480))
     engine = create_engine("sqlite:///" + str(tmp_path / "ep-routes.db"), connect_args={"check_same_thread": False})
     Base.metadata.create_all(engine)
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    with Session() as db:
+        db.add(AppSetting(key="extend_plus_access", value="all"))
+        db.commit()
     application = FastAPI()
     application.include_router(social.router)
     application.include_router(billing.router)
