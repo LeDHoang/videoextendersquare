@@ -14,6 +14,7 @@ Run outputs (mp4s, logs) are not committed: they stay in `runpod-abc-<date>/` an
 | `fal/` | Local composite and metrics for the fal hosted endpoint comparison |
 | `runai/` | The current baseline on runai H100s: setup, the merged fp8 transformer, prompt builder and job (see "The runai baseline") |
 | `runpod/` | The same job on RunPod pods: `dl.sh` (weights to a network volume), `gpu_job.sh` (network-volume start command), `gv_job.sh` (global-volume start command). See `docs/vr-outpaint-inference-runpod.md` |
+| `worker/` | The Extend+ GPU worker: contract v1 handler (`handler.py job.json`), model bundle loader and publisher, Dockerfile, RunPod and HTTP shims. See `worker/README.md` |
 
 ## Variants
 
