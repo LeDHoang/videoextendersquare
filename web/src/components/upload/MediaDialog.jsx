@@ -62,6 +62,7 @@ export default function MediaDialog({
   onStereo,
   onRedo,          // open the options for a file that is already postable, or undefined
   onPick,          // (mode, engine): Original / Extend or the quality was picked
+  extendPlusOn,    // the server's extend_plus flag
   onRedoBack,
   canConvert,
   convertBusy,
@@ -135,7 +136,7 @@ export default function MediaDialog({
   const trim = trimmed ? { ...trimmed, onChange: (start, dur) => cfg.setTrim(cover.meta.stage_id, { start, dur }) } : null;
   // The size the file will come out at with the current options.
   const [masterWidth, masterHeight] = cfg.upscaleOnly ? keptMasterSize(meta.width, meta.height, stereo) : masterSize(meta.width, meta.height, target);
-  const targetLabel = !(makeMode || working)
+  const targetLabel = !(makeMode || working) || cfg.extendPlus
     ? null
     : !cfg.noUpscale
       ? `${masterWidth}×${masterHeight}`
@@ -214,7 +215,7 @@ export default function MediaDialog({
                 </VrViewPicker>
               </Step>
             ) : null}
-            {modeChoice ? <ModeChoice value={shownMode} onChange={pickMode} isVideo={cover.kind === 'video'} originalOnly={isSpherical(cover) || !!stereo} /> : null}
+            {modeChoice ? <ModeChoice value={shownMode} onChange={pickMode} isVideo={cover.kind === 'video'} originalOnly={isSpherical(cover) || !!stereo} extendPlus={extendPlusOn && cover.kind === 'video' && !isSpherical(cover) && !stereo} /> : null}
             {asIsChoice && !makeMode ? (
               <Step title="Quality">
                 <QualityChoice engines={cfg.engines} value="" onChange={(engine) => onPick(shownMode, engine)} />
@@ -251,7 +252,7 @@ export default function MediaDialog({
             ) : working ? (
               <div className="sx-media-working">
                 {progress[render.jobId] ? <Progress job={progress[render.jobId]} name={cover.name} /> : <p role="status" className="sx-studio-note">Starting…</p>}
-                <CancelJobButton jobId={render.jobId} kind={cover.kind} />
+                {progress[render.jobId]?.status === 'finalizing' ? null : <CancelJobButton jobId={render.jobId} kind={render.kind || cover.kind} />}
               </div>
             ) : (
               <>

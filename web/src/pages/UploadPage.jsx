@@ -11,7 +11,7 @@ import { useConfigContext } from '../hooks/ConfigContext.jsx';
 import { useAuth } from '../hooks/AuthContext.jsx';
 import { useWallet } from '../hooks/WalletContext.jsx';
 import { appendProcessingParameters, matchesTarget } from '../utils/cloudBilling.js';
-import { billingErrorMessage } from '../utils/billingErrors.js';
+import { billingErrorMessage, extendPlusFailedMessage } from '../utils/billingErrors.js';
 import { assertUploadSize } from '../utils/uploadLimits.js';
 import { ActivityIcon, ClockIcon, CloseIcon, SlidersIcon, IndustrialUploadIcon, SquareIcon, StackIcon } from '../components/icons/index.jsx';
 import { MODES, useImageExtendConfig, useVideoExtendConfig } from '../components/upload/useExtendConfig.js';
@@ -96,6 +96,11 @@ export default function UploadPage() {
   useEffect(() => {
     if (shapeKept && !cfgs[shapeKept].upscaleOnly) cfgs[shapeKept].setMode(MODES[1]);
   }, [shapeKept, shapeKept && cfgs[shapeKept].upscaleOnly]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Extend+ is picked in the file dialog for a flat video; anywhere else the mode goes back to Fill.
+  const extendPlusFits = !!features.extend_plus && makeMode && cover.kind === 'video' && !keepsShape(cover);
+  useEffect(() => {
+    if (cfgs.video.extendPlus && !extendPlusFits) cfgs.video.setMode(MODES[0]);
+  }, [cfgs.video.extendPlus, extendPlusFits]); // eslint-disable-line react-hooks/exhaustive-deps
   // A 3D file is quoted in its layout, from the frame it is made from (as processForm sends it):
   // Cloud AI upscales and prices it one eye at a time.
   const quotedMeta = (item) => (stereoOf(item) ? { ...metaOf(item), stereo_layout: stereoOf(item) } : metaOf(item));
@@ -210,6 +215,13 @@ export default function UploadPage() {
     return fd;
   };
 
+  // One Extend+ job: the staged clip, its quote and the part of it to take.
+  const extendPlusBody = (meta, quoteByStage, name) => {
+    const quote = quoteByStage.get(meta.stage_id);
+    if (!quote?.quote_id) throw new Error(`A fresh quote is unavailable for ${name}.`);
+    return { stage_id: meta.stage_id, quote_id: quote.quote_id, ...cfgs.video.parametersFor(meta) };
+  };
+
   const make = async () => {
     setMakeError('');
     for (const kind of targetKinds) {
@@ -236,11 +248,13 @@ export default function UploadPage() {
         const quoteByStage = new Map(freshQuotes.map((quote) => [quote.stage_id, quote]));
         // One request per file; a failed one does not stop the rest.
         for (const item of targets.filter((entry) => entry.kind === kind)) {
-          const fd = processForm(kind, metaOf(item), quoteByStage, item.name, stereoOf(item), projectionOf(item));
+          const extendPlus = kind === 'video' && cfgs.video.extendPlus;
           const started = { lastActionAt: Date.now(), convert: null, spatial: null, checked: false };
           try {
-            const res = await api.form(`/api/${kind}/process`, fd);
-            patch(item.id, { ...started, render: { jobId: res.job_id, status: 'working', startedAt: Date.now() } });
+            const res = extendPlus
+              ? await api.post('/api/extend-plus/jobs', extendPlusBody(metaOf(item), quoteByStage, item.name))
+              : await api.form(`/api/${kind}/process`, processForm(kind, metaOf(item), quoteByStage, item.name, stereoOf(item), projectionOf(item)));
+            patch(item.id, { ...started, render: { jobId: res.job_id, status: 'working', startedAt: Date.now(), ...(extendPlus ? { kind: 'extend_plus' } : {}) } });
           } catch (submissionError) {
             if (submissionError?.code === 'QUEUE_FULL') {
               full = true;
@@ -357,7 +371,8 @@ export default function UploadPage() {
 
   // ── Options and the Make button ──
   const keepShape = targetKinds.length > 0 && targetKinds.every((kind) => cfgs[kind].upscaleOnly);
-  const makeLabel = `${quoteStale ? 'Retry quote & ' : ''}${allMatch || keepShape ? (quoteStale ? 'upscale' : 'Upscale') : `${quoteStale ? 'fill' : 'Fill'}${targets.length > 1 ? ` ${targets.length}` : ''}`}${totalCredits ? ` · ${totalCredits} credits` : ''}`;
+  const extendPlusMake = targetKinds.includes('video') && cfgs.video.extendPlus;
+  const makeLabel = extendPlusMake ? `${quoteStale ? 'Retry quote & make' : 'Make'} 4K 180°${totalCredits ? ` · ${totalCredits} credits` : ''}` : `${quoteStale ? 'Retry quote & ' : ''}${allMatch || keepShape ? (quoteStale ? 'upscale' : 'Upscale') : `${quoteStale ? 'fill' : 'Fill'}${targets.length > 1 ? ` ${targets.length}` : ''}`}${totalCredits ? ` · ${totalCredits} credits` : ''}`;
   const makeButton = (
     <Button
       variant="primary"
@@ -417,11 +432,12 @@ export default function UploadPage() {
     <JobWatcher
       key={job.jobId}
       jobId={job.jobId}
-      kind={item.kind}
+      kind={job.kind || item.kind}
       onProgress={(state) => setProgress((all) => ({ ...all, [job.jobId]: state }))}
       {...extra}
       onSettled={(state) => {
         setSettled((count) => count + 1);
+        if (job.kind === 'extend_plus' && state?.status === 'failed') setMakeError(extendPlusFailedMessage());
         if (slot === 'spatial') {
           patch(item.id, (current) => ({ spatial: { ...current.spatial, status: state?.status === 'complete' ? 'done' : 'failed' } }));
           return;
@@ -582,6 +598,7 @@ export default function UploadPage() {
           onRedo={!group && cover.live && !cover.posted && shelf(cover) === 'ready' && !converting ? () => setOpen({ ...open, redo: true }) : undefined}
           onRedoBack={open.redo && shelf(cover) === 'ready' ? () => setOpen({ ...open, redo: false }) : undefined}
           onPick={pickFor(cover.kind)}
+          extendPlusOn={!!features.extend_plus}
           canConvert={!!features.stereo_convert && !group && !stereoOf(cover) && !isSpherical(cover)}
           convertBusy={convertBusy || blocked.length > 0}
           convertError={convertError}

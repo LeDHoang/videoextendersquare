@@ -7,7 +7,9 @@ import {
   matchesTarget,
   stagedItemNeedsCloud,
   videoBillingParameters,
+  extendPlusBillingParameters,
 } from '../src/utils/cloudBilling.js';
+import { billingErrorMessage } from '../src/utils/billingErrors.js';
 
 test('image parameters serialize the same values used by quote and submit', () => {
   const parameters = imageBillingParameters({
@@ -93,4 +95,15 @@ test('missing optionals never serialize as undefined or NaN', () => {
   }
   assert.equal(form.get('prompt'), '');
   assert.equal(Number.isNaN(Number(form.get('sharpening'))), false);
+});
+
+test('Extend+ parameters are only the trim, and its error codes have plain copy', () => {
+  assert.deepEqual(extendPlusBillingParameters({ trimStart: 2, trimDuration: 15 }), { trim_start: 2, trim_duration: 15 });
+  assert.equal(billingErrorMessage({ code: 'EXTEND_PLUS_BUSY' }), 'Extend+ is busy. Try again in a few minutes.');
+  assert.equal(billingErrorMessage({ code: 'EXTEND_PLUS_USER_LIMIT' }), 'You already have 3 Extend+ jobs going.');
+  assert.equal(billingErrorMessage({ code: 'EXTEND_PLUS_PAUSED' }), 'Extend+ is paused for now. Your credits were not charged.');
+  assert.equal(billingErrorMessage({ code: 'EXTEND_PLUS_SOURCE' }), 'Extend+ needs a flat (not 180°/360° or 3D) video.');
+  for (const code of ['NO_CAPACITY', 'TIMEOUT', 'EXPIRED']) {
+    assert.equal(billingErrorMessage({ code }), 'Extend+ could not finish this clip. Your credits were returned.');
+  }
 });

@@ -89,6 +89,7 @@ export default function PrivacyPage() {
         <ul>
           <li><strong>Other users:</strong> your public profile, public posts (including location tags), comments, and Reel Packs you share. Messages go only to the people in the conversation.</li>
           <li><strong>fal.ai and the AI models it hosts</strong> (for example Luma Ray): when you choose cloud processing, the photos or videos you upload and your job settings are sent to fal.ai so it can produce the result. The media is uploaded to fal.ai’s storage for the job. Local processing does not send your media to fal.ai.</li>
+          <li><strong>Extend+ GPU server:</strong> Extend+ clips are processed on a rented GPU server; the clip and its result are deleted from that service within 7 days.</li>
           <li><strong>Stripe:</strong> checkout and payments. Stripe receives your payment details directly, plus your ECHO account ID and the pack you chose.</li>
           <li><strong>Tenor (Google):</strong> GIF search terms, which our server sends for you. GIF images then load directly from Tenor’s servers, so Tenor receives your IP address and browser details when you search for or view a GIF.</li>
           <li><strong>OpenStreetMap:</strong> map tile requests. Our server fetches and caches the tiles, so OpenStreetMap does not receive your IP address from us.</li>

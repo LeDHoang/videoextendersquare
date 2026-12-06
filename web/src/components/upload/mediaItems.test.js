@@ -279,6 +279,21 @@ describe('mergeServerRenders', () => {
     expect(png).toMatchObject({ live: true, url: null });
   });
 
+  it('marks an Extend+ row so a reload follows and cancels it on the Extend+ routes', () => {
+    const [working] = mergeServerRenders([], [row('ep1', { kind: 'video', role: 'ext180', status: 'working' })], []);
+    expect(working.render).toMatchObject({ jobId: 'ep1', status: 'working', kind: 'extend_plus' });
+    const [plain] = mergeServerRenders([], [row('j9')], []);
+    expect(plain.render.kind).toBeUndefined();
+  });
+
+  it('fills a ready Extend+ tile from the row when the local job has no result', () => {
+    const local = { id: 'st-e', kind: 'video', name: 'clip.mp4', meta: null, render: { jobId: 'ep1', kind: 'extend_plus', status: 'ready', result: null } };
+    const [made] = mergeServerRenders([local], [row('ep1', { kind: 'video', role: 'ext180', source_stage_id: 'st-e', master_url: 'https://media.example.com/ep1-master.mp4' })], []);
+    expect(made.render.status).toBe('ready');
+    expect(made.render.result).toMatchObject({ master_url: 'https://media.example.com/ep1-master.mp4', preview_url: 'https://media.example.com/ep1.png' });
+    expect(shelfOf(made)).toBe('ready');
+  });
+
   it('lists a result made elsewhere as its own ready tile', () => {
     const [made] = mergeServerRenders([], [row('j1')], []);
     expect(made).toMatchObject({ id: 'j1', name: 'beach.png', live: false, thumb: 'https://media.example.com/j1-poster.jpg' });

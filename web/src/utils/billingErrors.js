@@ -2,6 +2,8 @@
 // Stripe/Fal/500 internals never render verbatim. Unknown 4xx keeps the
 // server message (usually validation); 5xx/network fall back to generic.
 
+const EXTEND_PLUS_FAILED = 'Extend+ could not finish this clip. Your credits were returned.';
+
 const CODE_COPY = {
   INSUFFICIENT_CREDITS: 'Not enough ECHO Credits for this job — add credits or use My Fal Key.',
   DAILY_SPEND_CAP: "You reached today's ECHO Credits limit. Try again tomorrow or use My Fal Key.",
@@ -21,8 +23,18 @@ const CODE_COPY = {
   STORAGE_FULL: 'The server is out of upload space right now. Try again later.',
   STEREO_CONVERT_UNAVAILABLE: 'MAKE 3D is not available on this server right now.',
   FREE_USAGE_PAUSED: 'Free processing is paused for now. Paid (cloud) jobs still run.',
+  EXTEND_PLUS_BUSY: 'Extend+ is busy. Try again in a few minutes.',
+  EXTEND_PLUS_USER_LIMIT: 'You already have 3 Extend+ jobs going.',
+  EXTEND_PLUS_PAUSED: 'Extend+ is paused for now. Your credits were not charged.',
+  EXTEND_PLUS_SOURCE: 'Extend+ needs a flat (not 180°/360° or 3D) video.',
+  NO_CAPACITY: EXTEND_PLUS_FAILED,
+  TIMEOUT: EXTEND_PLUS_FAILED,
+  EXPIRED: EXTEND_PLUS_FAILED,
   PROCESSING_PAUSED: 'Processing is paused for maintenance. Try again later.',
 };
+
+// A failed Extend+ job, whatever its worker code: the credits were returned.
+export const extendPlusFailedMessage = () => EXTEND_PLUS_FAILED;
 
 function retryHint(seconds) {
   const n = Number(seconds);

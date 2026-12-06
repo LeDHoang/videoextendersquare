@@ -11,6 +11,9 @@ export function useRenderFunding({ kind, items, config, user, wallet, catalog, f
   const [paymentSource, setPaymentSource] = useState('credits');
   const autoByokRef = useRef(false);
   const parameters = config.parameters;
+  // Extend+ always runs on our GPU, whatever the file's shape, and is paid in credits only.
+  const extendPlus = !!config.extendPlus;
+  const needsCloud = (item, itemParameters) => extendPlus || stagedItemNeedsCloud(item, itemParameters);
 
   const quoteItems = useMemo(
     () => items
@@ -19,13 +22,13 @@ export function useRenderFunding({ kind, items, config, user, wallet, catalog, f
         stage_id: item.stage_id,
         parameters: item.stereo_layout ? { ...config.parametersFor(item), stereo_layout: item.stereo_layout } : config.parametersFor(item),
       }))
-      .filter((item, index) => stagedItemNeedsCloud(items[index], item.parameters)),
-    [items, parameters], // eslint-disable-line react-hooks/exhaustive-deps
+      .filter((item, index) => needsCloud(items[index], item.parameters)),
+    [items, parameters, extendPlus], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const cloudRequired = quoteItems.length > 0;
   const byokOnly = config.byokOnlyFor(items);
   const quoteState = useCreditQuotes({
-    kind: kind || 'image',
+    kind: extendPlus ? 'extend_plus' : kind || 'image',
     items: quoteItems,
     parameters,
     enabled: cloudRequired && Boolean(user) && !byokOnly,
@@ -56,6 +59,9 @@ export function useRenderFunding({ kind, items, config, user, wallet, catalog, f
       setPaymentSource('credits');
     }
   }, [byokOnly, paymentSource]);
+  useEffect(() => {
+    if (extendPlus && paymentSource !== 'credits') setPaymentSource('credits');
+  }, [extendPlus, paymentSource]);
 
   return {
     paymentSource,
@@ -66,6 +72,7 @@ export function useRenderFunding({ kind, items, config, user, wallet, catalog, f
     quoteState,
     quoteStale,
     fundingBlocked,
-    needsCloud: (item) => stagedItemNeedsCloud(item, config.parametersFor(item)),
+    extendPlus,
+    needsCloud: (item) => needsCloud(item, config.parametersFor(item)),
   };
 }
