@@ -1,0 +1,130 @@
+"""In-memory GPU backend for tests and local staging. Makes its fixture media with ffmpeg."""
+from __future__ import annotations
+
+import copy
+import hashlib
+import subprocess
+import tempfile
+import threading
+import urllib.request
+import uuid
+from pathlib import Path
+
+from .base import BackendError, RemoteState, RemoteStatus
+
+_CACHE_DIR = Path(tempfile.gettempdir()) / "extend_plus_fake_fixtures"
+_cache_lock = threading.Lock()
+
+_HEVC = ["-c:v", "libx265", "-preset", "ultrafast", "-tag:v", "hvc1",
+         "-x265-params", "log-level=error"]
+_H264 = ["-c:v", "libx264", "-preset", "ultrafast"]
+
+
+def _frames_for(trim_duration: float) -> int:
+    return min(361, 8 * ((int(trim_duration * 24) - 1) // 8) + 1)
+
+
+def _make(name: str, frames: int, size: int, vcodec: list[str]) -> Path:
+    """Build one fixture file (once per name and frame count) and return its path."""
+    path = _CACHE_DIR / f"{name}_{frames}.{'jpg' if name == 'poster' else 'mp4'}"
+    with _cache_lock:
+        if path.exists():
+            return path
+        _CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f"part_{uuid.uuid4().hex}_{path.name}")
+        cmd = ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
+               f"testsrc=size={size}x{size}:rate=24"]
+        if name == "poster":
+            cmd += ["-frames:v", "1", "-q:v", "5"]
+        else:
+            cmd += ["-frames:v", str(frames), "-pix_fmt", "yuv420p", *vcodec, "-an"]
+        subprocess.run(cmd + [str(tmp)], check=True, capture_output=True)
+        tmp.rename(path)
+    return path
+
+
+def _put(url: str, data: bytes, content_type: str) -> None:
+    req = urllib.request.Request(url, data=data, method="PUT",
+                                 headers={"Content-Type": content_type})
+    with urllib.request.urlopen(req, timeout=60):
+        pass
+
+
+class FakeBackend:
+    # job_id -> "retryable" | "fatal" | "stuck_queued" | "hang" | "provider_failed"
+    #           | "auth" | "no_upload" | "bad_codec"
+    script: dict[str, str] = {}
+
+    def __init__(self, name: str = "fake"):
+        self.name = name
+        self.min_workers = 0
+        self._jobs: dict[str, dict] = {}
+
+    def submit(self, job_id: str, payload: dict) -> str:
+        if self.script.get(job_id) == "auth":
+            raise BackendError("fake: unauthorized", auth=True)
+        remote_id = "fake-" + uuid.uuid4().hex
+        self._jobs[remote_id] = {"job_id": job_id, "payload": payload,
+                                 "state": RemoteState.QUEUED, "output": None, "error": None}
+        return remote_id
+
+    def status(self, remote_id: str) -> RemoteStatus:
+        job = self._jobs.get(remote_id)
+        if job is None:
+            return RemoteStatus(RemoteState.UNKNOWN)
+        mode = self.script.get(job["job_id"])
+        if job["state"] == RemoteState.QUEUED and mode != "stuck_queued":
+            job["state"] = RemoteState.RUNNING
+        elif job["state"] == RemoteState.RUNNING and mode != "hang":
+            self._finish(job, mode)
+        output = copy.deepcopy(job["output"])
+        return RemoteStatus(job["state"], output=output, error=job["error"])
+
+    def cancel(self, remote_id: str) -> None:
+        job = self._jobs.get(remote_id)
+        if job and job["state"] in (RemoteState.QUEUED, RemoteState.RUNNING):
+            job["state"] = RemoteState.CANCELLED
+
+    def set_min_workers(self, n: int) -> None:
+        self.min_workers = n
+
+    def _finish(self, job: dict, mode: str | None) -> None:
+        if mode == "provider_failed":
+            job["state"], job["error"] = RemoteState.FAILED, "fake: provider failed"
+        elif mode == "retryable":
+            job["state"] = RemoteState.FAILED
+            job["output"] = {"ok": False, "error_code": "OOM", "retryable": True,
+                             "detail": "fake: out of memory"}
+        elif mode == "fatal":
+            job["state"] = RemoteState.FAILED
+            job["output"] = {"ok": False, "error_code": "SOURCE_UNREADABLE", "retryable": False,
+                             "detail": "fake: source unreadable"}
+        else:
+            try:
+                job["output"] = self._succeed(job["payload"], mode)
+                job["state"] = RemoteState.SUCCEEDED
+            except OSError as e:  # URLError and HTTPError are OSErrors; keep the URL out of detail
+                job["state"] = RemoteState.FAILED
+                job["output"] = {"ok": False, "error_code": "UPLOAD_FAILED", "retryable": True,
+                                 "detail": f"fake: upload failed ({type(e).__name__})"}
+
+    def _succeed(self, payload: dict, mode: str | None) -> dict:
+        frames = _frames_for(payload["source"]["trim_duration"])
+        bad = mode == "bad_codec"
+        spec = {
+            "master": (_make("master_h264" if bad else "master", frames, 3840,
+                             _H264 if bad else _HEVC), 3840, "hevc", frames),
+            "preview": (_make("preview", frames, 2048, _H264), 2048, "h264", frames),
+            "poster": (_make("poster", 1, 2048, []), 2048, "mjpeg", 1),
+        }
+        files = {}
+        for key in ("preview", "poster", "master"):  # master last, as the real worker does
+            path, size, codec, n = spec[key]
+            data = path.read_bytes()
+            out = payload["outputs"][key]
+            if mode != "no_upload":
+                _put(out["put_url"], data, out["content_type"])
+            files[key] = {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest(),
+                          "width": size, "height": size, "frames": n, "codec": codec}
+        return {"ok": True, "worker_version": "fake", "gpu": "fake", "files": files,
+                "timings": {"download": 0, "load": 0, "render": 0, "encode": 0, "upload": 0}}
