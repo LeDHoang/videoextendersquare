@@ -1,6 +1,7 @@
 """In-memory GPU backend for tests and local staging. Makes its fixture media with ffmpeg."""
 from __future__ import annotations
 
+import copy
 import hashlib
 import subprocess
 import tempfile
@@ -30,7 +31,7 @@ def _make(name: str, frames: int, size: int, vcodec: list[str]) -> Path:
         if path.exists():
             return path
         _CACHE_DIR.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name("part_" + path.name)
+        tmp = path.with_name(f"part_{uuid.uuid4().hex}_{path.name}")
         cmd = ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
                f"testsrc=size={size}x{size}:rate=24"]
         if name == "poster":
@@ -76,11 +77,13 @@ class FakeBackend:
             job["state"] = RemoteState.RUNNING
         elif job["state"] == RemoteState.RUNNING and mode != "hang":
             self._finish(job, mode)
-        return RemoteStatus(job["state"], output=job["output"], error=job["error"])
+        output = copy.deepcopy(job["output"])
+        return RemoteStatus(job["state"], output=output, error=job["error"])
 
     def cancel(self, remote_id: str) -> None:
-        if remote_id in self._jobs:
-            self._jobs[remote_id]["state"] = RemoteState.CANCELLED
+        job = self._jobs.get(remote_id)
+        if job and job["state"] in (RemoteState.QUEUED, RemoteState.RUNNING):
+            job["state"] = RemoteState.CANCELLED
 
     def set_min_workers(self, n: int) -> None:
         self.min_workers = n
@@ -97,8 +100,13 @@ class FakeBackend:
             job["output"] = {"ok": False, "error_code": "SOURCE_UNREADABLE", "retryable": False,
                              "detail": "fake: source unreadable"}
         else:
-            job["output"] = self._succeed(job["payload"], mode)
-            job["state"] = RemoteState.SUCCEEDED
+            try:
+                job["output"] = self._succeed(job["payload"], mode)
+                job["state"] = RemoteState.SUCCEEDED
+            except OSError as e:  # URLError and HTTPError are OSErrors; keep the URL out of detail
+                job["state"] = RemoteState.FAILED
+                job["output"] = {"ok": False, "error_code": "UPLOAD_FAILED", "retryable": True,
+                                 "detail": f"fake: upload failed ({type(e).__name__})"}
 
     def _succeed(self, payload: dict, mode: str | None) -> dict:
         frames = _frames_for(payload["source"]["trim_duration"])

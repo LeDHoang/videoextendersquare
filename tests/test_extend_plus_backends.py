@@ -195,3 +195,44 @@ def test_get_backend_default_and_env(monkeypatch):
 def test_get_backend_unknown_raises():
     with pytest.raises(ValueError):
         get_backend("nope")
+
+
+def test_get_backend_returns_same_instance(put_server):
+    base, _ = put_server
+    rid = get_backend().submit("j1", _payload(base))
+    assert get_backend() is get_backend("fake")
+    assert get_backend().status(rid).state != RemoteState.UNKNOWN
+
+
+def test_fake_failed_put_reports_upload_failed():
+    FakeBackend.script = {}
+    be = FakeBackend()
+    base = "http://127.0.0.1:9"  # closed port
+    st = _run_to_end(be, be.submit("j1", _payload(base)))
+    assert st.state == RemoteState.FAILED
+    assert st.output["ok"] is False
+    assert st.output["error_code"] == "UPLOAD_FAILED" and st.output["retryable"] is True
+    assert base not in st.output["detail"]
+
+
+def test_fake_cancel_keeps_terminal_state(put_server):
+    base, _ = put_server
+    be = FakeBackend()
+    rid = be.submit("j1", _payload(base))
+    assert _run_to_end(be, rid).state == RemoteState.SUCCEEDED
+    be.cancel(rid)
+    assert be.status(rid).state == RemoteState.SUCCEEDED
+
+
+def test_fake_status_output_is_a_copy(put_server):
+    base, _ = put_server
+    be = FakeBackend()
+    rid = be.submit("j1", _payload(base))
+    st = _run_to_end(be, rid)
+    st.output["ok"] = False
+    assert be.status(rid).output["ok"] is True
+
+
+def test_frames_formula():
+    from server.extend_plus.backends.fake import _frames_for
+    assert [_frames_for(d) for d in (1.0, 10, 15, 20)] == [17, 233, 353, 361]

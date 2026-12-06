@@ -6,6 +6,7 @@ from .base import GpuBackend
 from .fake import FakeBackend
 
 _BACKENDS = {"fake": FakeBackend}
+_instances: dict[str, GpuBackend] = {}
 
 
 def get_backend(name: str | None = None) -> GpuBackend:
@@ -14,4 +15,6 @@ def get_backend(name: str | None = None) -> GpuBackend:
         cls = _BACKENDS[name]
     except KeyError:
         raise ValueError(f"unknown Extend+ backend: {name!r}") from None
-    return cls()
+    if name not in _instances:
+        _instances[name] = cls()
+    return _instances[name]
