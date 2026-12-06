@@ -113,6 +113,8 @@ def reconcile_pending_requests() -> dict[str, int]:
             .filter(
                 CloudGenerationStage.status.in_(("submitted", "capturing", "releasing")),
                 CloudGenerationStage.fal_request_id.is_not(None),
+                # Extend+ (gpu) stages are settled by the dispatcher, never by fal.
+                CloudGenerationStage.provider == "fal",
             )
             .all()
         )
@@ -148,6 +150,10 @@ def reconcile_pending_requests() -> dict[str, int]:
     return stats
 
 
+# Extend+ job statuses that end a job.
+_EXTEND_PLUS_TERMINAL = ("complete", "failed", "cancelled")
+
+
 def _reserved_ttl() -> timedelta:
     try:
         minutes = max(5, int(os.environ.get("SX_BILLING_RESERVED_TTL_MIN", "30")))
@@ -164,9 +170,14 @@ def reap_stale_reservations(db: Session | None = None) -> dict[str, int]:
     first mark_stage_submitted), and ``submitted`` stages with no
     fal_request_id (nothing remote to reconcile). ``submitted`` stages WITH a
     request id are left alone — Fal may still be running them.
+
+    A billing with a non-fal (Extend+ gpu) stage is left alone while its
+    Extend+ job is not terminal: the dispatcher's deadlines time it out.
+    Without a live job row it is reaped, and a submitted gpu stage is
+    released even with a remote id (nothing else will settle it).
     """
     from server.social.database import SessionLocal
-    from server.social.models import CloudGenerationBilling, CloudGenerationStage
+    from server.social.models import CloudGenerationBilling, CloudGenerationStage, ExtendPlusJob
 
     stats = {"checked": 0, "released_billings": 0, "released_stages": 0}
     owned = db is None
@@ -190,6 +201,13 @@ def reap_stale_reservations(db: Session | None = None) -> dict[str, int]:
             )
             if not stages:
                 continue
+            if any(stage.provider != "fal" for stage in stages) and (
+                session.query(ExtendPlusJob.id)
+                .filter(ExtendPlusJob.id == billing.job_id, ExtendPlusJob.status.not_in(_EXTEND_PLUS_TERMINAL))
+                .first()
+                is not None
+            ):
+                continue
             if all(stage.status == "reserved" for stage in stages):
                 finalize_job_failure(session, billing.job_id, error_code="reservation_expired")
                 stats["released_billings"] += 1
@@ -197,7 +215,7 @@ def reap_stale_reservations(db: Session | None = None) -> dict[str, int]:
             else:
                 released = 0
                 for stage in stages:
-                    if stage.status == "submitted" and not stage.fal_request_id:
+                    if stage.status == "submitted" and (not stage.fal_request_id or stage.provider != "fal"):
                         fail_stage(session, billing.job_id, stage.stage_name, definitive=True)
                         released += 1
                 if released:

@@ -1,0 +1,198 @@
+"""Extend+ pricing, gpu billing stages, and the fal reconcile and reaper guards."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+
+import pytest
+from sqlalchemy import create_engine, event
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from core import models
+from core.pricing import quote_extend_plus
+from server.billing.parameters import extend_plus_parameters
+from server.billing.service import (
+    PricingUnavailable,
+    create_billing_job,
+    create_quote,
+    get_wallet,
+    grant_credits,
+    mark_stage_submitted,
+    price_job,
+)
+from server.social.database import Base
+from server.social.models import CloudGenerationBilling, CloudGenerationStage, ExtendPlusJob, User, utcnow
+
+
+@pytest.fixture
+def sessions():
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    event.listen(engine, "connect", lambda connection, _: connection.execute("PRAGMA foreign_keys=ON"))
+    Base.metadata.create_all(engine)
+    return sessionmaker(bind=engine, expire_on_commit=False)
+
+
+def _held_job(db, job_id: str, username: str) -> tuple[User, CloudGenerationBilling]:
+    """A credit-funded Extend+ billing of 100 credits, its stage still reserved."""
+    user = User(username=username, username_norm=username, display_name=username)
+    db.add(user)
+    db.commit()
+    grant_credits(db, user.id, 100, source="purchase", idempotency_key=f"purchase:{job_id}")
+    db.commit()
+    params = extend_plus_parameters({})
+    quote = create_quote(
+        db, user_id=user.id, kind="extend_plus", stage_id=f"{job_id}-stage",
+        width=1920, height=1080, duration=15, params=params,
+    )
+    billing = create_billing_job(
+        db, user_id=user.id, job_id=job_id, kind="extend_plus", payment_source="credits",
+        stage_id=f"{job_id}-stage", params=params, quote_id=quote.id,
+    )
+    return user, billing
+
+
+def test_quote_extend_plus_is_100_credits():
+    quote = quote_extend_plus(duration=15, params=extend_plus_parameters({}))
+    assert quote["credits"] == 100
+    assert len(quote["stages"]) == 1
+    assert quote["stages"][0]["stage"] == "extend_plus"
+    assert quote["stages"][0]["model"] == models.EXTEND_PLUS_MODEL
+    assert quote["stages"][0]["provider"] == "gpu"
+
+
+def test_quote_extend_plus_refuses_over_15s():
+    # extend_plus_parameters always trims to 15 s or less, so only an untrimmed
+    # 20 s segment is over the limit.
+    with pytest.raises(PricingUnavailable):
+        price_job(kind="extend_plus", width=1920, height=1080, duration=20, params={"trim_enabled": False})
+    with pytest.raises(PricingUnavailable):
+        price_job(kind="extend_plus", width=1920, height=1080, duration=0.5, params=extend_plus_parameters({}))
+
+
+def test_billing_stage_gets_gpu_provider(sessions):
+    with sessions() as db:
+        _user, billing = _held_job(db, "ep-provider", "ep_provider")
+        stage = db.query(CloudGenerationStage).filter_by(billing_id=billing.id).one()
+        assert stage.stage_name == "extend_plus"
+        assert stage.provider == "gpu"
+        assert stage.reserved_credits == 100
+
+
+def test_reconcile_skips_gpu_stage(sessions, monkeypatch):
+    import fal_client
+
+    from server.billing import runtime
+    from server.social import database
+
+    monkeypatch.setenv("FAL_KEY", "platform-fal-key")
+    monkeypatch.setattr(database, "SessionLocal", sessions)
+    calls = []
+    monkeypatch.setattr(fal_client, "SyncClient", lambda *args, **kwargs: calls.append(kwargs))
+    with sessions() as db:
+        _held_job(db, "ep-reconcile", "ep_reconcile")
+        mark_stage_submitted(db, "ep-reconcile", "extend_plus", "ep-reconcile")
+    stats = runtime.reconcile_pending_requests()
+    assert calls == []
+    assert stats["checked"] == 0
+
+
+@pytest.mark.parametrize(("job_status", "submitted"), [("running", True), ("queued", False)])
+def test_reaper_keeps_gpu_billing_with_live_job(sessions, monkeypatch, job_status, submitted):
+    from server.billing.runtime import reap_stale_reservations
+
+    monkeypatch.setenv("SX_BILLING_RESERVED_TTL_MIN", "30")
+    with sessions() as db:
+        user, billing = _held_job(db, "ep-live", "ep_live")
+        db.add(ExtendPlusJob(id="ep-live", user_id=user.id, status=job_status))
+        if submitted:
+            mark_stage_submitted(db, "ep-live", "extend_plus", "ep-live")
+        billing.created_at = utcnow() - timedelta(hours=2)
+        db.commit()
+        reap_stale_reservations(db)
+        db.refresh(billing)
+        stage = db.query(CloudGenerationStage).filter_by(billing_id=billing.id).one()
+        assert billing.status == ("submitted" if submitted else "reserved")
+        assert stage.status == ("submitted" if submitted else "reserved")
+        assert get_wallet(db, user.id)["reserved_credits"] == 100
+
+
+def test_reaper_releases_gpu_billing_without_job_row(sessions, monkeypatch):
+    from server.billing.runtime import reap_stale_reservations
+
+    monkeypatch.setenv("SX_BILLING_RESERVED_TTL_MIN", "30")
+    with sessions() as db:
+        user, billing = _held_job(db, "ep-orphan", "ep_orphan")
+        # Submitted with our job id as its remote id, as the dispatcher marks it.
+        mark_stage_submitted(db, "ep-orphan", "extend_plus", "ep-orphan")
+        billing.created_at = utcnow() - timedelta(hours=2)
+        db.commit()
+        stats = reap_stale_reservations(db)
+        assert stats["released_stages"] == 1
+        assert stats["released_billings"] == 1
+        db.refresh(billing)
+        stage = db.query(CloudGenerationStage).filter_by(billing_id=billing.id).one()
+        assert stage.status == "failed"
+        assert billing.status == "failed"
+        wallet = get_wallet(db, user.id)
+        assert wallet["reserved_credits"] == 0
+        assert wallet["available_credits"] == 100
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    from argon2 import PasswordHasher
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from server.routers import billing, social
+    from server.social import auth
+    from server.social.database import get_db
+
+    monkeypatch.setattr(auth, "PASSWORD_HASHER", PasswordHasher(time_cost=1, memory_cost=1024, parallelism=1))
+    monkeypatch.setenv("SX_SECURITY_SECRET", "test-only-security-secret")
+    monkeypatch.setenv("SX_FAL_KEY_ENCRYPTION_KEY", "test-only-dedicated-fal-encryption-secret")
+    monkeypatch.setenv("SX_CREDITS_ENABLED", "1")
+    monkeypatch.setattr(billing, "get_video_dimensions_and_duration", lambda _path, display=True: (1920, 1080, 20.0))
+    monkeypatch.setattr(billing, "get_video_frame_metadata", lambda _path: (24.0, 480))
+    engine = create_engine("sqlite:///" + str(tmp_path / "ep-routes.db"), connect_args={"check_same_thread": False})
+    Base.metadata.create_all(engine)
+    Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    application = FastAPI()
+    application.include_router(social.router)
+    application.include_router(billing.router)
+
+    def override_get_db():
+        with Session() as db:
+            yield db
+
+    application.dependency_overrides[get_db] = override_get_db
+    with TestClient(application) as test_client:
+        yield test_client
+    engine.dispose()
+
+
+def _stage_video(client, tmp_path, monkeypatch, stage_id: str) -> None:
+    import time
+
+    from verified_signup import register_verified
+    from server.routers import video
+
+    username = stage_id.replace("-", "_")
+    user = register_verified(client, json={
+        "email": f"{username}@example.com", "username": username, "password": "correct-horse-battery",
+        "accept_terms": True, "display_name": username,
+    }).json()["user"]
+    source = tmp_path / f"{stage_id}.mp4"
+    source.write_bytes(b"staged")
+    monkeypatch.setitem(video.STAGED_UPLOADS, stage_id, (str(source), time.time(), f"user:{user['id']}", "clip.mp4", None, {}))
+
+
+def test_quote_route_prices_extend_plus(client, tmp_path, monkeypatch):
+    _stage_video(client, tmp_path, monkeypatch, "ep-route")
+    body = {"kind": "extend_plus", "stage_id": "ep-route", "parameters": {"trim_start": 2, "trim_duration": 20}}
+    quoted = client.post("/api/billing/quote", json=body, headers={"x-csrf-token": client.cookies.get("echo_csrf")})
+    assert quoted.status_code == 200, quoted.text
+    assert quoted.json()["credits"] == 100
+    assert quoted.json()["stages"][0]["provider"] == "gpu"
+    assert quoted.json()["details"]["effective_duration"] == 15.0
