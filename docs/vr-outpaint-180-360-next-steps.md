@@ -817,6 +817,11 @@ Round 24: the 15 s tron clip (361 frames, 24 fps).
 - `build_runai.py` (`one_pass`) and `job_onepass.sh` build and run the three one-pass prompts.
 - **Not run (the jobs were stopped):** stage 1 in one pass, then stage 2 in overlapping windows of 16 latent frames (overlap 6, one noise for the whole clip, cross-faded), the 24 GB path for 15 s.
 
+### Round 25: serving hardware and the 4K encode (RunPod, 2026-12-04 to 06)
+
+- **Serving benchmark:** the three one-pass prompts on RunPod H100 80 GB, RTX PRO 6000 96 GB and L40S 48 GB, with costs per clip across providers: see `vr-outpaint-inference-runpod.md`. The RunPod H100 matches runai: `h1536s2_15s_2k` 363 s, `h2176s2_15s_2k` 495 s. The PRO 6000 is 1.5–1.8× slower, the L40S 2.5–2.9× slower (it fits in 44 GiB).
+- **The 4K save is HEVC now (`433c8744`).** `SourcePasteSave` wrote 3840² as H.264, which needs level 6.0: macOS VideoToolbox (and likely headset decoders) shows green blocks with no playback error. Saves above 4096 × 2304 now use HEVC tagged `hvc1` (`hevc_nvenc` where the GPU has NVENC, else `libx265 -preset fast`, same crf). On the RunPod H100 the 4K save took 87.9 s (H.264: +83 s); the file is 11.7 MB (6.2 Mbps) and decodes in hardware with no errors. 2176² saves stay H.264 (level 5.0).
+
 ## 360° estimates
 
 | Case | Canvas, frames | Tokens | VRAM | System RAM |
