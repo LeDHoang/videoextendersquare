@@ -172,23 +172,6 @@ def test_rewards_cap_parsing_edges(monkeypatch):
     assert reel_reward_ip_cap() == 1000000
 
 
-def test_proxy_admin_empty_list_ok(app, monkeypatch):
-    monkeypatch.setenv("SX_ADMIN_USERS", "edge_padmin@example.com")
-    with TestClient(app) as client:
-        register(client, "edge_padmin", "edge_padmin@example.com")
-        response = mutate(client, "POST", "/api/reels/proxy", [])
-        assert response.status_code == 200, response.text
-        assert response.json() == {"generated": [], "failed": []}
-
-
-def test_proxy_admin_too_many_paths_rejected(app, monkeypatch):
-    monkeypatch.setenv("SX_ADMIN_USERS", "edge_pmany@example.com")
-    with TestClient(app) as client:
-        register(client, "edge_pmany", "edge_pmany@example.com")
-        response = mutate(client, "POST", "/api/reels/proxy", [f"f{i}.mp4" for i in range(51)])
-        assert response.status_code == 400
-
-
 @pytest.mark.parametrize("strength", [0.0, 2.0])
 def test_spatialize_strength_boundaries_accepted(app, monkeypatch, strength):
     monkeypatch.setenv("SX_ADMIN_USERS", "edge_sbound@example.com")

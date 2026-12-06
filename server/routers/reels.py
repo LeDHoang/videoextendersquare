@@ -1656,14 +1656,9 @@ def _build_payload_entries(
         has_flat_copy = SM.has_media_file(flat_copy, files)
 
         if mode in ("h264", "all"):
-            if codec_name not in {"h264", "avc1"}:
-                preview_p = Path(src_path).with_name(Path(src_path).stem + "-preview.mp4")
-                if SM.has_media_file(preview_p, files):
-                    play_path = str(preview_p)
-                    is_proxy = True
-                elif has_flat_copy:
-                    play_path = str(flat_copy)
-                    is_proxy = True
+            if codec_name not in {"h264", "avc1"} and has_flat_copy:
+                play_path = str(flat_copy)
+                is_proxy = True
 
         rel = Path(play_path).resolve().relative_to(output_root).as_posix()
         # The 2D copy is H.264 by construction (server/media_copies.py).
@@ -3036,50 +3031,9 @@ def view_reel(
     )
 
 
-# ─── PROXY GENERATION ────────────────────────────────────────────────────
+# ─── LOCAL 2D -> SBS SPATIALIZATION ──────────────────────────────────────
 
 MAX_PROXY_PATHS = 50
-
-
-@router.post("/proxy")
-def generate_proxies(
-    paths: list[str],
-    request: Request,
-    context: AuthContext = Depends(require_admin_csrf),
-    db: Session = Depends(get_db),
-):
-    """Generate H.264 preview proxies for the given output-relative paths (admin only)."""
-    validate_origin(request)
-    rate_limiter.check(db, f"reels-proxy:{context.user.id}", 10, 60)
-    if len(paths) > MAX_PROXY_PATHS:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Too many paths in one request (max {MAX_PROXY_PATHS})",
-        )
-    root = OUTPUT_DIR.resolve()
-    generated = []
-    failed = []
-    for rel in paths:
-        p = (root / rel).resolve()
-        if not p.is_relative_to(root) or not media_store.fetch_local(p):
-            failed.append({"path": rel, "error": "not found"})
-            continue
-        try:
-            proxy = SM.make_web_preview(str(p))
-            if proxy:
-                generated.append(rel)
-            else:
-                failed.append({"path": rel, "error": "transcode failed"})
-        except Exception as ex:  # noqa: BLE001
-            failed.append({"path": rel, "error": str(ex)})
-    rerecord_media_files(db, generated)
-    db.commit()
-    _drop_local_copies(paths)
-    _scan_cache["at"] = 0.0
-    return {"generated": generated, "failed": failed}
-
-
-# ─── LOCAL 2D -> SBS SPATIALIZATION ──────────────────────────────────────
 
 SPATIALIZE_SRC_DIR = "output/testpipeline"
 SPATIALIZE_OUT_DIR = "output/testpipeline-3d"

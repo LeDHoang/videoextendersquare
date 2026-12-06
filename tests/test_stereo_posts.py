@@ -295,8 +295,6 @@ def test_oversized_h264_stereo_gets_capped_proxy(tmp_path, monkeypatch):
     assert proxy and proxy.endswith("-preview.mp4")
     info = media.probe_media_info(proxy)
     assert (info["width"], info["height"]) == (128, 64)
-    mono_path, stereo_path = media.stereo_paths(str(source))
-    assert mono_path is None and str(stereo_path) == proxy
     # Mono uploads keep the old rule: H.264 plays as-is.
     assert media.make_web_preview(str(tmp_path / "big.mp4")) == str(source)
 
@@ -406,17 +404,6 @@ def test_exif_rotated_still_probes_detects_and_crops_as_shown(tmp_path):
 
     mono = media.make_left_eye_rendition(str(still), "sbs")
     assert mono and Image.open(mono).size == (240, 240)
-
-
-@needs_ffmpeg
-def test_oversized_cached_proxy_is_not_served(tmp_path, monkeypatch):
-    source = tmp_path / "old.mp4"
-    _stereo_video(source, "sbs", eye=128)  # 256x128
-    # A proxy built before the cap existed: same size as the source.
-    shutil.copy(source, tmp_path / "old-preview.mp4")
-    monkeypatch.setattr(media, "STEREO_PROXY_LONG_SIDE", 128)
-    _mono, stereo_path = media.stereo_paths(str(source))
-    assert stereo_path == source
 
 
 def _batch_module():

@@ -81,8 +81,6 @@ export default function ReelsPage() {
   }, [searchParams]); // eslint-disable-line react-hooks/exhaustive-deps
   const [tunnel, setTunnel] = useState('');
   const [showTunnel, setShowTunnel] = useState(false);
-  const [proxyBusy, setProxyBusy] = useState(false);
-  const [proxyMsg, setProxyMsg] = useState('');
   const [spatJob, setSpatJob] = useState(null);
   const [spatMsg, setSpatMsg] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
@@ -215,25 +213,6 @@ export default function ReelsPage() {
     ...(tunnel ? { tunnel } : {}),
   };
 
-  const generateProxy = async () => {
-    setProxyBusy(true);
-    setProxyMsg('');
-    try {
-      const r = await api.post('/api/reels/proxy', videos.filter((v) => v.media_type !== 'image').map((v) => v.path));
-      const n = r.generated.length;
-      setProxyMsg(
-        n
-          ? `✓ ${n} H.264 PROXY(IES) GENERATED${r.failed.length ? ` — ${r.failed.length} failed` : ''}`
-          : `NO PROXIES GENERATED${r.failed.length ? ` — ${r.failed.length} failed` : ''}`,
-      );
-      setRefreshKey((k) => k + 1);
-    } catch (e) {
-      setProxyMsg(String(e.message || e));
-    } finally {
-      setProxyBusy(false);
-    }
-  };
-
   const folders = data?.folders || [];
   const has3d = folders.includes('testpipeline-3d');
 
@@ -275,7 +254,6 @@ export default function ReelsPage() {
   }, [spatJob]);
 
   const folderOpts = [{ label: 'ALL FOLDERS', value: 'ALL FOLDERS' }, ...folders.map((f) => ({ label: f, value: f }))];
-  const needsProxy = videos.filter((v) => v.media_type !== 'image' && codecParam !== 'hevc' && !v.is_proxy && v.codec !== 'H264').length;
 
   return (
     <div className="sx-reels-page sx-wide-page">
@@ -411,16 +389,6 @@ export default function ReelsPage() {
               <Button onClick={() => navigate('/reels/immersive-preview')}>
                 <VrIcon /> IMMERSIVE PREVIEW
               </Button>
-              {needsProxy ? (
-                <Button
-                  variant="primary"
-                  disabled={proxyBusy}
-                  loading={proxyBusy}
-                  onClick={generateProxy}
-                >
-                  {proxyBusy ? '…' : `▶ Proxy (${needsProxy})`}
-                </Button>
-              ) : null}
               {folder === 'testpipeline' && !has3d ? (
                 <Button disabled={!!spatJob} loading={!!spatJob} onClick={spatialize}>
                   <VrIcon /> Spatialize (2D→3D)
@@ -431,7 +399,6 @@ export default function ReelsPage() {
         ) : null}
       </div>
 
-      {proxyMsg ? <Mono>{proxyMsg}</Mono> : null}
       {spatMsg ? <Mono>{spatMsg}</Mono> : null}
 
       {showTunnel ? (

@@ -121,30 +121,7 @@ def mutate(client, method, path, body=None):
     return client.request(method, path, headers=csrf_headers(client), json=body)
 
 
-# ─── A: admin-gated proxy / spatialize ──────────────────────────────────────
-
-
-def test_proxy_anon_denied(app):
-    with TestClient(app) as client:
-        response = client.post("/api/reels/proxy", json=["output/x.mp4"])
-        assert response.status_code in {401, 403}, response.text
-
-
-def test_proxy_non_admin_denied(app):
-    with TestClient(app) as client:
-        register(client, "sec_proxy_user")
-        response = mutate(client, "POST", "/api/reels/proxy", ["output/x.mp4"])
-        assert response.status_code == 403
-        assert response.json()["detail"]["code"] == "ADMIN_REQUIRED"
-
-
-def test_proxy_admin_allowed_no_transcode_without_files(app, monkeypatch):
-    monkeypatch.setenv("SX_ADMIN_USERS", "sec_proxy_admin@example.com")
-    with TestClient(app) as client:
-        register(client, "sec_proxy_admin", "sec_proxy_admin@example.com")
-        response = mutate(client, "POST", "/api/reels/proxy", ["no-such-file.mp4"])
-        assert response.status_code == 200, response.text
-        assert response.json()["failed"][0]["error"] == "not found"
+# ─── A: admin-gated spatialize ────────────────────────────────────────────
 
 
 def test_spatialize_strength_validated(app, monkeypatch):

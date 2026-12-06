@@ -126,3 +126,38 @@ def test_h264_mode_mono_grid_comes_from_the_original(client, tmp_path):
     with client.testing_session() as db:
         files = db.query(Post).one().media_files
     assert reels._gen_explore_assets(meta["path"], "mono", files)[1:] == (f"/media/{grid}", f"/media/{poster}", None)
+
+
+def _add_legacy_preview(client, rel: str) -> None:
+    # A -preview.mp4 left from before the media worker, recorded on the post.
+    from server.social.services import rerecord_media_files
+
+    stored = Path("output") / rel
+    shutil.copy(stored, stored.with_name(stored.stem + "-preview.mp4"))
+    with client.testing_session() as db:
+        rerecord_media_files(db, [rel])
+        db.commit()
+        assert any(key.endswith("-preview.mp4") for key in db.query(Post).one().media_files)
+
+
+@needs_ffmpeg
+def test_h264_mode_plays_the_2d_copy_over_a_legacy_preview(client, tmp_path):
+    meta = _post_video(client, tmp_path, "hevcold", codec="libx265")
+    _add_legacy_preview(client, meta["path"])
+    entry = _entry("hevcold", mode="h264")
+    assert entry["url"].endswith("-mono.mp4")
+
+
+@needs_ffmpeg
+def test_stereo_url_is_the_original_even_with_a_legacy_preview(client, tmp_path):
+    from test_stereo_posts import _stereo_video
+
+    user = _register(client, "sbsold")
+    source = tmp_path / "sbsold.mp4"
+    _stereo_video(source, "sbs")
+    video_router.STAGED_UPLOADS["sbsold"] = (str(source), time.time(), f"user:{user['id']}")
+    meta = _publish(client, {"kind": "video", "title": "sbsold", "stage_id": "sbsold",
+                             "stereo_layout": "sbs"}).json()["meta"]
+    _build_copies()
+    _add_legacy_preview(client, meta["path"])
+    assert _entry("sbsold", mode="h264")["stereo_url"] == f"/media/{meta['path']}"

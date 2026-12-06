@@ -680,47 +680,14 @@ def is_derived_media(name: str) -> bool:
 
 
 def stereo_paths(src: str, files: dict | None = None) -> tuple[Path | None, Path]:
-    """(left-eye mono rendition or None, best stereo playback file) of an original.
+    """(left-eye mono rendition or None, stereo playback file) of an original.
 
-    With the post's media record (*files*) nothing is read from disk.
+    The stereo file is the original itself: a headset that cannot play it
+    gets the media worker's headset copy (vr2k_url). With the post's media
+    record (*files*) nothing is read from disk.
     """
-    path = Path(src)
     mono = mono_sibling_path(src)
-    has_mono = has_media_file(mono, files)
-    stereo = path
-    if path.suffix.lstrip(".").lower() in VIDEO_EXTS:
-        proxy = path.with_name(path.stem + "-preview.mp4")
-        try:
-            if has_media_file(proxy, files) and _proxy_within_cap(proxy, files):
-                stereo = proxy
-        except OSError:
-            pass
-    return (mono if has_mono else None), stereo
-
-
-_proxy_side_cache: dict[tuple[str, int, int], int | None] = {}
-
-
-def _proxy_within_cap(proxy: Path, files: dict | None = None) -> bool:
-    """True unless the proxy is known to exceed STEREO_PROXY_LONG_SIDE.
-
-    Proxies built before the cap existed can be 8K, which the Quest cannot
-    decode; those are skipped until `scripts/batch_stereo_mono.py` rebuilds
-    them. The probe is cached per (path, mtime, size); a media record
-    (*files*) answers from its recorded size.
-    """
-    if files is not None:
-        entry = files.get(media_store.rel_path(proxy)) or {}
-        sides = [v for v in (entry.get("width"), entry.get("height")) if v]
-        return not sides or max(sides) <= STEREO_PROXY_LONG_SIDE
-    st = proxy.stat()
-    key = (str(proxy), st.st_mtime_ns, st.st_size)
-    if key not in _proxy_side_cache:
-        info = probe_media_info(str(proxy)) or {}
-        sides = [v for v in (info.get("width"), info.get("height")) if v]
-        _proxy_side_cache[key] = max(sides) if sides else None
-    side = _proxy_side_cache[key]
-    return side is None or side <= STEREO_PROXY_LONG_SIDE
+    return (mono if has_media_file(mono, files) else None), Path(src)
 
 
 def left_eye_crop(layout: str) -> str:

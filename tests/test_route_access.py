@@ -168,7 +168,6 @@ public    GET    /api/reels/map-tiles/{z}/{x}/{y}.png
 public    GET    /api/reels/player
 public    GET    /api/reels/player-inline
 public    GET    /api/reels/player-script/{name}
-admin     POST   /api/reels/proxy
 admin     POST   /api/reels/spatialize
 admin     GET    /api/reels/spatialize/jobs/{job_id}
 public    GET    /api/reels/tags
