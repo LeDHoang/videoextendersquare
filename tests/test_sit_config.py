@@ -129,6 +129,14 @@ def test_sit_runbook_covers_setup_isolation_and_promotion():
         assert needed in text, needed
 
 
+def test_runbook_covers_the_backfill():
+    text = RUNBOOK.read_text()
+    assert "scripts/backfill_preflight.py" in text
+    # A requeue must also bring a post the worker failed back to processing.
+    assert "status=CASE WHEN status='failed' THEN 'processing' ELSE status END" in text
+    assert "copies_attempts=0, copies_claimed_at=NULL WHERE id='<id>';" not in text
+
+
 def test_user_manager_needs_the_nft_guard():
     # Fail closed: echosit's user manager, and its Docker daemon, never start
     # without the guard table in place.

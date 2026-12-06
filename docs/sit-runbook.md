@@ -273,12 +273,40 @@ Mirrors `docs/deploy-runbook.md` §Cloudflare.
 
 This is a convention; GitHub does not enforce it.
 
+## Backfill after promotion
+
+The first promotion that carries migration `20261206_0033` marks every live video post `copies_state='pending'`. The prod media worker then builds each post's copies from its master, new uploads first. Existing posts stay live on their old files the whole time.
+
+1. **Before promotion**, check that the worker can reach every master. In `/opt/echo` on the VPS:
+
+   ```bash
+   docker compose exec -T app python - < scripts/backfill_preflight.py
+   ```
+
+   (`scripts/` is not in the image, so the script is piped in from the checkout.) It is read-only. It prints the number of live videos, their total minutes, how many sit outside `uploads/`, and every post whose master is neither in `output/` nor in R2 (`unreachable`); it exits 1 when that list is not empty. Fix or note each unreachable post before promoting: the worker would spend its 3 attempts on it and mark it `failed`.
+2. **Expect a long run.** Prod held 51 minutes of video at the last count. The worker spends 2–11 s per second of video (see "Media worker memory" below), so about 2 to 9 hours.
+3. **Watch progress** in `docker compose exec postgres psql -U echo echo`:
+
+   ```sql
+   SELECT copies_state, count(*) FROM posts WHERE media_type='video' AND deleted_at IS NULL GROUP BY 1;
+   ```
+
+   Worker logs: `docker compose logs --tail 100 media-worker`.
+4. **A failed copy job does not hide a published post.** After 3 attempts it is `copies_state='failed'` and keeps playing its old files. Fix the cause, then requeue it:
+
+   ```sql
+   UPDATE posts SET copies_state='pending', copies_attempts=0, copies_claimed_at=NULL, status=CASE WHEN status='failed' THEN 'processing' ELSE status END WHERE id='<id>';
+   ```
+
+   The `CASE` brings a new upload the worker failed (`status='failed'`) back to `processing`, so it appears once its copies exist; a published post stays published.
+5. **Only when `pending` is 0** (and each `failed` post is fixed or accepted) may the branch that removes the old readers (`feat/drop-legacy-readers`) go to `dev`. Until then the feed still serves the old `-preview.mp4` files.
+
 ## Day-to-day
 
 - Stop SIT and free its RAM: `docker compose stop` as `echosit` in `~/echo-sit`. The next `dev` deploy starts it again (`up -d`).
 - Logs: `docker compose logs --tail 100 app` as `echosit` in `~/echo-sit`.
 - Rollback to an earlier SIT build: `deploy.sh` keeps the newest 3 `echo-app:<sha>` tags. Retag one as `echo-app:latest`, then run `docker compose up -d`.
-- Media worker (`media-worker` service, `server/media_worker.py`): builds every video post's copies (`-2k.mp4` headset, `-mono.mp4` 2D, `-explore.mp4`, `-poster.jpg`) in one ffmpeg pass, outside the app, under its own memory limit (1792m on SIT, 2g on prod). Logs: `docker compose logs --tail 100 media-worker`. Queue: `posts.copies_state` (`pending`, `ready`, `failed`); new posts go before the backfill. Requeue one post: `UPDATE posts SET copies_state='pending', copies_attempts=0, copies_claimed_at=NULL WHERE id='<id>';` in `docker compose exec postgres psql -U echo echo`.
+- Media worker (`media-worker` service, `server/media_worker.py`): builds every video post's copies (`-2k.mp4` headset, `-mono.mp4` 2D, `-explore.mp4`, `-poster.jpg`) in one ffmpeg pass, outside the app, under its own memory limit (1792m on SIT, 2g on prod). Logs: `docker compose logs --tail 100 media-worker`. Queue: `posts.copies_state` (`pending`, `ready`, `failed`); new posts go before the backfill. Requeue one post: `UPDATE posts SET copies_state='pending', copies_attempts=0, copies_claimed_at=NULL, status=CASE WHEN status='failed' THEN 'processing' ELSE status END WHERE id='<id>';` in `docker compose exec postgres psql -U echo echo`.
 - Use SIT to try the "anonymous list responses" Cache Rule before it goes on prod (`docs/deploy-runbook.md`).
 
 ## Known limits
