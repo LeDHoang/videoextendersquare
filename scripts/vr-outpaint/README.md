@@ -13,6 +13,7 @@ Run outputs (mp4s, logs) are not committed: they stay in `runpod-abc-<date>/` an
 | `ltx25/` | LTX-2.5 method-A runs a23, b25, b25L0, c (= b25 stage 2) and the 4K pass d. Setup, graph builders, reports |
 | `fal/` | Local composite and metrics for the fal hosted endpoint comparison |
 | `runai/` | The current baseline on runai H100s: setup, the merged fp8 transformer, prompt builder and job (see "The runai baseline") |
+| `runpod/` | The same job on RunPod pods: `dl.sh` (weights to a network volume), `gpu_job.sh` (network-volume start command), `gv_job.sh` (global-volume start command). See `docs/vr-outpaint-inference-runpod.md` |
 
 ## Variants
 
@@ -136,7 +137,7 @@ seam colour matched. Known flaw: the sparse guide's halo sawtooth (round 17) has
 | `job_baselines.sh` | The job: `h2176s2` cold (it fills the text cache in `te_cache/`), then `h2176s2_w`, `h2176s2_2k_w`, `h1536s2_w` and `h1536s2_2k_w` in the same ComfyUI. `V=` picks a clip's prompts, `JOB=` the folder name (default `base`) |
 | `job_onepass.sh` | The 15 s clip in one pass: `h1536s2_15s_2k`, `h1536s2_15s` and `h2176s2_15s_2k` (see "15 s in one pass"). `JOB=` the folder name (default `onepass`) |
 | `runner_runai.py` | `runner_runai.py JOB [--warm] NAME...`: logs to `logs/JOB/` (per-node seconds, VRAM, RAM), videos to `out/JOB/` |
-| `vrop_fast.py` | The baseline's nodes (`RectilinearToEquirectGPU`, `ICLoRAGuideSparsify`, `Stage2Bridge`, `DecodePasteSave`, `LatentCropW`, `CachedTextEncode`) and patches (the tiled Triton na3d, the VAE encode estimate, the VRAM cap) |
+| `vrop_fast.py` | The baseline's nodes (`RectilinearToEquirectGPU`, `ICLoRAGuideSparsify`, `Stage2Bridge`, `DecodePasteSave`, `LatentCropW`, `CachedTextEncode`) and patches (the tiled Triton na3d, the VAE encode estimate, the VRAM cap). Saves above 4096 × 2304 are HEVC (`hvc1`; `hevc_nvenc`, else `libx265`), smaller ones H.264 |
 | `submit.sh` | Submits a 1-GPU runai job. Set `NFS_ARGS` (the `--nfs` mounts for the run folder and `$HOME`) and `NODE_POOL` |
 
 From the repo root (`tron15s.mp4` is the clip from "Run (on the pod)"):
@@ -181,6 +182,9 @@ makes one world for the whole clip (`one_pass` in `build_runai.py`: 512 px / 64-
 | `h1536s2_15s_2k` (speed) | 2176² | 360–405 s | 53.5 GiB | 39 GB |
 | `h1536s2_15s` (speed) | 3840², after `h1536s2_15s_2k` (reuses its latents) | +83 s | 57.3 GiB | 39 GB |
 | `h2176s2_15s_2k` (quality) | 2176² | 498 s | 54.1 GiB | 73 GB |
+
+The 4K row was measured with an H.264 save; since `433c8744` the 3840² save is HEVC (+87.9 s on a RunPod H100). RunPod
+H100, RTX PRO 6000 and L40S numbers are in `docs/vr-outpaint-inference-runpod.md`.
 
 No cut at the old joins (frame-difference jump ratio 1.0–1.2, against 15–47 for the chunks), the same sharpness as
 the chunks, and no decay over the 15 s. It needs an 80 GB-class GPU: a 20 GB cap runs out of memory in stage 2. After
