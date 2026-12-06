@@ -20,6 +20,16 @@ CREDIT_PACKS = {
     "creator": {"label": "2,750 Credits", "amount_cents": 2500, "credits": 2750, "price_env": "SX_STRIPE_PRICE_2750"},
 }
 
+# The events process_webhook acts on: subscribe the Stripe webhook endpoint
+# (and `stripe listen`) to exactly these. scripts/stripe_setup.py uses them.
+WEBHOOK_EVENTS = (
+    "checkout.session.completed",
+    "checkout.session.async_payment_succeeded",
+    "checkout.session.async_payment_failed",
+    "charge.refunded",
+    "charge.dispute.created",
+)
+
 
 def catalog() -> list[dict[str, Any]]:
     return [
