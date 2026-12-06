@@ -33,11 +33,11 @@
 #                            (fills reel duration/size for posts whose media is on disk;
 #                             the server also does this at startup and every 15 min)
 #                          .venv/bin/python scripts/batch_stereo_mono.py [--dry-run]
-#                            (builds missing left-eye 2D renditions + grid assets for
-#                             stereo SBS/top-bottom posts; see docs/stereo-3d-reels.md)
-#                          .venv/bin/python scripts/batch_vr2k.py [--dry-run]
-#                            (builds the missing 2k VR rendition, <stem>-2k.mp4, of
-#                             published videos; the docstring says how to run it on the VPS)
+#                            (builds missing left-eye 2D renditions + grid posters for
+#                             stereo SBS/top-bottom photo posts; see docs/stereo-3d-reels.md)
+#                          .venv/bin/python scripts/backfill_preflight.py
+#                            (read-only: what the video copies backfill will do and which
+#                             masters it cannot reach; see docs/sit-runbook.md)
 #                          .venv/bin/python scripts/batch_image_renditions.py [--dry-run] [--limit N]
 #                            (builds missing WebP tile / 2D / VR renditions of image
 #                             posts; --dry-run reads post records only)

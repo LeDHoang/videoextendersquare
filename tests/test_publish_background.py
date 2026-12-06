@@ -298,41 +298,15 @@ def test_publish_lands_in_the_upload_log(setup, tmp_path, monkeypatch):
         upload_log.set_client(None)
 
 
-@pytest.mark.parametrize(("stereo", "size", "scale", "maxrate"), [
-    (None, (4096, 4096), "scale=2048:2048,setsar=1", "8M"),
-    (None, (3840, 2160), "scale=2730:1536,setsar=1", "8M"),
-    (None, (2160, 3840), "scale=1536:2730,setsar=1", "8M"),
-    ("sbs", (8192, 4096), "scale=4096:2048,setsar=1", "14M"),
-    ("sbs", (7680, 2160), "scale=5460:1536,setsar=1", "14M"),
-    ("tb", (4096, 8192), "scale=2048:4096,setsar=1", "14M"),
-    # Unknown size (no ffprobe): the aspect-keeping expressions.
-    (None, None, "2*trunc(min(iw,2048)/2)", "8M"),
-    ("sbs", None, "scale='2*trunc(min(iw,4096)/2)':-2", "14M"),
-    ("tb", None, "scale=-2:'2*trunc(min(ih,4096)/2)'", "14M"),
+@pytest.mark.parametrize(("stereo", "size", "want"), [
+    (None, (4096, 4096), (2048, 2048)),
+    (None, (3840, 2160), (2730, 1536)),
+    (None, (2160, 3840), (1536, 2730)),
+    ("sbs", (8192, 4096), (4096, 2048)),
+    ("sbs", (7680, 2160), (5460, 1536)),
+    ("tb", (4096, 8192), (2048, 4096)),
 ])
-def test_vr_rendition_is_hevc_at_2048_per_eye(tmp_path, monkeypatch, stereo, size, scale, maxrate):
-    src = tmp_path / "clip.mp4"
-    src.write_bytes(b"master")
-    info = {"duration_ms": 1000, "width": size[0], "height": size[1]} if size else None
-    monkeypatch.setattr(SM, "probe_media_info", lambda path: info)
-    calls = []
-
-    def run(cmd, **kwargs):
-        calls.append(cmd)
-        Path(cmd[-1]).write_bytes(b"2k")
-        return subprocess.CompletedProcess(cmd, 0, stdout=b"", stderr=b"")
-
-    monkeypatch.setattr(SM.subprocess, "run", run)
-    monkeypatch.setattr(SM, "_audio_state", lambda path: True)
-    monkeypatch.setattr(SM, "_commit_part", lambda part, dest: (part.replace(dest), str(dest))[1])
-    assert SM.make_vr2k_rendition(str(src), stereo) == str(tmp_path / "clip-2k.mp4")
-    cmd = calls[0]
-    assert cmd[cmd.index("-c:v") + 1] == "libx265"
-    assert cmd[cmd.index("-preset") + 1] == "veryfast"
-    assert cmd[cmd.index("-tag:v") + 1] == "hvc1"
-    assert cmd[cmd.index("-maxrate") + 1] == maxrate
-    assert scale in cmd[cmd.index("-vf") + 1]
+def test_vr2k_size_is_2048_squared_per_eye(stereo, size, want):
+    # The worker's headset copy (media_copies) starts from this size.
+    assert SM.vr2k_size(*size, stereo) == want
     assert SM.is_derived_media("clip-2k.mp4")
-    # Fresh rendition on disk: not encoded again.
-    assert SM.make_vr2k_rendition(str(src), stereo) == str(tmp_path / "clip-2k.mp4")
-    assert len(calls) == 1

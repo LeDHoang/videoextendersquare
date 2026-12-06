@@ -90,7 +90,6 @@ def test_explore_preview_route_never_encodes_video(tmp_path, monkeypatch):
     def encode(*args, **kwargs):
         raise AssertionError("the grid route must not encode a video")
 
-    monkeypatch.setattr(media, "make_explore_preview", encode)
     monkeypatch.setattr(media, "make_explore_poster", encode)
     for layout in ("mono", "sbs"):
         assert reels._gen_explore_assets("uploads/clip.mp4", layout) == ("uploads/clip.mp4", None, None, "pending")

@@ -130,7 +130,6 @@ def test_web_preview_fits_the_pixel_budget(tmp_path, size, height, out):
 ])
 def test_explore_tiles_keep_the_shape(tmp_path, size, out):
     src = _clip(tmp_path / "clip.mp4", size)
-    assert _size(media.make_explore_preview(str(src), height=72)) == out
     assert _size(media.make_explore_poster(str(src), height=72)) == out
 
 

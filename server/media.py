@@ -384,12 +384,6 @@ def video_codec(src: str, files: dict | None = None) -> str:
     return get_video_codec(src)
 
 
-def has_web_preview(src: str, files: dict | None = None) -> bool:
-    if video_codec(src, files) in {"h264", "avc1"}:
-        return True
-    return has_media_file(Path(src).with_name(Path(src).stem + "-preview.mp4"), files)
-
-
 def make_web_preview(src: str, height: int | None = 3840, stereo: str | None = None) -> str | None:
     """Transcode an H.264 proxy for in-browser playback (mirrors ui/media).
 
@@ -486,56 +480,6 @@ def vr2k_size(width: int, height: int, stereo: str | None = None) -> tuple[int, 
         w, h = budget_size(width, height // 2, budget)
         return w, 2 * h
     return budget_size(width, height, budget)
-
-
-def make_vr2k_rendition(src: str, stereo: str | None = None) -> str | None:
-    """Write the VR rendition of a video: HEVC (hvc1), faststart, 2048 px per eye.
-
-    Mono: at most VR2K_EYE_SIDE² pixels, ~8 Mbps peak. Stereo ("sbs" /
-    "tb"): the full frame, VR2K_EYE_SIDE² pixels per eye, ~14 Mbps peak. The player
-    picks it over the master when the link is measured under 35 Mbps, in VR
-    and in 2D (mono only).
-    """
-    stereo = stereo if stereo in ("sbs", "tb") else None
-    dest = vr2k_path(src)
-    try:
-        if dest.exists() and dest.stat().st_size > 0 and _sibling_is_fresh(dest, src):
-            return str(dest)
-    except OSError:
-        return None
-    info = probe_media_info(src) or {}
-    if info.get("width") and info.get("height"):
-        w, h = vr2k_size(info["width"], info["height"], stereo)
-        vf = f"scale={w}:{h},setsar=1"
-    elif stereo == "sbs":
-        vf = f"scale='2*trunc(min(iw,{2 * VR2K_EYE_SIDE})/2)':-2"
-    elif stereo == "tb":
-        vf = f"scale=-2:'2*trunc(min(ih,{2 * VR2K_EYE_SIDE})/2)'"
-    else:
-        vf = (f"scale='if(gte(iw,ih),2*trunc(min(iw,{VR2K_EYE_SIDE})/2),-2)'"
-              f":'if(gte(iw,ih),-2,2*trunc(min(ih,{VR2K_EYE_SIDE})/2))'")
-    rate_args = ["-maxrate", "14M", "-bufsize", "28M"] if stereo else ["-maxrate", "8M", "-bufsize", "16M"]
-    part = _part_path(dest)
-    audio_in, audio_maps = _silent_audio_args(src)
-    cmd = [
-        "ffmpeg", "-y", "-hide_banner", "-v", "error",
-        "-i", src, *audio_in,
-        "-vf", vf, *audio_maps,
-        "-c:v", "libx265", "-crf", "24", "-preset", "veryfast", *rate_args,
-        "-tag:v", "hvc1", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
-        "-c:a", "aac", "-b:a", "192k",
-        "-f", "mp4", str(part),
-    ]
-    try:
-        p = subprocess.run(cmd, capture_output=True, timeout=900,
-                           creationflags=_NO_WINDOW)
-    except (OSError, subprocess.SubprocessError):
-        part.unlink(missing_ok=True)
-        return None
-    if p.returncode != 0 or not part.exists() or part.stat().st_size == 0:
-        part.unlink(missing_ok=True)
-        return None
-    return _commit_part(part, dest)
 
 
 def _part_path(dest: Path) -> Path:
@@ -663,41 +607,6 @@ def clear_derived_pending(src: str | Path) -> None:
 def derived_pending(src: str | Path) -> bool:
     with _pending_lock:
         return _pending_key(src) in _pending_derived
-
-
-def missing_derived_assets(stored: str | Path, stereo: str | None = None, files: dict | None = None) -> bool:
-    """True when a published video lacks a derived file its publish job builds.
-
-    2D: poster, Explore preview, and the web preview unless the original is
-    already H.264. Stereo: the left-eye rendition with its poster and
-    Explore preview, and the stereo web preview when one is needed.
-    Only file presence is checked, so a restart-lost encode is found
-    without re-encoding anything. With the post's media record (*files*)
-    nothing is read from disk.
-    """
-    stored = Path(stored)
-
-    def present(path: Path) -> bool:
-        return has_media_file(path, files)
-
-    if stereo in ("sbs", "tb"):
-        mono = mono_sibling_path(str(stored))
-        grid = (mono, explore_poster_path(str(mono)), explore_preview_path(str(mono)))
-        if not all(present(path) for path in grid):
-            return True
-        if present(stored.with_name(stored.stem + "-preview.mp4")):
-            return False
-        if video_codec(str(stored), files) not in {"h264", "avc1"}:
-            return True
-        if files is not None:
-            info = files.get(media_store.rel_path(stored)) or {}
-        else:
-            info = probe_media_info(str(stored)) or {}
-        return max(info.get("width") or 0, info.get("height") or 0) > STEREO_PROXY_LONG_SIDE
-    grid = (explore_poster_path(str(stored)), explore_preview_path(str(stored)))
-    if not all(present(path) for path in grid):
-        return True
-    return not has_web_preview(str(stored), files)
 
 
 def explore_preview_path(src: str) -> Path:
@@ -1015,47 +924,6 @@ def _tile_filter(
     want = tile_size(*eye, height) if eye else None
     scale = f"scale={want[0]}:{want[1]},setsar=1" if want else f"scale=-2:{height}"
     return (scale if crop is None else f"{crop},{scale}"), want
-
-
-def make_explore_preview(
-    src: str, height: int = 720, crop: str | None = None, projection: str = "flat", half: bool | None = None
-) -> str | None:
-    """Transcode a tiny muted H.264 preview for the Explore gallery grid.
-
-    720p (tile_size), no audio, faststart — cheap enough to autoplay several
-    tiles at once. Cached on disk next to the source; regenerates when the
-    source is newer than the cached preview or its size is stale. *crop* is
-    an ffmpeg crop filter applied first (see left_eye_crop); the eye is then
-    stretched to its shown shape in *projection*.
-    """
-    vf, want = _tile_filter(src, height, crop, projection, half)
-    try:
-        dest = explore_preview_path(src)
-        if _cached_grid_asset(dest, src, want):
-            return str(dest)
-    except OSError:
-        return None
-
-    part = _part_path(dest)
-    cmd = [
-        "ffmpeg", "-y", "-hide_banner", "-v", "error",
-        "-i", src,
-        "-vf", vf,
-        "-c:v", "libx264", "-crf", "28", "-preset", "veryfast",
-        "-pix_fmt", "yuv420p", "-movflags", "+faststart",
-        "-an",
-        "-f", "mp4", str(part),
-    ]
-    try:
-        p = subprocess.run(cmd, capture_output=True, timeout=300,
-                           creationflags=_NO_WINDOW)
-    except (OSError, subprocess.SubprocessError):
-        part.unlink(missing_ok=True)
-        return None
-    if p.returncode != 0 or not part.exists() or part.stat().st_size == 0:
-        part.unlink(missing_ok=True)
-        return None
-    return _commit_part(part, dest)
 
 
 def make_explore_poster(

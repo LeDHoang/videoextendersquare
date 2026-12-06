@@ -409,7 +409,7 @@ def test_exif_rotated_still_probes_detects_and_crops_as_shown(tmp_path):
 
 
 @needs_ffmpeg
-def test_oversized_cached_proxy_is_not_served_and_batch_rebuilds_it(tmp_path, monkeypatch):
+def test_oversized_cached_proxy_is_not_served(tmp_path, monkeypatch):
     source = tmp_path / "old.mp4"
     _stereo_video(source, "sbs", eye=128)  # 256x128
     # A proxy built before the cap existed: same size as the source.
@@ -417,14 +417,6 @@ def test_oversized_cached_proxy_is_not_served_and_batch_rebuilds_it(tmp_path, mo
     monkeypatch.setattr(media, "STEREO_PROXY_LONG_SIDE", 128)
     _mono, stereo_path = media.stereo_paths(str(source))
     assert stereo_path == source
-
-    batch = _batch_module()
-    assert "VR proxy (over the cap)" in batch.missing_assets(source, "sbs", "video")
-    assert batch.build(source, "sbs", "video")
-    assert batch.missing_assets(source, "sbs", "video") == []
-    _mono, stereo_path = media.stereo_paths(str(source))
-    assert stereo_path == tmp_path / "old-preview.mp4"
-    assert media.probe_media_info(str(stereo_path))["width"] == 128
 
 
 def _batch_module():
@@ -440,38 +432,37 @@ def _batch_module():
 
 @needs_ffmpeg
 def test_batch_rebuilds_only_the_missing_asset(tmp_path):
-    source = tmp_path / "clip.mp4"
-    _stereo_video(source, "sbs")
+    source = tmp_path / "still.png"
+    _stereo_still("sbs").save(source)
     batch = _batch_module()
-    assert set(batch.missing_assets(source, "sbs", "video")) == {"2D view", "grid preview", "grid poster"}
-    assert batch.build(source, "sbs", "video")
-    assert batch.missing_assets(source, "sbs", "video") == []
+    assert set(batch.missing_assets(source, "sbs")) == {"2D view", "grid poster"}
+    assert batch.build(source, "sbs")
+    assert batch.missing_assets(source, "sbs") == []
 
     mono = media.mono_sibling_path(str(source))
-    preview = media.explore_preview_path(str(mono))
     poster = media.explore_poster_path(str(mono))
-    before = {path: path.stat().st_mtime_ns for path in (mono, preview)}
+    before = mono.stat().st_mtime_ns
     poster.unlink()
-    assert batch.missing_assets(source, "sbs", "video") == ["grid poster"]
+    assert batch.missing_assets(source, "sbs") == ["grid poster"]
     time.sleep(0.01)
-    assert batch.build(source, "sbs", "video")
+    assert batch.build(source, "sbs")
     assert poster.is_file()
-    assert {path: path.stat().st_mtime_ns for path in (mono, preview)} == before
+    assert mono.stat().st_mtime_ns == before
 
 
 @needs_ffmpeg
 def test_batch_keeps_a_sphere_left_eye_at_its_shown_shape(tmp_path):
-    source = tmp_path / "clip.mp4"
-    _stereo_video(source, "sbs")
+    source = tmp_path / "still.png"
+    _stereo_still("sbs", eye=128).save(source)
     batch = _batch_module()
-    assert batch.build(source, "sbs", "video", "equirect360")
+    assert batch.build(source, "sbs", "equirect360")
     mono = media.mono_sibling_path(str(source))
     info = media.probe_media_info(str(mono))
     assert (info["width"], info["height"]) == (256, 128)
     before = mono.stat().st_mtime_ns
     media.explore_poster_path(str(mono)).unlink()
     time.sleep(0.01)
-    assert batch.build(source, "sbs", "video", "equirect360")
+    assert batch.build(source, "sbs", "equirect360")
     assert mono.stat().st_mtime_ns == before
 
 
@@ -856,20 +847,20 @@ def test_post_projections_cover_the_post_cover(client, tmp_path):
 
 @needs_ffmpeg
 def test_batch_reshape_rebuilds_a_left_eye_of_the_old_shape(tmp_path, capsys):
-    source = tmp_path / "clip.mp4"
-    _stereo_video(source, "sbs")  # 256x128
+    source = tmp_path / "still.png"
+    _stereo_still("sbs", eye=128).save(source)  # 256x128
     batch = _batch_module()
     # A left eye built before the 360 rule: square, as cropped.
     mono = Path(media.make_left_eye_rendition(str(source), "sbs", "flat"))
     assert batch.needs_reshape(source, "sbs", "equirect360")
     assert not batch.needs_reshape(source, "sbs", "flat")
-    jobs = [(source, "sbs", "video", "uploads/clip.mp4", "equirect360")]
+    jobs = [(source, "sbs", "uploads/still.png", "equirect360")]
     batch.reshape(jobs, dry_run=True)
     assert "1 to reshape in 1 post(s)." in capsys.readouterr().out
     info = media.probe_media_info(str(mono))
     assert (info["width"], info["height"]) == (128, 128)  # a dry run builds nothing
 
-    assert batch.build(source, "sbs", "video", "equirect360", reshape=True)
+    assert batch.build(source, "sbs", "equirect360", reshape=True)
     info = media.probe_media_info(str(mono))
     assert (info["width"], info["height"]) == (256, 128)
     assert not batch.needs_reshape(source, "sbs", "equirect360")

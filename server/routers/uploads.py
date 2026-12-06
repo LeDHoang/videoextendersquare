@@ -562,22 +562,6 @@ def backfill_captions(limit: int | None = None) -> int:
     return captioned
 
 
-def _derived_step(label: str, dest: Path, make, *args, **kwargs) -> str | None:
-    """Run one generator; a failure is logged and leaves the post on its original."""
-    try:
-        built = make(*args, **kwargs)
-    except Exception:
-        logger.exception("Building the %s of %s raised", label, dest.name)
-        metrics.incr("derived_failed")
-        return None
-    if not built:
-        logger.warning("Could not build the %s of %s", label, dest.name)
-        metrics.incr("derived_failed")
-        return built
-    _record_files(dest)
-    return built
-
-
 def _record_files(dest: Path) -> None:
     """Store what a step built on the post: readers serve recorded files only."""
     from server.social.database import SessionLocal

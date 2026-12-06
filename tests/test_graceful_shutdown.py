@@ -167,15 +167,7 @@ def library(tmp_path, monkeypatch):
         encodes.append(dest.name)
         return str(dest)
 
-    def fake_preview(src, height=720, crop=None):
-        dest = SM.explore_preview_path(src)
-        if not dest.exists():
-            dest.write_bytes(b"preview")
-            encodes.append(dest.name)
-        return str(dest)
-
     monkeypatch.setattr(SM, "make_explore_poster", fake_poster)
-    monkeypatch.setattr(SM, "make_explore_preview", fake_preview)
     monkeypatch.setattr(SM, "make_web_preview", lambda src, **_kwargs: src)
     futures = []
     monkeypatch.setattr(uploads, "_submit_derived_assets", lambda fn: futures.append(uploads._derived_pool.submit(fn)))

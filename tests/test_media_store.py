@@ -278,17 +278,15 @@ def test_image_poster_writes_jpeg_through_commit(r2):
 
 
 @needs_ffmpeg
-def test_explore_preview_and_poster_write_through_commit(r2):
+def test_explore_poster_writes_through_commit(r2):
     src = Path("output/uploads/clip.mp4")
     subprocess.run(
         ["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=128x96:d=1:r=10",
          "-pix_fmt", "yuv420p", str(src)],
         check=True,
     )
-    preview = SM.make_explore_preview(str(src))
     poster = SM.make_explore_poster(str(src))
-    assert preview and poster
-    assert media_store.rel_path(preview) in r2.objects
+    assert poster
     assert r2.objects[media_store.rel_path(poster)]["body"][:3] == b"\xff\xd8\xff"
     assert not list(Path("output/uploads").glob(".*.part"))
 
