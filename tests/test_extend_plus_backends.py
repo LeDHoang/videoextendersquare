@@ -259,6 +259,8 @@ def test_fake_master_encodes_one_frame_at_3840(put_server, tmp_path, monkeypatch
     assert _run_to_end(be, rid).state == RemoteState.SUCCEEDED
     hevc = [c for c in calls if "libx265" in c]
     assert hevc and all(c[c.index("-frames:v") + 1] == "1" for c in hevc)
+    # With B-frames on, ffmpeg's mp4 muxer fails now and then on a one-frame x265 stream.
+    assert all("bframes=0" in c[c.index("-x265-params") + 1] for c in hevc)
     m = _probe(dict((p[0], p[2]) for p in puts)["/master"], tmp_path)
     assert (m["codec_name"], m["codec_tag_string"], m["width"], m["height"], m["nb_read_frames"]) == (
         "hevc", "hvc1", 3840, 3840, "17")

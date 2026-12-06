@@ -499,7 +499,7 @@ def test_finalize_stale_with_captured_stage_finishes_as_success(env, monkeypatch
 
 
 def _put_fixtures(env, prefix):
-    hevc = ["-c:v", "libx265", "-preset", "ultrafast", "-tag:v", "hvc1", "-x265-params", "log-level=error"]
+    hevc = fake_mod._HEVC
     files = {
         "master.mp4": fake_mod._make("master", FRAMES, 3840, hevc),
         "preview.mp4": fake_mod._make("preview", FRAMES, 2048, ["-c:v", "libx264", "-preset", "ultrafast"]),

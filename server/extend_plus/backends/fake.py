@@ -15,8 +15,9 @@ from .base import BackendError, RemoteState, RemoteStatus
 _CACHE_DIR = Path(tempfile.gettempdir()) / "extend_plus_fake_fixtures"
 _cache_lock = threading.Lock()
 
+# bframes=0: with B-frames, ffmpeg's mp4 muxer fails now and then on a one-frame x265 stream.
 _HEVC = ["-c:v", "libx265", "-preset", "ultrafast", "-tag:v", "hvc1",
-         "-x265-params", "log-level=error"]
+         "-x265-params", "log-level=error:bframes=0"]
 _H264 = ["-c:v", "libx264", "-preset", "ultrafast"]
 
 
