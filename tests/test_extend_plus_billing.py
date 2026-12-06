@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 from datetime import timedelta
 
 import pytest
@@ -172,7 +173,12 @@ def client(tmp_path, monkeypatch):
     engine.dispose()
 
 
-def _stage_video(client, tmp_path, monkeypatch, stage_id: str) -> None:
+
+FLAT_MONO = {"projection": "flat", "fisheye": False, "stereo": False}
+
+
+def _stage_video(client, tmp_path, monkeypatch, stage_id: str, *source: dict) -> None:
+    """Stage a video owned by a new user; *source* is the stored verdict (none: an old entry)."""
     import time
 
     from verified_signup import register_verified
@@ -183,16 +189,93 @@ def _stage_video(client, tmp_path, monkeypatch, stage_id: str) -> None:
         "email": f"{username}@example.com", "username": username, "password": "correct-horse-battery",
         "accept_terms": True, "display_name": username,
     }).json()["user"]
-    source = tmp_path / f"{stage_id}.mp4"
-    source.write_bytes(b"staged")
-    monkeypatch.setitem(video.STAGED_UPLOADS, stage_id, (str(source), time.time(), f"user:{user['id']}", "clip.mp4", None, {}))
+    path = tmp_path / f"{stage_id}.mp4"
+    path.write_bytes(b"staged")
+    entry = (str(path), time.time(), f"user:{user['id']}", "clip.mp4", None, {}, *source)
+    monkeypatch.setitem(video.STAGED_UPLOADS, stage_id, entry)
+
+
+def _quote(client, stage_id: str):
+    body = {"kind": "extend_plus", "stage_id": stage_id, "parameters": {"trim_start": 2, "trim_duration": 20}}
+    return client.post("/api/billing/quote", json=body, headers={"x-csrf-token": client.cookies.get("echo_csrf")})
 
 
 def test_quote_route_prices_extend_plus(client, tmp_path, monkeypatch):
-    _stage_video(client, tmp_path, monkeypatch, "ep-route")
-    body = {"kind": "extend_plus", "stage_id": "ep-route", "parameters": {"trim_start": 2, "trim_duration": 20}}
-    quoted = client.post("/api/billing/quote", json=body, headers={"x-csrf-token": client.cookies.get("echo_csrf")})
+    _stage_video(client, tmp_path, monkeypatch, "ep-route", FLAT_MONO)
+    quoted = _quote(client, "ep-route")
     assert quoted.status_code == 200, quoted.text
     assert quoted.json()["credits"] == 100
     assert quoted.json()["stages"][0]["provider"] == "gpu"
     assert quoted.json()["details"]["effective_duration"] == 15.0
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        {**FLAT_MONO, "projection": "equirect180"},
+        {**FLAT_MONO, "projection": "equirect360"},
+        {**FLAT_MONO, "fisheye": True},
+        None,  # an entry staged before verdicts were stored: fail closed
+    ],
+)
+def test_quote_route_extend_plus_rejects_spherical(client, tmp_path, monkeypatch, source):
+    _stage_video(client, tmp_path, monkeypatch, "ep-sphere", *([source] if source else []))
+    refused = _quote(client, "ep-sphere")
+    assert refused.status_code == 400, refused.text
+    assert refused.json()["detail"]["code"] == "EXTEND_PLUS_SOURCE"
+
+
+def test_quote_route_extend_plus_rejects_stereo(client, tmp_path, monkeypatch):
+    _stage_video(client, tmp_path, monkeypatch, "ep-stereo", {**FLAT_MONO, "stereo": True})
+    refused = _quote(client, "ep-stereo")
+    assert refused.status_code == 400, refused.text
+    assert refused.json()["detail"]["code"] == "EXTEND_PLUS_SOURCE"
+
+
+@pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")), reason="ffmpeg/ffprobe not on PATH")
+def test_video_upload_stores_the_source_verdict(tmp_path, monkeypatch):
+    import subprocess
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from server.routers import social, video
+    from server.social.database import get_db
+    from verified_signup import register_verified
+
+    monkeypatch.setenv("SX_SECURITY_SECRET", "test-only-security-secret")
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    clip = tmp_path / "flat.mp4"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=128x64:d=0.4:r=10",
+         "-c:v", "libx264", "-pix_fmt", "yuv420p", str(clip)],
+        check=True,
+    )
+    engine = create_engine("sqlite:///" + str(tmp_path / "ep-upload.db"), connect_args={"check_same_thread": False})
+    Base.metadata.create_all(engine)
+    Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    application = FastAPI()
+    application.include_router(social.router)
+    application.include_router(video.router)
+
+    def override_get_db():
+        with Session() as db:
+            yield db
+
+    application.dependency_overrides[get_db] = override_get_db
+    with TestClient(application) as client:
+        register_verified(client, json={
+            "email": "ep_upload@example.com", "username": "ep_upload", "password": "correct-horse-battery",
+            "accept_terms": True, "display_name": "ep_upload",
+        })
+        uploaded = client.post(
+            "/api/video/upload", files={"file": ("flat.mp4", clip.read_bytes())},
+            headers={"x-csrf-token": client.cookies.get("echo_csrf")},
+        )
+        assert uploaded.status_code == 200, uploaded.text
+        body = uploaded.json()
+        entry = video.STAGED_UPLOADS.pop(body["stage_id"])
+    engine.dispose()
+    assert entry[6] == FLAT_MONO
+    # The verdict is not a geometry label: the client and publish never see it.
+    assert "projection" not in (body["geometry"] or {})

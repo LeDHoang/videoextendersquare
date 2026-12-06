@@ -113,6 +113,14 @@ def _staged_metadata(kind: str, stage_id: str, request: Request, context: AuthCo
         owner = staged[2] if staged and len(staged) > 2 else None
         if not path or not os.path.exists(path) or not stage_owner_matches(owner, request, context):
             raise HTTPException(status_code=400, detail={"code": "INVALID_STAGE", "message": "Upload is invalid or expired."})
+        if kind == "extend_plus":
+            # The upload's stored verdict (video.py); none stored refuses too.
+            source = staged[6] if len(staged) > 6 else None
+            if not source or source["projection"] != "flat" or source["fisheye"] or source["stereo"]:
+                raise HTTPException(
+                    status_code=400,
+                    detail={"code": "EXTEND_PLUS_SOURCE", "message": "Extend+ needs a flat (not 180°/360° or 3D) video."},
+                )
         width, height, duration = _cached_probe(f"vid:{stage_id}", path, lambda: get_video_dimensions_and_duration(path, display=True))
         fps, frames = _cached_probe(f"frames:{stage_id}", path, lambda: get_video_frame_metadata(path))
         return path, width, height, duration, fps, frames
