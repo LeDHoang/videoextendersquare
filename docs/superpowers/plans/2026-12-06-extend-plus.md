@@ -180,7 +180,7 @@ Tasks in one wave touch disjoint files. Each runs in its own worktree from the `
   - `runpod_shim.py` is `runpod.serverless.start({"handler": lambda e: run_job(e["input"])})`. `http_shim.py` serves `POST /run` (dedicated box).
 
 - [ ] **Step 1: Write failing tests** (they use ffmpeg from PATH; skip if missing):
-  - `test_frames_for`: `frames_for(15) == 361`, `frames_for(10) == 233`, `frames_for(1) == 17`, `frames_for(20) == 361`.
+  - `test_frames_for`: `frames_for(15) == 353`, `frames_for(10) == 233`, `frames_for(1) == 17`, `frames_for(20) == 361`.
   - `test_normalise_trims_to_24fps`: a 30 fps 3 s clip with trim 0.5/2.0 gives 48 frames at 24 fps.
   - `test_mux_audio_keeps_audio` and `test_mux_audio_skips_silent_source` (returns False and the output has no audio stream).
   - `test_ensure_models_prefers_local_then_copy_then_r2`: temp dirs plus a fake R2 client. A missing manifest falls through; a corrupt sha256 is rejected; an `r2` fallback writes back to the `copy:` dir.
