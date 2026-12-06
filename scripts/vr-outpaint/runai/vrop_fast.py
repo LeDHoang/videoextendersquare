@@ -18,7 +18,7 @@ by the composite's feathered mask (paste_feather_px = the composite's feather_px
 That is the composite's own blend with the source at equirect_width²: the seam is
 unchanged and the source keeps more of its resolution than at 2176². In frame
 chunks, converted to yuv420p (BT.709, TV range) on the GPU and piped into libx264
-(-preset veryfast): ffmpeg's own RGB conversion took 6-14 CPU
+(-preset veryfast; HEVC above 4096 x 2304, see _video_codec): ffmpeg's own RGB conversion took 6-14 CPU
 cores per encode and stalled on a busy host. No full float video is built on the CPU.
 seam_match (default on): the outpaint is multiplied by a per-channel gain that
 matches its colour to the source along the footage border, per frame (the stock
@@ -297,6 +297,27 @@ def _yuv420(rgb):
     return torch.cat([y.flatten(1), c.flatten(1)], 1).clamp_(0, 255).to(torch.uint8)
 
 
+_H264_MAX_MBS = 36864  # H.264 level 5.2's frame size limit in 16 x 16 macroblocks (4096 x 2304)
+_HEVC_ENCODERS = {}
+
+
+def _video_codec(ffmpeg, W, H, crf):
+    """ffmpeg's codec arguments for a W x H save. Up to H.264 level 5.2's frame size: libx264, as before. Larger
+    (3840²): H.264 needs level 6.0, which hardware decoders (macOS VideoToolbox, headsets) fail on with green
+    blocks and no error, so HEVC tagged hvc1: hevc_nvenc where this GPU has NVENC (not the H100), else libx265."""
+    if -(-W // 16) * -(-H // 16) <= _H264_MAX_MBS:
+        return ["-c:v", "libx264", "-threads", "16", "-preset", "veryfast", "-crf", str(crf)]
+    if ffmpeg not in _HEVC_ENCODERS:
+        probe = [ffmpeg, "-v", "error", "-f", "lavfi", "-i", "color=s=256x256:d=0.1", "-frames:v", "1", "-c:v", "hevc_nvenc",
+                 "-f", "null", "-"]
+        _HEVC_ENCODERS[ffmpeg] = "hevc_nvenc" if subprocess.run(probe, capture_output=True).returncode == 0 else "libx265"
+        print(f"[vrop] {W}x{H} save: {_HEVC_ENCODERS[ffmpeg]}", flush=True)
+    if _HEVC_ENCODERS[ffmpeg] == "hevc_nvenc":
+        return ["-c:v", "hevc_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", str(crf), "-b:v", "0", "-tag:v", "hvc1"]
+    return ["-c:v", "libx265", "-preset", "fast", "-crf", str(crf), "-x265-params", "log-level=error:pools=16",
+            "-tag:v", "hvc1"]
+
+
 _COMP_CHUNK_PX = 64 * 1024 * 1024  # _composite_'s chunk (the stock EquirectSourceComposite: 8 Mpx)
 
 
@@ -531,8 +552,7 @@ class SourcePasteSave:
         # reads the planes as unknown (BT.601) and re-matrixes them to the output's BT.709
         tags = ["-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
         ff = subprocess.Popen([ffmpeg, "-v", "error", "-n", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", f"{W}x{H}", "-r", "24",
-                               *tags, "-i", "-", "-c:v", "libx264", "-threads", "16", "-preset", "veryfast", "-crf", str(crf),
-                               *tags, path],
+                               *tags, "-i", "-", *_video_codec(ffmpeg, W, H, crf), *tags, path],
                               stdin=subprocess.PIPE)
         q, err = queue.Queue(2), []
 
