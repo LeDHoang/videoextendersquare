@@ -2366,7 +2366,6 @@
     <button type="button" class="reels-slide-nav next" id="slideNextBtn" aria-label="Next image"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="square" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
     <button type="button" class="reels-look-btn" id="lookAroundBtn" aria-pressed="false" hidden>LOOK AROUND</button>
     <canvas id="packVisualCanvas" width="1024" height="1024" hidden></canvas>
-    <video id="preloadVideo" playsinline muted preload="auto" crossorigin="anonymous" style="display:none;"></video>
     <div class="reels-pack-card" id="packStageCard" hidden role="dialog" aria-modal="false" aria-labelledby="packStageTitle" aria-describedby="packStageText packStageStatus">
       <div class="reels-pack-card-inner">
         <div class="reels-pack-card-head">
@@ -3746,17 +3745,6 @@
         .finally(() => clearTimeout(timer));
     }
 
-    const preloadVideo = document.getElementById('preloadVideo');
-
-    function clearPreloadVideo() {
-      if (!preloadVideo) return;
-      try {
-        preloadVideo.pause();
-        preloadVideo.removeAttribute('src');
-        preloadVideo.load();
-      } catch (e) {}
-    }
-
     function resolveItemUrl(item) {
       if (!item || !item.url) return '';
       let itemUrl = item.url;
@@ -4146,12 +4134,12 @@
       const nextUrl = blobFor(idx, playUrl) || playUrl;
       if (video.getAttribute('src') === nextUrl) {
         applyEntryStereo(playback, item);
-        // The VR button empties the preloader, and the next reel's variant
-        // follows the VR state: re-warm unless it already holds the right one.
+        // The next reel's variant follows the VR state: re-warm unless its
+        // opening is already fetched.
         const next = videoData[idx + 1];
-        if (preloadVideo && next && next.available !== false && next.media_type !== 'static' && !isImageItem(next)) {
+        if (next && next.available !== false && next.media_type !== 'static' && !isImageItem(next)) {
           const nextPlay = playbackUrlFor(next, next);
-          if (preloadVideo.getAttribute('src') !== (blobFor(idx + 1, nextPlay) || nextPlay)) preloadNext(idx);
+          if (!blobFor(idx + 1, nextPlay) && !wasPrefetched(nextPlay)) preloadNext(idx);
         }
         return;
       }
@@ -5287,11 +5275,10 @@
       preloadController = null;
       feedPromise = null;
       isPreloading = false;
-      clearPreloadVideo();
+      abortPrefetches();
     }
 
     function clearBlobCache() {
-      clearPreloadVideo();
       Object.keys(blobUrlMap).forEach((key) => {
         try { URL.revokeObjectURL(blobUrlMap[key]); } catch (e) {}
         delete blobUrlMap[key];
@@ -6637,12 +6624,48 @@
     }
 
     // <reels-preload>
-    // Warm the next reel once the active one is playing, or after 1.5 s if
+    // Warm the next reels once the active one is playing, or after 1.5 s if
     // it never starts, so the background transfer doesn't fight the active
-    // load for tunnel bandwidth. Every call (each switch) cancels the
-    // pending warm-up and clears the preloader, so flying through reels
-    // opens no background transfers.
+    // load for tunnel bandwidth. For a video only the opening bytes are
+    // fetched (a Range request the <video> then reads from the disk cache),
+    // and each fetch feeds the link meter. Every call (each switch) cancels
+    // the pending warm-up and aborts prefetches in flight, so flying through
+    // reels leaves no background transfers.
     const PRELOAD_DELAY_MS = 1500;
+    const PREFETCH_AHEAD = 2;
+    const PREFETCH_BYTES = 2 * 1024 * 1024;
+    const prefetchedUrls = new Set();
+    const prefetchControllers = new Set();
+
+    function wasPrefetched(url) {
+      return prefetchedUrls.has(url);
+    }
+
+    function abortPrefetches() {
+      prefetchControllers.forEach((ctl) => { try { ctl.abort(); } catch (e) {} });
+      prefetchControllers.clear();
+    }
+
+    // The meter times from the first byte: the request wait (about 3 s
+    // through the CDN on a cold file) says nothing about link speed.
+    function prefetchOpening(url) {
+      const ctl = new AbortController();
+      prefetchControllers.add(ctl);
+      return fetch(url, { headers: { Range: 'bytes=0-' + (PREFETCH_BYTES - 1) }, signal: ctl.signal })
+        .then((res) => {
+          if (res.status !== 206) {
+            try { if (res.body) res.body.cancel(); } catch (e) {}
+            return;
+          }
+          const headersAt = performance.now();
+          return res.arrayBuffer().then((buf) => {
+            noteDownload(res.url || url, buf.byteLength, performance.now() - headersAt);
+            prefetchedUrls.add(url);
+          });
+        })
+        .catch(() => {})
+        .finally(() => { prefetchControllers.delete(ctl); });
+    }
     let preloadTimer = null;
     let preloadOnPlaying = null;
     function cancelPendingPreload() {
@@ -6654,7 +6677,7 @@
 
     function preloadNext(currentIndex) {
       cancelPendingPreload();
-      clearPreloadVideo();
+      abortPrefetches();
       if (!videoData || videoData.length <= 1) return;
       const run = function () {
         cancelPendingPreload();
@@ -6672,39 +6695,38 @@
     }
 
     function warmNext(currentIndex) {
-      const nextIdx = currentIndex + 1;
-      const nextItem = videoData[nextIdx];
-      if (!nextItem || nextItem.available === false || nextItem.media_type === 'static') {
-        clearPreloadVideo();
-        return;
+      for (let offset = 1; offset <= PREFETCH_AHEAD; offset++) {
+        const i = currentIndex + offset;
+        const item = videoData[i];
+        if (!item || item.available === false || item.media_type === 'static') continue;
+        if (isImageItem(item)) {
+          if (offset === 1) warmImage(i, item);
+          continue;
+        }
+        // The variant the next load will use (2D, or stereo in VR).
+        const url = playbackUrlFor(item, item);
+        if (blobFor(i, url) || wasPrefetched(url)) continue;
+        prefetchOpening(url);
       }
-      if (isImageItem(nextItem)) {
-        clearPreloadVideo();
-        // Warm the browser cache for the still; the <video> preloader can't
-        // decode image files.
-        try {
-          // The cover URL resolveSlideUrl gives showImageSlide(0).
-          const nextUrl = itemPlaybackUrl(nextItem);
-          if (!blobFor(nextIdx, nextUrl) && showsOriginalInVr(nextItem)) {
-            // One download of the original, shared by the <img> and the bitmap.
-            const prefetch = () => vrImagePrefetch(sphereBlobUrl(nextUrl));
-            if (sphereBlobUrl(nextUrl, prefetch)) prefetch();
-            return;
-          }
-          const warmer = new Image();
-          warmer.src = blobFor(nextIdx, nextUrl) || nextUrl;
-          if (typeof WebXRVR !== 'undefined' && WebXRVR.isPresenting && WebXRVR.isPresenting()) {
-            vrImagePrefetch(blobFor(nextIdx, nextUrl) || nextUrl);
-          }
-        } catch (e) {}
-        return;
-      }
-      if (preloadVideo) {
-        // Warm the variant the next load will use (2D, or stereo in VR).
-        const nextUrl = playbackUrlFor(nextItem, nextItem);
-        preloadVideo.src = blobFor(nextIdx, nextUrl) || nextUrl;
-        preloadVideo.load();
-      }
+    }
+
+    function warmImage(nextIdx, nextItem) {
+      // Warm the browser cache for the still.
+      try {
+        // The cover URL resolveSlideUrl gives showImageSlide(0).
+        const nextUrl = itemPlaybackUrl(nextItem);
+        if (!blobFor(nextIdx, nextUrl) && showsOriginalInVr(nextItem)) {
+          // One download of the original, shared by the <img> and the bitmap.
+          const prefetch = () => vrImagePrefetch(sphereBlobUrl(nextUrl));
+          if (sphereBlobUrl(nextUrl, prefetch)) prefetch();
+          return;
+        }
+        const warmer = new Image();
+        warmer.src = blobFor(nextIdx, nextUrl) || nextUrl;
+        if (typeof WebXRVR !== 'undefined' && WebXRVR.isPresenting && WebXRVR.isPresenting()) {
+          vrImagePrefetch(blobFor(nextIdx, nextUrl) || nextUrl);
+        }
+      } catch (e) {}
     }
     // </reels-preload>
 
@@ -6741,13 +6763,12 @@
 
     // Switch latency: load start to the first decoded frame of the new src,
     // reported to the VR engine's ?xrdiag=1 telemetry. A cache hit is a blob
-    // URL or a src the hidden preloader had already warmed.
+    // URL or a src whose opening was already prefetched.
     let switchToken = 0;
     function noteSwitchStart(src) {
       const token = ++switchToken;
       const startMs = performance.now();
-      const fromCache = String(src).startsWith('blob:') ||
-        !!(preloadVideo && preloadVideo.src && preloadVideo.src === video.src);
+      const fromCache = String(src).startsWith('blob:') || wasPrefetched(src);
       const done = function () {
         if (token !== switchToken) return;
         switchToken++;
@@ -7752,7 +7773,7 @@
     function replayBeforeAutoNext() {
       autoPlaysDone += 1;
       if (autoPlaysDone >= autoAdvancePlays()) return false;
-      // The preloader keeps warming the next reel: nothing here clears it.
+      // The next reels' prefetches keep running: nothing here aborts them.
       autoLoopRestart = true;
       video.currentTime = 0;
       video.play().catch(() => {});
@@ -8556,7 +8577,7 @@
           }
           // Avoid background preload contending with the XR decoder/texture
           // upload path for the active pack item.
-          try { clearPreloadVideo(); } catch (e) {}
+          try { abortPrefetches(); } catch (e) {}
 
           const isLocalHost = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
           const hasXRApi = typeof navigator !== 'undefined' && !!navigator.xr;

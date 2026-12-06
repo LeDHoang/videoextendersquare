@@ -26,38 +26,68 @@ function fakeVideo() {
   };
 }
 
+const MiB2 = 2 * 1024 * 1024;
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+// A fetch double: records each request and answers 206 with the asked bytes,
+// moving the scripted clock to `headersAt` on the answer and `endAt` once the
+// body is read. `respond(call)` overrides the answer.
+function fakeFetch(clock, respond) {
+  const fetches = [];
+  const fetch = (url, opts = {}) => {
+    const headers = opts.headers || {};
+    const call = { url, range: headers.Range || headers.range, signal: opts.signal, cancelled: false, read: false };
+    fetches.push(call);
+    if (respond) return respond(call);
+    return Promise.resolve().then(() => {
+      clock.now = clock.headersAt;
+      return {
+        status: 206,
+        url,
+        arrayBuffer() { call.read = true; clock.now = clock.endAt; return Promise.resolve(new ArrayBuffer(MiB2)); },
+        body: { cancel() { call.cancelled = true; return Promise.resolve(); } },
+      };
+    });
+  };
+  return { fetch, fetches };
+}
+
 // Runs the real preload scheduler from reels.html against fakes.
-function loadPreload(items, { blobs = {} } = {}) {
+function loadPreload(items, { blobs = {}, blobFor = () => null, respond, playbackUrlFor = (item) => item.url } = {}) {
   const timers = new Map();
   let nextTimer = 1;
-  const preloadVideo = { src: '', loads: 0, load() { this.loads += 1; } };
-  const calls = { clears: 0, warmedImages: [], blobAsks: [], prefetched: [] };
+  const clock = { now: 0, headersAt: 0, endAt: 0 };
+  const net = fakeFetch(clock, respond);
+  const calls = { warmedImages: [], blobAsks: [], prefetched: [], notes: [] };
   const context = {
     console,
     video: fakeVideo(),
     videoData: items,
     idx: 0,
-    preloadVideo,
-    clearPreloadVideo: () => { calls.clears += 1; preloadVideo.src = ''; },
     isImageItem: (item) => !!item && item.media_type === 'image',
-    playbackUrlFor: (item) => item.url,
+    playbackUrlFor,
     itemPlaybackUrl: (item) => item.url,
-    blobFor: () => null,
+    blobFor,
+    noteDownload: (url, bytes, ms) => calls.notes.push([url, bytes, ms]),
     showsOriginalInVr: (item) => !!item.sphereInVr,
     sphereBlobUrl(url) { calls.blobAsks.push(url); return blobs[url] || ''; },
     vrImagePrefetch: (url) => calls.prefetched.push(url),
     Image: function Image() { calls.warmedImages.push(this); },
+    fetch: net.fetch,
+    AbortController,
+    performance: { now: () => clock.now },
     setTimeout: (fn, ms) => { const id = nextTimer++; timers.set(id, { fn, ms }); return id; },
     clearTimeout: (id) => { timers.delete(id); },
   };
   vm.createContext(context);
-  vm.runInContext(`${block('reels-preload')}\nthis.api = { preloadNext };`, context);
+  vm.runInContext(`${block('reels-preload')}\nthis.api = { preloadNext, wasPrefetched };`, context);
   const runTimers = () => {
     const due = [...timers.values()];
     timers.clear();
     due.forEach((t) => t.fn());
   };
-  return { ...context.api, context, preloadVideo, calls, timers, runTimers };
+  const urls = () => net.fetches.map((f) => f.url);
+  return { ...context.api, context, calls, timers, runTimers, clock, fetches: net.fetches, urls };
 }
 
 const items = [
@@ -66,86 +96,173 @@ const items = [
   { media_type: 'video', url: '/media/c.mp4' },
 ];
 
-test('the next reel is warmed once the active reel starts playing', () => {
-  const { preloadNext, context, preloadVideo, timers } = loadPreload(items);
-  preloadNext(0);
-  assert.equal(preloadVideo.src, '', 'nothing starts while the active reel is still loading');
+function playing(context) {
   context.video.paused = false;
   context.video.readyState = 4;
+}
+
+test('the next reel is warmed once the active reel starts playing', () => {
+  const { preloadNext, context, urls, timers } = loadPreload(items);
+  preloadNext(0);
+  assert.deepEqual(urls(), [], 'nothing starts while the active reel is still loading');
+  playing(context);
   context.video.fire('playing');
-  assert.equal(preloadVideo.src, '/media/b.mp4');
-  assert.equal(preloadVideo.loads, 1);
+  assert.equal(urls()[0], '/media/b.mp4');
   assert.equal(timers.size, 0, 'the fallback timer is cancelled');
   assert.equal(context.video.count('playing'), 0, 'the playing listener is removed');
 });
 
 test('the next reel is warmed after the fallback delay when playback never starts', () => {
-  const { preloadNext, preloadVideo, timers, runTimers } = loadPreload(items);
+  const { preloadNext, urls, timers, runTimers } = loadPreload(items);
   preloadNext(0);
   assert.equal([...timers.values()][0].ms, 1500);
   runTimers();
-  assert.equal(preloadVideo.src, '/media/b.mp4');
+  assert.equal(urls()[0], '/media/b.mp4');
 });
 
 test('a reel that is already playing warms the next one immediately', () => {
-  const { preloadNext, context, preloadVideo } = loadPreload(items);
-  context.video.paused = false;
-  context.video.readyState = 4;
+  const { preloadNext, context, urls } = loadPreload(items);
+  playing(context);
   preloadNext(0);
-  assert.equal(preloadVideo.src, '/media/b.mp4');
+  assert.equal(urls()[0], '/media/b.mp4');
 });
 
-test('a rapid second switch cancels the pending warm-up and clears the preloader', () => {
-  const { preloadNext, context, preloadVideo, calls, timers, runTimers } = loadPreload(items);
+test('a rapid second switch cancels the pending warm-up', () => {
+  const { preloadNext, context, urls, timers, runTimers } = loadPreload(items);
   preloadNext(0);
   context.idx = 1;
   preloadNext(1);
-  assert.equal(calls.clears, 2, 'each switch clears the preloader');
   assert.equal(timers.size, 1, 'only the latest warm-up is pending');
   assert.equal(context.video.count('playing'), 1);
   runTimers();
-  assert.equal(preloadVideo.src, '/media/c.mp4');
-  assert.equal(preloadVideo.loads, 1, 'the cancelled warm-up never loaded');
+  assert.deepEqual(urls(), ['/media/c.mp4'], 'the cancelled warm-up never fetched');
 });
 
 test('a warm-up scheduled for a reel the user already left does nothing', () => {
-  const { preloadNext, context, preloadVideo, runTimers } = loadPreload(items);
+  const { preloadNext, context, urls, runTimers } = loadPreload(items);
   preloadNext(0);
   context.idx = 2;
   runTimers();
-  assert.equal(preloadVideo.src, '');
-  assert.equal(preloadVideo.loads, 0);
+  assert.deepEqual(urls(), []);
 });
 
-test('an image next item warms the browser cache instead of the video preloader', () => {
+test('an image next item warms the browser cache instead of fetching video bytes', () => {
   const withImage = [items[0], { media_type: 'image', url: '/media/still.jpg' }];
-  const { preloadNext, preloadVideo, calls, runTimers } = loadPreload(withImage);
+  const { preloadNext, urls, calls, runTimers } = loadPreload(withImage);
   preloadNext(0);
   runTimers();
-  assert.equal(preloadVideo.src, '');
+  assert.deepEqual(urls(), []);
   assert.equal(calls.warmedImages.length, 1);
   assert.equal(calls.warmedImages[0].src, '/media/still.jpg');
 });
 
-test('a switch clears the preloader even when it holds the reel now on screen', () => {
-  // Keeping it left two elements on one file: the active one sat at
-  // readyState 0 for 2.8 s while the preloader held the file (Quest, int-default).
-  const { preloadNext, context, preloadVideo, calls } = loadPreload(items);
-  preloadVideo.src = '/media/b.mp4';
-  context.idx = 1;
-  context.video.src = '/media/b.mp4';
-  preloadNext(1);
-  assert.equal(calls.clears, 1);
-  assert.equal(preloadVideo.src, '');
+test('an image two reels ahead is not warmed', () => {
+  const withImage = [items[0], items[1], { media_type: 'image', url: '/media/still.jpg' }];
+  const { preloadNext, urls, calls, runTimers } = loadPreload(withImage);
+  preloadNext(0);
+  runTimers();
+  assert.deepEqual(urls(), ['/media/b.mp4']);
+  assert.equal(calls.warmedImages.length, 0);
 });
 
 test('an image post warms the next reel immediately', () => {
   const withImage = [{ media_type: 'image', url: '/media/still.jpg' }, items[1]];
-  const { preloadNext, preloadVideo, timers } = loadPreload(withImage);
+  const { preloadNext, urls, timers } = loadPreload(withImage);
   preloadNext(0);
-  assert.equal(preloadVideo.src, '/media/b.mp4', 'no wait for a playing event an image never fires');
-  assert.equal(preloadVideo.loads, 1);
+  assert.deepEqual(urls(), ['/media/b.mp4'], 'no wait for a playing event an image never fires');
   assert.equal(timers.size, 0);
+});
+
+test('the next two video reels prefetch their first 2 MiB once the active reel plays', () => {
+  const four = [...items, { media_type: 'video', url: '/media/d.mp4' }];
+  const { preloadNext, context, fetches } = loadPreload(four);
+  preloadNext(0);
+  playing(context);
+  context.video.fire('playing');
+  assert.deepEqual(fetches.map((f) => f.url), ['/media/b.mp4', '/media/c.mp4']);
+  fetches.forEach((f) => assert.equal(f.range, 'bytes=0-2097151'));
+});
+
+test('a prefetch feeds the link meter from first byte to last', async () => {
+  const { preloadNext, context, calls, clock } = loadPreload(items.slice(0, 2));
+  clock.headersAt = 3000;
+  clock.endAt = 3500;
+  playing(context);
+  preloadNext(0);
+  await flush();
+  assert.deepEqual(calls.notes, [['/media/b.mp4', MiB2, 500]]);
+});
+
+test('a 200 answer is cancelled, not read', async () => {
+  let read = false;
+  const call = { cancelled: false };
+  const respond = () => Promise.resolve({
+    status: 200,
+    url: '/media/b.mp4',
+    arrayBuffer() { read = true; return Promise.resolve(new ArrayBuffer(10)); },
+    body: { cancel() { call.cancelled = true; return Promise.resolve(); } },
+  });
+  const { preloadNext, context, calls, wasPrefetched } = loadPreload(items.slice(0, 2), { respond });
+  playing(context);
+  preloadNext(0);
+  await flush();
+  assert.equal(call.cancelled, true);
+  assert.equal(read, false);
+  assert.deepEqual(calls.notes, []);
+  assert.equal(wasPrefetched('/media/b.mp4'), false);
+});
+
+test('a switch aborts prefetches still in flight', () => {
+  const respond = () => new Promise(() => {});
+  const { preloadNext, context, fetches } = loadPreload(items, { respond });
+  playing(context);
+  preloadNext(0);
+  assert.equal(fetches.length, 2);
+  context.idx = 1;
+  preloadNext(1);
+  assert.equal(fetches[0].signal.aborted, true);
+  assert.equal(fetches[1].signal.aborted, true);
+});
+
+test('a reel already prefetched or cached as a blob is not fetched again', async () => {
+  const blobFor = (i, url) => (url === '/media/b.mp4' ? 'blob:b' : null);
+  const { preloadNext, context, urls } = loadPreload(items, { blobFor });
+  playing(context);
+  preloadNext(0);
+  await flush();
+  assert.deepEqual(urls(), ['/media/c.mp4'], 'the blob-cached reel is skipped');
+  preloadNext(0);
+  await flush();
+  assert.deepEqual(urls(), ['/media/c.mp4'], 'the prefetched reel is not fetched twice');
+});
+
+test('a failed or aborted prefetch is ignored', async () => {
+  let n = 0;
+  const respond = () => {
+    n += 1;
+    const err = n === 1 ? new TypeError('Failed to fetch') : Object.assign(new Error('aborted'), { name: 'AbortError' });
+    return Promise.reject(err);
+  };
+  const { preloadNext, context, calls, wasPrefetched } = loadPreload(items, { respond });
+  playing(context);
+  preloadNext(0);
+  await flush();
+  assert.deepEqual(calls.notes, []);
+  assert.equal(wasPrefetched('/media/b.mp4'), false);
+  assert.equal(wasPrefetched('/media/c.mp4'), false);
+});
+
+test('a changed next-reel file is prefetched again', async () => {
+  const urlFor = { '/media/b.mp4': '/media/b.mp4' };
+  const playbackUrlFor = (item) => urlFor[item.url] || item.url;
+  const { preloadNext, context, urls } = loadPreload(items.slice(0, 2), { playbackUrlFor });
+  playing(context);
+  preloadNext(0);
+  await flush();
+  urlFor['/media/b.mp4'] = '/media/b-2k.mp4';
+  preloadNext(0);
+  await flush();
+  assert.deepEqual(urls(), ['/media/b.mp4', '/media/b-2k.mp4']);
 });
 
 test('a next 360 photo in VR downloads its original once, for the <img> and the bitmap', () => {

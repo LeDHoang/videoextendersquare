@@ -86,7 +86,8 @@ function loadStereo(items, { presenting = false, hevc = false } = {}) {
     resolveItemUrl: (item) => (item.tunnel_url ? item.tunnel_url + item.url : item.url),
     showImageSlide: (index) => calls.slides.push(index),
     preloadNext: () => { calls.preload += 1; },
-    preloadVideo: fakeVideo(),
+    prefetched: new Set(),
+    wasPrefetched: (url) => context.prefetched.has(url),
     notifyVisualSourceChange: () => { calls.notify += 1; },
     updateSoundBtnUI: () => {},
     updatePlayBtnUI: () => {},
@@ -506,17 +507,17 @@ test('an image-post VR switch re-warms the next item for the new state', () => {
   assert.equal(calls.preload, 1);
 });
 
-test('a mono reel re-warms the next reel on a VR switch unless the preloader holds it', () => {
+test('a mono reel re-warms the next reel on a VR switch unless its opening is prefetched', () => {
   const mono = { media_type: 'video', url: '/media/uploads/a.mp4' };
   const { syncStereoSource, context, engine, calls } = loadStereo([mono, sbsPost]);
   context.video.src = mono.url;
-  // The VR button cleared the preloader; the source itself does not change.
+  // The next reel's VR variant is not fetched yet; the source itself does not change.
   engine.presenting = true;
   syncStereoSource();
   assert.equal(context.video.src, mono.url);
   assert.equal(calls.preload, 1);
-  // Preloader already holds the next reel's VR (stereo) variant: no re-warm.
-  context.preloadVideo.src = sbsPost.stereo_url;
+  // The next reel's VR (stereo) variant is already prefetched: no re-warm.
+  context.prefetched.add(sbsPost.stereo_url);
   syncStereoSource();
   assert.equal(calls.preload, 1);
   // Leaving VR: the warmed stereo variant is stale for 2D.
