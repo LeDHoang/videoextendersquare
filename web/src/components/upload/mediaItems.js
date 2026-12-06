@@ -16,9 +16,18 @@ export const TAGS_MAX = 5;
 // One post is either a single video or 1–10 images, never both.
 export const MAX_POST_IMAGES = 10;
 // HEIC / HEIF, MPO, JPS, MKV, WMV and Insta360 INSP / INSV are converted when staged (server/stage_convert.py).
-// HEIC stays out of the picker's list, so an iPhone keeps handing over a JPEG;
-// a HEIC dropped from a computer is still taken (kindOf).
-export const ACCEPT = '.png,.jpg,.jpeg,.webp,.mpo,.jps,.insp,.mp4,.mov,.avi,.webm,.mkv,.wmv,.insv';
+// HEIC stays out of the picker's list on an iPhone or iPad, so iOS keeps handing
+// over a JPEG; a computer's picker lists it, since nothing there converts it.
+// A dropped HEIC is taken everywhere (kindOf).
+const PICKED = '.png,.jpg,.jpeg,.webp,.mpo,.jps,.insp,.mp4,.mov,.avi,.webm,.mkv,.wmv,.insv';
+
+export function acceptFor(nav) {
+  // iPadOS Safari reports a Mac; its touch screen gives it away.
+  const ios = /iPhone|iPad|iPod/.test(nav?.userAgent || '') || (nav?.platform === 'MacIntel' && nav?.maxTouchPoints > 1);
+  return ios ? PICKED : `${PICKED},.heic,.heif`;
+}
+
+export const ACCEPT = acceptFor(globalThis.navigator);
 
 const IMAGE_EXTS = ['png', 'jpg', 'jpeg', 'webp', 'heic', 'heif', 'mpo', 'jps', 'insp'];
 const VIDEO_EXTS = ['mp4', 'mov', 'avi', 'webm', 'mkv', 'wmv', 'insv'];

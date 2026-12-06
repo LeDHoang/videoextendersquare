@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ACCEPT, noStereoReason, asIsTargetOf, emptyDraft, flatMeta, formatLeft, groupProblem, mergeServerRenders, pairLensFiles, postSource, projectionOf, publishBody, metaOf, kindOf, restoredItem, shelfOf, sortItems,
+  ACCEPT, acceptFor, noStereoReason, asIsTargetOf, emptyDraft, flatMeta, formatLeft, groupProblem, mergeServerRenders, pairLensFiles, postSource, projectionOf, publishBody, metaOf, kindOf, restoredItem, shelfOf, sortItems,
   spatialOf, stagedItem, stereoOf, storedItem, suggestedStereoOf, timeLeft, eyeOrderOf, LENS_FILES_REFUSED,
 } from './mediaItems.js';
 
@@ -442,12 +442,28 @@ describe('3D upscale', () => {
 });
 
 describe('accepted files', () => {
-  it('takes a dropped HEIC but leaves it out of the picker, so an iPhone hands over a JPEG', () => {
+  it('takes a dropped HEIC, MPO, JPS, MKV and WMV', () => {
     for (const name of ['a.heic', 'b.HEIF', 'c.mpo', 'd.jps']) expect(kindOf(name)).toBe('image');
     expect(kindOf('movie.mkv')).toBe('video');
     expect(kindOf('clip.wmv')).toBe('video');
-    expect(ACCEPT.split(',')).not.toContain('.heic');
     expect(ACCEPT.split(',')).toEqual(expect.arrayContaining(['.mpo', '.jps', '.mkv', '.wmv']));
+  });
+
+  const MAC = { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15', platform: 'MacIntel', maxTouchPoints: 0 };
+  const WINDOWS = { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0 Safari/537.36', platform: 'Win32', maxTouchPoints: 0 };
+  const IPHONE = { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148', platform: 'iPhone', maxTouchPoints: 5 };
+  // iPadOS Safari asks for the desktop site: a Mac user agent, but a touch screen.
+  const IPAD = { ...MAC, maxTouchPoints: 5 };
+
+  it('lists HEIC in the picker on a computer, where nothing turns it into a JPEG', () => {
+    for (const nav of [MAC, WINDOWS]) expect(acceptFor(nav).split(',')).toEqual(expect.arrayContaining(['.heic', '.heif']));
+  });
+
+  it('leaves HEIC out of the picker on an iPhone or iPad, so iOS hands over a JPEG', () => {
+    for (const nav of [IPHONE, IPAD]) {
+      expect(acceptFor(nav).split(',')).not.toContain('.heic');
+      expect(acceptFor(nav).split(',')).not.toContain('.heif');
+    }
   });
 });
 
