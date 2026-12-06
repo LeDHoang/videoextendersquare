@@ -295,7 +295,10 @@ def _finish_upload(stage_id: str, staged_paths: list[str], names: list[str | Non
         dest_path, file_meta, stereo, projection["projection"],
         stage_labels.fisheye_arrangement(stereo, fisheye, fisheye360), "video",
     )
-    STAGED_UPLOADS[stage_id] = (dest_path, STAGED_UPLOADS[stage_id][1], owner, filename, None, geometry)
+    # The server's own view and 3D verdicts, kept apart from the geometry
+    # labels (which go to the client and the post): Extend+ takes flat mono only.
+    source = {"projection": projection["projection"], "fisheye": bool(fisheye or fisheye360), "stereo": bool(stereo["detected"])}
+    STAGED_UPLOADS[stage_id] = (dest_path, STAGED_UPLOADS[stage_id][1], owner, filename, None, geometry, source)
     if geometry.get("pixel_aspect"):
         # The shape as shown, which the render squares the pixels to at its start.
         w = round(w * geometry["pixel_aspect"])

@@ -12,7 +12,7 @@ from sqlalchemy import func, inspect as sa_inspect, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from core.pricing import QUOTE_TTL_SECONDS, PricingError, parameter_hash, quote_image, quote_video
+from core.pricing import QUOTE_TTL_SECONDS, PricingError, parameter_hash, quote_extend_plus, quote_image, quote_video
 from server.social.auth import aware
 from server.social.models import (
     BillingQuote,
@@ -400,6 +400,8 @@ def price_job(
             if kind == "video"
             else quote_image(width=width, height=height, params=params)
             if kind == "image"
+            else quote_extend_plus(duration=float(duration or 0), params=params)
+            if kind == "extend_plus"
             else None
         )
     except PricingError as exc:
@@ -625,6 +627,7 @@ def create_billing_job(
                 model_id=str(stage["model"]),
                 provider_cost_microusd=int(stage["provider_cost_microusd"]),
                 reserved_credits=int(stage["credits"]),
+                provider=str(stage.get("provider", "fal")),
             )
         )
     db.commit()

@@ -110,3 +110,12 @@ def video_parameters(raw: Mapping[str, Any], defaults: Mapping[str, str] = CATAL
         # A 3D job is priced and upscaled per eye: a flat quote cannot fund it.
         "stereo_layout": stereo_layout(raw),
     }
+
+
+def extend_plus_parameters(raw: Mapping[str, Any]) -> dict[str, Any]:
+    """Trim only: an Extend+ job always renders one segment of 1-15 s."""
+    return {
+        "trim_enabled": True,
+        "trim_start": max(0.0, _float(raw.get("trim_start"), 0.0)),
+        "trim_duration": min(15.0, max(1.0, _float(raw.get("trim_duration"), 15.0))),
+    }
