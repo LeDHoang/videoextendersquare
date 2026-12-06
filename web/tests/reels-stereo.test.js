@@ -269,6 +269,17 @@ const copied = (extra = {}) => ({
 });
 const fastLink = (noteDownload) => { for (const name of ['b', 'c', 'd']) noteDownload(`/media/${name}.mp4`, 10e6, 1000); }; // 80 Mbps
 
+test('a 2D viewer on a slow link keeps the 2D copy, not the headset copy', () => {
+  const { playbackFor, noteDownload } = loadStereo([], { hevc: true });
+  // 10 MB in 8 s = 10 Mbps, three times: a measured slow link.
+  for (const name of ['b', 'c', 'd']) noteDownload(`/media/${name}.mp4`, 10e6, 8000);
+  const post = copied();
+  assert.equal(playbackFor(post, post).url, post.display_url);
+  // A legacy post with no 2D copy still drops to its 2k rendition.
+  const legacy = copied({ display_url: undefined });
+  assert.equal(playbackFor(legacy, legacy).url, legacy.vr2k_url);
+});
+
 test('headset plays master when decodable and link is 1.5x its bitrate', () => {
   const { playbackFor, noteDownload } = loadStereo([], { presenting: true, hevc: true });
   const post = copied();

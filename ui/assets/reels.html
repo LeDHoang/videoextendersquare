@@ -3076,7 +3076,9 @@
     // the link is measured below VR_MASTER_MIN_MBPS, then the 2k rendition.
     // Mono posts only (a stereo post's 2k file holds both eyes), and since it
     // is HEVC only where this browser decodes HEVC. One that fails to load
-    // falls back to `url` (handleSourceFailure).
+    // falls back to `url` (handleSourceFailure). A post with a 2D copy
+    // (display_url) keeps it: that copy is already small, and the 2k file is
+    // the headset copy.
     let hevcPlayable = null;
     function canPlayHevc() {
       if (hevcPlayable === null) {
@@ -3086,7 +3088,7 @@
       return hevcPlayable;
     }
     function wantsVr2kIn2d(entry, item) {
-      return !!entry.vr2k_url && !(item && item.vr2kFailed) && linkIsSlow() && canPlayHevc();
+      return !entry.display_url && !!entry.vr2k_url && !(item && item.vr2kFailed) && linkIsSlow() && canPlayHevc();
     }
 
     // Viewer screen override (SCREEN in the VR dock): a video or photo post
