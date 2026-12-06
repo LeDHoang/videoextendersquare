@@ -96,10 +96,14 @@ def _boot():
 def render(video: str, frames: int, timeout: float) -> tuple[Path, Path]:
     """video (a file in <RUN>/input) through h1536s2_15s_2k then h1536s2_15s on frames 0..frames-1 in the warm
     ComfyUI: (the 2176² output, the 3840² master), both without audio."""
+    end = time.time() + timeout  # before the boot: a cold start (bundle download, ComfyUI start) counts too
     _boot()
+    if time.time() >= end:
+        raise DeadlineExceeded("deadline passed during the boot")
     subprocess.run([sys.executable, str(RUN / "build_runai.py"), video, "", str(frames)], check=True,
                    capture_output=True)
-    end = time.time() + timeout
+    if time.time() >= end:
+        raise DeadlineExceeded("deadline passed building the prompts")
     out = []
     try:
         for name in PROMPTS:

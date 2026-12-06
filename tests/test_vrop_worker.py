@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -300,3 +301,18 @@ def test_run_job_too_long_and_deadline(server, fake_render, monkeypatch):
     job["deadline_s"] = 0
     r = handler.run_job(job)
     assert (r["error_code"], r["retryable"]) == ("DEADLINE", False)
+
+
+@needs_ffmpeg
+def test_run_job_deadline_counts_cold_boot(server, tmp_path, monkeypatch):
+    """The real render() with a cold boot (bundle download, ComfyUI start) that outlasts deadline_s: DEADLINE, not a
+    run past the provider's timeout. No build_runai.py in RUN, so getting past the boot would be RENDER_FAILED."""
+    server.files["/src.mp4"] = _clip(tmp_path / "src.mp4", 2, 30, audio=True).read_bytes()
+    monkeypatch.setattr(handler, "WORK", tmp_path / "work")
+    monkeypatch.setattr(handler, "RUN", tmp_path / "run")
+    monkeypatch.setattr(handler, "_boot", lambda: time.sleep(3))
+    job = _job(server.url)
+    job["deadline_s"] = 2
+    r = handler.run_job(job)
+    assert (r["error_code"], r["retryable"]) == ("DEADLINE", False), r
+    assert "boot" in r["detail"] and server.puts == []
