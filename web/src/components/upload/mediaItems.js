@@ -337,7 +337,9 @@ export function mergeServerRenders(items, rows, stages) {
       posted: null,
     };
     const render = keepLocal(base.render, row) || jobFromRow(row);
-    byId.set(id, touch({ ...base, render, thumb: row.thumb_url || base.thumb }, row));
+    // A ready Extend+ result is 180°, though the flat upload it was made from is here too.
+    const view = row.role === 'ext180' && row.status === 'ready' && !base.projectionPick ? { projectionPick: row.projection } : {};
+    byId.set(id, touch({ ...base, render, ...view, thumb: row.thumb_url || base.thumb }, row));
   }
 
   for (const row of ordered.filter((entry) => !TILE_ROLES.has(entry.role))) {

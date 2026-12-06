@@ -294,6 +294,18 @@ describe('mergeServerRenders', () => {
     expect(shelfOf(made)).toBe('ready');
   });
 
+  it('a ready Extend+ result on the device that made it is 180°', () => {
+    const local = { id: 'st-e', kind: 'video', name: 'clip.mp4', meta: { stage_id: 'st-e', width: 1280, height: 720 }, render: { jobId: 'ep1', kind: 'extend_plus', status: 'working' } };
+    const ext = row('ep1', { kind: 'video', role: 'ext180', source_stage_id: 'st-e', projection: 'equirect180' });
+    const [made] = mergeServerRenders([local], [ext], []);
+    expect(projectionOf(made)).toBe('equirect180');
+    const [working] = mergeServerRenders([local], [{ ...ext, status: 'working' }], []);
+    expect(projectionOf(working)).toBe('flat');
+    // A view the uploader picked afterwards stays.
+    const [picked] = mergeServerRenders([{ ...local, projectionPick: 'flat' }], [ext], []);
+    expect(projectionOf(picked)).toBe('flat');
+  });
+
   it('lists a result made elsewhere as its own ready tile', () => {
     const [made] = mergeServerRenders([], [row('j1')], []);
     expect(made).toMatchObject({ id: 'j1', name: 'beach.png', live: false, thumb: 'https://media.example.com/j1-poster.jpg' });
