@@ -3090,6 +3090,27 @@
     function wantsVr2kIn2d(entry, item) {
       return !entry.display_url && !!entry.vr2k_url && !(item && item.vr2kFailed) && linkIsSlow() && canPlayHevc();
     }
+    // LOOK AROUND wraps a 180° / 360° video around the viewer, so it wants
+    // more pixels than the 2D copy: the master by the headset's rule (it
+    // decodes here, and the link carries VR_MASTER_HEADROOM times its
+    // bitrate), else the headset copy; a 3D file is cropped to its left eye.
+    // Unlike the headset an unmeasured link counts as slow: in 2D the meter
+    // often has no sample yet, and the master can be huge on a phone.
+    // lookSourceKey is the post (screenKey) look mode asked this for.
+    let lookSourceKey = '';
+    function lookSourceFor(entry, item) {
+      if (!item || isImageItem(item) || !lookSourceKey || lookSourceKey !== screenKey(item)) return null;
+      const layout = entryStereoLayout(entry);
+      const crop = layout !== 'mono' ? layout : '';
+      const master = layout !== 'mono' ? entry.stereo_url : entry.url;
+      const mbps = vrLinkMbps();
+      const needed = entry.master_mbps == null ? VR_MASTER_MIN_MBPS : VR_MASTER_HEADROOM * entry.master_mbps;
+      if (master && !item.masterFailed && masterPlayable(entry) && mbps > 0 && mbps >= needed) {
+        return { url: master, layout: layout, crop: crop };
+      }
+      if (entry.vr2k_url && !item.vr2kFailed) return { url: entry.vr2k_url, layout: layout, crop: crop };
+      return null;
+    }
 
     // Viewer screen override (SCREEN in the VR dock): a video or photo post
     // whose uploader set the wrong projection or stereo layout can be shown as
@@ -3142,6 +3163,8 @@
         return { url: wantsVr2k(entry, item) ? entry.vr2k_url : entry.stereo_url, layout: layout, crop: '' };
       }
       if (layout === 'mono' && wantsVr2k(entry, item)) return { url: entry.vr2k_url, layout: 'mono', crop: '' };
+      const lookSource = wantsStereoSource() ? null : lookSourceFor(entry, item);
+      if (lookSource) return lookSource;
       if (layout === 'mono' && !wantsStereoSource() && wantsVr2kIn2d(entry, item)) {
         return { url: entry.vr2k_url, layout: 'mono', crop: '' };
       }
@@ -3244,9 +3267,9 @@
     // <reels-look-around>
     // A 180° / 360° post in 2D shows its flat frame. LOOK AROUND (opt-in)
     // wraps that frame on a sphere around a camera the viewer drags: the
-    // element already playing is the texture (the 2D file is one eye, or the
-    // stereo file cropped to its left eye until that rendition exists). It
-    // turns off on every new post and never runs in VR.
+    // element playing is the texture. A video first moves, at its playhead,
+    // from the 2D copy to a sharper file (lookSourceFor) and moves back when
+    // look mode ends. It turns off on every new post and never runs in VR.
     const lookBtn = document.getElementById('lookAroundBtn');
     const look = { on: false, held: '', key: '', projection: '', crop: '', geometry: null, canvas: null, renderer: null, scene: null, camera: null, mesh: null, texture: null, raf: 0, lon: 0, lat: 0, fov: 75, drag: null };
     let lookGl = null;
@@ -3427,6 +3450,11 @@
       const projection = item && !lookPresenting() ? (item.projection || 'flat') : 'flat';
       const sphere = (projection === 'equirect180' || projection === 'equirect360') && lookGlOk();
       const key = item ? screenKey(item) + '|' + (playback && playback.url || '') : '';
+      const own = !!item && sphere && !!lookSourceKey && lookSourceKey === screenKey(item);
+      if (!own) lookSourceKey = '';
+      // Its own video moving to another file (the sharper one arriving, or
+      // a fallback) rebuilds look mode on the new frame.
+      const restart = look.on && own && key !== look.key;
       if (look.on && (!sphere || key !== look.key)) stopLookAround();
       look.key = key;
       look.projection = projection;
@@ -3434,13 +3462,26 @@
       // The post's labels describe its own file, not a screen override.
       look.geometry = playback && playback.projection ? null : (item && item.geometry) || null;
       lookBtn.hidden = !sphere;
+      if (restart) startLookAround(item);
     }
 
     if (lookBtn) {
       lookBtn.addEventListener('click', (event) => {
         event.stopPropagation();
-        if (look.on) stopLookAround();
-        else startLookAround(videoData[idx]);
+        const item = videoData[idx];
+        if (look.on) {
+          stopLookAround();
+          if (lookSourceKey) {
+            lookSourceKey = '';
+            syncStereoSource();
+          }
+          return;
+        }
+        if (item && !isImageItem(item)) {
+          lookSourceKey = screenKey(item);
+          syncStereoSource();
+        }
+        startLookAround(item);
       });
     }
     // </reels-look-around>
@@ -4204,18 +4245,21 @@
     // A video source that fails to play moves to the post's next one for the
     // rest of the visit: in the headset the master to the headset copy
     // (masterFailed); in 2D the 2k rendition to the post url (vr2kFailed),
-    // and the 2D copy to the master (copyFailed). Returns true only when the
-    // source changed.
+    // the 2D copy to the master (copyFailed), and LOOK AROUND's master to
+    // its headset copy (masterFailed). Returns true only when the source
+    // changed.
     function handleSourceFailure(failedItem) {
       if (!failedItem || isImageItem(failedItem)) return false;
       const stereo = entryStereoLayout(failedItem) !== 'mono';
       const playing = playbackFor(failedItem, failedItem).url;
+      const master = stereo ? failedItem.stereo_url : failedItem.url;
       if (wantsStereoSource()) {
-        const master = stereo ? failedItem.stereo_url : failedItem.url;
         if (failedItem.masterFailed || !failedItem.vr2k_url || playing !== master) return false;
         failedItem.masterFailed = true;
       } else if (failedItem.vr2k_url && playing === failedItem.vr2k_url) {
         failedItem.vr2kFailed = true;
+      } else if (!failedItem.masterFailed && playing === master && lookSourceFor(failedItem, failedItem)) {
+        failedItem.masterFailed = true;
       } else {
         const copy = stereo ? failedItem.url : failedItem.display_url;
         if (!copy || failedItem.copyFailed || playing !== copy) return false;

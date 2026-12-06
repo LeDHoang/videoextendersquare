@@ -136,8 +136,13 @@ function loadLook(items) {
   };
   vm.createContext(context);
   context.VRLens = recordingLens(context);
-  vm.runInContext(`${block('reels-eye-window')}\n${block('reels-look-around')}
-    this.api = { look, syncLookAround, startLookAround, stopLookAround, clampLook };`, context);
+  // lookSourceKey lives with playbackFor (reels-stereo); the swap is
+  // recorded as the post look mode asked for and whether it was on yet.
+  vm.runInContext(`let lookSourceKey = '';
+    const sourceSwaps = [];
+    function syncStereoSource() { sourceSwaps.push([lookSourceKey, look.on]); }
+    ${block('reels-eye-window')}\n${block('reels-look-around')}
+    this.api = { look, syncLookAround, startLookAround, stopLookAround, clampLook, sourceSwaps, lookSource: () => lookSourceKey };`, context);
   return { ...context.api, context, button, canvases, calls, lens: context.VRLens };
 }
 
@@ -340,4 +345,54 @@ test('LOOK AROUND under a screen override drops the post labels', () => {
   syncLookAround({ url: eac.url, crop: '', projection: 'equirect360' }, eac);
   button.fire('click');
   assert.equal(lens.isNeutral(lens.calls.spheres.at(-1).labels), true);
+});
+
+test('LOOK AROUND on a video asks for its sharper source first, and gives it back when it ends', () => {
+  const { syncLookAround, look, button, sourceSwaps, lookSource } = loadLook([pano360]);
+  syncLookAround({ url: pano360.url }, pano360);
+  button.fire('click');
+  assert.deepEqual(Array.from(sourceSwaps, String), ['a,false'], 'the source swaps before the sphere is built');
+  assert.equal(look.on, true);
+  button.fire('click');
+  assert.equal(look.on, false);
+  assert.equal(lookSource(), '');
+  assert.equal(String(sourceSwaps[1]), ',false', 'back to the 2D copy after look mode ends');
+});
+
+test('a photo looks around without changing its source', () => {
+  const { syncLookAround, look, button, sourceSwaps, lookSource } = loadLook([pano180]);
+  syncLookAround({ url: pano180.url }, pano180);
+  button.fire('click');
+  assert.equal(look.on, true);
+  assert.equal(sourceSwaps.length, 0);
+  assert.equal(lookSource(), '');
+});
+
+test('look mode stays on when its own video moves to another source', () => {
+  const { syncLookAround, look, button, canvases } = loadLook([pano360]);
+  syncLookAround({ url: pano360.url }, pano360);
+  button.fire('click');
+  const before = canvases.length;
+  // The headset copy arrives (or the master failed over to it).
+  syncLookAround({ url: '/a-2k.mp4', crop: '' }, pano360);
+  assert.equal(look.on, true);
+  assert.equal(canvases.length, before + 1, 'look mode is rebuilt on the new frame');
+  assert.equal(canvases.at(-2).removed, true);
+  assert.equal(canvases.at(-1).removed, false);
+});
+
+test('a new post or VR ends the sharper source', () => {
+  const { syncLookAround, look, button, lookSource, context } = loadLook([pano360, flat]);
+  syncLookAround({ url: pano360.url }, pano360);
+  button.fire('click');
+  syncLookAround({ url: flat.url }, flat);
+  assert.equal(look.on, false);
+  assert.equal(lookSource(), '');
+
+  syncLookAround({ url: pano360.url }, pano360);
+  button.fire('click');
+  context.WebXRVR.presenting = true;
+  syncLookAround({ url: pano360.url }, pano360);
+  assert.equal(look.on, false);
+  assert.equal(lookSource(), '');
 });

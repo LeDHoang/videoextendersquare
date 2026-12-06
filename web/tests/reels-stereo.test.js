@@ -107,6 +107,7 @@ function loadStereo(items, { presenting = false, hevc = false } = {}) {
       playbackFor, playbackUrlFor, itemPlaybackUrl, blobFor, applyEntryStereo, syncStereoSource,
       handleStereoFailure, handleSourceFailure, recoverFromMediaError, clearStereoFailure, noteDownload,
       screenState, setScreen, resetScreen, spatialState,
+      setLookSource: (key) => { lookSourceKey = key; },
       layout: () => activeVisualLayout,
       crop: () => activeCropLayout,
     };`, context);
@@ -339,6 +340,92 @@ test('media error on the 2D copy moves to the master', () => {
   const { handleSourceFailure: fail3d, playbackFor: play3d } = loadStereo([sbs]);
   assert.equal(fail3d(sbs), true);
   assert.deepEqual({ ...play3d(sbs, sbs) }, { url: sbs.stereo_url, layout: 'sbs', crop: 'sbs' });
+});
+
+// A 360° worker-era post in LOOK AROUND (the look block names it by screenKey).
+const pano = (extra = {}) => copied({ post_id: 'p', projection: 'equirect360', ...extra });
+const slowLink = (noteDownload) => { for (const name of ['b', 'c', 'd']) noteDownload(`/media/${name}.mp4`, 10e6, 8000); }; // 10 Mbps
+
+test('LOOK AROUND plays the master on a link measured fast enough for it', () => {
+  const { playbackFor, noteDownload, setLookSource } = loadStereo([]);
+  const post = pano();
+  setLookSource('p');
+  fastLink(noteDownload);
+  assert.deepEqual({ ...playbackFor(post, post) }, { url: post.url, layout: 'mono', crop: '' });
+  // A legacy payload without master_mbps needs the fixed 35 Mbps.
+  const legacy = pano({ master_mbps: undefined });
+  assert.equal(playbackFor(legacy, legacy).url, legacy.url);
+});
+
+test('LOOK AROUND plays the headset copy on an unmeasured or slow link', () => {
+  const unmeasured = loadStereo([]);
+  unmeasured.setLookSource('p');
+  const post = pano();
+  // Not measured yet counts as slow here, unlike in the headset.
+  assert.equal(unmeasured.playbackFor(post, post).url, post.vr2k_url);
+
+  const slow = loadStereo([]);
+  slow.setLookSource('p');
+  slowLink(slow.noteDownload);
+  assert.equal(slow.playbackFor(post, post).url, post.vr2k_url);
+  const legacy = pano({ master_mbps: undefined });
+  assert.equal(slow.playbackFor(legacy, legacy).url, legacy.vr2k_url);
+
+  const fast = loadStereo([]);
+  fast.setLookSource('p');
+  fastLink(fast.noteDownload);
+  // 80 Mbps does not carry a 60 Mbps master with room (90).
+  const heavy = pano({ master_mbps: 60 });
+  assert.equal(fast.playbackFor(heavy, heavy).url, heavy.vr2k_url);
+});
+
+test('LOOK AROUND plays the headset copy when the master cannot play here', () => {
+  const { playbackFor, noteDownload, setLookSource } = loadStereo([]);
+  setLookSource('p');
+  fastLink(noteDownload);
+  const vc1 = pano({ master_codec: 'vc1' });
+  assert.equal(playbackFor(vc1, vc1).url, vc1.vr2k_url);
+  const failed = pano({ masterFailed: true });
+  assert.equal(playbackFor(failed, failed).url, failed.vr2k_url);
+});
+
+test('a 3D post in LOOK AROUND crops the left eye of its master or headset copy', () => {
+  const sbs = { ...sbsPost, post_id: 'p', projection: 'equirect180', vr2k_url: '/media/uploads/clip-2k.mp4', master_codec: 'h264', master_mbps: 50 };
+  const fast = loadStereo([]);
+  fast.setLookSource('p');
+  fastLink(fast.noteDownload);
+  assert.deepEqual({ ...fast.playbackFor(sbs, sbs) }, { url: sbs.stereo_url, layout: 'sbs', crop: 'sbs' });
+  const unmeasured = loadStereo([]);
+  unmeasured.setLookSource('p');
+  assert.deepEqual({ ...unmeasured.playbackFor(sbs, sbs) }, { url: sbs.vr2k_url, layout: 'sbs', crop: 'sbs' });
+});
+
+test('LOOK AROUND keeps the 2D copy when the headset copy failed, and changes only its own post', () => {
+  const { playbackFor, setLookSource } = loadStereo([]);
+  setLookSource('p');
+  const failed = pano({ vr2kFailed: true });
+  assert.equal(playbackFor(failed, failed).url, failed.display_url);
+  const other = pano({ post_id: 'q' });
+  assert.equal(playbackFor(other, other).url, other.display_url);
+  // In the headset the VR rule decides: unmeasured keeps the master.
+  const vr = loadStereo([], { presenting: true });
+  vr.setLookSource('p');
+  const post = pano();
+  assert.equal(vr.playbackFor(post, post).url, post.url);
+});
+
+test('a master that fails in LOOK AROUND moves to the headset copy, then the 2D copy', () => {
+  const post = pano();
+  const { handleSourceFailure, playbackFor, noteDownload, setLookSource, context } = loadStereo([post]);
+  setLookSource('p');
+  fastLink(noteDownload);
+  assert.equal(playbackFor(post, post).url, post.url);
+  assert.equal(handleSourceFailure(post), true);
+  assert.equal(post.masterFailed, true);
+  assert.equal(context.video.src, post.vr2k_url);
+  assert.equal(handleSourceFailure(post), true);
+  assert.equal(post.vr2kFailed, true);
+  assert.equal(context.video.src, post.display_url);
 });
 
 test('no overlay while a fallback remains', () => {
