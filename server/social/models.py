@@ -1153,6 +1153,7 @@ class CloudGenerationStage(Base):
     captured_credits = Column(Integer, nullable=False, default=0)
     released_credits = Column(Integer, nullable=False, default=0)
     fal_request_id = Column(String(160), nullable=True, unique=True, index=True)
+    provider = Column(String(16), nullable=False, default="fal", server_default="fal")
     submitted_at = Column(DateTime(timezone=True), nullable=True)
     settled_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
@@ -1164,6 +1165,39 @@ class CloudGenerationStage(Base):
         CheckConstraint("captured_credits >= 0", name="ck_cloud_stage_captured_nonnegative"),
         CheckConstraint("released_credits >= 0", name="ck_cloud_stage_released_nonnegative"),
     )
+
+
+class ExtendPlusJob(Base):
+    __tablename__ = "extend_plus_jobs"
+
+    id = Column(String(32), primary_key=True)
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    status = Column(String(16), nullable=False, index=True)
+    phase = Column(String(32), nullable=True)
+    progress = Column(Float, nullable=False, default=0, server_default="0")
+    backend = Column(String(24), nullable=True)
+    remote_id = Column(String(160), nullable=True, index=True)
+    attempts = Column(Integer, nullable=False, default=0, server_default="0")
+    claimed_at = Column(DateTime(timezone=True), nullable=True)
+    heartbeat_at = Column(DateTime(timezone=True), nullable=True)
+    last_polled_at = Column(DateTime(timezone=True), nullable=True)
+    expires_at = Column(DateTime(timezone=True), nullable=True)
+    queued_deadline_at = Column(DateTime(timezone=True), nullable=True)
+    run_deadline_at = Column(DateTime(timezone=True), nullable=True)
+    cancel_requested = Column(Boolean, nullable=False, default=False)
+    params = Column(JSON, nullable=True)
+    source_rel = Column(String(255), nullable=True)
+    source_key = Column(String(255), nullable=True)
+    result_prefix = Column(String(255), nullable=True)
+    result = Column(JSON, nullable=True)
+    gpu_seconds = Column(Float, nullable=True)
+    provider_cost_microusd = Column(Integer, nullable=True)
+    error_code = Column(String(40), nullable=True)
+    error_detail = Column(String(500), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
+    started_at = Column(DateTime(timezone=True), nullable=True)
+    finished_at = Column(DateTime(timezone=True), nullable=True)
 
 
 class StripePurchase(Base):
