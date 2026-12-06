@@ -12,6 +12,7 @@ Run outputs (mp4s, logs) are not committed: they stay in `runpod-abc-<date>/` an
 | `abc/` | LTX-2.3 options A, B, C (5 s and 15 s). `setup.sh`, `build_prompts.py`, saved `prompts/`, `qa/` headset-view metrics |
 | `ltx25/` | LTX-2.5 method-A runs a23, b25, b25L0, c (= b25 stage 2) and the 4K pass d. Setup, graph builders, reports |
 | `fal/` | Local composite and metrics for the fal hosted endpoint comparison |
+| `runai/` | The current baseline on runai H100s: setup, the merged fp8 transformer, prompt builder and job (see "The runai baseline") |
 
 ## Variants
 
@@ -108,3 +109,95 @@ bash scripts/vr-outpaint/abc/qa/views15.sh runpod-abc-2026-11-24/15s runpod-abc-
 3. `fal/feather.py RAW REF MASK OUT`: paste the source back with a 12 px feather (same composite for every raw).
 4. `fal/cmp.py FAL A_RAW REF MASK OUT`: side-by-side sheet against A.
 5. `fal/metrics_geo_fal.py COMPARE_DIR`: headset-view metrics.
+
+## The runai baseline (H100 80 GB)
+
+`runai/` holds only what runs the current baseline. It runs from a run folder at the repo root
+(`runpod-abc-runai-<date>/`, gitignored), next to a local ComfyUI v0.44.0 install (`comfy/`) and its `venv/`. What was
+tried on the way, and the numbers below, are in the doc (rounds 2–24). The scripts of the earlier variants (cfast,
+refine-details, d fast, the round-3 nodes, `job_candidates.sh`, `compare_runai.py`) are in commit 614819e.
+
+Baselines, set on 2026-12-01 (the doc's "Rounds 17–21"). Both run stage 1 on a 360 × 180° canvas and keep only its
+front 180° for stage 2 (`hybrid` in `build_runai.py`); that fixed the black band left of the igreel source.
+
+| baseline | 4K prompt (3840²) | 2K prompt (2176²) | graph |
+|---|---|---|---|
+| **quality** | `h2176s2_w` (frames 1..121; `h2176s2` = frames 0..120) | `h2176s2_2k_w` | the round-16 baseline gqf8ms2 (b25's two stages on the IC-LoRA-merged fp8 transformer, the GPU nodes in `vrop_fast.py`, 768 px VAE tiles, the sparse guide (margin 2), the seam colour match) with stage 1 on a 2176 × 1088 canvas (the baseline's 6.04 px/°) and cached text conditioning |
+| **speed** | `h1536s2_w` | `h1536s2_2k_w` | the same with stage 1 on 1536 × 768 (4.27 px/°): ~27 % faster, ~15 % softer outpaint |
+
+Each `*_comp_00001.mp4` is the final output: the full equirect, the generated area with the source pasted back and its
+seam colour matched. Known flaw: the sparse guide's halo sawtooth (round 17) has not been re-measured on these.
+
+| file | what |
+|---|---|
+| `setup_env.sh` | One-time setup in the run folder: uv venv, ComfyUI, custom nodes, the LTX-2.5 models and the LoRA (HF token read from the repo `.env`). Installs `vrop_fast.py` |
+| `job_merge.sh`, `fp8merge.py` | A 1-GPU job, once: the transformer with the IC-LoRA merged in, in fp8 (21 GB). Run it on the GPU model the baseline runs on. Never publish the file: the LoRA's licence is non-commercial |
+| `build_runai.py` | Writes the eight prompts (the five baselines and the three 15 s one-pass ones) to `prompts/`, from b25 (`ltx25/build_prompts25.py`). `build_runai.py VIDEO SUFFIX` for another clip in `input/` |
+| `job_baselines.sh` | The job: `h2176s2` cold (it fills the text cache in `te_cache/`), then `h2176s2_w`, `h2176s2_2k_w`, `h1536s2_w` and `h1536s2_2k_w` in the same ComfyUI. `V=` picks a clip's prompts, `JOB=` the folder name (default `base`) |
+| `job_onepass.sh` | The 15 s clip in one pass: `h1536s2_15s_2k`, `h1536s2_15s` and `h2176s2_15s_2k` (see "15 s in one pass"). `JOB=` the folder name (default `onepass`) |
+| `runner_runai.py` | `runner_runai.py JOB [--warm] NAME...`: logs to `logs/JOB/` (per-node seconds, VRAM, RAM), videos to `out/JOB/` |
+| `vrop_fast.py` | The baseline's nodes (`RectilinearToEquirectGPU`, `ICLoRAGuideSparsify`, `Stage2Bridge`, `DecodePasteSave`, `LatentCropW`, `CachedTextEncode`) and patches (the tiled Triton na3d, the VAE encode estimate, the VRAM cap) |
+| `submit.sh` | Submits a 1-GPU runai job. Set `NFS_ARGS` (the `--nfs` mounts for the run folder and `$HOME`) and `NODE_POOL` |
+
+From the repo root (`tron15s.mp4` is the clip from "Run (on the pod)"):
+
+```bash
+mkdir -p runpod-abc-runai-2026-11-30/input && cd runpod-abc-runai-2026-11-30
+cp ../scripts/vr-outpaint/runai/* . && cp ../tron15s.mp4 input/
+sh setup_env.sh > logs_setup.txt 2>&1
+EXTRA=--run-as-user bash submit.sh model-test-a IMAGE sh -c "sh $PWD/job_merge.sh > $PWD/logs/job_merge.txt 2>&1"
+venv/bin/python build_runai.py                 # writes prompts/h2176s2*.json, h1536s2*.json
+# after JOB_MERGE_DONE in logs/job_merge.txt:
+EXTRA=--run-as-user bash submit.sh model-test-b IMAGE sh -c "sh $PWD/job_baselines.sh > $PWD/logs/job_baselines.txt 2>&1"
+```
+
+The videos land in `out/base/` once `logs/job_baselines.txt` ends in `JOB_BASELINES_DONE`. For another clip, copy it to
+`input/`, run `venv/bin/python build_runai.py igreel.mp4 _ig` and submit `sh -c "V=ig sh $PWD/job_baselines.sh > ..."`;
+its videos land in `out/base_ig/`.
+
+Measured on the 5 s chunk (121 frames), tron / igreel, H100 80 GB on a 96 GB host:
+
+| prompt | warm, tron / igreel | per input second | VRAM peak, whole GPU | RAM peak |
+|---|---|---|---|---|
+| `h2176s2_w` (4K quality) | 103.3 / 110.2 s | 20–22 s | 50.5 GiB; 37.3 GiB at `CAP=32` (108–120 s) | 42 GiB |
+| `h2176s2_2k_w` (2K quality, alone) | 100.2 / 107.2 s | 20–21 s | 50.5 GiB | 42 GiB |
+| `h1536s2_w` (4K speed) | 75.3 / 77.5 s | 15 s | 50.5 GiB; 37.2 GiB at `CAP=32` | 42 GiB |
+| `h1536s2_2k_w` (2K speed, alone) | 71.1 / 73.6 s | 14–15 s | 50.5 GiB | 42 GiB |
+
+The first prompt in a fresh ComfyUI took 116 / 125 s (h1536s2, text cache already filled, RAM 31 GiB). In the job,
+`h2176s2_2k_w` only runs the 2176² output (~20 s), because it reuses `h2176s2_w`'s latents. The text cache saves about
+half the RAM (55–62 GiB without it). Minimum: a 40 GB-class GPU with `CAP=32` (37.3 GiB whole-GPU peak; not run on a
+real 40 GB card) and 48 GB RAM. A 24 GB cap runs out of memory in the output decode. `CAP=N` caps PyTorch only: the
+whole-GPU peak was 5.3 GiB above `CAP=32`.
+
+### 15 s in one pass
+
+Cutting a 15 s clip into 5 s chunks gives a hard cut at every join: each chunk invents its own surroundings, because
+the source covers only ~5 % of the 180° frame. The one-pass prompts run frames 0..360 through both stages, so stage 1
+makes one world for the whole clip (`one_pass` in `build_runai.py`: 512 px / 64-frame VAE decode tiles).
+
+| prompt | output | measured on tron 15 s, H100 80 GB uncapped | VRAM peak, whole GPU | RAM peak |
+|---|---|---|---|---|
+| `h1536s2_15s_2k` (speed) | 2176² | 360–405 s | 53.5 GiB | 39 GB |
+| `h1536s2_15s` (speed) | 3840², after `h1536s2_15s_2k` (reuses its latents) | +83 s | 57.3 GiB | 39 GB |
+| `h2176s2_15s_2k` (quality) | 2176² | 498 s | 54.1 GiB | 73 GB |
+
+No cut at the old joins (frame-difference jump ratio 1.0–1.2, against 15–47 for the chunks), the same sharpness as
+the chunks, and no decay over the 15 s. It needs an 80 GB-class GPU: a 20 GB cap runs out of memory in stage 2. After
+`build_runai.py`, submit `sh -c "sh $PWD/job_onepass.sh > $PWD/logs/job_onepass.txt 2>&1"`; the videos land in
+`out/onepass/` once the log ends in `JOB_ONEPASS_DONE`.
+
+The job's settings (`job_baselines.sh`):
+- `OMP_NUM_THREADS=16 MKL_NUM_THREADS=16`: the container reports 256 CPUs, and without the cap the CPU tile blend in the
+  VAE decode stalled for over 20 min.
+- `VROP_COMFY_ARGS="--enable-triton-backend --cache-ram 10 100000"`: comfy-kitchen's triton kernels, and ComfyUI's
+  RAM-pressure cache set to drop every cached output the running prompt does not use (the RAM peaks are with it).
+- `VROP_NA3D_TILE=1`: `vrop_fast.py`'s tiled Triton na3d in the VAE decoder (needs the triton backend).
+- `VROP_ATTN=--use-pytorch-cross-attention VROP_SDPA_CUDNN=1`: SDPA with cuDNN first.
+- `VROP_TIMEOUT_S=2400` (runner default 7200) ends a hung prompt; the runner then sends SIGUSR1, which dumps all Python
+  stacks to `.comfy.log`. `VROP_NODE_TIMES=1` logs each node's seconds.
+- `VROP_TE_CACHE` (default `te_cache/` in the run folder): the cached text conditioning, keyed on the text, the
+  ComfyUI version and the text encoder file.
+
+`--warm` keeps one ComfyUI for all prompts of a job. Run at most 2 jobs at a time and delete finished ones
+(`runai training delete NAME`).
