@@ -75,12 +75,15 @@ function loadPreload(items, { blobs = {}, blobFor = () => null, respond, playbac
     Image: function Image() { calls.warmedImages.push(this); },
     fetch: net.fetch,
     AbortController,
+    URL,
+    DataView,
+    location: { href: 'https://echo.test/reels' },
     performance: { now: () => clock.now },
     setTimeout: (fn, ms) => { const id = nextTimer++; timers.set(id, { fn, ms }); return id; },
     clearTimeout: (id) => { timers.delete(id); },
   };
   vm.createContext(context);
-  vm.runInContext(`${block('reels-preload')}\nthis.api = { preloadNext, wasPrefetched };`, context);
+  vm.runInContext(`${block('reels-preload')}\nthis.api = { preloadNext, wasPrefetched, unwarmedVideoUrls, startsWarm };`, context);
   const runTimers = () => {
     const due = [...timers.values()];
     timers.clear();
@@ -187,9 +190,10 @@ test('the next two video reels prefetch their first 2 MiB once the active reel p
 test('the second prefetch starts only once the first has finished', async () => {
   // Two at once would each measure part of the link.
   let finish;
+  const answer = (url) => ({ status: 206, url, arrayBuffer: () => Promise.resolve(new ArrayBuffer(16)), body: { cancel() {} } });
   const respond = (call) => (call.url === '/media/b.mp4'
-    ? new Promise((resolve) => { finish = () => resolve({ status: 200, url: call.url, body: { cancel() {} } }); })
-    : Promise.resolve({ status: 200, url: call.url, body: { cancel() {} } }));
+    ? new Promise((resolve) => { finish = () => resolve(answer(call.url)); })
+    : Promise.resolve(answer(call.url)));
   const { preloadNext, context, urls } = loadPreload(items, { respond });
   playing(context);
   preloadNext(0);
@@ -308,4 +312,69 @@ test('a next 360 photo in VR downloads its original once, for the <img> and the 
   assert.equal(calls.warmedImages.length, 0, 'no non-CORS <img> load of the file');
   assert.ok(calls.blobAsks.every((url) => url === '/media/pano.jpg') && calls.blobAsks.length >= 1);
   assert.deepEqual(calls.prefetched, ['blob:pano']);
+});
+
+test('a host that ignores Range is not asked again', async () => {
+  // A 200 means the whole file was on its way; asking again only repeats the cancel.
+  const respond = (call) => Promise.resolve({
+    status: call.url.startsWith('https://other.test/') ? 206 : 200,
+    url: call.url,
+    arrayBuffer() { return Promise.resolve(new ArrayBuffer(16)); },
+    body: { cancel() { return Promise.resolve(); } },
+  });
+  const mixed = [...items, { media_type: 'video', url: 'https://other.test/d.mp4' }];
+  const { preloadNext, context, urls } = loadPreload(mixed, { respond });
+  playing(context);
+  preloadNext(0);
+  await flush();
+  assert.deepEqual(urls(), ['/media/b.mp4'], 'c is on the same host: skipped');
+  context.idx = 2;
+  preloadNext(2);
+  await flush();
+  assert.deepEqual(urls(), ['/media/b.mp4', 'https://other.test/d.mp4'], 'another host is still asked');
+});
+
+test('unwarmedVideoUrls lists each of the next two reels whose opening is not fetched', async () => {
+  const urlFor = {};
+  const playbackUrlFor = (item) => urlFor[item.url] || item.url;
+  const { preloadNext, context, unwarmedVideoUrls } = loadPreload(items, { playbackUrlFor });
+  assert.deepEqual(Array.from(unwarmedVideoUrls(0)), ['/media/b.mp4', '/media/c.mp4']);
+  playing(context);
+  preloadNext(0);
+  await flush();
+  assert.deepEqual(Array.from(unwarmedVideoUrls(0)), []);
+  // Entering VR changes the file of the reel two ahead only.
+  urlFor['/media/c.mp4'] = '/media/c-2k.mp4';
+  assert.deepEqual(Array.from(unwarmedVideoUrls(0)), ['/media/c-2k.mp4']);
+});
+
+function mp4Boxes(...types) {
+  // Top-level boxes of 64 bytes each, in order.
+  const buf = new ArrayBuffer(64 * types.length);
+  const view = new DataView(buf);
+  types.forEach((type, i) => {
+    view.setUint32(i * 64, 64);
+    for (let c = 0; c < 4; c++) view.setUint8(i * 64 + 4 + c, type.charCodeAt(c));
+  });
+  return buf;
+}
+
+test('a prefetch counts as a warm start only when its opening holds the moov box', async () => {
+  // A file with its index (moov) at the end still needs a second request
+  // before the first frame, so its switch is not a cache hit.
+  const layouts = { '/media/b.mp4': ['ftyp', 'moov', 'mdat'], '/media/c.mp4': ['ftyp', 'mdat', 'moov'] };
+  const respond = (call) => Promise.resolve({
+    status: 206,
+    url: call.url,
+    arrayBuffer() { return Promise.resolve(mp4Boxes(...layouts[call.url])); },
+    body: { cancel() { return Promise.resolve(); } },
+  });
+  const { preloadNext, context, startsWarm, wasPrefetched } = loadPreload(items, { respond });
+  playing(context);
+  preloadNext(0);
+  await flush();
+  assert.equal(wasPrefetched('/media/c.mp4'), true);
+  assert.equal(startsWarm('/media/b.mp4'), true);
+  assert.equal(startsWarm('/media/c.mp4'), false);
+  assert.equal(startsWarm('/media/never.mp4'), false);
 });

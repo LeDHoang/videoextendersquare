@@ -102,7 +102,10 @@ function loadStereo(items, { presenting = false, hevc = false } = {}) {
     },
   };
   vm.createContext(context);
-  vm.runInContext(`${block('reels-stereo')}\n${block('reels-stereo-sync')}
+  // The real re-warm check from reels-preload, over the stubbed wasPrefetched.
+  const rewarm = html.match(/\n    const PREFETCH_AHEAD = \d+;\n/)[0]
+    + html.match(/\n    function unwarmedVideoUrls\([\s\S]*?\n    }\n/)[0];
+  vm.runInContext(`${block('reels-stereo')}\n${block('reels-stereo-sync')}\n${rewarm}
     this.api = {
       playbackFor, playbackUrlFor, itemPlaybackUrl, blobFor, applyEntryStereo, syncStereoSource,
       handleStereoFailure, handleSourceFailure, recoverFromMediaError, clearStereoFailure, noteDownload,
@@ -622,6 +625,20 @@ test('a mono reel re-warms the next reel on a VR switch unless its opening is pr
   engine.presenting = false;
   syncStereoSource();
   assert.equal(calls.preload, 2);
+});
+
+test('a VR switch re-warms when only the reel two ahead changes file', () => {
+  const mono = { media_type: 'video', url: '/media/uploads/a.mp4' };
+  const flat = { media_type: 'video', url: '/media/uploads/b.mp4' };
+  const { syncStereoSource, context, engine, calls } = loadStereo([mono, flat, sbsPost]);
+  context.video.src = mono.url;
+  context.prefetched.add(flat.url);
+  engine.presenting = true;
+  syncStereoSource();
+  assert.equal(calls.preload, 1, 'the SBS post two ahead now plays its stereo file');
+  context.prefetched.add(sbsPost.stereo_url);
+  syncStereoSource();
+  assert.equal(calls.preload, 1);
 });
 
 test('VR entry swaps the source once, from the onEnterVR callback only', () => {

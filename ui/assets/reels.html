@@ -3006,11 +3006,12 @@
     }
 
     // Adaptive VR source (docs/vr-playback-review.md): in the headset a post
-    // plays its full-resolution file unless the link has been measured below
-    // VR_MASTER_MIN_MBPS; then it drops to its 2048-per-eye rendition
-    // (vr2k_url). Quest Browser caps navigator.connection.downlink at 10 Mbps
-    // and hides <video> requests from Resource Timing, so the estimate is the
-    // page's own whole-file preload fetches (noteDownload). The estimate is
+    // plays its full-resolution file unless the link has been measured too
+    // slow for it (wantsVr2k, below); then it drops to its 2048-per-eye
+    // rendition (vr2k_url). Quest Browser caps navigator.connection.downlink
+    // at 10 Mbps and hides <video> requests from Resource Timing, so the estimate is the
+    // page's own prefetches of the next reels' first 2 MiB (prefetchOpening,
+    // then noteDownload). The estimate is
     // the median of the last VR_LINK_SAMPLES samples and needs
     // VR_LINK_MIN_SAMPLES of them, so one slow file can't drop to the
     // rendition; 0 means not measured yet, which keeps the master. A file
@@ -4177,13 +4178,9 @@
       const nextUrl = blobFor(idx, playUrl) || playUrl;
       if (video.getAttribute('src') === nextUrl) {
         applyEntryStereo(playback, item);
-        // The next reel's variant follows the VR state: re-warm unless its
-        // opening is already fetched.
-        const next = videoData[idx + 1];
-        if (next && next.available !== false && next.media_type !== 'static' && !isImageItem(next)) {
-          const nextPlay = playbackUrlFor(next, next);
-          if (!blobFor(idx + 1, nextPlay) && !wasPrefetched(nextPlay)) preloadNext(idx);
-        }
+        // The next reels' variants follow the VR state: re-warm unless their
+        // openings are already fetched.
+        if (unwarmedVideoUrls(idx).length) preloadNext(idx);
         return;
       }
       const resumeAt = typeof resumeOverride === 'number' ? resumeOverride : (video.currentTime || 0);
@@ -6686,11 +6683,45 @@
     // read as a gigabit link.
     const PREFETCH_NETWORK_FLOOR_MS = 50;
     const prefetchedUrls = new Set();
+    // Prefetched files whose opening holds the moov box: the <video> can
+    // show a frame from the disk cache. A file with moov at the end still
+    // needs another request first.
+    const warmStartUrls = new Set();
+    // Hosts that answered a Range request with the whole file (200): asking
+    // them again would only start and cancel another full download.
+    const rangeIgnoredHosts = new Set();
     const prefetchControllers = new Set();
     let prefetchGeneration = 0;
 
     function wasPrefetched(url) {
       return prefetchedUrls.has(url);
+    }
+
+    function startsWarm(url) {
+      return warmStartUrls.has(url);
+    }
+
+    function hostOf(url) {
+      try { return new URL(url, location.href).host; } catch (e) { return ''; }
+    }
+
+    // True when the top-level MP4 boxes in buf reach moov before mdat.
+    function moovFirst(buf) {
+      const view = new DataView(buf);
+      let at = 0;
+      while (at + 8 <= view.byteLength) {
+        let size = view.getUint32(at);
+        const type = String.fromCharCode(view.getUint8(at + 4), view.getUint8(at + 5), view.getUint8(at + 6), view.getUint8(at + 7));
+        if (type === 'moov') return true;
+        if (type === 'mdat') return false;
+        if (size === 1) {
+          if (at + 16 > view.byteLength) return false;
+          size = view.getUint32(at + 8) * 4294967296 + view.getUint32(at + 12);
+        }
+        if (size < 8) return false;
+        at += size;
+      }
+      return false;
     }
 
     function abortPrefetches() {
@@ -6702,12 +6733,15 @@
     // The meter times from the first byte: the request wait (about 3 s
     // through the CDN on a cold file) says nothing about link speed.
     function prefetchOpening(url) {
+      const host = hostOf(url);
+      if (host && rangeIgnoredHosts.has(host)) return Promise.resolve();
       const ctl = new AbortController();
       prefetchControllers.add(ctl);
       const startedAt = performance.now();
       return fetch(url, { headers: { Range: 'bytes=0-' + (PREFETCH_BYTES - 1) }, signal: ctl.signal })
         .then((res) => {
           if (res.status !== 206) {
+            if (res.status === 200 && host) rangeIgnoredHosts.add(host);
             try { if (res.body) res.body.cancel(); } catch (e) {}
             return;
           }
@@ -6718,6 +6752,7 @@
               noteDownload(res.url || url, buf.byteLength, endAt - headersAt);
             }
             prefetchedUrls.add(url);
+            if (moovFirst(buf)) warmStartUrls.add(url);
           });
         })
         .catch(() => {})
@@ -6751,21 +6786,28 @@
       preloadTimer = setTimeout(run, PRELOAD_DELAY_MS);
     }
 
-    function warmNext(currentIndex) {
+    // The files of the next PREFETCH_AHEAD video reels whose opening is not
+    // fetched or cached yet: the variant each next load will use (2D, or
+    // stereo in VR), so a VR toggle that changes it shows up here.
+    function unwarmedVideoUrls(currentIndex) {
       const urls = [];
       for (let offset = 1; offset <= PREFETCH_AHEAD; offset++) {
         const i = currentIndex + offset;
         const item = videoData[i];
-        if (!item || item.available === false || item.media_type === 'static') continue;
-        if (isImageItem(item)) {
-          if (offset === 1) warmImage(i, item);
-          continue;
-        }
-        // The variant the next load will use (2D, or stereo in VR).
+        if (!item || item.available === false || item.media_type === 'static' || isImageItem(item)) continue;
         const url = playbackUrlFor(item, item);
         if (blobFor(i, url) || wasPrefetched(url)) continue;
         urls.push(url);
       }
+      return urls;
+    }
+
+    function warmNext(currentIndex) {
+      const next = videoData[currentIndex + 1];
+      if (next && next.available !== false && next.media_type !== 'static' && isImageItem(next)) {
+        warmImage(currentIndex + 1, next);
+      }
+      const urls = unwarmedVideoUrls(currentIndex);
       // One at a time: two at once would each measure part of the link. A
       // switch (abortPrefetches) stops the rest of the queue.
       const generation = prefetchGeneration;
@@ -6827,12 +6869,12 @@
 
     // Switch latency: load start to the first decoded frame of the new src,
     // reported to the VR engine's ?xrdiag=1 telemetry. A cache hit is a blob
-    // URL or a src whose opening was already prefetched.
+    // URL or a src whose prefetched opening holds its moov box.
     let switchToken = 0;
     function noteSwitchStart(src) {
       const token = ++switchToken;
       const startMs = performance.now();
-      const fromCache = String(src).startsWith('blob:') || wasPrefetched(src);
+      const fromCache = String(src).startsWith('blob:') || startsWarm(src);
       const done = function () {
         if (token !== switchToken) return;
         switchToken++;

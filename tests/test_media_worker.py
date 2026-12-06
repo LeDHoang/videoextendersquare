@@ -242,6 +242,49 @@ def test_folder_with_spaces_gets_copies(env, monkeypatch):
     assert {f"{prefix}{name}" for name in COPIES} <= set(post.media_files)
 
 
+@pytest.mark.parametrize("prefix", ["", "FAL Playground test 4K/"])
+def test_master_only_in_r2_is_fetched_by_its_key(env, monkeypatch, tmp_path, prefix):
+    # Prod drops local originals that R2 holds: the worker downloads the
+    # master by its output-relative key, root-level and spaced folders too.
+    Session, uploads = env
+    bucket = tmp_path / "bucket"
+    (bucket / prefix).mkdir(parents=True, exist_ok=True)
+    (uploads / "clip.mp4").rename(bucket / prefix / "clip.mp4")
+    with Session() as db:
+        db.get(Post, "p1").media_path = f"{prefix}clip.mp4"
+        db.commit()
+    fetched, stored = [], []
+
+    def download(path, rel):
+        fetched.append(rel)
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        Path(path).write_bytes((bucket / rel).read_bytes())
+
+    monkeypatch.setattr(media_store, "enabled", lambda: True)
+    monkeypatch.setattr(media_store, "_download", download)
+    monkeypatch.setattr(media_store, "_upload", lambda local, rel: stored.append(rel))
+    monkeypatch.setattr(media_store, "drop_local", lambda paths: 0)
+    assert media_worker.run_once(NOW) == "p1"
+    assert fetched == [f"{prefix}clip.mp4"]
+    assert sorted(stored) == sorted(f"{prefix}{name}" for name in COPIES)
+    post = _post(Session)
+    assert (post.status, post.copies_state) == ("published", "ready")
+    assert {f"{prefix}{name}" for name in COPIES} <= set(post.media_files)
+
+
+def test_master_missing_everywhere_is_not_marked_ready(env, monkeypatch):
+    Session, uploads = env
+    (uploads / "clip.mp4").unlink()
+
+    def download(path, rel):
+        raise FileNotFoundError(rel)
+
+    monkeypatch.setattr(media_store, "enabled", lambda: True)
+    monkeypatch.setattr(media_store, "_download", download)
+    assert media_worker.run_once(NOW) == "p1"
+    assert _post(Session).copies_state != "ready"
+
+
 def test_uploads_run_with_no_open_session(env, monkeypatch):
     # The post's row lock must not be held across the R2 uploads.
     Session, _ = env
