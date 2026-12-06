@@ -173,14 +173,31 @@ test('an image post warms the next reel immediately', () => {
   assert.equal(timers.size, 0);
 });
 
-test('the next two video reels prefetch their first 2 MiB once the active reel plays', () => {
+test('the next two video reels prefetch their first 2 MiB once the active reel plays', async () => {
   const four = [...items, { media_type: 'video', url: '/media/d.mp4' }];
   const { preloadNext, context, fetches } = loadPreload(four);
   preloadNext(0);
   playing(context);
   context.video.fire('playing');
+  await flush();
   assert.deepEqual(fetches.map((f) => f.url), ['/media/b.mp4', '/media/c.mp4']);
   fetches.forEach((f) => assert.equal(f.range, 'bytes=0-2097151'));
+});
+
+test('the second prefetch starts only once the first has finished', async () => {
+  // Two at once would each measure part of the link.
+  let finish;
+  const respond = (call) => (call.url === '/media/b.mp4'
+    ? new Promise((resolve) => { finish = () => resolve({ status: 200, url: call.url, body: { cancel() {} } }); })
+    : Promise.resolve({ status: 200, url: call.url, body: { cancel() {} } }));
+  const { preloadNext, context, urls } = loadPreload(items, { respond });
+  playing(context);
+  preloadNext(0);
+  await flush();
+  assert.deepEqual(urls(), ['/media/b.mp4']);
+  finish();
+  await flush();
+  assert.deepEqual(urls(), ['/media/b.mp4', '/media/c.mp4']);
 });
 
 test('a prefetch feeds the link meter from first byte to last', async () => {
@@ -191,6 +208,18 @@ test('a prefetch feeds the link meter from first byte to last', async () => {
   preloadNext(0);
   await flush();
   assert.deepEqual(calls.notes, [['/media/b.mp4', MiB2, 500]]);
+});
+
+test('a prefetch answered from the disk cache does not feed the link meter', async () => {
+  // A reload within the CDN max-age reads the opening from disk in a few ms.
+  const { preloadNext, context, calls, clock, wasPrefetched } = loadPreload(items.slice(0, 2));
+  clock.headersAt = 2;
+  clock.endAt = 6;
+  playing(context);
+  preloadNext(0);
+  await flush();
+  assert.deepEqual(calls.notes, []);
+  assert.equal(wasPrefetched('/media/b.mp4'), true);
 });
 
 test('a 200 answer is cancelled, not read', async () => {
@@ -212,16 +241,22 @@ test('a 200 answer is cancelled, not read', async () => {
   assert.equal(wasPrefetched('/media/b.mp4'), false);
 });
 
-test('a switch aborts prefetches still in flight', () => {
-  const respond = () => new Promise(() => {});
-  const { preloadNext, context, fetches } = loadPreload(items, { respond });
+test('a switch aborts prefetches still in flight', async () => {
+  const aborted = Object.assign(new Error('aborted'), { name: 'AbortError' });
+  const respond = (call) => new Promise((_resolve, reject) => {
+    call.signal.addEventListener('abort', () => reject(aborted));
+  });
+  const four = [...items, { media_type: 'video', url: '/media/d.mp4' }];
+  const { preloadNext, context, fetches, urls } = loadPreload(four, { respond });
   playing(context);
   preloadNext(0);
-  assert.equal(fetches.length, 2);
+  assert.deepEqual(urls(), ['/media/b.mp4']);
   context.idx = 1;
   preloadNext(1);
   assert.equal(fetches[0].signal.aborted, true);
-  assert.equal(fetches[1].signal.aborted, true);
+  await flush();
+  // The left reel's queue stops: c is fetched once, by the new warm-up only.
+  assert.deepEqual(urls(), ['/media/b.mp4', '/media/c.mp4']);
 });
 
 test('a reel already prefetched or cached as a blob is not fetched again', async () => {

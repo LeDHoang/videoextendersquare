@@ -6636,14 +6636,21 @@
     const PRELOAD_DELAY_MS = 1500;
     const PREFETCH_AHEAD = 2;
     const PREFETCH_BYTES = 2 * 1024 * 1024;
+    // A whole fetch faster than this came from the disk cache, not the link
+    // (2 MiB in 50 ms is 335 Mbps). The CDN sends no Timing-Allow-Origin, so
+    // fetchedFromCache cannot tell, and a reload within its max-age would
+    // read as a gigabit link.
+    const PREFETCH_NETWORK_FLOOR_MS = 50;
     const prefetchedUrls = new Set();
     const prefetchControllers = new Set();
+    let prefetchGeneration = 0;
 
     function wasPrefetched(url) {
       return prefetchedUrls.has(url);
     }
 
     function abortPrefetches() {
+      prefetchGeneration++;
       prefetchControllers.forEach((ctl) => { try { ctl.abort(); } catch (e) {} });
       prefetchControllers.clear();
     }
@@ -6653,6 +6660,7 @@
     function prefetchOpening(url) {
       const ctl = new AbortController();
       prefetchControllers.add(ctl);
+      const startedAt = performance.now();
       return fetch(url, { headers: { Range: 'bytes=0-' + (PREFETCH_BYTES - 1) }, signal: ctl.signal })
         .then((res) => {
           if (res.status !== 206) {
@@ -6661,7 +6669,10 @@
           }
           const headersAt = performance.now();
           return res.arrayBuffer().then((buf) => {
-            noteDownload(res.url || url, buf.byteLength, performance.now() - headersAt);
+            const endAt = performance.now();
+            if (endAt - startedAt >= PREFETCH_NETWORK_FLOOR_MS) {
+              noteDownload(res.url || url, buf.byteLength, endAt - headersAt);
+            }
             prefetchedUrls.add(url);
           });
         })
@@ -6697,6 +6708,7 @@
     }
 
     function warmNext(currentIndex) {
+      const urls = [];
       for (let offset = 1; offset <= PREFETCH_AHEAD; offset++) {
         const i = currentIndex + offset;
         const item = videoData[i];
@@ -6708,8 +6720,14 @@
         // The variant the next load will use (2D, or stereo in VR).
         const url = playbackUrlFor(item, item);
         if (blobFor(i, url) || wasPrefetched(url)) continue;
-        prefetchOpening(url);
+        urls.push(url);
       }
+      // One at a time: two at once would each measure part of the link. A
+      // switch (abortPrefetches) stops the rest of the queue.
+      const generation = prefetchGeneration;
+      urls.reduce((queue, url) => (queue
+        ? queue.then(() => { if (generation === prefetchGeneration) return prefetchOpening(url); })
+        : prefetchOpening(url)), null);
     }
 
     function warmImage(nextIdx, nextItem) {
