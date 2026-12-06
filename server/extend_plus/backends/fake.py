@@ -35,10 +35,16 @@ def _make(name: str, frames: int, size: int, vcodec: list[str]) -> Path:
         cmd = ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
                f"testsrc=size={size}x{size}:rate=24"]
         if name == "poster":
-            cmd += ["-frames:v", "1", "-q:v", "5"]
+            subprocess.run(cmd + ["-frames:v", "1", "-q:v", "5", str(tmp)], check=True, capture_output=True)
         else:
-            cmd += ["-frames:v", str(frames), "-pix_fmt", "yuv420p", *vcodec, "-an"]
-        subprocess.run(cmd + [str(tmp)], check=True, capture_output=True)
+            # One encoded frame, repeated by stream copy: x265 at 3840x3840 holds about
+            # 240 MiB per frame, and the gpu-dispatcher runs under mem_limit 512m.
+            one = path.with_name(f"part_{uuid.uuid4().hex}_one.mp4")
+            subprocess.run(cmd + ["-frames:v", "1", "-pix_fmt", "yuv420p", *vcodec, "-an", str(one)],
+                           check=True, capture_output=True)
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-stream_loop", "-1", "-i", str(one),
+                            "-c", "copy", "-frames:v", str(frames), str(tmp)], check=True, capture_output=True)
+            one.unlink()
         tmp.rename(path)
     return path
 

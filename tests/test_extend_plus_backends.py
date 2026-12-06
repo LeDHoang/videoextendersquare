@@ -236,3 +236,29 @@ def test_fake_status_output_is_a_copy(put_server):
 def test_frames_formula():
     from server.extend_plus.backends.fake import _frames_for
     assert [_frames_for(d) for d in (1.0, 10, 15, 20)] == [17, 233, 353, 361]
+
+
+def test_fake_master_encodes_one_frame_at_3840(put_server, tmp_path, monkeypatch):
+    """The dispatcher runs the fake under mem_limit 512m. x265 at 3840x3840 needs about
+    240 MiB for one frame and grows with each frame it holds, so the master is one encoded
+    frame repeated by stream copy."""
+    import server.extend_plus.backends.fake as fake
+
+    monkeypatch.setattr(fake, "_CACHE_DIR", tmp_path / "fixtures")
+    calls = []
+    real_run = subprocess.run
+
+    def recording_run(cmd, *args, **kwargs):
+        calls.append(cmd)
+        return real_run(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(fake.subprocess, "run", recording_run)
+    base, puts = put_server
+    be = FakeBackend()
+    rid = be.submit("j1", _payload(base))
+    assert _run_to_end(be, rid).state == RemoteState.SUCCEEDED
+    hevc = [c for c in calls if "libx265" in c]
+    assert hevc and all(c[c.index("-frames:v") + 1] == "1" for c in hevc)
+    m = _probe(dict((p[0], p[2]) for p in puts)["/master"], tmp_path)
+    assert (m["codec_name"], m["codec_tag_string"], m["width"], m["height"], m["nb_read_frames"]) == (
+        "hevc", "hvc1", 3840, 3840, "17")
