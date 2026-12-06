@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 from pipeline.stereo_detect import detect_single_fisheye, eye_size
 from server import media as SM
 from server import fisheye, insta360, kill_switch, media_store, metrics, mvhevc, output, quotas, render_index, stage_labels, trust, upload_log
+from server.extend_plus import jobs as extend_plus_jobs
 from server.jobs import JobStatus, job_manager, job_retention_seconds
 from server.social.auth import AuthContext, aware, require_auth, require_auth_csrf, stage_owner_matches
 from server.social.database import get_db
@@ -761,11 +762,13 @@ def _render_item(row, expires_at: datetime | None) -> dict:
         # The H.264 preview plays in any browser; the HEVC master may not.
         media_url = media_store.public_url(prefix + (row.preview_name or row.file_name))
         thumb_url = media_store.public_url(prefix + row.thumb_name) if row.thumb_name else None
+        # The master too when media_url is its preview: a headset may play it.
+        master_url = media_store.public_url(prefix + row.file_name) if row.preview_name else None
     else:
         record = job_manager.get_job(row.id) if job_manager.is_live(row.id) else None
         preview = bool(record and isinstance(record.result, dict) and record.result.get("preview"))
         media_url = f"{download}?kind=preview" if preview else download
-        thumb_url = None
+        thumb_url = master_url = None
     return {
         "job_id": row.id,
         "kind": row.kind,
@@ -784,6 +787,7 @@ def _render_item(row, expires_at: datetime | None) -> dict:
         "download_url": download,
         "media_url": media_url,
         "thumb_url": thumb_url,
+        "master_url": master_url,
     }
 
 
@@ -814,7 +818,8 @@ def my_uploads(
     )
     items = []
     for row in rows:
-        live = job_manager.is_live(row.id)
+        # An Extend+ job runs in the gpu-dispatcher, not in this process.
+        live = extend_plus_jobs.is_live(db, row.id) if row.role == "ext180" else job_manager.is_live(row.id)
         if row.status == "working" and not live:
             # The process restarted under it: the job is gone.
             row.status = "failed"

@@ -4,7 +4,16 @@ from __future__ import annotations
 import os
 from datetime import timedelta
 
+from sqlalchemy.orm import Session
+
 from server.features import feature_enabled
+from server.social.models import AppSetting, User
+
+# app_settings keys. Access is admin | allowlist | all; the dispatcher sets the pause.
+ACCESS_KEY = "extend_plus_access"
+ALLOWLIST_KEY = "extend_plus_allowlist"
+PAUSED_KEY = "extend_plus_paused"
+ACCESS_MODES = ("admin", "allowlist", "all")
 
 PER_USER = 3
 MAX_ATTEMPTS = 2
@@ -33,3 +42,33 @@ def max_running() -> int:
 
 def max_queued() -> int:
     return _int_env("SX_EXTEND_PLUS_MAX_QUEUED", 10)
+
+
+def _setting(db: Session, key: str):
+    row = db.get(AppSetting, key)
+    return row.value if row is not None else None
+
+
+def access(db: Session) -> str:
+    value = _setting(db, ACCESS_KEY)
+    return value if value in ACCESS_MODES else "admin"
+
+
+def allowlist(db: Session) -> list[str]:
+    value = _setting(db, ALLOWLIST_KEY)
+    return [str(user_id) for user_id in value] if isinstance(value, list) else []
+
+
+def paused(db: Session) -> dict | None:
+    """The dispatcher's pause ({reason, at}), or None while dispatch runs."""
+    return _setting(db, PAUSED_KEY) or None
+
+
+def extend_plus_allowed(db: Session, user: User | None) -> bool:
+    """Whether this caller may use Extend+. Admins always may."""
+    if user is None:
+        return False
+    mode = access(db)
+    if mode == "all" or user.role == "admin":
+        return True
+    return mode == "allowlist" and user.id in allowlist(db)

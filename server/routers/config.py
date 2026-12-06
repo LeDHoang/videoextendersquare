@@ -8,8 +8,9 @@ from core import models as _models
 from server import kill_switch
 from server import media as SM
 from server.billing.parameters import CATALOG_DEFAULTS, MODEL_OVERRIDES_KEY, model_defaults
+from server.extend_plus import config as extend_plus_config
 from server.features import reel_pack_features, spatial_default_enabled, stereo_convert_enabled
-from server.social.auth import AuthContext, require_admin_csrf, validate_origin
+from server.social.auth import AuthContext, get_optional_auth, require_admin_csrf, validate_origin
 from server.social.database import get_db
 from server.social.models import AppSetting, utcnow
 from server.social.turnstile import turnstile_site_key
@@ -30,7 +31,7 @@ class ModelsUpdate(BaseModel):
 
 
 @router.get("")
-def get_config(db: Session = Depends(get_db)):
+def get_config(context: AuthContext | None = Depends(get_optional_auth), db: Session = Depends(get_db)):
     """Return the model/pricing catalog the frontend renders from.
 
     The platform Fal key is server-owned and never exposed here — not even
@@ -42,6 +43,8 @@ def get_config(db: Session = Depends(get_db)):
             "reel_packs": reel_pack_features(),
             "stereo_convert": stereo_convert_enabled(),
             "spatial_default": spatial_default_enabled(),
+            # For the caller: the flag is on and the access setting lets them in.
+            "extend_plus": extend_plus_config.enabled() and extend_plus_config.extend_plus_allowed(db, context.user if context else None),
         },
         # The kill switches, so the SPA can say why a job button is off.
         "processing": kill_switch.state(db),
