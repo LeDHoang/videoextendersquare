@@ -71,6 +71,9 @@ ComfyUI
 # VR outpaint 180/360 experiment runs (A/B/C pod runs, fal runs, metrics, logs): local only for now
 /runpod-abc-*/
 /docs/outpaint-fal-*/
+# VR outpaint test inputs / reference outputs kept at the repo root
+/tron15s.mp4
+/b25_s2comp_00001.mp4
 
 # Marketing assets live only on the marketing branch
 marketing/
