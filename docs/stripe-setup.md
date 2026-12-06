@@ -8,6 +8,8 @@ Everything on the code side is built: packs, Checkout, the webhook, refunds and 
 .venv/bin/pip install -r requirements.txt
 ```
 
+This installs stripe-python 12.x. Older 11.x installs read Adaptive Pricing sessions in the buyer's local currency and would refuse paid purchases (see the review).
+
 ```bash
 brew install stripe/stripe-cli/stripe
 ```
@@ -77,6 +79,7 @@ Sign in, open `/wallet` and buy packs with Stripe's test cards (any future expir
 | Full refund | Refund the rest in the Dashboard | Revoked up to the pack's 500 in total, purchase `reversed` |
 | Dispute | Buy with `4000 0000 0000 0259` | `charge.dispute.created` revokes the pack, purchase `reversed` |
 | Delayed payment | Turn on US bank account (ACH) in Settings > Payment methods, then pay with Stripe's test bank account | `pending` first, credits only after `async_payment_succeeded` |
+| Local currency | With Adaptive Pricing on (Settings > Payments), open Checkout from a non-US location (or pick another currency on the Checkout page) and pay with `4242 4242 4242 4242` | +500 credits; the session still shows `currency=usd`, `amount_total=500` |
 | Cancel | Click back on the Checkout page | "Checkout cancelled — you were not charged.", no purchase granted |
 
 Out-of-order delivery (a refund before the completed event) is covered by `tests/test_stripe_billing.py`; it cannot be forced from the CLI.

@@ -18,7 +18,7 @@ Reviewed 2026-12-07 on `origin/dev` (`084e7528`). This review reports and recomm
 
 Typical job charges at today's prices: a 10 s Luma Ray 3.2 reframe is 81 credits at 540p ($0.60), 162 at 720p ($1.20) and 486 at 1080p ($3.60).
 
-Extend+ (4K 180° outpaint on the rented GPU) is not on `dev`. On the `extend-plus` branch it is a flat $0.74 per clip of 1–15 s, which `credits_for_cost` turns into 100 credits. The $0.74 is the GPU cost from `docs/vr-outpaint-inference-runpod.md`; the same 1.35 multiplier applies, so the margin analysis below covers it too.
+Extend+ (4K 180° outpaint on the rented GPU) is not on `dev`. On the `extend-plus` branch it is a flat $0.74 per clip of 1–15 s, which `credits_for_cost` turns into 100 credits. The $0.74 is one measured 15 s 4K clip on an H100 at RunPod Serverless flex rates (`docs/vr-outpaint-inference-runpod.md` on that branch). Unlike a fal price it is not billed per clip: cold starts, idle workers and failed runs are extra, and a shorter clip costs the same credits. So the margin below holds for Extend+ only while the real GPU spend per clip stays at or under $0.74.
 
 ## Margin per pack after Stripe's fee
 
@@ -37,7 +37,7 @@ Fee profiles (Stripe's public US pricing, checked 2026-10-26): US card 2.9% + 30
 | $25 / 2,750 | US card | $1.03 | $23.97 | $0.008716 | $0.001309 | 15.0% |
 | $25 / 2,750 | International | $1.65 | $23.35 | $0.008491 | $0.001084 | 12.8% |
 
-Every pack is positive in every case, which answers the open item in `docs/to-beta.md` ("Recompute per-clip margin ... against the $5/$10/$25 packs"): the margin is per credit, so it holds for every model and clip length. The pack bonus costs more than the fixed fee saves, so the $25 pack earns the least per credit.
+Every pack is positive in every case, which answers the open item in `docs/to-beta.md` ("Recompute per-clip margin ... against the $5/$10/$25 packs"): the margin is per credit, so it holds for every model and clip length, as long as the quoted provider cost is what fal actually bills. That comparison against the fal dashboard is still an open rollout gate (`docs/outpainting-credits-progress.md`). The pack bonus costs more than the fixed fee saves, so the $25 pack earns the least per credit.
 
 Not counted above, and each one eats into the margin:
 
@@ -49,7 +49,7 @@ Not counted above, and each one eats into the margin:
 
 ## Stripe checks done in this review
 
-- **Adaptive Pricing (local-currency Checkout).** Safe as built. With Adaptive Pricing on, the Checkout Session's `currency` and `amount_total` still hold the integration currency and amount (USD, the pack price); the customer's local amount appears only in `presentment_details`. So `_validate_checkout`'s USD and amount checks still pass, and a paid session is not refused. Stripe charges the merchant 0% for it; the customer pays the 2–4% conversion. Source: Stripe's Adaptive Pricing docs, read 2026-12-07.
+- **Adaptive Pricing (local-currency Checkout). Fixed in this branch by raising the pin to `stripe>=12,<13`.** From API version `2025-03-31.basil`, an Adaptive Pricing session keeps `currency` and `amount_total` in the integration currency and amount (USD, the pack price); the customer's local amount appears only in `presentment_details`. Before that version, `currency` was the customer's local currency and the USD amount sat in `currency_conversion`. stripe-python 11.6.1 sends `2025-02-24.acacia` and 12.5.2 sends `2025-08-27.basil` (checked in a scratch venv). Under the old `stripe>=11,<13` pin, an 11.x install could read a local-currency session, `_validate_checkout` would refuse it, and the customer would pay and get no credits. Stripe charges the merchant 0% for Adaptive Pricing; the customer pays the 2–4% conversion. Sources: Stripe's Adaptive Pricing docs and the basil changelog entry "Adds presentment details for Adaptive Pricing", read 2026-12-07. The test walkthrough in `docs/stripe-setup.md` includes a local-currency purchase to confirm it against the real API.
 - **Promotion codes, Stripe Tax and other discounts would break fulfillment.** `_validate_checkout` requires `amount_total` to equal the pack price exactly. A discounted or tax-added session would be charged and then refused, so the customer pays and gets no credits. Keep `allow_promotion_codes` and `automatic_tax` off until that check is changed to compare the pre-discount subtotal.
 - **Webhook events.** `process_webhook` acts on five events, now listed once in `stripe_service.WEBHOOK_EVENTS`. A test fails if the dispatch and the list drift apart.
 - **Stripe library.** `requirements.txt` pins `stripe>=11,<13`, but the main checkout's `.venv` does not have it installed. Run `pip install -r requirements.txt` before the first test-mode purchase.
