@@ -266,6 +266,8 @@ function jobFromRow(row) {
       ? {
         download_url: row.download_url,
         preview_url: row.media_url,
+        // The 4K master of an Extend+ result: the headset plays it, a download gives it.
+        master_url: row.master_url,
         ...(row.role === '3d' ? { stereo_layout: 'sbs' } : {}),
         // An upscaled 3D upload keeps its layout.
         ...(row.role === 'square' && row.stereo_layout ? { stereo_layout: row.stereo_layout, upscaled: true } : {}),
@@ -278,7 +280,7 @@ function jobFromRow(row) {
 function keepLocal(local, row) {
   if (!local) return null;
   if (local.jobId === row.job_id) {
-    return local.status === 'ready' ? { ...jobFromRow(row), status: 'ready', result: local.result } : local.status === 'working' ? local : null;
+    return local.status === 'ready' ? { ...jobFromRow(row), status: 'ready', result: local.result || jobFromRow(row).result } : local.status === 'working' ? local : null;
   }
   return (local.startedAt || 0) > Date.parse(row.created_at) ? local : null;
 }

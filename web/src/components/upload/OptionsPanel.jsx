@@ -4,7 +4,7 @@ import CustomModelPanel from '../ui/CustomModelPanel.jsx';
 import { onRovingKeyDown, tabStop } from '../ui/roving.js';
 import CloudFundingPanel from '../billing/CloudFundingPanel.jsx';
 import { CheckIcon, CloudIcon, CubeIcon, NoneIcon, SendIcon, SquareIcon } from '../icons/index.jsx';
-import { MODES, MAX_LORAS } from './useExtendConfig.js';
+import { EXTEND_PLUS, MODES, MAX_LORAS } from './useExtendConfig.js';
 import { LTX25_ANCHORS } from '../../utils/modelOptions.js';
 import { TARGET_ASPECTS } from '../../utils/aspect.js';
 
@@ -17,6 +17,7 @@ const MODE_ORDER = [MODES[1], MODES[0]];
 const MODE_CARDS = {
   [MODES[0]]: { name: 'Extend', hint: 'New picture is painted out to 1:1, 16:9 or 9:16', Icon: SquareIcon },
   [MODES[1]]: { name: 'Original', hint: 'Nothing is added; the file keeps its shape', Icon: CheckIcon },
+  [EXTEND_PLUS]: { name: EXTEND_PLUS, hint: 'A 4K 180° picture made around the clip on our own GPU', Icon: CloudIcon },
 };
 // A plain frame in the shape, centred in the 24×24 icon box.
 const shapeIcon = (width, height) => function ShapeIcon() {
@@ -87,8 +88,9 @@ function ChoiceCards({ options, cards, value, onChange, ariaLabel }) {
 }
 
 // Original or Extend (cfg.mode); `originalOnly` leaves Extend out (a 180°/360° video).
-export function ModeChoice({ value, onChange, isVideo, originalOnly = false }) {
-  return <ChoiceCards options={originalOnly ? [MODES[1]] : MODE_ORDER} cards={MODE_CARDS} value={value} onChange={onChange} ariaLabel={isVideo ? 'Video Pipeline Mode' : 'Pipeline Mode'} />;
+// `extendPlus` adds the paid 4K 180° card (the flag is on and the video is flat mono).
+export function ModeChoice({ value, onChange, isVideo, originalOnly = false, extendPlus = false }) {
+  return <ChoiceCards options={originalOnly ? [MODES[1]] : extendPlus ? [...MODE_ORDER, EXTEND_PLUS] : MODE_ORDER} cards={MODE_CARDS} value={value} onChange={onChange} ariaLabel={isVideo ? 'Video Pipeline Mode' : 'Pipeline Mode'} />;
 }
 
 // No upscale, then the kind's engines (cfg.engine; '' is no upscale).
@@ -195,6 +197,22 @@ export default function OptionsPanel({ cfg, funding, probes, studioOk, allMatch,
   const ltx25 = isVideo && outpaint && cfg.ltx25Picked;
   const bytedance = isVideo && cfg.falPicked && cfg.falUpscale.includes('Bytedance');
   const seedvr = isVideo && cfg.falPicked && cfg.falUpscale.includes('SeedVR');
+  // Extend+ has no shape, quality or model to pick: the trim is set on the stage.
+  if (cfg.extendPlus) {
+    return (
+      <div className="sx-media-options">
+        <Step title="Pay with">
+          <CloudFundingPanel
+            required={funding.cloudRequired}
+            paymentSource="credits"
+            onChange={funding.setPaymentSource}
+            quoteState={funding.quoteState}
+            extendPlus
+          />
+        </Step>
+      </div>
+    );
+  }
   return (
     <div className="sx-media-options">
       {onPick && cfg.upscaleOnly ? null : (

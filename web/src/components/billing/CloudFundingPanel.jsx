@@ -17,7 +17,8 @@ export function FalDisclosure() {
   );
 }
 
-export default function CloudFundingPanel({ required, paymentSource, onChange, quoteState, byokOnly = false }) {
+// `extendPlus`: our own GPU makes it, so credits are the only way to pay and fal.ai is not involved.
+export default function CloudFundingPanel({ required, paymentSource, onChange, quoteState, byokOnly = false, extendPlus = false }) {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { wallet, catalog, catalogStatus, falKey } = useWallet();
@@ -40,7 +41,7 @@ export default function CloudFundingPanel({ required, paymentSource, onChange, q
     <div className="sx-cost-panel">
       <Eyebrow>CLOUD PAYMENT SOURCE</Eyebrow>
       {byokOnly ? <GatedReason>THE SELECTED CUSTOM / NON-DETERMINISTIC MODEL REQUIRES MY FAL KEY</GatedReason> : null}
-      {user ? (
+      {user && !extendPlus ? (
         <Segmented
           options={OPTIONS}
           value={selected}
@@ -48,14 +49,14 @@ export default function CloudFundingPanel({ required, paymentSource, onChange, q
           disabledOptions={byokOnly ? [OPTIONS[0]] : []}
           ariaLabel="Cloud payment source"
         />
-      ) : (
+      ) : !user ? (
         <Button variant="primary" onClick={() => navigate('/login?next=' + encodeURIComponent(window.location.pathname))}>SIGN IN FOR CLOUD PROCESSING</Button>
-      )}
+      ) : null}
       {paymentSource === 'credits' && user ? (
         <div className="sx-cost-body" style={{ marginTop: 10 }}>
           <div>• <b>Wallet:</b> {wallet?.available_credits ?? '—'} credits available</div>
           <div>• <b>{estimateOnly ? 'Estimated cost' : 'Authoritative quote'}:</b> {quoteState.loading ? 'calculating…' : `${approx}${totalCredits} credits${estimateOnly ? ' (estimate only)' : ''}`}</div>
-          <div>• <b>Provider estimate:</b> {quoteState.loading ? 'calculating…' : providerLine}</div>
+          {extendPlus ? <div>• About 8–12 min once it starts</div> : <div>• <b>Provider estimate:</b> {quoteState.loading ? 'calculating…' : providerLine}</div>}
           {catalog && !catalog.credits_enabled ? <GatedReason>ECHO CREDITS ARE DISABLED IN THIS ENVIRONMENT</GatedReason> : null}
           {!catalog && catalogStatus === 'loading' ? <GatedReason>LOADING CREDITS STATUS…</GatedReason> : null}
           {!catalog && catalogStatus === 'failed' ? <GatedReason>CREDITS STATUS UNAVAILABLE — RELOAD TO RETRY</GatedReason> : null}
@@ -74,7 +75,7 @@ export default function CloudFundingPanel({ required, paymentSource, onChange, q
           {!falKey?.configured ? <Button onClick={() => navigate('/wallet')}>ADD PERSONAL FAL KEY</Button> : null}
         </div>
       ) : null}
-      <FalDisclosure />
+      {extendPlus ? null : <FalDisclosure />}
     </div>
   );
 }
