@@ -21,6 +21,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     event,
+    false,
 )
 from sqlalchemy.orm import relationship
 
@@ -1184,7 +1185,7 @@ class ExtendPlusJob(Base):
     expires_at = Column(DateTime(timezone=True), nullable=True)
     queued_deadline_at = Column(DateTime(timezone=True), nullable=True)
     run_deadline_at = Column(DateTime(timezone=True), nullable=True)
-    cancel_requested = Column(Boolean, nullable=False, default=False)
+    cancel_requested = Column(Boolean, nullable=False, default=False, server_default=false())
     params = Column(JSON, nullable=True)
     source_rel = Column(String(255), nullable=True)
     source_key = Column(String(255), nullable=True)
