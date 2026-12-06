@@ -9,7 +9,7 @@ ComfyUI (the second reuses the first's latents, only its 3840² save runs), mux 
 Env: VROP_RUN (the run folder: build_runai.py, comfy/, venv/, input/; default /opt/vrop/run), VROP_BUNDLE,
 VROP_GPU_CLASS, VROP_MODEL_SOURCES (default "local,r2"), VROP_MODELS_DIR (default <VROP_RUN>/comfy/models),
 VROP_WORKER_VERSION (the image digest), and the VROP_MODELS_R2_* creds (models.py)."""
-import contextlib, json, os, shutil, signal, subprocess, sys, tempfile, time, urllib.request as u, uuid
+import atexit, contextlib, json, os, shutil, signal, subprocess, sys, tempfile, time, urllib.request as u, uuid
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -50,6 +50,17 @@ def _get(path):
     return json.load(u.urlopen(URL + path, timeout=10))
 
 
+def _stop():
+    """ComfyUI down with this process (the CLI runs one job per process): it must not keep the port and the VRAM."""
+    if _comfy and _comfy.poll() is None:
+        _comfy.terminate()
+        try:
+            _comfy.wait(30)
+        except subprocess.TimeoutExpired:
+            _comfy.kill()
+            _comfy.wait()
+
+
 def _boot():
     """The bundle (once per process), then ComfyUI on 127.0.0.1:8189 unless it is already up (kept warm)."""
     global _comfy
@@ -70,6 +81,7 @@ def _boot():
                                "--output-directory", str(RUN / "out" / "worker"), "--temp-directory", "/tmp/comfy-worker",
                                "--user-directory", "/tmp/comfy-worker-user", *env["VROP_COMFY_ARGS"].split()],
                               cwd=RUN / "comfy", env=env, stdout=log, stderr=subprocess.STDOUT)
+    atexit.register(_stop)
     for _ in range(600):
         if _comfy.poll() is not None:
             raise models.ModelLoadError(f"ComfyUI exited with {_comfy.returncode}, see {RUN}/logs/worker.comfy.log")
@@ -89,36 +101,41 @@ def render(video: str, frames: int, timeout: float) -> tuple[Path, Path]:
                    capture_output=True)
     end = time.time() + timeout
     out = []
-    for name in PROMPTS:
-        prompt = json.load(open(RUN / "prompts" / f"{name}.json"))
-        req = u.Request(URL + "/prompt", data=json.dumps({"prompt": prompt}).encode(),
-                        headers={"Content-Type": "application/json"})
-        try:
-            pid = json.load(u.urlopen(req, timeout=30))["prompt_id"]
-        except u.HTTPError as e:
-            raise RenderError(f"{name}: submit {e.code}: {e.read().decode()[:2000]}")
-        while True:
-            if time.time() >= end:
-                with contextlib.suppress(Exception):
-                    u.urlopen(u.Request(URL + "/interrupt", data=b"", method="POST"), timeout=10).read()
-                raise DeadlineExceeded(f"{name} still running at the deadline")
-            if _comfy.poll() is not None:
-                raise RenderError(f"{name}: ComfyUI exited with {_comfy.returncode}")
+    try:
+        for name in PROMPTS:
+            prompt = json.load(open(RUN / "prompts" / f"{name}.json"))
+            req = u.Request(URL + "/prompt", data=json.dumps({"prompt": prompt}).encode(),
+                            headers={"Content-Type": "application/json"})
             try:
-                h = _get(f"/history/{pid}").get(pid)
-            except Exception:
-                h = None
-            if h and h.get("status", {}).get("status_str") in ("success", "error"):
-                break
-            time.sleep(1)
-        if h["status"]["status_str"] == "error":
-            errs = [m[1] for m in h["status"].get("messages", []) if m[0] == "execution_error"]
-            raise RenderError(f"{name}: " + "; ".join(f"{e.get('exception_type')}: {e.get('exception_message')}"
-                                                       for e in errs)[:2000])
-        files = [g["fullpath"] for o in h.get("outputs", {}).values() for g in o.get("gifs", [])]
-        if len(files) != 1:
-            raise RenderError(f"{name}: {len(files)} output files")
-        out.append(Path(files[0]))
+                pid = json.load(u.urlopen(req, timeout=30))["prompt_id"]
+            except u.HTTPError as e:
+                raise RenderError(f"{name}: submit {e.code}: {e.read().decode()[:2000]}")
+            while True:
+                if time.time() >= end:
+                    with contextlib.suppress(Exception):
+                        u.urlopen(u.Request(URL + "/interrupt", data=b"", method="POST"), timeout=10).read()
+                    raise DeadlineExceeded(f"{name} still running at the deadline")
+                if _comfy.poll() is not None:
+                    raise RenderError(f"{name}: ComfyUI exited with {_comfy.returncode}")
+                try:
+                    h = _get(f"/history/{pid}").get(pid)
+                except Exception:
+                    h = None
+                if h and h.get("status", {}).get("status_str") in ("success", "error"):
+                    break
+                time.sleep(1)
+            if h["status"]["status_str"] == "error":
+                errs = [m[1] for m in h["status"].get("messages", []) if m[0] == "execution_error"]
+                raise RenderError(f"{name}: " + "; ".join(f"{e.get('exception_type')}: {e.get('exception_message')}"
+                                                           for e in errs)[:2000])
+            files = [g["fullpath"] for o in h.get("outputs", {}).values() for g in o.get("gifs", [])]
+            if len(files) != 1:
+                raise RenderError(f"{name}: {len(files)} output files")
+            out.append(Path(files[0]))
+    except BaseException:  # a failed job leaves no output behind
+        for p in out:
+            p.unlink(missing_ok=True)
+        raise
     return out[0], out[1]
 
 

@@ -4,10 +4,11 @@ A bundle is bundles/<version>/<gpu_class>/ in the R2 bucket vrop-models: the fil
 (the fp8-merged transformer, the VAEs, te_cache/ with the cached text encode) plus manifest.json:
   {"bundle", "gpu_class", "files": [{"path", "bytes", "sha256"}], "stubs": [{"path", "bytes", "mtime_ns"}]}
 stubs: the text encoder as an empty sparse file of the same size and mtime. CachedTextEncode keys its cache on them
-(vrop_fast.py) and ComfyUI checks the file name exists, but on a cache hit it never reads the file.
+(vrop_fast.py) and ComfyUI checks the file name exists, but on a cache hit it never reads the file. They are made in
+dest after every load (an mtime may not survive a copy or an image layer), and never in a copy: cache.
 
 Sources, in the order of VROP_MODEL_SOURCES (e.g. "local,copy:/runpod-volume/vrop,r2"):
-  local        dest's manifest.json is this bundle and every file has its size: nothing to do
+  local        dest's manifest.json is this bundle and every file has its size: nothing to copy
   copy:<path>  a platform cache holding the same layout as R2 (<path>/bundles/<version>/<gpu_class>/): copied to dest
                and hashed in one pass (never loaded straight off the mount: mmap reads there stalled)
   r2           parallel ranged GETs, then sha256; after it, the bundle is written back to the first writable copy: cache
@@ -55,7 +56,7 @@ def _matches(root: Path, bundle: str, gpu_class: str) -> dict | None:
         return None
     if (m.get("bundle"), m.get("gpu_class")) != (bundle, gpu_class):
         return None
-    for f in m["files"] + m.get("stubs", []):
+    for f in m["files"]:
         p = root / f["path"]
         if not p.is_file() or p.stat().st_size != f["bytes"]:
             return None
@@ -69,6 +70,9 @@ def _stubs(m: dict, dest: Path) -> None:
         with open(p, "wb") as f:
             f.truncate(s["bytes"])
         os.utime(p, ns=(s["mtime_ns"], s["mtime_ns"]))
+        st = p.stat()
+        if (st.st_size, st.st_mtime_ns) != (s["bytes"], s["mtime_ns"]):  # a miss would load a file of zeros
+            raise ModelLoadError(f"stub {s['path']}: size/mtime {st.st_size}/{st.st_mtime_ns} kept")
 
 
 def _copy_hashed(src: Path, dst: Path, sha: str) -> None:
@@ -83,20 +87,20 @@ def _copy_hashed(src: Path, dst: Path, sha: str) -> None:
 
 
 def _copy_tree(m: dict, src: Path, dest: Path) -> None:
-    """m's files src -> dest, each hashed as it is copied, the stubs recreated, manifest.json last."""
+    """m's files src -> dest, each hashed as it is copied, manifest.json last."""
     (dest / "manifest.json").unlink(missing_ok=True)
     with ThreadPoolExecutor(THREADS) as ex:
         list(ex.map(lambda f: _copy_hashed(src / f["path"], dest / f["path"], f["sha256"]), m["files"]))
-    _stubs(m, dest)
     (dest / "manifest.json").write_text(json.dumps(m, indent=1))
 
 
-def _from_copy(cache: Path, bundle: str, gpu_class: str, dest: Path) -> None:
+def _from_copy(cache: Path, bundle: str, gpu_class: str, dest: Path) -> dict:
     src = cache / prefix(bundle, gpu_class)
     m = _matches(src, bundle, gpu_class)
     if not m:
         raise ModelLoadError(f"no complete bundle in {src}")
     _copy_tree(m, src, dest)
+    return m
 
 
 def _from_r2(bundle: str, gpu_class: str, dest: Path) -> dict:
@@ -136,7 +140,6 @@ def _from_r2(bundle: str, gpu_class: str, dest: Path) -> dict:
     with ThreadPoolExecutor(THREADS) as ex:
         list(ex.map(get, parts))
         list(ex.map(check, m["files"]))
-    _stubs(m, dest)
     (dest / "manifest.json").write_text(json.dumps(m, indent=1))
     return m
 
@@ -169,15 +172,17 @@ def ensure_models(bundle: str, gpu_class: str, dest: Path, sources: str) -> dict
         t = time.time()
         try:
             if name == "local":
-                if not _matches(dest, bundle, gpu_class):
+                m = _matches(dest, bundle, gpu_class)
+                if not m:
                     raise ModelLoadError(f"no matching manifest in {dest}")
             elif name.startswith("copy:"):
-                _from_copy(Path(name[5:]), bundle, gpu_class, dest)
+                m = _from_copy(Path(name[5:]), bundle, gpu_class, dest)
             elif name == "r2":
                 m = _from_r2(bundle, gpu_class, dest)
                 _write_back(m, dest, caches)
             else:
                 raise ModelLoadError(f"unknown source {name}")
+            _stubs(m, dest)
         except Exception as e:
             _log(f"{name}: {e!r} after {time.time() - t:.1f} s")
             errors.append(f"{name}: {e}")

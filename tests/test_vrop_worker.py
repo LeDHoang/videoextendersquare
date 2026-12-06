@@ -148,8 +148,12 @@ def test_ensure_models_prefers_local_then_copy_then_r2(tmp_path, monkeypatch):
     st = (dest / TE).stat()  # the text-encoder stub keeps the cached encode's key (size, mtime)
     assert st.st_size == 12345 and st.st_mtime_ns == 1_700_000_000_123_456_789
 
-    # the same dest again: its manifest matches
+    assert not (cache / "bundles/v1/h100" / TE).exists()  # stubs only in dest, never in a cache
+
+    # the same dest again: its manifest matches, and a lost stub (or its mtime) is made again
+    (dest / TE).unlink()
     assert models.ensure_models("v1", "h100", dest, sources)["source"] == "local"
+    assert (dest / TE).stat().st_mtime_ns == 1_700_000_000_123_456_789
     # another bundle version does not match the local manifest
     with pytest.raises(models.ModelLoadError):
         models.ensure_models("v2", "h100", dest, "local")

@@ -28,12 +28,16 @@ COPY worker /opt/vrop/scripts/vr-outpaint/worker
 ENV VROP_RUN=/opt/vrop/run VROP_MODEL_SOURCES=local,r2
 WORKDIR /opt/vrop/scripts/vr-outpaint/worker
 
+# the text-encoder stubs are removed again: ensure_models remakes them at start (a layer keeps neither the sparse file
+# nor, maybe, its nanosecond mtime)
 ARG BUNDLE=
 RUN --mount=type=secret,id=VROP_MODELS_R2_ENDPOINT,env=VROP_MODELS_R2_ENDPOINT \
     --mount=type=secret,id=VROP_MODELS_R2_ACCESS_KEY_ID,env=VROP_MODELS_R2_ACCESS_KEY_ID \
     --mount=type=secret,id=VROP_MODELS_R2_SECRET_ACCESS_KEY,env=VROP_MODELS_R2_SECRET_ACCESS_KEY \
     if [ -n "$BUNDLE" ]; then /opt/vrop/run/venv/bin/python -c \
-      "import sys, models; b, g = sys.argv[1].split('/'); print(models.ensure_models(b, g, '/opt/vrop/run/comfy/models', 'r2'))" \
+      "import json, sys, models; from pathlib import Path; b, g = sys.argv[1].split('/'); d = Path('/opt/vrop/run/comfy/models'); \
+print(models.ensure_models(b, g, d, 'r2')); \
+[(d / s['path']).unlink() for s in json.loads((d / 'manifest.json').read_text()).get('stubs', [])]" \
       "$BUNDLE"; fi
 
 CMD ["/opt/vrop/run/venv/bin/python", "runpod_shim.py"]
