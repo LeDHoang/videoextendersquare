@@ -18,7 +18,7 @@ from server import media_store, output
 from server.billing import runtime
 from server.billing import service as billing
 from server.billing.parameters import extend_plus_parameters
-from server.extend_plus import dispatcher, jobs, validate
+from server.extend_plus import config, dispatcher, jobs, validate
 from server.extend_plus.backends import fake as fake_mod
 from server.extend_plus.backends.base import RemoteState
 from server.extend_plus.backends.fake import FakeBackend
@@ -159,7 +159,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("R2_PUBLIC_BUCKET", "public")
     monkeypatch.setenv("SX_MEDIA_BASE_URL", "https://media.test/")
     for name in ("SX_EXTEND_PLUS_WARM", "SX_EXTEND_PLUS_DAILY_USD", "SX_EXTEND_PLUS_GPU_USD_PER_H",
-                 "SX_EXTEND_PLUS_MAX_RUNNING", "SX_EXTEND_PLUS_BACKEND"):
+                 "SX_EXTEND_PLUS_MAX_RUNNING", "SX_EXTEND_PLUS_BACKEND", "SX_EXTEND_PLUS_ENABLED"):
         monkeypatch.delenv(name, raising=False)
     s3 = FakeS3()
     media_store.set_client(s3)
@@ -241,7 +241,7 @@ def _assert_released(env, job_id):
     assert money.stage in {"released", "failed"}
     assert (money.available, money.reserved, money.captures) == (100, 0, 0)
     assert env.s3.keys("gpu", f"extend-plus/{job_id}/") == []
-    assert not (Path("output") / f"extend_plus/{job_id}/source.mp4").exists()
+    assert not (Path("output") / f"extend_plus/{job_id}").exists()  # no empty folder left behind
 
 
 def _render(env, job_id) -> UserRender:
@@ -269,7 +269,7 @@ def test_happy_path_captures_once(env):
     assert payload["contract"] == 1 and payload["deadline_s"] == 1800
     assert payload["source"]["trim_duration"] == 1.0
     assert "/a1/master.mp4" in payload["outputs"]["master"]["put_url"]
-    assert not (Path("output") / f"extend_plus/{job_id}/source.mp4").exists()
+    assert not (Path("output") / f"extend_plus/{job_id}").exists()
     _tick(env, now + timedelta(minutes=30))  # settled jobs stay settled
     assert _money(env, job_id).captures == 1
 
@@ -321,7 +321,7 @@ def test_cancel_while_running_cancels_remote(env):
 
 def _pause(env, value):
     with env.Session() as db:
-        db.add(AppSetting(key=dispatcher.PAUSE_KEY, value=value))
+        db.add(AppSetting(key=config.PAUSED_KEY, value=value))
         db.commit()
 
 
@@ -526,7 +526,7 @@ def test_auth_error_pauses_dispatch(env):
     FakeBackend.script[first] = "auth"
     _tick(env, env.now)
     with env.Session() as db:
-        pause = db.get(AppSetting, dispatcher.PAUSE_KEY).value
+        pause = db.get(AppSetting, config.PAUSED_KEY).value
     assert pause["reason"] == "auth" and pause["at"]
     job, now = _run(env, first)
     assert job.status == "failed"
@@ -534,7 +534,7 @@ def test_auth_error_pauses_dispatch(env):
     _tick(env, now)
     assert _job(env, second).status == "queued"  # a free slot, but dispatch is paused
     with env.Session() as db:
-        db.delete(db.get(AppSetting, dispatcher.PAUSE_KEY))
+        db.delete(db.get(AppSetting, config.PAUSED_KEY))
         db.commit()
     _tick(env, now)
     assert _job(env, second).status == "submitted"
@@ -551,14 +551,14 @@ def test_daily_spend_pauses_dispatch(env, monkeypatch):
     _tick(env, env.now)
     assert _job(env, job_id).status == "queued"
     with env.Session() as db:
-        assert db.get(AppSetting, dispatcher.PAUSE_KEY).value["reason"] == "daily_spend"
+        assert db.get(AppSetting, config.PAUSED_KEY).value["reason"] == "daily_spend"
 
 
 def test_provider_cost_from_report_total(env, monkeypatch):
     monkeypatch.setenv("SX_EXTEND_PLUS_GPU_USD_PER_H", "3.6")
     submitted = env.now
     job = ExtendPlusJob(id="x", gpu_seconds=None, provider_cost_microusd=None,
-                        run_deadline_at=submitted + dispatcher.config.RUN_DEADLINE)
+                        run_deadline_at=submitted + config.RUN_DEADLINE)
     dispatcher._record_cost(job, {"timings": {"total": 100.0, "model_source": "r2"}}, submitted + timedelta(hours=1))
     assert (job.gpu_seconds, job.provider_cost_microusd) == (100.0, 100_000)
     # No total (a crash, a preemption): the wall clock since the attempt's submit.
@@ -648,6 +648,9 @@ def test_warm_schedule_calls_set_min_workers(env, monkeypatch):
     assert env.fake.min_workers == 0  # unset: never called
     monkeypatch.setenv("SX_EXTEND_PLUS_WARM", "19:00-23:00=1, 23:30-01:00=2")
     env.fake.min_workers = 99
+    _tick(env, base)
+    assert env.fake.min_workers == 99  # the feature is off: no worker is kept warm
+    monkeypatch.setenv("SX_EXTEND_PLUS_ENABLED", "1")
     monkeypatch.setattr(dispatcher, "_last_warm", None)
     _tick(env, base)
     assert env.fake.min_workers == 1

@@ -24,6 +24,7 @@ import os
 import re
 import signal
 import threading
+from contextlib import suppress
 from datetime import datetime, timedelta, timezone
 from typing import Callable
 
@@ -42,7 +43,6 @@ from server.social.models import AppSetting, ExtendPlusJob, utcnow
 
 logger = logging.getLogger("sx.extend_plus")
 
-PAUSE_KEY = "extend_plus_paused"
 TICK_S = 5.0
 DEADLINE_S = 1800
 WARM_EVERY = timedelta(minutes=1)
@@ -67,21 +67,16 @@ def frames_for(trim_duration: float) -> int:
 # Pause and spend
 
 
-def paused(db: Session) -> bool:
-    row = db.get(AppSetting, PAUSE_KEY)
-    return bool(row and row.value)
-
-
 def _pause(db: Session, reason: str, now: datetime) -> None:
     """Stop new dispatches until an admin clears the pause; an existing pause is kept as is."""
-    row = db.get(AppSetting, PAUSE_KEY)
+    row = db.get(AppSetting, config.PAUSED_KEY)
     if row and row.value:
         return
     value = {"reason": reason, "at": now.isoformat()}
     if row:
         row.value = value
     else:
-        db.add(AppSetting(key=PAUSE_KEY, value=value))
+        db.add(AppSetting(key=config.PAUSED_KEY, value=value))
     db.commit()
     logger.error("Extend+ dispatch paused: %s", reason)
 
@@ -98,7 +93,7 @@ def daily_spend_microusd(db: Session, now: datetime) -> int:
 
 
 def _dispatch_blocked(db: Session, now: datetime) -> bool:
-    if not media_store.gpu_bucket() or paused(db):
+    if not media_store.gpu_bucket() or config.paused(db):
         return True
     ceiling = _float_env("SX_EXTEND_PLUS_DAILY_USD")
     if ceiling is not None and daily_spend_microusd(db, now) >= ceiling * 1_000_000:
@@ -174,6 +169,8 @@ def _prepare(db: Session, job: ExtendPlusJob) -> None:
     # media_store.drop_local checks the public bucket; this copy lives in the GPU bucket.
     if media_store.head(gpu, key) == local.stat().st_size:
         local.unlink()
+        with suppress(OSError):  # the job's folder, once empty
+            local.parent.rmdir()
 
 
 def _submit(db: Session, job: ExtendPlusJob, now: datetime, backend: GpuBackend) -> None:
@@ -361,7 +358,7 @@ def _dispatch(db: Session, now: datetime, backend_for) -> None:
         except Exception:
             db.rollback()
             logger.exception("Extend+ job %s: dispatch failed", job.id)
-        if paused(db):
+        if config.paused(db):
             return
 
 
@@ -384,7 +381,7 @@ def warm_workers(spec: str, now: datetime) -> int:
 def _warm(now: datetime, backend_for) -> None:
     global _last_warm
     spec = os.environ.get("SX_EXTEND_PLUS_WARM", "").strip()
-    if not spec or (_last_warm is not None and now - _last_warm < WARM_EVERY):
+    if not spec or not config.enabled() or (_last_warm is not None and now - _last_warm < WARM_EVERY):
         return
     _last_warm = now
     try:
