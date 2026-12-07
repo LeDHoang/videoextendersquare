@@ -89,6 +89,7 @@ Ordered by estimated time, shortest first. The estimates exclude on-Quest checks
 **Before paid features:**
 
 - [ ] Stripe CLI live webhook walkthrough (duplicate, delayed-success, partial/full refund, dispute, both orders) before enabling `SX_STRIPE_ENABLED` in production.
+  - 2026-12-07, test mode, branch `feat/stripe-ready-pricing`: passed purchase in VND via Adaptive Pricing (+500, session `usd`/500), duplicate resend (no second grant), partial refund 250¢ (−250, `partially_reversed`), full refund (−250, `reversed`), dispute in USD (dispute event before completed event; +1,050 then −1,050, `reversed`), cancel message. All webhooks 200. Still open: delayed-success (ACH) and refund-before-completed live.
 - [ ] True thread-level/Postgres concurrency test for settlement races (atomicity currently rests on single-statement guarded `UPDATE`s + idempotent keys, exercised sequentially).
 
 **Later:**

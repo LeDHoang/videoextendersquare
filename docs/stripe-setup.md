@@ -8,8 +8,6 @@ Everything on the code side is built: packs, Checkout, the webhook, refunds and 
 .venv/bin/pip install -r requirements.txt
 ```
 
-This installs stripe-python 12.x. Older 11.x installs read Adaptive Pricing sessions in the buyer's local currency and would refuse paid purchases (see the review).
-
 ```bash
 brew install stripe/stripe-cli/stripe
 ```
@@ -21,6 +19,8 @@ stripe login
 ## 2. Get a test secret key
 
 In the Stripe Dashboard, switch to test mode, then open Developers > API keys and copy the secret key (`sk_test_...`). A restricted key also works if it can write Products, Prices and Webhook Endpoints. Never commit the key.
+
+`stripe login` only authorizes the CLI (`stripe listen`, `stripe refunds`, `stripe events resend`). It keeps its own key in the macOS Keychain, so the setup script and the backend still need this Dashboard key.
 
 ## 3. Create the pack Prices
 
@@ -82,7 +82,7 @@ Sign in, open `/wallet` and buy packs with Stripe's test cards (any future expir
 | Local currency | With Adaptive Pricing on (Settings > Payments), open Checkout from a non-US location (or pick another currency on the Checkout page) and pay with `4242 4242 4242 4242` | +500 credits; the session still shows `currency=usd`, `amount_total=500` |
 | Cancel | Click back on the Checkout page | "Checkout cancelled — you were not charged.", no purchase granted |
 
-Out-of-order delivery (a refund before the completed event) is covered by `tests/test_stripe_billing.py`; it cannot be forced from the CLI.
+Out-of-order delivery is covered by `tests/test_stripe_billing.py`. It also happens live: with the dispute card, `charge.dispute.created` can arrive before `checkout.session.completed`. The handler then fulfills from the Checkout Session first and revokes once; the late completed event grants nothing.
 
 This walkthrough is the open item "Stripe CLI live webhook walkthrough" in `docs/todolist.md`. Record the results there.
 
