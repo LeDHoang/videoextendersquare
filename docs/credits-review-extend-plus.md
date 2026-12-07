@@ -47,7 +47,9 @@ The fal jobs follow fal's live price (`server/fal_prices.py`), so their margin p
 
 Checked and fine: a result is never delivered without capture (a crash after the public copy is released after 10 min and the copy deleted); a stage is never captured twice or captured and released; the reserved amount is always the quote's; a trim past the clip's end or a clip under 1 s gets no quote; a Stripe refund that drives the wallet negative still lets a held job capture, and the negative wallet blocks the next job.
 
-## Extend+ margin: decision needed
+## Extend+ margin
+
+**Decision 2026-12-07:** keep 100 credits for now and move to a cheaper GPU platform to bring the cost down. Re-check this table with that platform's price.
 
 Net revenue for 100 credits after Stripe's fee is $0.849–$0.910 (worst: $25 pack, international card; best: $5 pack, US card). GPU cost of one 15 s 4K clip (`docs/vr-outpaint-inference-runpod.md`, run times 451 s H100, 667 s PRO 6000):
 
@@ -86,8 +88,36 @@ All reproduce on `extend-plus` (tests in the session scratchpad). None lets a us
 | 4 | Medium, **fixed on `extend-plus`** | `dispatcher.py` startup | With a real backend and `SX_EXTEND_PLUS_GPU_USD_PER_H` unset, only an error is logged; the ceiling is silently off. Fix: refuse to start, as for an unset backend. |
 | 5 | Medium | `runtime.py` reaper | Holds on Extend+ jobs are released only by the dispatcher. With `SX_EXTEND_PLUS_ENABLED=1` but no dispatcher running (profile off, backend unset), submits are accepted and up to `SX_EXTEND_PLUS_MAX_QUEUED` holds stay reserved until a dispatcher runs. Fix: refuse submits when the dispatcher is not alive (heartbeat), or let the reaper expire queued jobs past their deadline. |
 | 6 | Low | `dispatcher.py` validation | A validation failure always retries, then refunds in full. A source whose header claims more frames than it has fails every time: two full GPU runs for 0 credits, repeatable 3 at a time per user. Fix: do not retry a deterministic validation failure, or count frames before the quote. |
-| 7 | Low | `settle._deliver` | The GPU bucket's `extend-plus/<id>/` (source and attempt outputs) is never deleted after success. Add a lifecycle rule on the bucket or delete in `_deliver`. |
+| 7 | Low | `settle._deliver` | The GPU bucket's `extend-plus/<id>/` (source and attempt outputs) is never deleted after success. The design (`docs/superpowers/specs/2026-12-06-extend-plus-design.md`) relies on a 7-day lifecycle rule on the bucket, but `docs/deploy-runbook.md` does not create it. Add the rule when the real bucket is made. |
 | 8 | Low | `routers/extend_plus.py` cancel | A cancel accepted just before validation is ignored: the job completes and is charged although the API answered `cancel_requested: true`. Either honour it or tell the user it came too late. |
+
+## Offline drive (no money spent)
+
+On 2026-12-07 both pipelines were driven end to end on the merge of `extend-plus` (`12d7c05d`) and `feat/stripe-ready-pricing`: the real app, real HTTP routes in the web app's order, real job threads and workers, real billing and a fresh database. Only the providers were fakes: a fake `fal_client`, the Extend+ `FakeBackend` writing real 4K HEVC files to a fake S3, and `grant_credits` in place of a Stripe purchase. A network guard confirmed nothing left the machine. Both drivers were re-run and gave the same results. Adding credits was checked separately in the browser on the same build: a $5 Stripe test-mode purchase, paid in VND, added 500 credits.
+
+| Pipeline | Checks | Pass | Fail |
+|---|---|---|---|
+| fal jobs (Extend, Upscale, images, BYOK, user errors, restarts) | 24 | 19 | 5 |
+| Extend+ on the fake GPU (platform errors, user errors, cancel, spend ceiling, reversal, restarts) | 40 | 40 | 0 |
+
+Passing: every success charges exactly the quote once; insufficient credits (402), expired, reused or tampered quotes (409) and the daily cap (429) hold nothing; cancel while queued refunds; BYOK moves no credits; a negative wallet blocks new jobs; Extend+ refunds 100 on every platform error (fatal, provider failure, no capacity, timeout, bad output, auth, refused, lost reply) and never delivers before capture; a reversal while a job holds credits still captures it.
+
+### fal bugs found (already on `dev`; `pipeline/` is unchanged by extend-plus)
+
+| # | Severity | Where | What |
+|---|---|---|---|
+| F1 | High | `pipeline/video_worker.py` `poll_job_status`, `server/billing/runtime.py` reconcile | fal_client 1.0 reports a failed request as `Completed(error=...)`, never a `Failed` class, and `handler.get()` then raises. The worker's failure branch never runs and the reconcile keeps retrying `get()`. The credits stay reserved forever. Fix: treat `Completed` with `error` as failed in both places, and release when `get()` returns a 4xx. |
+| F2 | High | `pipeline/video_worker.py` (capture before `fetch_fal_result`), same in `image_worker.py` | The stage is captured as soon as fal says completed, before the result is downloaded. A failed download charges the user for nothing. Fix: capture after the result file is saved, or release when the download fails. |
+| F3 | Medium | `pipeline/video_worker.py` poll timeout | A job that hits the 30 min poll timeout fails, but its stage stays `submitted` with no fal cancel. The credits stay held, and are captured later if fal finishes, for a job the user saw fail. Fix: cancel the fal request and release the stage on timeout. |
+| F4 | Medium | `server/billing/runtime.py` `reap_stale_reservations` | After a restart, a `reserved` stage behind a captured one (two-stage job) is never released, because the reaper releases reserved stages only when every stage is reserved. Fix: release any `reserved` stage of a stale billing. |
+| F5 | Policy | stage 2 failure, cancel during stage 1 | The user pays for a finished stage 1 when stage 2 fails or after cancelling while stage 1 runs, and gets no output. Decide whether that is fair; cancel also sends no fal cancel. |
+
+### Extend+ notes from the drive
+
+- A trim over 15 s is clamped to 15 s with no message (`extend_plus_parameters`); the price is right but the user is not told.
+- An orphan run that lands after `SUBMIT_LOST` is not counted in the daily spend, and its files land after the cleanup (presigned PUT links live 40 min, the give-up is at 30 min).
+- After an auth error the dispatcher pauses but still retries the submit once at once; the job fails instead of waiting for the unpause. The user is refunded either way.
+- The spend ceiling can be passed by up to one full run per running slot (runs in flight are not stopped).
 
 ## Gaps from the merge
 
