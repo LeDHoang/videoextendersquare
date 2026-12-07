@@ -1,0 +1,123 @@
+# Credits review before extend-plus goes to dev
+
+Reviewed 2026-12-07: branch `extend-plus` (`4634f93e`, 50 commits on `origin/dev` `084e7528`) merged with `feat/stripe-ready-pricing`. It covers every job that spends credits (Extend, Upscale, Extend+), how credits move, and how ECHO's own spend on fal and the GPU platform should be handled. How a Stripe payment works is in `docs/stripe-payments.md`; pack margins are in `docs/stripe-pricing-review.md`; the Extend+ GPU path is in `docs/extend-plus-gpu-inference.md` (on `extend-plus`).
+
+## Test results
+
+| Check | Result |
+|---|---|
+| Merge `feat/stripe-ready-pricing` into `extend-plus` | Clean, no conflicts |
+| Backend `pytest tests` on the merge | 2139 passed, 27 skipped, 1 failed: `test_rate_limiter.py::test_shared_limit_holds_across_real_processes`, passes alone (timing under load) |
+| Web `vitest` on the merge | 878 passed, 1 failed: `StaffConsole.test.jsx` "searches and opens a user", passes alone (timing under load) |
+| `vite build` on the merge | OK |
+| Stripe test-mode walkthrough (stripe branch) | Passed; see `docs/todolist.md` 2026-12-07 |
+| Extend+ money audit | 9 throwaway repro tests, all reproduce; existing Extend+ suites (89 tests) pass |
+
+Neither flaky test touches billing.
+
+## What each job costs today
+
+Reference clip: 10 s vertical 1080×1920 at 30 fps; reference photo 1080×1920. Charge per stage = `ceil(provider cost × 1.35 × 100)` credits, 1 credit = $0.01.
+
+| Job | Model | Credits | Price |
+|---|---|---|---|
+| Widen a video | LTX 2.3 Quality 720p | 41 | $0.41 |
+| | LTX 2.3 Quality + LoRA 720p | 46 | $0.46 |
+| | MiniMax H3 Max Reframe 768p | 108 | $1.08 |
+| | LTX 2.5 Reframe 1080p | 270 | $2.70 |
+| | Luma Ray 3.2 Reframe 1080p | 486 | $4.86 |
+| Upscale a video | Bytedance Upscaler 2K | 20 | $0.20 |
+| | SeedVR2 Video 1080p | 84 | $0.84 |
+| Widen a photo | Image Apps Outpaint | 10 | $0.10 |
+| Upscale a photo | Clarity Upscaler | 34 | $0.34 |
+| Extend+ 4K 180° | our GPU, any clip of 1–15 s | 100 | $1.00 |
+
+The fal jobs follow fal's live price (`server/fal_prices.py`), so their margin per credit holds as long as the quote equals what fal bills (`docs/stripe-pricing-review.md`). Extend+ is a fixed `price_usd` of $0.74 in `core/models.py` `VIDEO_EXTEND_PLUS`; the fal sync leaves it alone.
+
+## How credits move
+
+| | fal jobs (Extend, Upscale) | Extend+ |
+|---|---|---|
+| Who pays | credits, or the user's own fal key (BYOK, no credits) | credits only |
+| Quote | locked 10 min, bound to the file's fingerprint and the parameter hash | same; the trim is clamped to 1–15 s and the price is flat |
+| Hold | reserved at submit (`create_billing_job`) | same |
+| Capture | per stage, when fal reports the stage done | once, in `settle._deliver`, before the job turns complete |
+| Release | a failed or cancelled stage; the reaper releases stale holds | any failure, cancel or expiry, in `settle._release` |
+| Result gate | — | download, publish and result reads are refused until captured (`result_withheld`) |
+
+Checked and fine: a result is never delivered without capture (a crash after the public copy is released after 10 min and the copy deleted); a stage is never captured twice or captured and released; the reserved amount is always the quote's; a trim past the clip's end or a clip under 1 s gets no quote; a Stripe refund that drives the wallet negative still lets a held job capture, and the negative wallet blocks the next job.
+
+## Extend+ margin: decision needed
+
+Net revenue for 100 credits after Stripe's fee is $0.849–$0.910 (worst: $25 pack, international card; best: $5 pack, US card). GPU cost of one 15 s 4K clip (`docs/vr-outpaint-inference-runpod.md`, run times 451 s H100, 667 s PRO 6000):
+
+| Platform | No cold start | With a 2 min cold start |
+|---|---|---|
+| RunPod Serverless flex, H100 ($5.89/h) | $0.74 → margin +$0.11 to +$0.17 | $0.93 → margin **−$0.09 to −$0.02** |
+| RunPod Serverless flex, PRO 6000 ($3.69/h) | $0.68 → +$0.17 to +$0.23 | $0.81 → +$0.04 to +$0.10 |
+| RunPod pod, H100 ($4.39/h) | $0.55 → +$0.30 to +$0.36 | $0.70 → +$0.15 to +$0.21 |
+
+Not in these numbers, and each one makes it worse: a failed run (refunded in full, GPU still paid), a retry (up to 2 runs for one charge), warm workers, the idle timeout after each job, and the GPU bucket storage. At 100 credits on H100 serverless, Extend+ loses money whenever a worker starts cold. Options:
+
+1. **Raise the price.** `price_usd = "1.11"` gives 150 credits ($1.50), covering a cold start plus about one failed run in ten. Change `VIDEO_EXTEND_PLUS` and the deck together.
+2. **Keep 100 credits and run on the PRO 6000** (users wait about 11 min instead of 7.5). Thin margin; any failure eats it.
+3. **Keep 100 credits and keep a warm H100** only in busy hours (`SX_EXTEND_PLUS_WARM`). Pays off only with steady demand: an idle warm worker costs its hourly price with no revenue.
+
+Free credits can pay for Extend+ too: a heavy rewards viewer earns about 250 credits a month (2.5 clips), and new accounts get a 100-credit daily cap (one clip a day). Decide this before opening Extend+ beyond admins.
+
+## How ECHO's own provider spend should work
+
+Users pay ECHO in credits; ECHO pays fal and the GPU platform from prepaid balances. The two sides are not linked, so each provider account needs its own guard:
+
+- **fal:** keep a prepaid balance with auto top-up and fal's spend alerts (open gate in `docs/to-beta.md`). Compare fal's dashboard against the `cloud_generation_stages` provider cost for a week before launch.
+- **GPU platform (RunPod):** keep a prepaid balance with a low-balance alert and auto-pay, and set an account spend limit above `SX_EXTEND_PLUS_DAILY_USD`. If the balance runs out, workers stop; jobs then time out and refund.
+- **`SX_EXTEND_PLUS_GPU_USD_PER_H`** must equal the real per-hour price of the endpoint's GPU (flex price for flex workers). Unset, nothing is counted and the daily ceiling never trips (bug 4).
+- **`SX_EXTEND_PLUS_DAILY_USD`** is a soft ceiling on recorded job time, not on the provider bill (bugs 3 and 4). Check the RunPod bill against `extend_plus_jobs.provider_cost_microusd` daily during the beta.
+
+## Bugs found
+
+All reproduce on `extend-plus` (tests in the session scratchpad). None lets a user get work without paying; all cost ECHO money or leave credits held.
+
+| # | Severity | Where | What |
+|---|---|---|---|
+| 1 | High | `dispatcher.py` `_warm` | Warm workers are never scaled back to 0: not when `SX_EXTEND_PLUS_ENABLED` goes off, not when `SX_EXTEND_PLUS_WARM` is cleared, not on the spend pause, not when the dispatcher stops. The endpoint keeps billing its last N workers. Fix: set 0 in each of those cases and on shutdown. `tests/test_extend_plus_dispatcher.py:650` asserts the current behaviour and must change too. |
+| 2 | High | `dispatcher.py` `_submit` | If the provider accepts a submit but the reply is lost, the job stays `submitting` with no remote id and the next tick submits again. The first run is never cancelled or costed. Fix: before resubmitting, look up an existing run for this job id on the provider (tag the run with it) and adopt or cancel it; use an idempotency key instead where the provider has one. |
+| 3 | Medium | `dispatcher.py` `_record_cost` | Recorded GPU time misses image pull and container start, the idle timeout, warm workers, orphaned runs and runs whose cancel failed. The ceiling is checked only before a claim, cost is booked only when an attempt ends, and retries skip both the pause and the ceiling. So the daily ceiling can be overshot. |
+| 4 | Medium | `dispatcher.py` startup | With a real backend and `SX_EXTEND_PLUS_GPU_USD_PER_H` unset, only an error is logged; the ceiling is silently off. Fix: refuse to start, as for an unset backend. |
+| 5 | Medium | `runtime.py` reaper | Holds on Extend+ jobs are released only by the dispatcher. With `SX_EXTEND_PLUS_ENABLED=1` but no dispatcher running (profile off, backend unset), submits are accepted and up to `SX_EXTEND_PLUS_MAX_QUEUED` holds stay reserved until a dispatcher runs. Fix: refuse submits when the dispatcher is not alive (heartbeat), or let the reaper expire queued jobs past their deadline. |
+| 6 | Low | `dispatcher.py` validation | A validation failure always retries, then refunds in full. A source whose header claims more frames than it has fails every time: two full GPU runs for 0 credits, repeatable 3 at a time per user. Fix: do not retry a deterministic validation failure, or count frames before the quote. |
+| 7 | Low | `settle._deliver` | The GPU bucket's `extend-plus/<id>/` (source and attempt outputs) is never deleted after success. Add a lifecycle rule on the bucket or delete in `_deliver`. |
+| 8 | Low | `routers/extend_plus.py` cancel | A cancel accepted just before validation is ignored: the job completes and is charged although the API answered `cancel_requested: true`. Either honour it or tell the user it came too late. |
+
+## Gaps from the merge
+
+- **`/pricing` does not list Extend+.** `server/billing/price_examples.py` (stripe branch) prices the four fal catalogs only. After the merge, add `VIDEO_EXTEND_PLUS` there, shown only while Extend+ is open to everyone (`extend_plus_access = all`).
+- **No real GPU backend.** `server/extend_plus/backends` has only `fake`. The worker image has not been built and no model bundle is published. The live GPU test below needs those first.
+- **Sign-up from `/pricing` loses its target:** after email verification the user lands on `/reels`, not `/wallet#add-credits`.
+- **Wallet history** shows refunds under Usage and disputes under Payments (already on `dev`).
+
+## Before the live test
+
+1. Fix bugs 1, 2 and 4 (they cost real money the moment a real backend runs). Decide the Extend+ price.
+2. Build the RunPod backend, the worker image and the model bundle (`docs/extend-plus-gpu-inference.md` sections 5, 8, 10).
+3. Stripe live: run `scripts/stripe_setup.py --live --webhook-url https://echomultiverse.com/api/billing/webhooks/stripe`, set the printed env on the VPS (`docs/stripe-setup.md` step 7).
+4. Env on the VPS: `SX_CREDITS_ENABLED=1`, `SX_STRIPE_ENABLED=1`, `SX_EXTEND_PLUS_ENABLED=1`, `SX_EXTEND_PLUS_BACKEND`, `SX_EXTEND_PLUS_GPU_USD_PER_H` (real endpoint price), `SX_EXTEND_PLUS_DAILY_USD` (e.g. 10), `SX_EXTEND_PLUS_WARM` unset, Extend+ access `admin`.
+5. RunPod: endpoint with 0 min workers, low-balance alert on.
+
+## Live test plan (whole pipeline)
+
+Use one admin account. Record each result in `docs/todolist.md`.
+
+| # | Step | Expect |
+|---|---|---|
+| 1 | Buy the $5 pack with a real card | +500 credits; `stripe_purchases` `fulfilled`; Stripe live webhook 200 |
+| 2 | Widen a short video with LTX 2.3 | Quote = charge; fal dashboard cost × 1.35 ≈ credits charged |
+| 3 | Upscale a photo with Clarity | Same check |
+| 4 | Extend+ a 15 s flat clip (cold worker) | 100 credits held, then captured; 4K 180° master plays; `gpu_seconds` and `provider_cost_microusd` set; RunPod bill for that run ≈ recorded cost plus cold start |
+| 5 | Extend+ again while the worker is warm | Shorter run; cost recorded |
+| 6 | Extend+ and cancel while queued, and once while running | Credits back both times; the RunPod run is cancelled |
+| 7 | Extend+ with a 3D or 360° source | Refused before any hold |
+| 8 | Set `SX_EXTEND_PLUS_DAILY_USD` below today's spend, submit | Dispatch pauses; the job expires and refunds; admin unpause works |
+| 9 | After 10 min idle, check RunPod | 0 workers running |
+| 10 | Refund the $5 purchase in the Stripe Dashboard | Unspent credits revoked; spent credits leave the wallet negative and block new jobs |
+| 11 | Compare the RunPod and fal bills with the recorded costs at the end of the day | Within a few percent; note the gap |
