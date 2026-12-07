@@ -113,6 +113,10 @@ queued ─▶ preparing ─▶ submitting ─▶ submitted ─▶ running ─▶
    - The job moves to `submitting` and the billing stage is marked submitted, both before the
      outside call.
    - `backend.submit()` returns a `remote_id`, and the job moves to `submitted`.
+   - If the provider refuses the call (`BackendError(refused=True)`, also any auth error), no run
+     exists: the next attempt starts at once, or the job fails with `SUBMIT_FAILED`.
+   - Any other submit error (a timeout, a dropped connection) may hide a run the provider took.
+     The job stays in `submitting` and is never submitted again (§6).
 
 ### 3.4 Poll and finish (`dispatcher._poll_one`, `_check_and_finish`)
 
@@ -234,7 +238,8 @@ The dispatcher adds its own codes:
 | `TIMEOUT` | Run deadline of 40 min passed |
 | `NO_CAPACITY` | Still queued at the provider after 30 min |
 | `EXPIRED` | Not started within 60 min |
-| `SUBMIT_FAILED` | Submit failed on every attempt |
+| `SUBMIT_FAILED` | The provider refused the submit on every attempt |
+| `SUBMIT_LOST` | A submit with no answer (or a crash during it) left no files by the 30 min queued deadline |
 | `FINALIZE_FAILED` | Delivery made no progress for 10 min |
 | `PROVIDER_FAILED` | Failed with no report |
 | `RELEASED` | See the guard in §3.5 |
@@ -304,7 +309,7 @@ Each tick runs `_enforce_one` on every open job, before polling:
 | `preparing` with its lease expired (an upload error or a crash) | Put it back to `queued` |
 | `finalizing` with no heartbeat for 10 min | Fail with `FINALIZE_FAILED` |
 | Past `run_deadline_at` (40 min after submit) | Cancel the remote job, fail with `TIMEOUT` |
-| `submitting` (a crash between commit and `remote_id`) | If `master.mp4` is in the attempt prefix, validate and finish. Else retry if allowed. Else fail with `SUBMIT_FAILED` |
+| `submitting` (a lost submit reply, or a crash between commit and `remote_id`) | The provider may be running the attempt with no id here, so it is never submitted again. Once `master.mp4` is in the attempt prefix, count the wall clock since the submit as its cost, validate and finish. Past the queued deadline (30 min) with no master, fail with `SUBMIT_LOST`. A run that lands later bills once and is never delivered |
 | `submitted`, still `QUEUED` at the provider after 30 min | Cancel, fail with `NO_CAPACITY` |
 
 More rules:
@@ -363,6 +368,9 @@ To add a platform:
    - `status` maps the provider's state to `RemoteState` and puts the worker's report in
      `output`.
    - Raise `BackendError(auth=True)` on 401 or 403.
+   - Raise `BackendError(refused=True)` only when the provider surely did not take a submit (an
+     error response, a refused connection). A timeout after sending must not set it.
+   - `set_min_workers(n)` sets the endpoint's always-on workers; 0 must scale them away.
    - Never echo a URL in an error.
 2. Register it in `_BACKENDS` in `backends/__init__.py`.
 3. Run the same worker image there. Use `runpod_shim.py` for RunPod Serverless or
@@ -384,11 +392,15 @@ On the VPS (`.env`, read by `app` and `gpu-dispatcher`):
 | `SX_GPU_BUCKET` | none | Private R2 bucket for sources and attempt outputs. Empty means no dispatch |
 | `SX_EXTEND_PLUS_MAX_RUNNING` | 1 | Jobs in flight at once |
 | `SX_EXTEND_PLUS_MAX_QUEUED` | 10 | Open jobs in total before `EXTEND_PLUS_BUSY` |
-| `SX_EXTEND_PLUS_GPU_USD_PER_H` | none | GPU price per hour, for the cost record |
+| `SX_EXTEND_PLUS_GPU_USD_PER_H` | none | GPU price per hour, for the cost record. Use the endpoint's real price (the flex price for flex workers) |
 | `SX_EXTEND_PLUS_DAILY_USD` | none | Daily spend cap that triggers a pause |
-| `SX_EXTEND_PLUS_WARM` | none | Warm workers by time of day, `"HH:MM-HH:MM=N, ..."` in ICT. Set once a minute |
+| `SX_EXTEND_PLUS_WARM` | none | Warm workers by time of day, `"HH:MM-HH:MM=N, ..."` in ICT. Checked once a minute; the provider is called only when the number changes |
 
-The dispatcher logs an error at start when a real backend runs without the two spend variables.
+**With a real backend the dispatcher exits 1 unless both spend variables are set above 0**, so GPU
+spend is always counted and capped. Warm workers drop to 0 when the feature is off, the schedule
+is empty or outside its windows, dispatch is paused, or the dispatcher stops. The first minute
+after a start also sets 0, clearing what an earlier dispatcher left. A dispatcher that is killed
+(not stopped) leaves the last number on the endpoint until it starts again.
 
 In the database (`app_settings`): `extend_plus_access`, `extend_plus_allowlist` and
 `extend_plus_paused`.

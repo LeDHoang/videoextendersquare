@@ -167,6 +167,7 @@ def env(tmp_path, monkeypatch):
     backend = FakeBackend()
     monkeypatch.setattr(validate, "_probe", s3.probe)
     monkeypatch.setattr(dispatcher, "_last_warm", None)
+    monkeypatch.setattr(dispatcher, "_warm_n", None)
     yield SimpleNamespace(Session=session_factory, s3=s3, fake=backend, backend_for=lambda name: backend,
                           now=utcnow())
     media_store.set_client(None)
@@ -460,8 +461,13 @@ def test_crash_at_each_step_settles(env, monkeypatch, owner, name, after, script
             _reap(env, job_id)
             if script == "stuck_queued":
                 FakeBackend.script.pop(job_id)
-        # A stuck job jumps past its queued deadline once, then ticks on as usual.
-        now += timedelta(minutes=31) if script == "stuck_queued" and now == env.now else timedelta(seconds=16)
+        # A stuck job jumps past its queued deadline once, then ticks on as usual. So does a job a
+        # crash left in submitting: its run may exist, so it waits for that deadline, never resubmits.
+        stuck = script == "stuck_queued" and now == env.now
+        lost = _job(env, job_id).status == "submitting" and not state.get("jumped")
+        if lost:
+            state["jumped"] = True
+        now += timedelta(minutes=31) if stuck or lost else timedelta(seconds=16)
         if _job(env, job_id).status in jobs.TERMINAL:
             break
     assert state["done"], f"{owner}.{name} never ran"
@@ -605,20 +611,35 @@ def test_failed_attempt_without_timings_is_costed(env, monkeypatch):
     assert job.gpu_seconds and job.gpu_seconds > 0
 
 
-def test_main_warns_without_spend_settings(env, monkeypatch, caplog):
-    monkeypatch.setattr(dispatcher, "release_leases_at_start", lambda: None)
+def test_main_refuses_a_real_backend_without_spend_settings(env, monkeypatch, caplog):
+    started = []
+    monkeypatch.setattr(dispatcher, "release_leases_at_start", lambda: started.append(True))
     monkeypatch.setattr(dispatcher, "_init_sentry", lambda: None)
     monkeypatch.setattr(dispatcher.signal, "signal", lambda *args: None)
+    monkeypatch.setattr(dispatcher, "get_backend", lambda name=None: env.fake)
     stop = threading.Event()
     stop.set()
     monkeypatch.setattr(dispatcher, "_stop", stop)
     monkeypatch.setenv("SX_EXTEND_PLUS_BACKEND", "runpod")
+    for rate, ceiling in ((None, None), ("4.39", None), (None, "10"), ("0", "10"), ("4.39", "abc")):
+        for name, value in (("SX_EXTEND_PLUS_GPU_USD_PER_H", rate), ("SX_EXTEND_PLUS_DAILY_USD", ceiling)):
+            if value is None:
+                monkeypatch.delenv(name, raising=False)
+            else:
+                monkeypatch.setenv(name, value)
+        with pytest.raises(SystemExit) as exit_info:
+            dispatcher.main()
+        assert exit_info.value.code == 1
+    assert started == [] and "will not start" in caplog.text
+    monkeypatch.setenv("SX_EXTEND_PLUS_DAILY_USD", "10")
     dispatcher.main()
-    errors = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
-    assert any("SX_EXTEND_PLUS_GPU_USD_PER_H" in m and "SX_EXTEND_PLUS_DAILY_USD" in m for m in errors)
+    assert started == [True]
     caplog.clear()
-    monkeypatch.setenv("SX_EXTEND_PLUS_BACKEND", "fake")
+    for name in ("SX_EXTEND_PLUS_GPU_USD_PER_H", "SX_EXTEND_PLUS_DAILY_USD"):
+        monkeypatch.delenv(name)
+    monkeypatch.setenv("SX_EXTEND_PLUS_BACKEND", "fake")  # the fake costs nothing
     dispatcher.main()
+    assert started == [True, True]
     assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
 
 
@@ -643,24 +664,108 @@ def test_presigned_urls_not_logged(env, monkeypatch, caplog):
 
 
 def test_warm_schedule_calls_set_min_workers(env, monkeypatch):
+    calls = []
+    original = env.fake.set_min_workers
+    monkeypatch.setattr(env.fake, "set_min_workers", lambda n: (calls.append(n), original(n)))
     base = datetime(2026, 12, 6, 13, 30, tzinfo=timezone.utc)  # 20:30 ICT
+    env.fake.min_workers = 3  # left warm by an earlier dispatcher
     _tick(env, base)
-    assert env.fake.min_workers == 0  # unset: never called
+    assert env.fake.min_workers == 0 and calls == [0]  # unset: the first tick clears it
+    _tick(env, base + timedelta(minutes=1))
+    assert calls == [0]  # set only when the number changes
     monkeypatch.setenv("SX_EXTEND_PLUS_WARM", "19:00-23:00=1, 23:30-01:00=2")
-    env.fake.min_workers = 99
-    _tick(env, base)
-    assert env.fake.min_workers == 99  # the feature is off: no worker is kept warm
+    _tick(env, base + timedelta(minutes=2))
+    assert env.fake.min_workers == 0  # the feature is off: no worker is kept warm
     monkeypatch.setenv("SX_EXTEND_PLUS_ENABLED", "1")
-    monkeypatch.setattr(dispatcher, "_last_warm", None)
-    _tick(env, base)
+    _tick(env, base + timedelta(minutes=3))
     assert env.fake.min_workers == 1
-    env.fake.min_workers = 99
-    _tick(env, base + timedelta(seconds=30))  # once a minute
-    assert env.fake.min_workers == 99
+    monkeypatch.setenv("SX_EXTEND_PLUS_WARM", "19:00-23:00=4")
+    _tick(env, base + timedelta(minutes=3, seconds=30))  # once a minute
+    assert env.fake.min_workers == 1
+    monkeypatch.setenv("SX_EXTEND_PLUS_WARM", "19:00-23:00=1, 23:30-01:00=2")
     _tick(env, base + timedelta(hours=4))  # 00:30 ICT, the window across midnight
     assert env.fake.min_workers == 2
     _tick(env, base + timedelta(hours=8))  # 04:30 ICT
     assert env.fake.min_workers == 0
+
+
+@pytest.mark.parametrize("turn_off", ["feature", "spec", "pause"])
+def test_warm_workers_scale_to_zero_when_turned_off(env, monkeypatch, turn_off):
+    base = datetime(2026, 12, 6, 13, 30, tzinfo=timezone.utc)  # 20:30 ICT
+    monkeypatch.setenv("SX_EXTEND_PLUS_ENABLED", "1")
+    monkeypatch.setenv("SX_EXTEND_PLUS_WARM", "19:00-23:00=2")
+    _tick(env, base)
+    assert env.fake.min_workers == 2
+    if turn_off == "feature":
+        monkeypatch.setenv("SX_EXTEND_PLUS_ENABLED", "0")
+    elif turn_off == "spec":
+        monkeypatch.delenv("SX_EXTEND_PLUS_WARM")
+    else:
+        with env.Session() as db:
+            dispatcher._pause(db, "daily_spend", base)
+            db.commit()
+    _tick(env, base + timedelta(minutes=1))
+    assert env.fake.min_workers == 0
+
+
+def test_stopped_dispatcher_keeps_no_worker_warm(env, monkeypatch):
+    monkeypatch.setattr(dispatcher, "release_leases_at_start", lambda: None)
+    monkeypatch.setattr(dispatcher, "_init_sentry", lambda: None)
+    monkeypatch.setattr(dispatcher.signal, "signal", lambda *args: None)
+    monkeypatch.setattr(dispatcher, "get_backend", lambda name=None: env.fake)
+    monkeypatch.setenv("SX_EXTEND_PLUS_BACKEND", "fake")
+    monkeypatch.setattr(dispatcher, "_warm_n", 2)
+    env.fake.min_workers = 2
+    stop = threading.Event()
+    stop.set()
+    monkeypatch.setattr(dispatcher, "_stop", stop)
+    dispatcher.main()
+    assert env.fake.min_workers == 0
+
+
+def test_lost_submit_reply_waits_then_releases(env):
+    job_id = _make_job(env)
+    FakeBackend.script[job_id] = "lost_reply"
+    now = env.now
+    for _ in range(20):  # 5 min of ticks
+        _tick(env, now)
+        now += timedelta(seconds=16)
+    job = _job(env, job_id)
+    assert (job.status, job.attempts) == ("submitting", 1)
+    assert len(env.fake._jobs) == 1  # one run at the provider, not two
+    assert _money(env, job_id).reserved == 100
+    _tick(env, env.now + timedelta(minutes=31))  # the queued deadline
+    job = _job(env, job_id)
+    assert (job.status, job.error_code) == ("failed", "SUBMIT_LOST")
+    assert len(env.fake._jobs) == 1
+    _assert_released(env, job_id)
+
+
+def test_lost_submit_reply_adopts_the_run_once_its_files_land(env, monkeypatch):
+    monkeypatch.setenv("SX_EXTEND_PLUS_GPU_USD_PER_H", "3.6")
+    job_id = _make_job(env)
+    FakeBackend.script[job_id] = "lost_reply"
+    _tick(env, env.now)
+    (orphan,) = env.fake._jobs.values()
+    # The run the provider took finishes on its own and uploads to the attempt's presigned URLs.
+    env.fake._finish(orphan, None)
+    assert orphan["output"]["ok"]
+    job, _ = _run(env, job_id, start=env.now + timedelta(minutes=8))
+    assert (job.status, job.attempts) == ("complete", 1)
+    assert len(env.fake._jobs) == 1
+    assert job.gpu_seconds and job.provider_cost_microusd  # the wall clock since the submit
+    money = _money(env, job_id)
+    assert (money.stage, money.captures, money.spent) == ("captured", 1, 100)
+
+
+def test_refused_submit_retries_at_once(env):
+    job_id = _make_job(env)
+    FakeBackend.script[job_id] = "refused"
+    _tick(env, env.now)
+    job = _job(env, job_id)
+    assert (job.status, job.attempts, job.error_code) == ("failed", 2, "SUBMIT_FAILED")
+    assert env.fake._jobs == {}
+    _assert_released(env, job_id)
 
 
 def test_alert_metrics(env, monkeypatch):

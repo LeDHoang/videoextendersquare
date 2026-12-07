@@ -23,11 +23,17 @@ class RemoteStatus:
 
 
 class BackendError(Exception):
-    """Provider call failed. auth=True for 401/403, so the dispatcher pauses."""
+    """Provider call failed. auth=True for 401/403, so the dispatcher pauses.
 
-    def __init__(self, message: str = "", auth: bool = False):
+    refused=True only when the provider surely did not take the call (an error response,
+    a refused connection). A timeout or a dropped connection after sending a submit is not
+    refused: the run may exist, so the dispatcher never submits that attempt again.
+    """
+
+    def __init__(self, message: str = "", auth: bool = False, refused: bool = False):
         super().__init__(message)
         self.auth = auth
+        self.refused = refused or auth
 
 
 class GpuBackend(Protocol):

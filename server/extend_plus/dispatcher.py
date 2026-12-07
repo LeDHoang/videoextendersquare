@@ -51,6 +51,7 @@ OUTPUTS = (("master", "master.mp4", "video/mp4"), ("preview", "preview.mp4", "vi
            ("poster", "poster.jpg", "image/jpeg"))
 _stop = threading.Event()
 _last_warm: datetime | None = None
+_warm_n: int | None = None  # the min workers last set on the provider; None until the first set
 
 
 def _float_env(name: str) -> float | None:
@@ -203,8 +204,11 @@ def _submit(db: Session, job: ExtendPlusJob, now: datetime, backend: GpuBackend)
     except BackendError as ex:
         if ex.auth:
             _pause(db, "auth", now)
-        # Left in submitting: the next tick starts another attempt or fails the job.
         logger.warning("Extend+ job %s: submit of attempt %s failed: %s", job.id, attempt, ex)
+        if ex.refused:
+            # The provider turned the call down, so no run exists: another attempt is safe.
+            _retry_or_fail(db, job, now, lambda _name: backend, "SUBMIT_FAILED", str(ex))
+        # Else the run may exist without its id (a lost reply): left in submitting (see _enforce_one).
         return
     jobs.transition(db, job, "submitted", remote_id=remote_id, last_polled_at=now)
     db.commit()
@@ -277,16 +281,17 @@ def _enforce_one(db: Session, job: ExtendPlusJob, now: datetime, backend_for) ->
         _fail(db, job, "TIMEOUT")
         return
     if status == "submitting":
-        # A crash (or a refused call) between the submitting commit and the remote id.
+        # A lost submit reply or a crash during the call: the provider may be running this
+        # attempt, but there is no id to poll or cancel it. Never submit it again (two paid
+        # runs): take its files once the master lands, else give up at the queued deadline.
         master = job.result_prefix and media_store.head(media_store.gpu_bucket(), job.result_prefix + "master.mp4")
         if master:
-            jobs.transition(db, job, "submitted")
+            _record_cost(job, None, now)  # no report: the wall clock since the submit
+            jobs.transition(db, job, "submitted", result={"attempt": job.attempts})
             db.commit()
             _check_and_finish(db, job, now, backend_for)
-        elif job.attempts < config.MAX_ATTEMPTS and not _released(db, job):
-            _submit(db, job, now, backend_for(job.backend))
-        else:
-            _fail(db, job, "SUBMIT_FAILED")
+        elif job.queued_deadline_at is None or aware(job.queued_deadline_at) <= now:
+            _fail(db, job, "SUBMIT_LOST")
         return
     if status == "submitted" and job.queued_deadline_at and aware(job.queued_deadline_at) <= now:
         try:
@@ -378,16 +383,29 @@ def warm_workers(spec: str, now: datetime) -> int:
     return 0
 
 
-def _warm(now: datetime, backend_for) -> None:
-    global _last_warm
-    spec = os.environ.get("SX_EXTEND_PLUS_WARM", "").strip()
-    if not spec or not config.enabled() or (_last_warm is not None and now - _last_warm < WARM_EVERY):
+def _set_warm(n: int, backend_for) -> None:
+    """Set the provider's min workers when *n* differs from what was last set; a failure retries next time."""
+    global _warm_n
+    if n == _warm_n:
         return
-    _last_warm = now
     try:
-        backend_for(None).set_min_workers(warm_workers(spec, now))
+        backend_for(None).set_min_workers(n)
     except Exception:
         logger.exception("Could not set the Extend+ warm workers")
+        return
+    _warm_n = n
+
+
+def _warm(db: Session, now: datetime, backend_for) -> None:
+    global _last_warm
+    if _last_warm is not None and now - _last_warm < WARM_EVERY:
+        return
+    _last_warm = now
+    spec = os.environ.get("SX_EXTEND_PLUS_WARM", "").strip()
+    # Off, unscheduled or paused: 0, so workers kept warm earlier stop billing. The first set
+    # after a start also clears whatever an earlier dispatcher left on the endpoint.
+    n = warm_workers(spec, now) if spec and config.enabled() and not config.paused(db) else 0
+    _set_warm(n, backend_for)
 
 
 def tick(now: datetime, backend_for: Callable[[str], GpuBackend] = get_backend) -> None:
@@ -406,7 +424,7 @@ def tick(now: datetime, backend_for: Callable[[str], GpuBackend] = get_backend) 
         except Exception:
             db.rollback()
             logger.exception("Extend+ dispatch pass failed")
-    _warm(now, backend_for)
+        _warm(db, now, backend_for)
 
 
 # Process
@@ -477,9 +495,12 @@ def main() -> None:
         logger.error("SX_EXTEND_PLUS_BACKEND is not set; the GPU dispatcher will not start")
         raise SystemExit(1)
     _init_sentry()
-    unset = [name for name in ("SX_EXTEND_PLUS_GPU_USD_PER_H", "SX_EXTEND_PLUS_DAILY_USD") if _float_env(name) is None]
+    unset = [name for name in ("SX_EXTEND_PLUS_GPU_USD_PER_H", "SX_EXTEND_PLUS_DAILY_USD")
+             if (_float_env(name) or 0) <= 0]
     if unset and os.environ["SX_EXTEND_PLUS_BACKEND"].strip() != "fake":
-        logger.error("%s not set: GPU spend is not counted or capped per day", " and ".join(unset))
+        # Without them GPU spend is not counted, so the daily ceiling never pauses dispatch.
+        logger.error("%s not set (above 0): the GPU dispatcher will not start", " and ".join(unset))
+        raise SystemExit(1)
     signal.signal(signal.SIGTERM, request_stop)
     signal.signal(signal.SIGINT, request_stop)
     release_leases_at_start()
@@ -490,6 +511,7 @@ def main() -> None:
         except Exception:
             logger.exception("GPU dispatcher loop error")
         _stop.wait(TICK_S)
+    _set_warm(0, get_backend)  # a stopped dispatcher keeps no worker warm
     logger.info("GPU dispatcher stopped")
 
 

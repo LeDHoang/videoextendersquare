@@ -86,7 +86,7 @@ def _put(url: str, data: bytes, content_type: str) -> None:
 
 class FakeBackend:
     # job_id -> "retryable" | "fatal" | "stuck_queued" | "hang" | "provider_failed"
-    #           | "auth" | "no_upload" | "bad_codec"
+    #           | "auth" | "refused" | "lost_reply" | "no_upload" | "bad_codec"
     script: dict[str, str] = {}
 
     def __init__(self, name: str = "fake"):
@@ -95,11 +95,16 @@ class FakeBackend:
         self._jobs: dict[str, dict] = {}
 
     def submit(self, job_id: str, payload: dict) -> str:
-        if self.script.get(job_id) == "auth":
+        mode = self.script.get(job_id)
+        if mode == "auth":
             raise BackendError("fake: unauthorized", auth=True)
+        if mode == "refused":
+            raise BackendError("fake: 503 from the provider", refused=True)
         remote_id = "fake-" + uuid.uuid4().hex
         self._jobs[remote_id] = {"job_id": job_id, "payload": payload,
                                  "state": RemoteState.QUEUED, "output": None, "error": None}
+        if mode == "lost_reply":  # the provider took the run, but its reply never came back
+            raise BackendError("fake: read timed out")
         return remote_id
 
     def status(self, remote_id: str) -> RemoteStatus:
