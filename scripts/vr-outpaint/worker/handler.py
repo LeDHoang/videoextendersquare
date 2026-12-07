@@ -236,6 +236,7 @@ def run_job(job: dict) -> dict:
                 "files": report, "timings": timings}
     except Exception as e:
         code = e.code if isinstance(e, JobError) else "RENDER_FAILED"
+        timings["total"] = round(time.time() - t0, 1)  # a failed run is billed too
         return {"ok": False, "error_code": code, "retryable": RETRYABLE[code], "detail": media.redact(e)[:2000],
                 "timings": timings}
     finally:

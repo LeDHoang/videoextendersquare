@@ -260,6 +260,7 @@ def test_run_job_bad_source_is_not_retryable(server, fake_render):
     assert r["error_code"] == "SOURCE_UNREADABLE" and r["retryable"] is False
     assert "secret" not in json.dumps(r)
     assert fake_render == [] and server.puts == []
+    assert isinstance(r["timings"]["total"], float)  # a failed run is billed too: the daily ceiling counts it
 
 
 @needs_ffmpeg

@@ -106,15 +106,27 @@ def _dispatch_blocked(db: Session, now: datetime) -> bool:
     return False
 
 
-def _record_cost(job: ExtendPlusJob, report: dict | None) -> None:
-    """Add the attempt's GPU seconds (the worker's ``timings.total``) and their cost."""
+def _record_cost(job: ExtendPlusJob, report: dict | None, now: datetime) -> None:
+    """Add the attempt's GPU seconds and their cost: the worker's ``timings.total``, else the
+    wall clock since the attempt's submit (a crash, a preemption, a timeout or a cancel)."""
     seconds = ((report or {}).get("timings") or {}).get("total")
     if not isinstance(seconds, (int, float)):
-        return
+        if job.run_deadline_at is None:
+            return
+        # _submit sets run_deadline_at to the submit time + RUN_DEADLINE, once per attempt.
+        seconds = max(0.0, (now - (aware(job.run_deadline_at) - config.RUN_DEADLINE)).total_seconds())
     job.gpu_seconds = (job.gpu_seconds or 0) + float(seconds)
     rate = _float_env("SX_EXTEND_PLUS_GPU_USD_PER_H")
     if rate is not None:
         job.provider_cost_microusd = int(round(job.gpu_seconds * rate / 3600 * 1_000_000))
+
+
+def _cost_unpolled(db: Session, job: ExtendPlusJob, now: datetime) -> None:
+    """A run that ends with no final poll (a timeout, a cancel) still counts toward the daily ceiling, once."""
+    if job.status in ("submitted", "running") and (job.result or {}).get("attempt") != job.attempts:
+        _record_cost(job, None, now)
+        job.result = {"attempt": job.attempts}
+        db.commit()
 
 
 # Steps
@@ -240,6 +252,7 @@ def _enforce_one(db: Session, job: ExtendPlusJob, now: datetime, backend_for) ->
         return
     if job.cancel_requested and status != "finalizing":
         _cancel_remote(job, backend_for)
+        _cost_unpolled(db, job, now)
         settle.settle(db, job, "cancelled")
         return
     if status == "queued":
@@ -262,6 +275,7 @@ def _enforce_one(db: Session, job: ExtendPlusJob, now: datetime, backend_for) ->
         return
     if job.run_deadline_at and aware(job.run_deadline_at) <= now:
         _cancel_remote(job, backend_for)
+        _cost_unpolled(db, job, now)
         _fail(db, job, "TIMEOUT")
         return
     if status == "submitting":
@@ -316,7 +330,7 @@ def _poll_one(db: Session, job: ExtendPlusJob, now: datetime, backend_for) -> No
         return
     report = status.output if isinstance(status.output, dict) else None
     if (job.result or {}).get("attempt") != job.attempts:
-        _record_cost(job, report)  # once per attempt: a re-poll after an error adds nothing
+        _record_cost(job, report, now)  # once per attempt: a re-poll after an error adds nothing
     job.result = {**(report or {}), "attempt": job.attempts}
     db.commit()
     if status.state == RemoteState.SUCCEEDED:
@@ -452,6 +466,9 @@ def main() -> None:
         logger.error("SX_EXTEND_PLUS_BACKEND is not set; the GPU dispatcher will not start")
         raise SystemExit(1)
     _init_sentry()
+    unset = [name for name in ("SX_EXTEND_PLUS_GPU_USD_PER_H", "SX_EXTEND_PLUS_DAILY_USD") if _float_env(name) is None]
+    if unset and os.environ["SX_EXTEND_PLUS_BACKEND"].strip() != "fake":
+        logger.error("%s not set: GPU spend is not counted or capped per day", " and ".join(unset))
     signal.signal(signal.SIGTERM, request_stop)
     signal.signal(signal.SIGINT, request_stop)
     release_leases_at_start()

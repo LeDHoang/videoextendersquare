@@ -556,10 +556,70 @@ def test_daily_spend_pauses_dispatch(env, monkeypatch):
 
 def test_provider_cost_from_report_total(env, monkeypatch):
     monkeypatch.setenv("SX_EXTEND_PLUS_GPU_USD_PER_H", "3.6")
-    job = ExtendPlusJob(id="x", gpu_seconds=None, provider_cost_microusd=None)
-    dispatcher._record_cost(job, {"timings": {"total": 100.0, "model_source": "r2"}})
-    dispatcher._record_cost(job, {"ok": False, "error_code": "OOM"})  # no timings: no cost
+    submitted = env.now
+    job = ExtendPlusJob(id="x", gpu_seconds=None, provider_cost_microusd=None,
+                        run_deadline_at=submitted + dispatcher.config.RUN_DEADLINE)
+    dispatcher._record_cost(job, {"timings": {"total": 100.0, "model_source": "r2"}}, submitted + timedelta(hours=1))
     assert (job.gpu_seconds, job.provider_cost_microusd) == (100.0, 100_000)
+    # No total (a crash, a preemption): the wall clock since the attempt's submit.
+    dispatcher._record_cost(job, {"ok": False, "error_code": "OOM"}, submitted + timedelta(seconds=50))
+    assert (job.gpu_seconds, job.provider_cost_microusd) == (150.0, 150_000)
+
+
+def test_timeout_counts_toward_the_daily_ceiling(env, monkeypatch):
+    monkeypatch.setenv("SX_EXTEND_PLUS_GPU_USD_PER_H", "3.6")
+    job_id = _make_job(env)
+    FakeBackend.script[job_id] = "hang"
+    _run(env, job_id, until=lambda job: job.status == "running")
+    _tick(env, env.now + timedelta(minutes=41))
+    _tick(env, env.now + timedelta(minutes=42))
+    job = _job(env, job_id)
+    assert job.status == "failed" and job.error_code == "TIMEOUT"
+    assert job.gpu_seconds == 41 * 60 and job.provider_cost_microusd == 2_460_000
+    with env.Session() as db:
+        assert dispatcher.daily_spend_microusd(db, env.now) == 2_460_000
+
+
+def test_cancel_while_running_is_costed_once(env, monkeypatch):
+    monkeypatch.setenv("SX_EXTEND_PLUS_GPU_USD_PER_H", "3.6")
+    job_id = _make_job(env)
+    FakeBackend.script[job_id] = "hang"
+    _run(env, job_id, until=lambda job: job.status == "running")
+    with env.Session() as db:
+        db.get(ExtendPlusJob, job_id).cancel_requested = True
+        db.commit()
+    _fail_first_call(monkeypatch, media_store, "delete_prefix", RuntimeError("R2 503"))
+    _tick(env, env.now + timedelta(minutes=10))  # the release fails after the cost was committed
+    _tick(env, env.now + timedelta(minutes=20))
+    job = _job(env, job_id)
+    # The next poll saw the remote job CANCELLED: it adds no second cost for the attempt.
+    assert job.status in jobs.TERMINAL and job.gpu_seconds == 10 * 60
+
+
+def test_failed_attempt_without_timings_is_costed(env, monkeypatch):
+    monkeypatch.setenv("SX_EXTEND_PLUS_GPU_USD_PER_H", "3.6")
+    job_id = _make_job(env)
+    FakeBackend.script[job_id] = "provider_failed"  # no report at all
+    job, _ = _run(env, job_id)
+    assert job.status == "failed" and job.attempts == 2
+    assert job.gpu_seconds and job.gpu_seconds > 0
+
+
+def test_main_warns_without_spend_settings(env, monkeypatch, caplog):
+    monkeypatch.setattr(dispatcher, "release_leases_at_start", lambda: None)
+    monkeypatch.setattr(dispatcher, "_init_sentry", lambda: None)
+    monkeypatch.setattr(dispatcher.signal, "signal", lambda *args: None)
+    stop = threading.Event()
+    stop.set()
+    monkeypatch.setattr(dispatcher, "_stop", stop)
+    monkeypatch.setenv("SX_EXTEND_PLUS_BACKEND", "runpod")
+    dispatcher.main()
+    errors = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+    assert any("SX_EXTEND_PLUS_GPU_USD_PER_H" in m and "SX_EXTEND_PLUS_DAILY_USD" in m for m in errors)
+    caplog.clear()
+    monkeypatch.setenv("SX_EXTEND_PLUS_BACKEND", "fake")
+    dispatcher.main()
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
 
 
 def test_presigned_urls_not_logged(env, monkeypatch, caplog):
