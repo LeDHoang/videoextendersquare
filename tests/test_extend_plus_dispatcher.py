@@ -730,3 +730,18 @@ def test_upload_failing_forever_expires(env, monkeypatch):
     assert job.status == "failed" and job.error_code == "EXPIRED"
     assert env.fake._jobs == {}
     _assert_released(env, job_id)
+
+
+def test_cancelled_queued_job_is_never_dispatched(env, monkeypatch):
+    """A cancel whose cleanup fails leaves the row queued: the same tick's dispatch must not start it."""
+    job_id = _make_job(env)
+    with env.Session() as db:
+        db.get(ExtendPlusJob, job_id).cancel_requested = True
+        db.commit()
+    _fail_first_call(monkeypatch, media_store, "delete_prefix", RuntimeError("R2 503"))
+    _tick(env, env.now)
+    assert env.fake._jobs == {}
+    _tick(env, env.now + timedelta(seconds=16))
+    assert _job(env, job_id).status == "cancelled"
+    assert env.fake._jobs == {}
+    _assert_released(env, job_id)

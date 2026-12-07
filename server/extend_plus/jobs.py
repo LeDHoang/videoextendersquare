@@ -68,6 +68,8 @@ def claim_next(db: Session, now: datetime) -> ExtendPlusJob | None:
         .filter(
             ExtendPlusJob.status == "queued",
             ExtendPlusJob.expires_at > now,
+            # A cancel whose release failed leaves the row queued: enforce settles it, never dispatch.
+            ExtendPlusJob.cancel_requested.is_(False),
             (ExtendPlusJob.claimed_at.is_(None)) | (ExtendPlusJob.claimed_at < now - LEASE),
         )
         .order_by(ExtendPlusJob.created_at, ExtendPlusJob.id)
