@@ -8,6 +8,8 @@ from server import media_store
 
 FPS = 24
 DURATION_TOLERANCE_S = 0.2
+# The worker renders min(frames, the trimmed source's frames rounded to 8k + 1): one step under at most.
+FRAME_STEP = 8
 MAX_BYTES = 300 * 1024 * 1024
 # name -> (side in pixels, codec, codec tag or None)
 VIDEOS = {"master.mp4": (3840, "hevc", "hvc1"), "preview.mp4": (2048, "h264", None)}
@@ -55,6 +57,7 @@ def check_outputs(bucket: str, prefix: str, *, frames: int, source_has_audio: bo
         if size > MAX_BYTES:
             return False, f"{name} is {size} bytes, over the limit"
     expected = frames / FPS
+    shortest = max(1, frames - FRAME_STEP) / FPS
     for name, (side, codec, tag) in VIDEOS.items():
         try:
             video, audio, duration = _streams(bucket, prefix + name, ttl_s)
@@ -66,7 +69,7 @@ def check_outputs(bucket: str, prefix: str, *, frames: int, source_has_audio: bo
             return False, f"{name} codec {video.get('codec_name')}/{video.get('codec_tag_string')}, expected {codec}"
         if (video.get("width"), video.get("height")) != (side, side):
             return False, f"{name} is {video.get('width')}x{video.get('height')}, expected {side}x{side}"
-        if duration is None or abs(duration - expected) > DURATION_TOLERANCE_S:
+        if duration is None or not shortest - DURATION_TOLERANCE_S <= duration <= expected + DURATION_TOLERANCE_S:
             return False, f"{name} duration {duration} s, expected {expected:.3f} s"
         if audio != source_has_audio:
             return False, f"{name} audio {'present' if audio else 'missing'}, source audio {source_has_audio}"

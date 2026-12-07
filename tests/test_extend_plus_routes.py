@@ -228,6 +228,27 @@ def test_submit_creates_job_and_holds_credits(app, tmp_path, monkeypatch):
         assert render.status == "working"
 
 
+def test_submit_stores_the_trim_the_source_has(app, tmp_path, monkeypatch):
+    """A trim past the clip's end is priced on what is there; the job renders that much, not the request."""
+    set_setting(app, "extend_plus_access", "all")
+    monkeypatch.setattr(billing, "get_video_dimensions_and_duration", lambda _path, display=True: (1920, 1080, 10.0))
+    params = {"trim_start": 8.5, "trim_duration": 15}
+    with TestClient(app) as client:
+        user = register(client, "ep_short")
+        stage(monkeypatch, tmp_path, user, "ep-short")
+        fund(app, user)
+        quoted = client.post("/api/billing/quote", json={"kind": "extend_plus", "stage_id": "ep-short", "parameters": params},
+                             headers=csrf(client))
+        assert quoted.status_code == 200, quoted.text
+        response = client.post("/api/extend-plus/jobs", json={"stage_id": "ep-short", "quote_id": quoted.json()["quote_id"],
+                                                               **params}, headers=csrf(client))
+        assert response.status_code == 202, response.text
+    with app.state.Session() as db:
+        job = db.get(ExtendPlusJob, response.json()["job_id"])
+        assert job.params["trim_start"] == 8.5
+        assert job.params["trim_duration"] == 1.5
+
+
 def test_spherical_source_rejected(app, tmp_path, monkeypatch):
     set_setting(app, "extend_plus_access", "all")
     with TestClient(app) as client:

@@ -118,7 +118,12 @@ def submit_job(
             job_id, user_id=owner_id, kind="video", role="ext180", stage_id=body.stage_id,
             filename=staged[3] if len(staged) > 3 else None, projection="equirect180",
         )
-        jobs.create(db, job_id=job_id, user_id=owner_id, params=params, source_rel=source_rel, now=utcnow())
+        # The part of the trim the clip has, as priced: the worker renders no more, so the
+        # dispatcher expects no more. The billing params keep the request (the quote's hash).
+        job_params = dict(params)
+        if duration:
+            job_params["trim_duration"] = min(params["trim_duration"], float(duration) - params["trim_start"])
+        jobs.create(db, job_id=job_id, user_id=owner_id, params=job_params, source_rel=source_rel, now=utcnow())
         db.commit()
     except Exception as exc:
         db.rollback()
