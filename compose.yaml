@@ -120,8 +120,11 @@ services:
   # Runs Extend+ jobs on a rented GPU (server/extend_plus/dispatcher.py): uploads
   # the source, submits, polls, validates and settles credits. Jobs are DB rows,
   # so a restart resumes them. No web server, no migrations.
+  # Only under the extend-plus profile (`--profile extend-plus`, deploy/env.example):
+  # without SX_EXTEND_PLUS_BACKEND it exits, and would restart forever.
   gpu-dispatcher:
     image: echo-app:latest
+    profiles: [extend-plus]
     restart: unless-stopped
     init: true
     env_file: ${SX_ENV_FILE:-.env}
