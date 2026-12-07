@@ -133,12 +133,25 @@ def reconcile_pending_requests() -> dict[str, int]:
                 handle = client.get_handle(stage.model_id, stage.fal_request_id)
                 status = handle.status(with_logs=False)
                 status_name = type(status).__name__.casefold()
-                if isinstance(status, fal_client.Completed) or status_name == "completed":
-                    handle.get()
+                if (isinstance(status, fal_client.Completed) or status_name == "completed") and not getattr(
+                    status, "error", None
+                ):
+                    try:
+                        handle.get()
+                    except fal_client.FalClientHTTPError as exc:
+                        # A stored error result is a failure; auth, rate limit
+                        # and server errors stay ambiguous and are retried.
+                        if exc.status_code >= 500 or exc.status_code in {401, 403, 408, 429}:
+                            raise
+                        fail_stage(db, billing.job_id, stage.stage_name, definitive=True)
+                        finalize_reconciled_job(db, billing.job_id)
+                        stats["released"] += 1
+                        continue
                     capture_stage(db, billing.job_id, stage.stage_name)
                     finalize_reconciled_job(db, billing.job_id)
                     stats["captured"] += 1
-                elif status_name in {"failed", "error", "cancelled", "canceled"}:
+                elif status_name in {"completed", "failed", "error", "cancelled", "canceled"}:
+                    # fal_client reports a failed request as Completed with an error.
                     fail_stage(db, billing.job_id, stage.stage_name, definitive=True)
                     finalize_reconciled_job(db, billing.job_id)
                     stats["released"] += 1
@@ -158,6 +171,16 @@ def _reserved_ttl() -> timedelta:
     return timedelta(minutes=minutes)
 
 
+def _job_running(job_id: str) -> bool:
+    """Whether this process still runs the job (its record is live and not finished)."""
+    from server.jobs import TERMINAL_STATUSES, job_manager
+
+    if not job_manager.is_live(job_id):
+        return False
+    record = job_manager.get_job(job_id)
+    return record is not None and record.status not in TERMINAL_STATUSES
+
+
 def reap_stale_reservations(db: Session | None = None) -> dict[str, int]:
     """Release credit reservations stranded by a crash before Fal submission.
 
@@ -165,7 +188,9 @@ def reap_stale_reservations(db: Session | None = None) -> dict[str, int]:
     stages never left ``reserved`` (crash between reserve_credits and the
     first mark_stage_submitted), and ``submitted`` stages with no
     fal_request_id (nothing remote to reconcile). ``submitted`` stages WITH a
-    request id are left alone — Fal may still be running them.
+    request id are left alone — Fal may still be running them. A ``reserved``
+    stage behind settled ones (crash between two stages) is released once no
+    stage is still at Fal and the job no longer runs in this process.
 
     A billing with a non-fal (Extend+ gpu) stage is left alone while its
     Extend+ job is not terminal: the dispatcher's deadlines time it out.
@@ -215,10 +240,18 @@ def reap_stale_reservations(db: Session | None = None) -> dict[str, int]:
                     if stage.status == "submitted" and (not stage.fal_request_id or stage.provider != "fal"):
                         fail_stage(session, billing.job_id, stage.stage_name, definitive=True)
                         released += 1
-                if released:
-                    stats["released_stages"] += released
-                    if finalize_reconciled_job(session, billing.job_id):
-                        stats["released_billings"] += 1
+                stats["released_stages"] += released
+                # A crash between stages leaves a later stage reserved behind a
+                # settled one. Release it once nothing is left at fal and no
+                # job in this process can still submit it.
+                reserved = [stage for stage in stages if stage.status == "reserved"]
+                active = any(stage.status in {"submitted", "capturing", "releasing"} for stage in stages)
+                if reserved and not active and not _job_running(billing.job_id):
+                    finalize_job_failure(session, billing.job_id, error_code="reservation_expired")
+                    stats["released_stages"] += len(reserved)
+                    stats["released_billings"] += 1
+                elif released and finalize_reconciled_job(session, billing.job_id):
+                    stats["released_billings"] += 1
         return stats
     finally:
         if owned:
