@@ -21,6 +21,7 @@ from __future__ import annotations
 import logging
 import math
 import os
+import re
 import signal
 import threading
 from datetime import datetime, timedelta, timezone
@@ -426,15 +427,28 @@ def request_stop(*_args) -> None:
     _stop.set()
 
 
+# A URL's query string: the signature of a presigned URL (as the worker's media.redact).
+_QUERY = re.compile(r"(\w+://[^\s?'\"]*)\?[^\s'\"]*")
+
+
+def _redact(text):
+    return _QUERY.sub(r"\1?<redacted>", text) if isinstance(text, str) else text
+
+
 def _scrub_event(event, hint):
-    # Outbound HTTP spans record the raw query: a presigned URL's signature.
+    # Outbound HTTP spans record the raw query: a presigned URL's signature. A subprocess
+    # span is named after its command line, which holds ffprobe's presigned URL.
     for span in event.get("spans") or ():
         (span.get("data") or {}).pop("http.query", None)
+        if "description" in span:
+            span["description"] = _redact(span["description"])
     return event
 
 
 def _scrub_breadcrumb(crumb, hint):
     (crumb.get("data") or {}).pop("http.query", None)
+    if crumb.get("category") == "subprocess":
+        crumb["message"] = _redact(crumb.get("message"))
     return crumb
 
 

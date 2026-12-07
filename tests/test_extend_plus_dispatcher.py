@@ -848,3 +848,16 @@ def test_source_with_audio_completes(env, monkeypatch):
     job, _ = _run(env, job_id)
     assert job.status == "complete" and job.attempts == 1
     assert job.params["source_has_audio"] is True
+
+
+def test_sentry_scrubs_presigned_urls_from_subprocess_records(env):
+    """Sentry's stdlib integration names a subprocess crumb and span after its argv: ffprobe's presigned URL."""
+    url = media_store.presign_get("gpu", "extend-plus/abc/a1/master.mp4", 600)
+    command = " ".join(["ffprobe", "-v", "error", "-of", "json", url])
+    crumb = dispatcher._scrub_breadcrumb(
+        {"type": "subprocess", "category": "subprocess", "message": command, "data": {}}, {})
+    assert "X-Amz-" not in crumb["message"] and "extend-plus/abc/a1/master.mp4" in crumb["message"]
+    event = dispatcher._scrub_event({"spans": [{"op": "subprocess", "description": command, "data": {}},
+                                               {"op": "http.client", "description": "GET " + url,
+                                                "data": {"http.query": "X-Amz-Signature=secret"}}]}, {})
+    assert "X-Amz-" not in repr(event)
