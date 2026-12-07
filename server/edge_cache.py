@@ -3,8 +3,9 @@
 The origin is in Oregon and a request from Asia spends 200 ms or more on the
 round trip (docs/perf-probes/2026-11-11/bottlenecks.md, fix 5). These four
 routes answer an anonymous visitor with the same body for the same URL: no
-viewer fields, nothing read from headers, no cookie set. So the edge may keep
-an anonymous 200 for EDGE_TTL_S seconds. The Cache Rule in
+viewer fields (the one in /api/config, ``features.extend_plus``, is false for
+every anonymous visitor), nothing read from headers, no cookie set. So the
+edge may keep an anonymous 200 for EDGE_TTL_S seconds. The Cache Rule in
 docs/deploy-runbook.md caches them only for requests without the session
 cookie, and only when the response carries ``s-maxage``.
 

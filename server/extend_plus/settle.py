@@ -4,6 +4,7 @@ Idempotent: every step can run again after a crash, and a terminal job is left a
 """
 from __future__ import annotations
 
+from contextlib import suppress
 from typing import Literal
 
 from sqlalchemy.orm import Session
@@ -83,7 +84,10 @@ def _release(db: Session, job: ExtendPlusJob, outcome: str, error_code: str | No
     media_store.delete_prefix(media_store._bucket(), output._r2_prefix(job.id))
     media_store.delete_prefix(media_store.gpu_bucket(), f"extend-plus/{job.id}/")
     if job.source_rel:
-        (media_store.OUTPUT_ROOT / job.source_rel).unlink(missing_ok=True)
+        local = media_store.OUTPUT_ROOT / job.source_rel
+        local.unlink(missing_ok=True)
+        with suppress(OSError):  # the job's folder, once empty; never in the way of the release
+            local.parent.rmdir()
     status = "cancelled" if outcome == "cancelled" else "failed"
     row = db.get(UserRender, job.id)
     if row is not None:

@@ -150,10 +150,6 @@ def reconcile_pending_requests() -> dict[str, int]:
     return stats
 
 
-# Extend+ job statuses that end a job.
-_EXTEND_PLUS_TERMINAL = ("complete", "failed", "cancelled")
-
-
 def _reserved_ttl() -> timedelta:
     try:
         minutes = max(5, int(os.environ.get("SX_BILLING_RESERVED_TTL_MIN", "30")))
@@ -176,6 +172,7 @@ def reap_stale_reservations(db: Session | None = None) -> dict[str, int]:
     Without a live job row it is reaped, and a submitted gpu stage is
     released even with a remote id (nothing else will settle it).
     """
+    from server.extend_plus.jobs import TERMINAL as EXTEND_PLUS_TERMINAL
     from server.social.database import SessionLocal
     from server.social.models import CloudGenerationBilling, CloudGenerationStage, ExtendPlusJob
 
@@ -203,7 +200,7 @@ def reap_stale_reservations(db: Session | None = None) -> dict[str, int]:
                 continue
             if any(stage.provider != "fal" for stage in stages) and (
                 session.query(ExtendPlusJob.id)
-                .filter(ExtendPlusJob.id == billing.job_id, ExtendPlusJob.status.not_in(_EXTEND_PLUS_TERMINAL))
+                .filter(ExtendPlusJob.id == billing.job_id, ExtendPlusJob.status.not_in(EXTEND_PLUS_TERMINAL))
                 .first()
                 is not None
             ):
