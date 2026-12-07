@@ -185,6 +185,61 @@ describe('Extend+ on the Upload page', () => {
   });
 });
 
+describe('A clip already in a fill shape', () => {
+  it('shows a submit error in the file dialog', async () => {
+    mocks.post.mockRejectedValue(Object.assign(new Error('cap'), { status: 429, code: 'DAILY_SPEND_CAP' }));
+    renderPage();
+    pick(['wide.mp4']);
+    await waitFor(() => expect(modeRadio()).not.toBeNull());
+    fireEvent.click(screen.getByRole('radio', { name: 'Extend' }));
+    expect(await screen.findByText('ALREADY 16:9')).toBeInTheDocument();
+    fireEvent.click(modeRadio());
+    // Extend+ makes a 180° file from any shape: no shape flag on its stage.
+    await waitFor(() => expect(screen.queryByText(/^ALREADY/)).toBeNull());
+    await waitFor(() => expect(makeButton()).not.toBeDisabled());
+    fireEvent.click(makeButton());
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText("You reached today's ECHO Credits limit. Try again tomorrow or use My Fal Key.")).toBeInTheDocument();
+  });
+
+  it('a ready Extend+ result plays its 4K master, downloads as 4K and is redone from the flat clip', async () => {
+    const hevc6 = vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockImplementation((type) => (type.includes('L180') ? 'probably' : ''));
+    const ext = {
+      job_id: 'ep-1', kind: 'video', role: 'ext180', source_stage_id: 'st-wide.mp4', source_job_id: null, filename: 'wide.mp4',
+      status: 'ready', kept: true, post_id: null, stereo_layout: null, projection: 'equirect180',
+      created_at: new Date().toISOString(), updated_at: new Date().toISOString(), expires_at: null,
+      download_url: '/api/video/jobs/ep-1/download', media_url: 'https://media.test/ep-1/preview.mp4',
+      thumb_url: 'https://media.test/ep-1/poster.jpg', master_url: 'https://media.test/ep-1/master.mp4',
+    };
+    let rows = [];
+    mocks.get.mockImplementation(async (path) => {
+      if (path === PATH) return mocks.job;
+      if (path === '/api/uploads/mine') {
+        return { items: rows, stages: [{ stage_id: 'st-wide.mp4', kind: 'video', filename: 'wide.mp4', staged_at: new Date().toISOString() }], retention: { stage_seconds: 21600, result_seconds: 2592000 } };
+      }
+      return { inputs: [] };
+    });
+    mocks.post.mockResolvedValue({ job_id: 'ep-1' });
+    renderPage();
+    pick(['wide.mp4']);
+    await waitFor(() => expect(modeRadio()).not.toBeNull());
+    fireEvent.click(modeRadio());
+    await waitFor(() => expect(makeButton()).not.toBeDisabled());
+    fireEvent.click(makeButton());
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(1));
+    rows = [ext];
+    mocks.job = { ...mocks.job, status: 'complete', progress: 1, queue_position: null };
+    const download = await screen.findByRole('link', { name: 'Download the 4K file' }, { timeout: 7000 });
+    expect(download.getAttribute('href')).toBe('/api/video/jobs/ep-1/download');
+    expect((await screen.findByLabelText('Rendered video for wide.mp4')).getAttribute('src')).toBe('https://media.test/ep-1/master.mp4');
+    // Make again works on the flat upload: every mode is offered, not Original alone.
+    fireEvent.click(screen.getByRole('button', { name: 'Make again' }));
+    await waitFor(() => expect(modeRadio()).not.toBeNull());
+    expect(screen.getByRole('radio', { name: 'Extend' })).toBeInTheDocument();
+    hevc6.mockRestore();
+  }, 15000);
+});
+
 describe('Extend+ job controls', () => {
   it('cancels on the Extend+ route', async () => {
     mocks.post.mockResolvedValue({});

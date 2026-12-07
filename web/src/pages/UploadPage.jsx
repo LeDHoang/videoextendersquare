@@ -22,7 +22,7 @@ import MediaTile, { AddingTile } from '../components/upload/MediaTile.jsx';
 import MediaDialog from '../components/upload/MediaDialog.jsx';
 import OptionsPanel from '../components/upload/OptionsPanel.jsx';
 import {
-  ACCEPT, LENS_FILES_REFUSED, asIsTargetOf, flatMeta, groupProblem, isSpherical, kindOf, metaOf, pairLensFiles, postSource, projectionOf, publishBody, shelfOf, sortItems, spatialOf, spatialSource, stagedItem, stereoOf,
+  ACCEPT, LENS_FILES_REFUSED, asIsTargetOf, flatMeta, groupProblem, isSpherical, kindOf, metaOf, pairLensFiles, postProjectionOf, postSource, projectionOf, publishBody, shelfOf, sortItems, spatialOf, spatialSource, stagedItem, stereoOf,
 } from '../components/upload/mediaItems.js';
 
 // Upload: the person's media, grouped by what each file needs next. Files that
@@ -296,7 +296,7 @@ export default function UploadPage() {
 
   // ── Depth version (spatial 3D) of the open post: only a 2D post gets one ──
   const posting = !!cover && !makeMode && !cover.posted && openItems.every((item) => postSource(item, asIs(item)));
-  const spatialShown = posting && !!features.spatial_default && openItems.every((item) => !stereoOf(item) && !item.convert && !isSpherical(item));
+  const spatialShown = posting && !!features.spatial_default && openItems.every((item) => !stereoOf(item) && !item.convert && postProjectionOf(item) === 'flat');
   // Made only once asked for: the ADD DEPTH button marks every file of the open post.
   const spatialWanted = openItems.some((item) => item.depth);
   const spatialSlots = spatialShown && spatialWanted ? openItems : [];
@@ -600,7 +600,9 @@ export default function UploadPage() {
           onRedoBack={open.redo && shelf(cover) === 'ready' ? () => setOpen({ ...open, redo: false }) : undefined}
           onPick={pickFor(cover.kind)}
           extendPlusOn={!!features.extend_plus}
-          canConvert={!!features.stereo_convert && !group && !stereoOf(cover) && !isSpherical(cover)}
+          // A failed Make of this file (one already in its shape is not in the options any more).
+          makeError={cover.render?.status === 'failed' ? makeErrorBox : null}
+          canConvert={!!features.stereo_convert && !group && !stereoOf(cover) && postProjectionOf(cover) === 'flat'}
           convertBusy={convertBusy || blocked.length > 0}
           convertError={convertError}
           onConvert={startConvert}

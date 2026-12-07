@@ -4,6 +4,7 @@ import { onRovingKeyDown } from '../ui/roving.js';
 import { formatClock, stageLayout } from './stageGeometry.js';
 import { TARGET_ASPECTS, aspectMatches, masterSize } from '../../utils/aspect.js';
 import { STEREO_LABELS, leftEyeSize, stereoEyeSize } from '../../utils/mediaFormat.js';
+import { resultPlayUrl } from '../../utils/masterPlayable.js';
 
 // Left half of the Upload Studio: the master stage in the target shape
 // (`target`: '1:1' | '16:9' | '9:16', null for the file's own). Shows where the
@@ -310,6 +311,7 @@ export default function StudioStage({
   target = '1:1',
   trim,
   outpaintActive,
+  extendPlus = false, // Extend+ is picked: a 180° file is made whatever shape the clip has
   onMoveGalleryItem,
   onRemoveGalleryItem,
   onRemoveBatchItem,
@@ -326,7 +328,7 @@ export default function StudioStage({
   const kind = selected?.kind || null;
 
   // Jump to the extended view as soon as the selected item's render lands.
-  const resultUrl = result ? (result.preview_url || result.download_url) : null;
+  const resultUrl = resultPlayUrl(result);
   useEffect(() => {
     setView(resultUrl ? 'extended' : 'original');
   }, [resultUrl, selected?.key]);
@@ -480,7 +482,7 @@ export default function StudioStage({
           ) : null}
 
           {selected && stageLabel ? <span className="sx-studio-stage-label">{stageLabel}</span> : null}
-          {selected && !showExtended && geometry?.square && !isSlideshow && already ? (
+          {selected && !showExtended && geometry?.square && !isSlideshow && already && !extendPlus ? (
             <span className="sx-studio-flag sx-ok">ALREADY {already}</span>
           ) : null}
           {selected && !showExtended && !extendPath && layout !== 'batch' ? (
@@ -502,7 +504,7 @@ export default function StudioStage({
           <StageTransport
             video={videoEl}
             trim={showExtended ? null : trim}
-            status={showExtended ? (resultStereo ? '3D H.264' : result.preview_url ? 'H.264 PROXY' : 'HEVC MASTER') : 'SOURCE'}
+            status={showExtended ? (resultStereo ? '3D H.264' : result.preview_url && resultUrl !== result.master_url ? 'H.264 PROXY' : 'HEVC MASTER') : 'SOURCE'}
           />
         ) : null}
 

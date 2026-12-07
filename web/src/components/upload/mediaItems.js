@@ -152,6 +152,12 @@ export function projectionOf(item) {
 // A 180° or 360° file keeps its panorama only in its own shape: it posts as it
 // is, or upscaled under Original. Extend, a depth version or MAKE 3D would break it.
 export const isSpherical = (item) => projectionOf(item) !== 'flat';
+
+// A ready Extend+ result: a 180° file made from a flat upload, which is still the
+// one a redo starts from (projectionOf stays the upload's view).
+export const isExtendPlusResult = (item) => item.render?.status === 'ready' && item.render.kind === 'extend_plus';
+// How a post of this item is shown in VR: an Extend+ result is 180°, anything else as projectionOf.
+export const postProjectionOf = (item) => (isExtendPlusResult(item) ? 'equirect180' : projectionOf(item));
 // The shape `item` must already have to post as it is (see postSource), with its kind's options.
 // A 180°/360° or 3D file keeps its shape: as it is, or upscaled whole once a quality is picked.
 export const asIsTargetOf = (item, cfg) => (isSpherical(item) || stereoOf(item) ? (cfg.noUpscale ? null : false) : cfg.asIsShapeFor(metaOf(item)));
@@ -211,7 +217,7 @@ export function publishBody(items, draft, spatialJobIds) {
   const source = postSource(cover, null);
   const extras = rest.map((item) => postSource(item, null));
   const stereo = stereoOf(cover);
-  const projection = projectionOf(cover);
+  const projection = postProjectionOf(cover);
   const location = draft.location;
   return {
     kind: cover.kind,
@@ -272,6 +278,8 @@ function jobFromRow(row) {
         preview_url: row.media_url,
         // The 4K master of an Extend+ result: the headset plays it, a download gives it.
         master_url: row.master_url,
+        // Its codec and size, for the player's decoder check (utils/masterPlayable.js).
+        ...(row.role === 'ext180' ? { master_codec: 'hevc', master_width: 3840, master_height: 3840 } : {}),
         ...(row.role === '3d' ? { stereo_layout: 'sbs' } : {}),
         // An upscaled 3D upload keeps its layout.
         ...(row.role === 'square' && row.stereo_layout ? { stereo_layout: row.stereo_layout, upscaled: true } : {}),
@@ -337,9 +345,7 @@ export function mergeServerRenders(items, rows, stages) {
       posted: null,
     };
     const render = keepLocal(base.render, row) || jobFromRow(row);
-    // A ready Extend+ result is 180°, though the flat upload it was made from is here too.
-    const view = row.role === 'ext180' && row.status === 'ready' && !base.projectionPick ? { projectionPick: row.projection } : {};
-    byId.set(id, touch({ ...base, render, ...view, thumb: row.thumb_url || base.thumb }, row));
+    byId.set(id, touch({ ...base, render, thumb: row.thumb_url || base.thumb }, row));
   }
 
   for (const row of ordered.filter((entry) => !TILE_ROLES.has(entry.role))) {
