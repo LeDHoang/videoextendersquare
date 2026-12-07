@@ -156,9 +156,22 @@ def snapshot(db=None) -> dict:
         "db_pool": _pool_gauges(),
         "sse": _sse_gauges(),
         "disk": disk_status(),
-        "extend_plus": extend_plus_gauges(),
+        "extend_plus": _extend_plus_or_empty(),
         "limits": alert_limits(db),
     }
+
+
+def _extend_plus_or_empty() -> dict:
+    """The Extend+ gauges, or {} while the feature is off or they cannot be read: the other alerts still run."""
+    from server.extend_plus import config
+
+    if not config.enabled():
+        return {}
+    try:
+        return extend_plus_gauges()
+    except Exception:
+        logger.exception("Could not read the Extend+ gauges")
+        return {}
 
 
 def extend_plus_gauges() -> dict:

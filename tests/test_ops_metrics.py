@@ -291,6 +291,24 @@ def test_snapshot_serves_the_alert_limits(monkeypatch):
     assert (limits["open_reports"], limits["open_support_requests"]) == (20, 10)
 
 
+def test_snapshot_survives_extend_plus_gauges(monkeypatch, caplog):
+    """The Extend+ gauges are read only while the feature is on, and an error there never stops the other alerts."""
+    calls = []
+
+    def broken():
+        calls.append(True)
+        raise RuntimeError("no extend_plus_jobs table")
+
+    monkeypatch.setattr(metrics, "extend_plus_gauges", broken)
+    monkeypatch.delenv("SX_EXTEND_PLUS_ENABLED", raising=False)
+    assert metrics.snapshot()["extend_plus"] == {} and calls == []
+    monkeypatch.setenv("SX_EXTEND_PLUS_ENABLED", "1")
+    snap = metrics.snapshot()
+    assert snap["extend_plus"] == {} and calls == [True]
+    assert "Extend+" in caplog.text
+    metrics.evaluate_alerts(snap)
+
+
 @pytest.fixture
 def sentry_env(monkeypatch):
     from server.routers import health as health_router
