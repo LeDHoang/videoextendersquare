@@ -663,7 +663,7 @@ def _resolve_source(
         )
     if job_id:
         rec = job_manager.get_job(job_id)
-        if not rec or rec.status != JobStatus.COMPLETE or not rec.result:
+        if not rec or rec.status != JobStatus.COMPLETE or not rec.result or extend_plus_jobs.result_withheld(job_id):
             raise HTTPException(status_code=400, detail="job_id has no completed result")
         # Paid (cloud) jobs carry an owner — cross-user publish is forbidden.
         # Owner-less free/local jobs keep the legacy behavior (12-hex

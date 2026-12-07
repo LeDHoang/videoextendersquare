@@ -31,6 +31,7 @@ from server import mvhevc
 from server import upload_log
 from server import output
 from server import insta360, kill_switch, quotas, render_index, stage_convert, stage_labels, trust, upload_work
+from server.extend_plus import jobs as extend_plus_jobs
 from server.jobs import JobStatus, QueueFull, job_manager, public_result
 from server.sse import job_progress_stream
 from server.social.auth import AuthContext, get_optional_auth, require_auth, require_auth_csrf, stage_owner_identity, stage_owner_matches, validate_origin
@@ -777,7 +778,7 @@ def download_video(
 ):
     """Download the completed job's master (HEVC) or preview (H.264) file."""
     rec = _owned_job(job_id, context)
-    if rec.status != JobStatus.COMPLETE or not rec.result:
+    if rec.status != JobStatus.COMPLETE or not rec.result or extend_plus_jobs.result_withheld(job_id):
         raise HTTPException(status_code=404, detail="No completed result for this job")
 
     path_key = "preview" if kind == "preview" else "path"

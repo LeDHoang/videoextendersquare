@@ -16,7 +16,7 @@ from sqlalchemy.orm import sessionmaker
 from verified_signup import register_verified
 from server import output
 from server.billing.service import get_wallet, grant_credits
-from server.routers import admin, billing, config, social, uploads, video
+from server.routers import admin, billing, config, image, social, uploads, video
 from server.routers import extend_plus as extend_plus_router
 from server.social import auth, database
 from server.social.database import Base, get_db
@@ -52,7 +52,7 @@ def app(tmp_path, monkeypatch):
     # render_index writes through the global session factory.
     monkeypatch.setattr(database, "SessionLocal", Session)
     application = FastAPI()
-    for module in (social, billing, config, admin, uploads, extend_plus_router):
+    for module in (social, billing, config, admin, uploads, video, image, extend_plus_router):
         application.include_router(module.router)
 
     def override_get_db():
@@ -461,3 +461,63 @@ def test_render_item_master_url(app):
     assert item["media_url"].endswith(prefix + "preview.mp4")
     assert item["master_url"].endswith(prefix + "master.mp4")
     assert item["projection"] == "equirect180"
+
+
+def _kept_result(monkeypatch, owner_id, job_id, *, cached):
+    """A completed video record with its master on disk: cached in JobManager (a download while
+    finalizing) or rebuilt from a job.json still in R2 (output.restore after a failed cleanup)."""
+    from types import SimpleNamespace
+
+    from server.jobs import JobRecord, JobStatus, job_manager
+
+    # get_job keeps what it restores: a copy of the table keeps that out of later tests.
+    monkeypatch.setattr(job_manager, "_jobs", dict(job_manager._jobs))
+    master = output.job_dir(job_id) / "master.mp4"
+    master.write_bytes(b"4k master bytes")
+    record = JobRecord(job_id=job_id, kind="video", owner_id=owner_id, status=JobStatus.COMPLETE,
+                       result={"path": str(master), "preview": str(master)})
+    if cached:
+        monkeypatch.setitem(job_manager._jobs, job_id, record)
+    else:
+        monkeypatch.setattr(output, "restore", lambda wanted: record if wanted == job_id else None)
+    return SimpleNamespace(user=SimpleNamespace(id=owner_id))
+
+
+@pytest.mark.parametrize("status,cached", [("finalizing", True), ("failed", False), ("cancelled", False),
+                                           ("failed", True)])
+def test_refunded_or_unsettled_result_is_not_downloadable(app, monkeypatch, status, cached):
+    with TestClient(app) as client:
+        user = register(client, "ep_dl")
+        _kept_result(monkeypatch, user["id"], "epdl00000001", cached=cached)
+        add_job(app, user["id"], "epdl00000001", status)
+        for kind in ("master", "preview"):
+            assert client.get(f"/api/video/jobs/epdl00000001/download?kind={kind}").status_code == 404
+            assert client.get(f"/api/image/jobs/epdl00000001/download").status_code == 404
+
+
+def test_complete_extend_plus_and_normal_results_download(app, monkeypatch):
+    with TestClient(app) as client:
+        user = register(client, "ep_dl_ok")
+        _kept_result(monkeypatch, user["id"], "epdl00000002", cached=True)
+        add_job(app, user["id"], "epdl00000002", "complete")
+        _kept_result(monkeypatch, user["id"], "plain0000001", cached=True)  # no Extend+ row
+        for job_id in ("epdl00000002", "plain0000001"):
+            response = client.get(f"/api/video/jobs/{job_id}/download")
+            assert response.status_code == 200 and response.content == b"4k master bytes"
+
+
+def test_released_result_is_not_publishable(app, monkeypatch):
+    from fastapi import HTTPException
+
+    with TestClient(app) as client:
+        user = register(client, "ep_pub")
+    context = _kept_result(monkeypatch, user["id"], "eppub0000001", cached=True)
+    add_job(app, user["id"], "eppub0000001", "failed")
+    with pytest.raises(HTTPException) as refused:
+        uploads._resolve_source("video", None, "eppub0000001", None, context)
+    assert refused.value.status_code == 400
+    with app.state.Session() as db:
+        db.get(ExtendPlusJob, "eppub0000001").status = "complete"
+        db.commit()
+    path, _name = uploads._resolve_source("video", None, "eppub0000001", None, context)
+    assert path.endswith("master.mp4")

@@ -117,6 +117,20 @@ def release_stale_leases(db: Session) -> int:
     return len(rows)
 
 
+def result_withheld(job_id: str) -> bool:
+    """True for an Extend+ job that is not complete: its result is not paid for, or was refunded.
+
+    The download and publish routes read results through JobManager, which may hold (or
+    rebuild from a job.json left in R2) a record of a job whose credits were given back.
+    A job id with no Extend+ row is never withheld.
+    """
+    from server.social import database
+
+    with database.SessionLocal() as db:
+        status = db.query(ExtendPlusJob.status).filter(ExtendPlusJob.id == job_id).scalar()
+    return status is not None and status != "complete"
+
+
 def is_live(db: Session, job_id: str) -> bool:
     job = db.get(ExtendPlusJob, job_id)
     return job is not None and job.status not in TERMINAL

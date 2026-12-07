@@ -19,6 +19,7 @@ from pipeline.utils import TARGET_ASPECTS, calculate_square_padding, get_image_d
 from server import media as SM
 from server import output
 from server import insta360, kill_switch, quotas, render_index, stage_convert, stage_labels, trust, upload_log
+from server.extend_plus import jobs as extend_plus_jobs
 from server.jobs import JobStatus, QueueFull, job_manager, public_result
 from server.sse import job_progress_stream
 from server.social.auth import AuthContext, get_optional_auth, require_auth_csrf, stage_owner_identity, stage_owner_matches, validate_origin
@@ -437,7 +438,7 @@ def get_job_result(job_id: str, context: AuthContext | None = Depends(get_option
 def download_image(job_id: str, context: AuthContext | None = Depends(get_optional_auth)):
     """Download the completed job's result (jailed to the job directory)."""
     rec = _owned_job(job_id, context)
-    if rec.status != JobStatus.COMPLETE or not rec.result:
+    if rec.status != JobStatus.COMPLETE or not rec.result or extend_plus_jobs.result_withheld(job_id):
         raise HTTPException(status_code=404, detail="No completed result for this job")
 
     p = Path(rec.result["path"]).resolve()
