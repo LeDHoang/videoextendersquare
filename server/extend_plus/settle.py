@@ -79,6 +79,8 @@ def _release(db: Session, job: ExtendPlusJob, outcome: str, error_code: str | No
         # and neither the reaper nor the fal reconcile settles gpu stages.
         billing.fail_stage(db, job.id, STAGE, definitive=True)
     billing.finalize_job_failure(db, job.id, error_code or outcome)
+    # A delivery that stopped after the public copy left a restorable result: nothing is kept for free.
+    media_store.delete_prefix(media_store._bucket(), output._r2_prefix(job.id))
     media_store.delete_prefix(media_store.gpu_bucket(), f"extend-plus/{job.id}/")
     if job.source_rel:
         (media_store.OUTPUT_ROOT / job.source_rel).unlink(missing_ok=True)

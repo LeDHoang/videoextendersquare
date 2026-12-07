@@ -745,3 +745,21 @@ def test_cancelled_queued_job_is_never_dispatched(env, monkeypatch):
     assert _job(env, job_id).status == "cancelled"
     assert env.fake._jobs == {}
     _assert_released(env, job_id)
+
+
+def test_release_after_public_copy_removes_the_result(env, monkeypatch):
+    """The files and job.json are public, then the capture fails for good: the refund takes the result away."""
+    def broken(db, job_id, stage_name):
+        raise RuntimeError("db hiccup")
+
+    monkeypatch.setattr(billing, "capture_stage", broken)
+    job_id = _make_job(env)
+    job, now = _run(env, job_id, until=lambda job: job.status == "finalizing")
+    prefix = output._r2_prefix(job_id)
+    assert prefix + "job.json" in env.s3.keys("public", prefix)
+    _tick(env, now + timedelta(minutes=11))
+    job = _job(env, job_id)
+    assert job.status == "failed" and job.error_code == "FINALIZE_FAILED"
+    _assert_released(env, job_id)
+    assert env.s3.keys("public", prefix) == []
+    assert output.restore(job_id) is None  # the download and publish routes find nothing
