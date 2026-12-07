@@ -264,3 +264,56 @@ def test_fake_master_encodes_one_frame_at_3840(put_server, tmp_path, monkeypatch
     m = _probe(dict((p[0], p[2]) for p in puts)["/master"], tmp_path)
     assert (m["codec_name"], m["codec_tag_string"], m["width"], m["height"], m["nb_read_frames"]) == (
         "hevc", "hvc1", 3840, 3840, "17")
+
+
+class _Source(_Recorder):
+    """Also serves the job's source at /src, as the GPU bucket does for the presigned GET."""
+    source: bytes = b""
+
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(self.source)))
+        self.end_headers()
+        self.wfile.write(self.source)
+
+
+def _clip(tmp_path, seconds, audio):
+    path = tmp_path / f"src_{seconds}_{audio}.mp4"
+    cmd = ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"testsrc=size=320x180:rate=30:duration={seconds}"]
+    if audio:
+        cmd += ["-f", "lavfi", "-i", f"sine=frequency=440:duration={seconds}", "-c:a", "aac"]
+    subprocess.run(cmd + ["-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(path)],
+                   check=True, capture_output=True)
+    return path.read_bytes()
+
+
+def _streams(data, tmp_path):
+    f = tmp_path / "streams.mp4"
+    f.write_bytes(data)
+    out = subprocess.run(["ffprobe", "-v", "error", "-count_frames", "-show_entries",
+                          "stream=codec_type,codec_tag_string,nb_read_frames", "-of", "json", str(f)],
+                         capture_output=True, text=True, check=True).stdout
+    return {s["codec_type"]: s for s in json.loads(out)["streams"]}
+
+
+@pytest.mark.parametrize("audio", [True, False])
+def test_fake_follows_the_source_audio_and_length(tmp_path, audio):
+    """Like the worker: the source's audio is muxed in, and a trim past the source's end renders what is there."""
+    _Source.puts, _Source.source = [], _clip(tmp_path, 1.5, audio)
+    srv = HTTPServer(("127.0.0.1", 0), _Source)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        payload = _payload(f"http://127.0.0.1:{srv.server_port}")
+        payload["source"]["trim_duration"] = 15.0
+        be = FakeBackend()
+        st = _run_to_end(be, be.submit("j1", payload))
+    finally:
+        srv.shutdown()
+    assert st.state == RemoteState.SUCCEEDED
+    assert st.output["files"]["master"]["frames"] == 33  # 1.5 s at 24 fps, not frames_for(15) = 353
+    by = {p[0]: p[2] for p in _Source.puts}
+    for name in ("/master", "/preview"):
+        streams = _streams(by[name], tmp_path)
+        assert streams["video"]["nb_read_frames"] == "33"
+        assert ("audio" in streams) is audio
+    assert _streams(by["/master"], tmp_path)["video"]["codec_tag_string"] == "hvc1"

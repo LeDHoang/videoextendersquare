@@ -763,3 +763,28 @@ def test_release_after_public_copy_removes_the_result(env, monkeypatch):
     _assert_released(env, job_id)
     assert env.s3.keys("public", prefix) == []
     assert output.restore(job_id) is None  # the download and publish routes find nothing
+
+
+def test_validation_accepts_one_step_fewer_frames(env, monkeypatch):
+    """The worker renders the trimmed source's frames, which may land one 8-frame step under frames_for."""
+    monkeypatch.setattr(validate, "_probe", REAL_PROBE)
+    prefix = "extend-plus/abc/a1/"
+    _put_fixtures(env, prefix)  # 17 frames
+    assert validate.check_outputs("gpu", prefix, frames=FRAMES + 8, source_has_audio=False) == (True, None)
+    ok, reason = validate.check_outputs("gpu", prefix, frames=FRAMES + 16, source_has_audio=False)
+    assert not ok and "duration" in reason
+
+
+def test_source_with_audio_completes(env, monkeypatch):
+    """The fake backend muxes the source's audio, so a clip with sound passes the real validation."""
+    import subprocess
+
+    monkeypatch.setattr(validate, "_probe", REAL_PROBE)
+    job_id = _make_job(env)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=30:duration=1.5",
+                    "-f", "lavfi", "-i", "sine=frequency=440:duration=1.5", "-c:v", "libx264", "-preset", "ultrafast",
+                    "-pix_fmt", "yuv420p", "-c:a", "aac", f"output/extend_plus/{job_id}/source.mp4"],
+                   check=True, capture_output=True)
+    job, _ = _run(env, job_id)
+    assert job.status == "complete" and job.attempts == 1
+    assert job.params["source_has_audio"] is True

@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import json
+import math
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -48,6 +51,30 @@ def _make(name: str, frames: int, size: int, vcodec: list[str]) -> Path:
             one.unlink()
         tmp.rename(path)
     return path
+
+
+def _source(url: str, work: Path) -> tuple[Path | None, float | None, bool]:
+    """(local copy, duration, has audio) of the job's source; (None, None, False) when it is no readable video."""
+    path = work / "source"
+    try:
+        with urllib.request.urlopen(url, timeout=60) as resp, path.open("wb") as out:
+            shutil.copyfileobj(resp, out)
+        info = json.loads(subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "stream=codec_type:format=duration", "-of", "json", str(path)],
+            capture_output=True, text=True, timeout=60, check=True).stdout)
+        duration = float(info["format"]["duration"])
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError):
+        return None, None, False
+    return path, duration, any(s.get("codec_type") == "audio" for s in info.get("streams") or ())
+
+
+def _with_audio(video: Path, source: Path, trim_start: float, seconds: float, dst: Path, hvc1: bool) -> Path:
+    """*video* with the source's audio from *trim_start*, as the worker muxes it (the video stream copied)."""
+    tag = ["-tag:v", "hvc1"] if hvc1 else []  # stream copy alone may drop the hvc1 tag
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(video), "-ss", str(trim_start), "-t", str(seconds),
+                    "-i", str(source), "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", *tag, "-c:a", "aac",
+                    "-t", str(seconds), str(dst)], check=True, capture_output=True)
+    return dst
 
 
 def _put(url: str, data: bytes, content_type: str) -> None:
@@ -109,14 +136,28 @@ class FakeBackend:
         else:
             try:
                 job["output"] = self._succeed(job["payload"], mode)
-                job["state"] = RemoteState.SUCCEEDED
+                job["state"] = RemoteState.SUCCEEDED if job["output"]["ok"] else RemoteState.FAILED
             except OSError as e:  # URLError and HTTPError are OSErrors; keep the URL out of detail
                 job["state"] = RemoteState.FAILED
                 job["output"] = {"ok": False, "error_code": "UPLOAD_FAILED", "retryable": True,
                                  "detail": f"fake: upload failed ({type(e).__name__})"}
 
     def _succeed(self, payload: dict, mode: str | None) -> dict:
-        frames = _frames_for(payload["source"]["trim_duration"])
+        with tempfile.TemporaryDirectory() as tmp:
+            return self._render(payload, mode, Path(tmp))
+
+    def _render(self, payload: dict, mode: str | None, work: Path) -> dict:
+        src = payload["source"]
+        trim_start = float(src.get("trim_start") or 0)
+        frames = _frames_for(src["trim_duration"])
+        # As the worker: no more frames than the trimmed source has, and the source's audio.
+        # A source that is no readable video (the tests' placeholder bytes) renders silent at the trim.
+        source, duration, audio = _source(src["url"], work)
+        if duration is not None:
+            frames = min(frames, 8 * ((math.floor((duration - trim_start) * 24) - 1) // 8) + 1)
+            if frames < 17:
+                return {"ok": False, "error_code": "SOURCE_UNREADABLE", "retryable": False,
+                        "detail": "fake: under 1 s after the trim"}
         bad = mode == "bad_codec"
         spec = {
             "master": (_make("master_h264" if bad else "master", frames, 3840,
@@ -127,6 +168,9 @@ class FakeBackend:
         files = {}
         for key in ("preview", "poster", "master"):  # master last, as the real worker does
             path, size, codec, n = spec[key]
+            if audio and key != "poster":
+                path = _with_audio(path, source, trim_start, frames / 24, work / f"{key}.mp4",
+                                   hvc1=key == "master" and not bad)
             data = path.read_bytes()
             out = payload["outputs"][key]
             if mode != "no_upload":
