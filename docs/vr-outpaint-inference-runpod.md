@@ -5,6 +5,8 @@ Status: benchmark done; serving design next. Goal: find the cheapest GPU that se
 "Extend+" mode (a clip of 15 s or less in, a 4K mono 180° video out, paid with credits), and measure the setup a
 serverless worker would need.
 
+The serving path built from this is described in [extend-plus-gpu-inference.md](extend-plus-gpu-inference.md).
+
 ## Questions and answers
 
 1. Does an RTX PRO 6000 96 GB (Blackwell, $2.69/h pod, $3.69/h serverless) match the H100 80 GB times?
