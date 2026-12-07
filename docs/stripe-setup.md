@@ -1,6 +1,6 @@
 # Stripe setup: from login to a test purchase
 
-Everything on the code side is built: packs, Checkout, the webhook, refunds and disputes, the wallet page. This runbook is the part that needs a Stripe account. Do it in **test mode** first. Pricing background is in `docs/stripe-pricing-review.md`.
+Everything on the code side is built: packs, Checkout, the webhook, refunds and disputes, the wallet page. This runbook is the part that needs a Stripe account. Do it in **test mode** first. How the payment flow works is in `docs/stripe-payments.md`; pricing background is in `docs/stripe-pricing-review.md`.
 
 ## 1. Install the Stripe library and CLI
 
