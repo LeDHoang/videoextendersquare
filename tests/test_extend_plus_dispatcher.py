@@ -711,3 +711,22 @@ def test_main_refuses_without_backend(env, monkeypatch, caplog):
     monkeypatch.setenv("SX_EXTEND_PLUS_BACKEND", "fake")  # fake only when named
     dispatcher.main()
     assert started == [True]
+
+
+def test_upload_failing_forever_expires(env, monkeypatch):
+    """A source upload that never works: the job expires and the hold is released, never stuck in preparing."""
+    def broken(*args, **kwargs):
+        raise media_store.MediaStoreError("R2 down")
+
+    monkeypatch.setattr(media_store, "upload_to", broken)
+    job_id = _make_job(env)
+    now = env.now
+    while now < env.now + timedelta(minutes=75):
+        _tick(env, now)
+        if _job(env, job_id).status in jobs.TERMINAL:
+            break
+        now += timedelta(seconds=30)
+    job = _job(env, job_id)
+    assert job.status == "failed" and job.error_code == "EXPIRED"
+    assert env.fake._jobs == {}
+    _assert_released(env, job_id)

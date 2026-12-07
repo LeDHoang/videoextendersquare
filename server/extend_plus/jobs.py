@@ -67,6 +67,7 @@ def claim_next(db: Session, now: datetime) -> ExtendPlusJob | None:
         db.query(ExtendPlusJob)
         .filter(
             ExtendPlusJob.status == "queued",
+            ExtendPlusJob.expires_at > now,
             (ExtendPlusJob.claimed_at.is_(None)) | (ExtendPlusJob.claimed_at < now - LEASE),
         )
         .order_by(ExtendPlusJob.created_at, ExtendPlusJob.id)

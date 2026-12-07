@@ -247,6 +247,10 @@ def _enforce_one(db: Session, job: ExtendPlusJob, now: datetime, backend_for) ->
             _fail(db, job, "EXPIRED")
         return
     if status == "preparing":
+        # An upload that keeps failing never reaches the queued check: the job expires here.
+        if aware(job.expires_at) <= now:
+            _fail(db, job, "EXPIRED")
+            return
         # An error during the upload leaves the claim; past its lease the job queues again.
         if job.claimed_at is None or aware(job.claimed_at) <= now - jobs.LEASE:
             jobs.transition(db, job, "queued", claimed_at=None)
