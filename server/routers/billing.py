@@ -157,6 +157,14 @@ def billing_catalog():
     }
 
 
+@router.get("/api/billing/price-examples")
+def billing_price_examples():
+    """Public: every credit model priced on a reference clip and photo (the /pricing page)."""
+    from server.billing.price_examples import REFERENCE, price_examples
+
+    return {"reference": REFERENCE, "examples": price_examples()}
+
+
 @router.get("/api/billing/wallet")
 def wallet(context: AuthContext = Depends(require_auth), db: Session = Depends(get_db)):
     return get_wallet(db, context.user.id)

@@ -65,4 +65,4 @@ Not counted above, and each one eats into the margin:
 ## Not built
 
 - Subscriptions ("monthly credit plans" on the deck) are planned, not part of v1 (`docs/outpainting-credits-plan.md`).
-- There is no public pricing page. The packs show only on `/wallet`.
+- The public pricing page is `/pricing` (footer link). It shows the packs from `/api/billing/catalog` and every credit model priced on a reference clip and photo from `/api/billing/price-examples` (`server/billing/price_examples.py`, the same quote functions a job uses). Buying still happens on `/wallet`.

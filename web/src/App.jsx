@@ -28,6 +28,7 @@ const ModerationPage = lazy(() => import('./pages/ModerationPage.jsx'));
 const TermsPage = lazy(() => import('./pages/TermsPage.jsx'));
 const PrivacyPage = lazy(() => import('./pages/PrivacyPage.jsx'));
 const RulesPage = lazy(() => import('./pages/RulesPage.jsx'));
+const PricingPage = lazy(() => import('./pages/PricingPage.jsx'));
 const SupportPage = lazy(() => import('./pages/SupportPage.jsx'));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage.jsx'));
 export default function App() {
@@ -63,6 +64,7 @@ export default function App() {
           <Route path="/terms" element={<TermsPage />} />
           <Route path="/privacy" element={<PrivacyPage />} />
           <Route path="/rules" element={<RulesPage />} />
+          <Route path="/pricing" element={<PricingPage />} />
           <Route path="/support" element={<SupportPage />} />
           <Route path="/moderation" element={<RequireAuth><ModerationPage /></RequireAuth>} />
           <Route path="*" element={<NotFoundPage />} />

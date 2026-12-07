@@ -9934,6 +9934,35 @@ a.sx-ps-btn { text-decoration: none; }
 .sx-cr-retry { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sx-3); }
 .sx-cr-retry .sx-ps-feedback { margin-top: 0; }
 
+/* Public pricing page (/pricing): wallet sections, price-first pack cards. */
+.sx-pr-free {
+  margin: 0;
+  padding-left: 1.2em;
+  color: var(--sx-ink-2);
+  font-size: var(--sx-t-body);
+  line-height: 1.7;
+}
+
+.sx-pr-price {
+  color: var(--sx-ink);
+  font-family: var(--sx-font-display);
+  font-size: 2rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+
+.sx-pr .sx-cr-pack-credits b { font: inherit; font-weight: 700; color: var(--sx-ink); }
+
+.sx-pr-groups { display: grid; gap: var(--sx-6, 32px); }
+.sx-pr-row { grid-template-columns: minmax(0, 1fr) auto; }
+.sx-pr-group h3 {
+  margin: 0;
+  color: var(--sx-ink);
+  font: 700 1.05rem/1.3 var(--sx-font-sans);
+}
+.sx-pr-group .sx-cr-fine { margin: var(--sx-1, 4px) 0 var(--sx-3); }
+
 @media (max-width: 900px) {
   .sx-cr-packs { grid-template-columns: 1fr; }
 }

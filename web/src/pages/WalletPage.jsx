@@ -8,6 +8,7 @@ import { useToast } from '../components/ui/Toast.jsx';
 import { useAuth } from '../hooks/AuthContext.jsx';
 import { useWallet } from '../hooks/WalletContext.jsx';
 import { billingErrorMessage } from '../utils/billingErrors.js';
+import { PACK_BLURBS, PACK_NAMES } from '../utils/creditPacks.js';
 
 // Stripe Checkout is the only external navigation target in this app.
 const CHECKOUT_URL_ALLOWLIST = /^https:\/\/(checkout\.stripe\.com|buy\.stripe\.com)(\/|$)/;
@@ -16,14 +17,6 @@ const CHECKOUT_URL_ALLOWLIST = /^https:\/\/(checkout\.stripe\.com|buy\.stripe\.c
 const FAL_KEY_MIN = 8;
 const FAL_KEY_MAX = 500;
 const PAGE_SIZE = 25;
-
-const PACK_NAMES = { starter: 'Starter', plus: 'Plus', creator: 'Creator' };
-
-const PACK_BLURBS = {
-  starter: 'Try cloud outpainting and upscaling on a few images or short clips.',
-  plus: 'Steady production use, with bonus credits on top.',
-  creator: 'Batch work and long clips. Best value per dollar.',
-};
 
 // Card purchases (and their chargebacks) are payments; every other entry is
 // credits moving through use: cloud jobs, holds, refunds and reel rewards.

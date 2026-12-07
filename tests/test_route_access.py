@@ -67,6 +67,7 @@ public    POST   /api/auth/register
 public    POST   /api/auth/resend-verification
 public    POST   /api/auth/verify-email
 public    GET    /api/billing/catalog
+public    GET    /api/billing/price-examples
 user      POST   /api/billing/checkout-session
 user      POST   /api/billing/estimate
 user      POST   /api/billing/quote
