@@ -97,20 +97,22 @@ On 2026-12-07 both pipelines were driven end to end on the merge of `extend-plus
 
 | Pipeline | Checks | Pass | Fail |
 |---|---|---|---|
-| fal jobs (Extend, Upscale, images, BYOK, user errors, restarts) | 24 | 19 | 5 |
+| fal jobs (Extend, Upscale, images, BYOK, user errors, restarts) | 25 | 25 | 0 |
 | Extend+ on the fake GPU (platform errors, user errors, cancel, spend ceiling, reversal, restarts) | 40 | 40 | 0 |
 
 Passing: every success charges exactly the quote once; insufficient credits (402), expired, reused or tampered quotes (409) and the daily cap (429) hold nothing; cancel while queued refunds; BYOK moves no credits; a negative wallet blocks new jobs; Extend+ refunds 100 on every platform error (fatal, provider failure, no capacity, timeout, bad output, auth, refused, lost reply) and never delivers before capture; a reversal while a job holds credits still captures it.
 
-### fal bugs found (already on `dev`; `pipeline/` is unchanged by extend-plus)
+The first fal run passed 19 of 24. After the fixes below (`extend-plus` `a98aa48e`), the re-run on a fresh merge passed 25 of 25.
 
-| # | Severity | Where | What |
-|---|---|---|---|
-| F1 | High | `pipeline/video_worker.py` `poll_job_status`, `server/billing/runtime.py` reconcile | fal_client 1.0 reports a failed request as `Completed(error=...)`, never a `Failed` class, and `handler.get()` then raises. The worker's failure branch never runs and the reconcile keeps retrying `get()`. The credits stay reserved forever. Fix: treat `Completed` with `error` as failed in both places, and release when `get()` returns a 4xx. |
-| F2 | High | `pipeline/video_worker.py` (capture before `fetch_fal_result`), same in `image_worker.py` | The stage is captured as soon as fal says completed, before the result is downloaded. A failed download charges the user for nothing. Fix: capture after the result file is saved, or release when the download fails. |
-| F3 | Medium | `pipeline/video_worker.py` poll timeout | A job that hits the 30 min poll timeout fails, but its stage stays `submitted` with no fal cancel. The credits stay held, and are captured later if fal finishes, for a job the user saw fail. Fix: cancel the fal request and release the stage on timeout. |
-| F4 | Medium | `server/billing/runtime.py` `reap_stale_reservations` | After a restart, a `reserved` stage behind a captured one (two-stage job) is never released, because the reaper releases reserved stages only when every stage is reserved. Fix: release any `reserved` stage of a stale billing. |
-| F5 | Policy | stage 2 failure, cancel during stage 1 | The user pays for a finished stage 1 when stage 2 fails or after cancelling while stage 1 runs, and gets no output. Decide whether that is fair; cancel also sends no fal cancel. |
+### fal bugs found (already on `dev`; F1 to F4 fixed on `extend-plus` in `a98aa48e`)
+
+| # | Severity | Where | What | Status |
+|---|---|---|---|---|
+| F1 | High | `pipeline/video_worker.py` `poll_job_status`, `server/billing/runtime.py` reconcile | fal_client 1.0 reports a failed request as `Completed(error=...)`, never a `Failed` class, and `handler.get()` then raises. The worker's failure branch never runs and the reconcile keeps retrying `get()`. The credits stay reserved forever. Fix: treat `Completed` with `error` as failed in both places, and release when `get()` returns a 4xx. | Fixed. A 401, 403, 408, 429 or 5xx from `get()` stays pending in reconcile. |
+| F2 | High | `pipeline/video_worker.py` (capture before `fetch_fal_result`), same in `image_worker.py` | The stage is captured as soon as fal says completed, before the result is downloaded. A failed download charges the user for nothing. Fix: capture after the result file is saved, or release when the download fails. | Fixed. The stage is captured after the file is saved, and released if the URL is missing or the download fails. |
+| F3 | Medium | `pipeline/video_worker.py` poll timeout | A job that hits the 30 min poll timeout fails, but its stage stays `submitted` with no fal cancel. The credits stay held, and are captured later if fal finishes, for a job the user saw fail. Fix: cancel the fal request and release the stage on timeout. | Fixed. If fal refuses the cancel, the stage stays `submitted` and reconcile settles it, so the user pays if fal finishes. |
+| F4 | Medium | `server/billing/runtime.py` `reap_stale_reservations` | After a restart, a `reserved` stage behind a captured one (two-stage job) is never released, because the reaper releases reserved stages only when every stage is reserved. Fix: release any `reserved` stage of a stale billing. | Fixed. The reaper releases it only when no stage is still at fal and the job no longer runs in this process. |
+| F5 | Policy | stage 2 failure, cancel during stage 1 | The user pays for a finished stage 1 when stage 2 fails or after cancelling while stage 1 runs, and gets no output. Decide whether that is fair; cancel also sends no fal cancel. | Decided: a stage fal received is charged; a stage cancelled before fal got it is released. This is the current behaviour, so no code change. |
 
 ### Extend+ notes from the drive
 
@@ -133,6 +135,7 @@ Passing: every success charges exactly the quote once; insufficient credits (402
 3. Stripe live: run `scripts/stripe_setup.py --live --webhook-url https://echomultiverse.com/api/billing/webhooks/stripe`, set the printed env on the VPS (`docs/stripe-setup.md` step 7).
 4. Env on the VPS: `SX_CREDITS_ENABLED=1`, `SX_STRIPE_ENABLED=1`, `SX_EXTEND_PLUS_ENABLED=1`, `SX_EXTEND_PLUS_BACKEND`, `SX_EXTEND_PLUS_GPU_USD_PER_H` (real endpoint price), `SX_EXTEND_PLUS_DAILY_USD` (e.g. 10), `SX_EXTEND_PLUS_WARM` unset, Extend+ access `admin`.
 5. RunPod: endpoint with 0 min workers, low-balance alert on.
+6. fal bugs F1 to F4 are fixed on `extend-plus`. One gap is left open: the reaper also releases a job whose stages are all `reserved` after 30 min (`SX_BILLING_RESERVED_TTL_MIN`) without checking that the job still runs. A job queued longer than that would then run on fal with nothing to charge. Keep the queue short, or add the same running-job check there.
 
 ## Live test plan (whole pipeline)
 
