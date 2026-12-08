@@ -558,7 +558,8 @@
 
 /* Every framed control in the dialog takes the house corner, like its buttons and fields. */
 .sx-media-dialog :is(.sx-seg, .sx-studio-toolbar, .sx-studio-pill, .sx-studio-stage, .sx-studio-flag,
-  .sx-studio-transport, .sx-studio-track, .sx-studio-track-input, .sx-studio-tbtn, .sx-studio-chip) {
+  .sx-studio-transport, .sx-studio-track, .sx-studio-track-input, .sx-studio-tbtn, .sx-studio-chip, .sx-studio-model,
+  .sx-studio-zone-tag, .sx-studio-range, .sx-studio-inset, .sx-toggle-row, .sx-cost-panel) {
   border-radius: var(--sx-radius);
 }
 

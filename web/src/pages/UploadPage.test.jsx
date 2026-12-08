@@ -763,20 +763,32 @@ describe('UploadPage — posting', () => {
     expect(formObject(mocks.form.mock.calls[0][1])).toMatchObject({ stage_id: 'st-portrait.mp4', upscale_engine: 'none', upscale_only: 'false' });
   });
 
-  it('posts a 16:9 file as it is, and fills it to another shape once one is picked', async () => {
+  it('posts a 16:9 file as it is, and fills it to 1:1 once Extend is picked', async () => {
     mocks.form.mockResolvedValue({ job_id: 'job-hd' });
     renderPage();
     await pick(['hd.png']);
     await screen.findByRole('region', { name: 'Master stage' });
     expect(radio('Pipeline Mode', 'Original')).toHaveAttribute('aria-checked', 'true');
     expect(button('Open hd.png').closest('li')).toHaveClass('sx-ready');
+    // Extend on a 16:9 file starts at 1:1, so there is something to fill.
     fireEvent.click(radio('Pipeline Mode', 'Extend'));
-    expect(radio('Shape', '16:9')).toHaveAttribute('aria-checked', 'true');
-    fireEvent.click(radio('Shape', '1:1'));
+    expect(radio('Shape', '1:1')).toHaveAttribute('aria-checked', 'true');
     await waitFor(() => expect(button('Open hd.png').closest('li')).toHaveClass('sx-needs'));
     fireEvent.click(renderButton());
     await waitFor(() => expect(mocks.form).toHaveBeenCalledTimes(1));
     expect(formObject(mocks.form.mock.calls[0][1])).toMatchObject({ stage_id: 'st-hd.png', upscale_only: 'false', upscale_engine: 'none', target_aspect: '1:1' });
+  });
+
+  it('keeps a shape already picked when Extend is picked', async () => {
+    renderPage();
+    await pick(['hd.png', 'square.png']);
+    await screen.findByRole('button', { name: 'Open hd.png' });
+    fireEvent.click(button('Open hd.png'));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Extend' }));
+    fireEvent.click(radio('Shape', '9:16'));
+    fireEvent.click(radio('Pipeline Mode', 'Original'));
+    fireEvent.click(radio('Pipeline Mode', 'Extend'));
+    expect(radio('Shape', '9:16')).toHaveAttribute('aria-checked', 'true');
   });
 
   it('sends files already in shape to To make once an upscale is picked', async () => {

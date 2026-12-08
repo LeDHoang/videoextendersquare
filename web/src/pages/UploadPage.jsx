@@ -405,6 +405,9 @@ export default function UploadPage() {
       setOpen({ ...open, redo: false });
       return;
     }
+    // Extend on a wide or tall file starts at 1:1: its own nearest shape would leave
+    // nothing to fill. A shape the person already picked stays.
+    if (mode === MODES[0] && !cfgs[kind].shape && cfgs[kind].shapeFor(flatMeta(cover.meta)) !== '1:1') cfgs[kind].setShape('1:1');
     cfgs[kind].setMode(mode);
     cfgs[kind].setEngine(engine);
     setOpen({ ...open, redo: !original });
