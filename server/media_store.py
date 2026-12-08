@@ -24,6 +24,7 @@ import json
 import logging
 import mimetypes
 import os
+import tempfile
 import threading
 from pathlib import Path
 from typing import Iterable
@@ -342,4 +343,103 @@ def delete(rels: Iterable[str], *, strict: bool = False, any_path: bool = False)
         if strict and errors:
             raise MediaStoreError(f"R2 delete of {errors[0].get('Key')} failed")
     return len(keys)
+
+
+# Private GPU bucket: inputs and outputs of Extend+ jobs, reached by presigned URLs.
+
+
+def gpu_bucket() -> str:
+    """The private GPU bucket; "" means Extend+ cannot dispatch."""
+    return os.environ.get("SX_GPU_BUCKET", "").strip()
+
+
+def redact(url: str) -> str:
+    """*url* without its query string (the presigned signature), for logs."""
+    return url.split("?", 1)[0]
+
+
+def _presign(op: str, params: dict, ttl_s: int) -> str:
+    try:
+        return client().generate_presigned_url(op, Params=params, ExpiresIn=ttl_s)
+    except Exception as ex:
+        logger.error("R2 presign of %s failed: %s", params.get("Key"), ex)
+        raise MediaStoreError(f"Could not sign {params.get('Key')}") from ex
+
+
+def presign_get(bucket: str, key: str, ttl_s: int) -> str:
+    return _presign("get_object", {"Bucket": bucket, "Key": key}, ttl_s)
+
+
+def presign_put(bucket: str, key: str, ttl_s: int, content_type: str) -> str:
+    """The signature covers *content_type*: the uploader must send the same header."""
+    return _presign("put_object", {"Bucket": bucket, "Key": key, "ContentType": content_type}, ttl_s)
+
+
+def head(bucket: str, key: str) -> int | None:
+    """Size in bytes of *key*, or None when it does not exist."""
+    try:
+        return client().head_object(Bucket=bucket, Key=key)["ContentLength"]
+    except Exception as ex:
+        if _missing(ex):
+            return None
+        logger.error("R2 head of %s failed: %s", key, ex)
+        raise MediaStoreError(f"Could not check {key}") from ex
+
+
+def upload_to(bucket: str, local: str | Path, key: str) -> None:
+    try:
+        client().upload_file(str(local), bucket, key, ExtraArgs={"ContentType": content_type(key)})
+    except Exception as ex:
+        logger.error("R2 upload of %s failed: %s", key, ex)
+        raise MediaStoreError(f"Could not store {key}") from ex
+
+
+def copy_to_public(src_bucket: str, src_key: str, dst_key: str) -> None:
+    """Copy an object into the public bucket; streams it through a temp file when the copy is refused."""
+    extra = {"ContentType": content_type(dst_key), "CacheControl": CACHE_CONTROL}
+    try:
+        client().copy_object(
+            Bucket=_bucket(),
+            Key=dst_key,
+            CopySource={"Bucket": src_bucket, "Key": src_key},
+            MetadataDirective="REPLACE",
+            **extra,
+        )
+        return
+    except Exception as ex:
+        logger.warning("R2 copy of %s refused, streaming instead: %s", src_key, ex)
+    try:
+        with tempfile.TemporaryFile() as tmp:
+            client().download_fileobj(src_bucket, src_key, tmp)
+            tmp.seek(0)
+            client().upload_fileobj(tmp, _bucket(), dst_key, ExtraArgs=extra)
+    except Exception as ex:
+        logger.error("R2 copy of %s failed: %s", src_key, ex)
+        raise MediaStoreError(f"Could not copy {src_key}") from ex
+
+
+def delete_prefix(bucket: str, prefix: str) -> int:
+    """Delete every object under *prefix*; returns how many were found. Never raises."""
+    try:
+        keys, token = [], None
+        while True:
+            args = {"Bucket": bucket, "Prefix": prefix}
+            if token:
+                args["ContinuationToken"] = token
+            page = client().list_objects_v2(**args)
+            keys += [item["Key"] for item in page.get("Contents", [])]
+            token = page.get("NextContinuationToken") if page.get("IsTruncated") else None
+            if not token:
+                break
+        for start in range(0, len(keys), _DELETE_BATCH):
+            batch = keys[start:start + _DELETE_BATCH]
+            result = client().delete_objects(
+                Bucket=bucket, Delete={"Objects": [{"Key": key} for key in batch], "Quiet": True}
+            )
+            for error in (result or {}).get("Errors", []):
+                logger.error("R2 delete of %s failed: %s", error.get("Key"), error.get("Message"))
+        return len(keys)
+    except Exception:
+        logger.exception("R2 delete of prefix %s failed", prefix)
+        return 0
 

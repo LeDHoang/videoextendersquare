@@ -97,6 +97,11 @@ export function videoBillingParameters({
   };
 }
 
+// Extend+ is priced and made from the trim alone (the server's extend_plus_parameters).
+export function extendPlusBillingParameters({ trimStart, trimDuration }) {
+  return { trim_start: Number(trimStart ?? 0), trim_duration: Number(trimDuration ?? 15) };
+}
+
 export function appendProcessingParameters(formData, parameters) {
   Object.entries(parameters).forEach(([key, value]) => {
     if (value === undefined || value === null) return; // Never emit "undefined"/"null".

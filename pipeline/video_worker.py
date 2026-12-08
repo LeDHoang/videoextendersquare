@@ -120,10 +120,26 @@ def poll_job_status(
     Polls the status of an asynchronous fal-client job until it completes,
     fails, or exceeds *timeout_s* (default 30 minutes) — a stuck remote job
     used to hang this loop (and, with it, a whole worker thread) forever.
+
+    With *billing_stage* set, a request fal reports failed, or whose result
+    cannot be read, fails that billing stage here. So does a timeout, once
+    fal accepts the cancel; when the cancel does not land the stage stays
+    submitted for reconciliation. The caller captures the stage once the
+    result is saved (see fetch_stage_result).
     """
+    def fail_stage():
+        if billing_callback and billing_stage:
+            billing_callback("failed", billing_stage, getattr(handler, "request_id", None))
+
     start = time.time()
     while True:
         if time.time() - start > timeout_s:
+            try:
+                handler.cancel()
+            except Exception:
+                pass  # fal may still run it; reconciliation settles the stage
+            else:
+                fail_stage()
             raise TimeoutError(f"{status_prefix}: timed out after {timeout_s:.0f}s waiting on fal.ai")
 
         status = handler.status(with_logs=True)
@@ -142,6 +158,11 @@ def poll_job_status(
             if status_callback:
                 status_callback(msg)
         elif isinstance(status, fal_client.Completed):
+            # fal_client reports a failed request as Completed with an error.
+            error = getattr(status, "error", None)
+            if error:
+                fail_stage()
+                raise RuntimeError(f"{status_prefix}: fal.ai job failed: {error}")
             if status_callback:
                 status_callback(f"{status_prefix}: Completed!")
             break
@@ -151,16 +172,34 @@ def poll_job_status(
             if status_callback:
                 status_callback(f"{status_prefix}: {status_name}")
             if status_name.lower() in ("failed", "error"):
-                if billing_callback and billing_stage:
-                    billing_callback("failed", billing_stage, getattr(handler, "request_id", None))
+                fail_stage()
                 raise RuntimeError(f"{status_prefix}: fal.ai job {status_name.lower()}")
 
         time.sleep(2.0)
 
-    result = handler.get()
+    try:
+        return handler.get()
+    except Exception:
+        fail_stage()
+        raise
+
+
+def fetch_stage_result(result, extract_url, dest_path, billing_callback=None, billing_stage=None):
+    """Save a finished fal stage's result to *dest_path*, then capture the stage.
+
+    A result that cannot be read or saved fails the stage instead: the user
+    is not charged for an output they never get. Returns the result URL.
+    """
+    try:
+        url = extract_url(result)
+        fetch_fal_result(url, dest_path)
+    except Exception:
+        if billing_callback and billing_stage:
+            billing_callback("failed", billing_stage, None)
+        raise
     if billing_callback and billing_stage:
-        billing_callback("completed", billing_stage, getattr(handler, "request_id", None))
-    return result
+        billing_callback("completed", billing_stage, None)
+    return url
 
 
 def upscale_eyes(fal, model, eye_arguments, status_prefix, status_callback=None, billing_callback=None):
@@ -656,7 +695,6 @@ def _process_video_impl(
                 handler, "Outpainting", status_callback,
                 billing_callback=billing_callback, billing_stage="outpaint",
             )
-            outpaint_url = extract_video_url(result)
             outpaint_time = time.time() - t_op_start
 
 
@@ -665,7 +703,9 @@ def _process_video_impl(
             uid = uuid.uuid4().hex[:8]
             temp_outpaint_path = os.path.join(tempfile.gettempdir(), f"outpainted_video_temp_{uid}.mp4")
             temp_paths.append(temp_outpaint_path)
-            fetch_fal_result(outpaint_url, temp_outpaint_path)
+            outpaint_url = fetch_stage_result(
+                result, extract_video_url, temp_outpaint_path, billing_callback, "outpaint",
+            )
 
     # Determine output location
     uid = uuid.uuid4().hex[:8]
@@ -752,14 +792,13 @@ def _process_video_impl(
                 handler, "Video Upscaling (FAL AI)", status_callback,
                 billing_callback=billing_callback, billing_stage="upscale",
             )
-            upscaled_video_url = extract_video_url(result)
 
             if status_callback:
                 status_callback("Downloading upscaled video from fal.ai...")
 
             temp_fal_vid = os.path.join(tempfile.gettempdir(), f"fal_upscaled_vid_{uid}.mp4")
             temp_paths.append(temp_fal_vid)
-            fetch_fal_result(upscaled_video_url, temp_fal_vid)
+            fetch_stage_result(result, extract_video_url, temp_fal_vid, billing_callback, "upscale")
 
         # Probe for a working encoder
         encoder, encoder_opts = pick_encoder()

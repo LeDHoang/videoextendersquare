@@ -316,6 +316,30 @@ DEFAULT_VIDEO_MODELS = {
 }
 
 
+# ---------------------------------------------------------------------------
+# Extend+ (4K 180° outpaint on our rented GPU)
+# ---------------------------------------------------------------------------
+# A flat price per clip of 15 s or less. No fal_unit and not in _CATALOGS:
+# the fal price sync leaves it alone.
+EXTEND_PLUS_MODEL = "echo/extend-plus-180-4k"
+
+VIDEO_EXTEND_PLUS = [
+    {
+        "label": "Extend+ 4K 180°",
+        "model": EXTEND_PLUS_MODEL,
+        "pricing_kind": "per_clip",
+        "price_usd": "0.74",
+        "credit_enabled": True,
+        "max_source_seconds": 15,
+        "pricing_version": PRICING_VERSION,
+        "pricing_verified_at": "2026-12-06",
+        "pricing_source": "docs/vr-outpaint-inference-runpod.md",
+        "rounding_rule": "flat price per clip; final credit charge rounds up",
+        "constraints": {"min_source_seconds": 1, "max_source_seconds": 15},
+    },
+]
+
+
 _CATALOGS = (VIDEO_OUTPAINT, VIDEO_UPSCALE, IMAGE_OUTPAINT, IMAGE_UPSCALE)
 # The code prices, kept so a sync result is always applied to them, never on
 # top of an earlier sync.
@@ -507,6 +531,7 @@ def config_payload(model_overrides: dict) -> dict:
         "video_upscale_catalog": _with_custom(VIDEO_UPSCALE, upscale_vid, "upscale"),
         "image_upscale_catalog": _with_custom(IMAGE_UPSCALE, upscale_img, "image_upscale"),
         "image_outpaint_catalog": _with_custom(IMAGE_OUTPAINT, outpaint_img, "image_outpaint"),
+        "video_extend_plus_catalog": [{"kind": "extend_plus", "is_custom": False, **e} for e in VIDEO_EXTEND_PLUS],
         "pricing_version": PRICING_VERSION,
     }
 

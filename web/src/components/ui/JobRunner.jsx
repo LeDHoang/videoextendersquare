@@ -18,14 +18,14 @@ export function CancelJobButton({ jobId, kind }) {
     setState('pending');
     setMessage('');
     try {
-      await api.post(`/api/${kind}/jobs/${encodeURIComponent(jobId)}/cancel`);
+      await api.post(`/api/${kind === 'extend_plus' ? 'extend-plus' : kind}/jobs/${encodeURIComponent(jobId)}/cancel`);
       setState('requested');
     } catch (err) {
       if (err?.status === 404 || err?.status === 405) {
         setState('unsupported');
       } else if (err?.status === 409) {
         setState('requested');
-        setMessage('This job already finished.');
+        setMessage(err.code === 'EXTEND_PLUS_FINALIZING' ? 'Saving the 4K file. It can no longer be cancelled.' : 'This job already finished.');
       } else {
         setState('idle');
         setMessage(billingErrorMessage(err, 'Could not cancel the job. Try again.'));

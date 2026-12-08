@@ -36,6 +36,7 @@ user      PUT    /api/account/fal-key
 user      DELETE /api/account/fal-key
 moderator GET    /api/admin/alert-sensitivity
 admin     PUT    /api/admin/alert-sensitivity
+admin     PUT    /api/admin/extend-plus
 admin     GET    /api/admin/audit
 admin     GET    /api/admin/switches
 admin     PUT    /api/admin/switches
@@ -71,6 +72,9 @@ public    GET    /api/billing/price-examples
 user      POST   /api/billing/checkout-session
 user      POST   /api/billing/estimate
 user      POST   /api/billing/quote
+user      POST   /api/extend-plus/jobs
+user      GET    /api/extend-plus/jobs/{job_id}
+user      POST   /api/extend-plus/jobs/{job_id}/cancel
 user      GET    /api/billing/transactions
 user      GET    /api/billing/wallet
 public    POST   /api/billing/webhooks/stripe

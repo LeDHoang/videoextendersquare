@@ -156,7 +156,53 @@ def snapshot(db=None) -> dict:
         "db_pool": _pool_gauges(),
         "sse": _sse_gauges(),
         "disk": disk_status(),
+        "extend_plus": _extend_plus_or_empty(),
         "limits": alert_limits(db),
+    }
+
+
+def _extend_plus_or_empty() -> dict:
+    """The Extend+ gauges, or {} while the feature is off or they cannot be read: the other alerts still run."""
+    from server.extend_plus import config
+
+    if not config.enabled():
+        return {}
+    try:
+        return extend_plus_gauges()
+    except Exception:
+        logger.exception("Could not read the Extend+ gauges")
+        return {}
+
+
+def extend_plus_gauges() -> dict:
+    """Extend+ health from its job table (the dispatcher runs in its own container)."""
+    from datetime import timedelta
+
+    from sqlalchemy import func
+
+    from server.extend_plus import dispatcher, jobs
+    from server.social.auth import aware
+    from server.social.database import SessionLocal
+    from server.social.models import ExtendPlusJob, utcnow
+
+    now = utcnow()
+    with SessionLocal() as db:
+        oldest = db.query(func.min(ExtendPlusJob.created_at)).filter(ExtendPlusJob.status == "queued").scalar()
+        failures = db.query(func.count(ExtendPlusJob.id)).filter(
+            ExtendPlusJob.status == "failed", ExtendPlusJob.finished_at >= now - timedelta(hours=1),
+        ).scalar()
+        live = db.query(ExtendPlusJob).filter(ExtendPlusJob.status.notin_(jobs.TERMINAL)).all()
+        # Every hold ends within its deadline + 10 min (spec 6.4); one still open past that is stuck.
+        holds = sum(
+            1 for job in live
+            if (deadline := job.run_deadline_at or job.expires_at) and aware(deadline) + timedelta(minutes=10) < now
+        )
+        spend = dispatcher.daily_spend_microusd(db, now)
+    return {
+        "oldest_queued_s": round((now - aware(oldest)).total_seconds()) if oldest else 0,
+        "failures_hour": int(failures or 0),
+        "holds_past_deadline": holds,
+        "spend_usd_today": spend / 1_000_000,
     }
 
 
@@ -178,6 +224,7 @@ def alert_limits(db=None) -> dict:
         "error_rate": env_float("SX_ALERT_5XX_RATE", 0.05),
         "p95_ms": env_int("SX_ALERT_P95_MS", 2000, minimum=1),
         "failures": env_int("SX_ALERT_FAILURES", 3, minimum=1),
+        "extend_plus_queued_s": env_int("SX_ALERT_EXTEND_PLUS_QUEUED_S", 1800, minimum=60),
         "disk_min_free_gb": env_int("SX_DISK_MIN_FREE_GB", 5, minimum=0),
         **_online_limits(),
         "spike_min": scaled("community", "SX_MOD_SPIKE_MIN", 10, 1),
@@ -295,6 +342,24 @@ def evaluate_alerts(snap: dict) -> dict[str, str]:
     max_failures = limits["failures"]
     if failures >= max_failures:
         alerts["processing_failures"] = f"{failures} processing failures in the last {WINDOW_S // 60} min"
+    extend_plus = snap.get("extend_plus")
+    if extend_plus:
+        max_age = limits["extend_plus_queued_s"]
+        if extend_plus["oldest_queued_s"] >= max_age:
+            alerts["extend_plus_queue_age"] = (
+                f"Extend+ job queued for {extend_plus['oldest_queued_s'] // 60} min (limit {max_age // 60} min)"
+            )
+        if extend_plus["failures_hour"] >= max_failures:
+            alerts["extend_plus_failures"] = f"{extend_plus['failures_hour']} Extend+ failures in the last hour"
+        if extend_plus["holds_past_deadline"]:
+            alerts["extend_plus_stuck_holds"] = (
+                f"{extend_plus['holds_past_deadline']} Extend+ credit holds open past their deadline"
+            )
+        ceiling = env_float("SX_EXTEND_PLUS_DAILY_USD", 0.0)
+        if ceiling and extend_plus["spend_usd_today"] >= ceiling:
+            alerts["extend_plus_spend"] = (
+                f"Extend+ GPU spend ${extend_plus['spend_usd_today']:.2f} today reached the ${ceiling:.2f} ceiling"
+            )
     return alerts
 
 

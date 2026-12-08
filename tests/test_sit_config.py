@@ -176,3 +176,10 @@ def test_media_worker_skips_the_app_healthcheck():
     # The image's healthcheck polls the web port, which the worker never opens.
     worker = yaml.safe_load((ROOT / "compose.yaml").read_text())["services"]["media-worker"]
     assert worker["healthcheck"] == {"disable": True}
+
+
+def test_gpu_dispatcher_runs_only_under_its_profile():
+    # Without SX_EXTEND_PLUS_BACKEND the dispatcher exits; in the default profile it would restart forever.
+    dispatcher = yaml.safe_load((ROOT / "compose.yaml").read_text())["services"]["gpu-dispatcher"]
+    assert dispatcher["profiles"] == ["extend-plus"]
+    assert _env()["SX_EXTEND_PLUS_ENABLED"] == "0"

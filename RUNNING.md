@@ -170,6 +170,12 @@ refuses to boot until every check in `server/settings.py` passes.
 | `SX_REEL_PACK_CREATION_ENABLED`, `SX_REEL_PACK_DISCOVERY_ENABLED`, `SX_REEL_PACK_IMMERSIVE_ENABLED` | `1` | Explicit beta launch decision: Reel Packs ON |
 | `SX_CREDITS_ENABLED`, `SX_STRIPE_ENABLED`, `SX_REEL_REWARDS_ENABLED` | `0` | Off for the beta |
 | `SX_STEREO_CONVERT_ENABLED` | `0` | MAKE 3D stays off: the image has no torch, and the VPS decision is in `docs/to-beta.md` (AI inference) |
+| `SX_EXTEND_PLUS_ENABLED` | `0` | Extend+ (paid 4K 180° on a rented GPU) stays off for the beta. Who may use it once on: `extend_plus_access` in the admin settings (`admin`, `allowlist` or `all`) |
+| `SX_EXTEND_PLUS_BACKEND` / `SX_GPU_BUCKET` | _(empty)_ | The GPU backend (`fake` runs no GPU) and the private R2 bucket the jobs read and write. The `gpu-dispatcher` service runs only under the compose profile `extend-plus` (`docker compose --profile tunnel --profile extend-plus up -d`; `deploy.sh` starts only `tunnel`) and exits without a backend |
+| `SX_EXTEND_PLUS_MAX_RUNNING` / `SX_EXTEND_PLUS_MAX_QUEUED` | `1` / `10` | Jobs on the GPU at once / jobs waiting or running in total (429 when full) |
+| `SX_EXTEND_PLUS_GPU_USD_PER_H` / `SX_EXTEND_PLUS_DAILY_USD` | GPU price / daily ceiling | GPU spend per job and the UTC-day ceiling that pauses dispatch. Required above 0 with a real backend: the dispatcher exits 1 without them |
+| `SX_EXTEND_PLUS_WARM` | _(empty)_ | Warm workers by ICT time of day, e.g. `19:00-23:00=1, 23:30-01:00=2`. 0 outside the windows, while paused, with the feature off and when the dispatcher stops |
+| `SX_ALERT_EXTEND_PLUS_QUEUED_S` | `1800` | Seconds the oldest Extend+ job may wait in the queue before an alert |
 
 ## Environment variables
 

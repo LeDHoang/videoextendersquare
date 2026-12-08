@@ -31,6 +31,7 @@ from server import mvhevc
 from server import upload_log
 from server import output
 from server import insta360, kill_switch, quotas, render_index, stage_convert, stage_labels, trust, upload_work
+from server.extend_plus import jobs as extend_plus_jobs
 from server.jobs import JobStatus, QueueFull, job_manager, public_result
 from server.sse import job_progress_stream
 from server.social.auth import AuthContext, get_optional_auth, require_auth, require_auth_csrf, stage_owner_identity, stage_owner_matches, validate_origin
@@ -295,7 +296,10 @@ def _finish_upload(stage_id: str, staged_paths: list[str], names: list[str | Non
         dest_path, file_meta, stereo, projection["projection"],
         stage_labels.fisheye_arrangement(stereo, fisheye, fisheye360), "video",
     )
-    STAGED_UPLOADS[stage_id] = (dest_path, STAGED_UPLOADS[stage_id][1], owner, filename, None, geometry)
+    # The server's own view and 3D verdicts, kept apart from the geometry
+    # labels (which go to the client and the post): Extend+ takes flat mono only.
+    source = {"projection": projection["projection"], "fisheye": bool(fisheye or fisheye360), "stereo": bool(stereo["detected"])}
+    STAGED_UPLOADS[stage_id] = (dest_path, STAGED_UPLOADS[stage_id][1], owner, filename, None, geometry, source)
     if geometry.get("pixel_aspect"):
         # The shape as shown, which the render squares the pixels to at its start.
         w = round(w * geometry["pixel_aspect"])
@@ -774,7 +778,7 @@ def download_video(
 ):
     """Download the completed job's master (HEVC) or preview (H.264) file."""
     rec = _owned_job(job_id, context)
-    if rec.status != JobStatus.COMPLETE or not rec.result:
+    if rec.status != JobStatus.COMPLETE or not rec.result or extend_plus_jobs.result_withheld(job_id):
         raise HTTPException(status_code=404, detail="No completed result for this job")
 
     path_key = "preview" if kind == "preview" else "path"

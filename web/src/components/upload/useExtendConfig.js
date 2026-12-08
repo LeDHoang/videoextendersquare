@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { imageBillingParameters, matchesTarget, stagedItemNeedsCloud, videoBillingParameters } from '../../utils/cloudBilling.js';
+import { extendPlusBillingParameters, imageBillingParameters, matchesTarget, stagedItemNeedsCloud, videoBillingParameters } from '../../utils/cloudBilling.js';
 import { nearestAspect } from '../../utils/aspect.js';
 import { H3_REFRAME, LTX25_REFRAME, offeredValue, rateTiers, topTier, videoOptions } from '../../utils/modelOptions.js';
 
@@ -12,6 +12,9 @@ import { H3_REFRAME, LTX25_REFRAME, offeredValue, rateTiers, topTier, videoOptio
 // Fill with AI paints the file out to a picked shape; Keep shape leaves its
 // shape alone (sent as upscale_only).
 export const MODES = ['FILL WITH AI', 'KEEP SHAPE'];
+// A paid 4K 180° render on our own GPU. Only a flat mono video can pick it, and
+// only while the server's extend_plus flag is on (the mode choice offers it).
+export const EXTEND_PLUS = 'EXTEND+ 4K 180°';
 export const IMG_ENGINES = ['FAST', 'FAL AI'];
 export const VID_ENGINES = ['FAST', 'STUDIO', 'FAL AI'];
 
@@ -188,6 +191,7 @@ export function useVideoExtendConfig(models) {
   const [upArgs, setUpArgs] = useState(VALID_ARGS);
 
   const upscaleOnly = mode === 'KEEP SHAPE';
+  const extendPlus = mode === EXTEND_PLUS;
   const falPicked = engine === 'FAL AI';
   // No Quality card picked: the file keeps its own resolution, not upscaled to 2K.
   const noUpscale = engine === '';
@@ -273,6 +277,7 @@ export function useVideoExtendConfig(models) {
   // Cloud jobs bill per second, so a long clip is cut to the outpaint model's
   // limit (Ray 3.2: 10 s, MiniMax credits: 10 s), else to 15 s.
   const trimMaxFor = (meta) => {
+    if (extendPlus) return TRIM_MAX_SECONDS;
     const base = shapeParametersFor(meta);
     if (!stagedItemNeedsCloud(meta, base)) return null;
     const outpaints = !base.upscale_only && !matchesTarget(meta, base.target_aspect);
@@ -299,6 +304,7 @@ export function useVideoExtendConfig(models) {
     kind: 'video',
     engines: VID_ENGINES,
     mode, setMode,
+    extendPlus,
     ...target,
     prompt, setPrompt,
     engine, setEngine,
@@ -354,13 +360,17 @@ export function useVideoExtendConfig(models) {
     // A long clip on a cloud job sends the part picked on the stage timeline.
     parametersFor: (meta) => {
       const trim = trimFor(meta);
+      // Extend+ is made from the trim alone; a clip within the cap is taken whole.
+      if (extendPlus) return extendPlusBillingParameters({ trimStart: trim?.start, trimDuration: trim?.dur ?? Math.min(TRIM_MAX_SECONDS, Number(meta?.duration) || TRIM_MAX_SECONDS) });
       return { ...shapeParametersFor(meta), trim_enabled: !!trim, trim_start: trim?.start ?? 0, trim_duration: trim?.dur ?? TRIM_MAX_SECONDS };
     },
     byokOnlyFor(items) {
+      if (extendPlus) return false;
       const needsOutpaintCloud = items.some((item) => !matchesTarget(item, target.shapeFor(item)));
       return (needsOutpaintCloud && !outpaintCreditSupported) || (falPicked && !upscaleCreditSupported);
     },
     validate() {
+      if (extendPlus) return '';
       if (!upscaleOnly && outpaintEntry?.is_custom && !outArgs.ok) return `Outpaint custom args: ${outArgs.error}`;
       if (falPicked && upscaleEntry?.is_custom && !upArgs.ok) return `Upscale custom args: ${upArgs.error}`;
       return '';

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ACCEPT, acceptFor, noStereoReason, asIsTargetOf, emptyDraft, flatMeta, formatLeft, groupProblem, mergeServerRenders, pairLensFiles, postSource, projectionOf, publishBody, metaOf, kindOf, restoredItem, shelfOf, sortItems,
+  ACCEPT, acceptFor, noStereoReason, asIsTargetOf, emptyDraft, flatMeta, formatLeft, groupProblem, mergeServerRenders, pairLensFiles, postProjectionOf, postSource, projectionOf, publishBody, metaOf, kindOf, restoredItem, shelfOf, sortItems,
   spatialOf, stagedItem, stereoOf, storedItem, suggestedStereoOf, timeLeft, eyeOrderOf, LENS_FILES_REFUSED,
 } from './mediaItems.js';
 
@@ -277,6 +277,42 @@ describe('mergeServerRenders', () => {
     const [heic, png] = mergeServerRenders([restoredItem(stored), restoredItem(plain)], [], stages);
     expect(heic).toMatchObject({ live: true, url: '/api/image/staged/st-h' });
     expect(png).toMatchObject({ live: true, url: null });
+  });
+
+  it('marks an Extend+ row so a reload follows and cancels it on the Extend+ routes', () => {
+    const [working] = mergeServerRenders([], [row('ep1', { kind: 'video', role: 'ext180', status: 'working' })], []);
+    expect(working.render).toMatchObject({ jobId: 'ep1', status: 'working', kind: 'extend_plus' });
+    const [plain] = mergeServerRenders([], [row('j9')], []);
+    expect(plain.render.kind).toBeUndefined();
+  });
+
+  it('fills a ready Extend+ tile from the row when the local job has no result', () => {
+    const local = { id: 'st-e', kind: 'video', name: 'clip.mp4', meta: null, render: { jobId: 'ep1', kind: 'extend_plus', status: 'ready', result: null } };
+    const [made] = mergeServerRenders([local], [row('ep1', { kind: 'video', role: 'ext180', source_stage_id: 'st-e', master_url: 'https://media.example.com/ep1-master.mp4' })], []);
+    expect(made.render.status).toBe('ready');
+    expect(made.render.result).toMatchObject({ master_url: 'https://media.example.com/ep1-master.mp4', preview_url: 'https://media.example.com/ep1.png' });
+    expect(shelfOf(made)).toBe('ready');
+  });
+
+  it('a ready Extend+ result posts as 180° while a redo starts from the flat upload', () => {
+    // The job ended on this device (JobWatcher marks it ready with no result); the row brings the files.
+    const local = { ...item('clip.mp4', 1280, 720), id: 'st-e', render: { jobId: 'ep1', kind: 'extend_plus', status: 'ready', result: null } };
+    const ext = row('ep1', { kind: 'video', role: 'ext180', source_stage_id: 'st-e', projection: 'equirect180' });
+    const [made] = mergeServerRenders([local], [ext], []);
+    expect(postProjectionOf(made)).toBe('equirect180');
+    expect(publishBody([made], emptyDraft('t'), null)).toMatchObject({ job_id: 'ep1', projection: 'equirect180' });
+    // The upload it was made from stays flat: Extend and Extend+ are offered again, an upscale is sent flat.
+    expect(projectionOf(made)).toBe('flat');
+    expect(made.projectionPick).toBeNull();
+    expect(postProjectionOf(local)).toBe('equirect180');  // before the row is folded in
+    expect(postProjectionOf({ ...local, render: { ...local.render, status: 'working' } })).toBe('flat');
+  });
+
+  it('gives only an Extend+ result the master codec the player checks', () => {
+    const [ext] = mergeServerRenders([], [row('ep1', { kind: 'video', role: 'ext180', master_url: 'https://m/ep1-master.mp4' })], []);
+    expect(ext.render.result).toMatchObject({ master_url: 'https://m/ep1-master.mp4', master_codec: 'hevc', master_width: 3840, master_height: 3840 });
+    const [square] = mergeServerRenders([], [row('j1', { kind: 'video', master_url: 'https://m/j1-master.mp4' })], []);
+    expect(square.render.result.master_codec).toBeUndefined();
   });
 
   it('lists a result made elsewhere as its own ready tile', () => {

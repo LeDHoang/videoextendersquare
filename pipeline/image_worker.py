@@ -15,7 +15,9 @@ from pipeline.utils import (
 )
 from pipeline import stereo_eyes
 from pipeline.stereo_detect import eye_size
-from pipeline.video_worker import SQUARE_UPSCALE_VF, master_dims, poll_job_status, scale_vf, upscale_eyes
+from pipeline.video_worker import (
+    SQUARE_UPSCALE_VF, fetch_stage_result, master_dims, poll_job_status, scale_vf, upscale_eyes,
+)
 
 def extract_image_url(result):
     """
@@ -222,13 +224,14 @@ def process_image(image_source, prompt, fal_key=None, status_callback=None, upsc
                     handler, "Image Outpainting", status_callback,
                     billing_callback=billing_callback, billing_stage="outpaint",
                 )
-                outpaint_url = extract_image_url(result)
 
                 if status_callback:
                     status_callback("Downloading outpainted image for upscaling...")
                 uid = uuid.uuid4().hex[:8]
                 temp_outpaint_path = os.path.join(tempfile.gettempdir(), f"outpainted_temp_{uid}.png")
-                fetch_fal_result(outpaint_url, temp_outpaint_path)
+                outpaint_url = fetch_stage_result(
+                    result, extract_image_url, temp_outpaint_path, billing_callback, "outpaint",
+                )
 
         # Determine output location
         uid = uuid.uuid4().hex[:8]
@@ -273,13 +276,12 @@ def process_image(image_source, prompt, fal_key=None, status_callback=None, upsc
                 handler, "Image Upscaling", status_callback,
                 billing_callback=billing_callback, billing_stage="upscale",
             )
-            upscaled_url = extract_image_url(result)
 
             if status_callback:
                 status_callback("Downloading upscaled image from fal.ai...")
 
             temp_fal_out = os.path.join(tempfile.gettempdir(), f"fal_upscaled_img_{uid}.png")
-            fetch_fal_result(upscaled_url, temp_fal_out)
+            fetch_stage_result(result, extract_image_url, temp_fal_out, billing_callback, "upscale")
             temp_outpaint_path = temp_fal_out
 
         if status_callback:

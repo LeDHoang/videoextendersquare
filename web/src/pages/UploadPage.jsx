@@ -11,7 +11,7 @@ import { useConfigContext } from '../hooks/ConfigContext.jsx';
 import { useAuth } from '../hooks/AuthContext.jsx';
 import { useWallet } from '../hooks/WalletContext.jsx';
 import { appendProcessingParameters, matchesTarget } from '../utils/cloudBilling.js';
-import { billingErrorMessage } from '../utils/billingErrors.js';
+import { billingErrorMessage, extendPlusFailedMessage } from '../utils/billingErrors.js';
 import { assertUploadSize } from '../utils/uploadLimits.js';
 import { ActivityIcon, ClockIcon, CloseIcon, SlidersIcon, IndustrialUploadIcon, SquareIcon, StackIcon } from '../components/icons/index.jsx';
 import { MODES, useImageExtendConfig, useVideoExtendConfig } from '../components/upload/useExtendConfig.js';
@@ -22,7 +22,7 @@ import MediaTile, { AddingTile } from '../components/upload/MediaTile.jsx';
 import MediaDialog from '../components/upload/MediaDialog.jsx';
 import OptionsPanel from '../components/upload/OptionsPanel.jsx';
 import {
-  ACCEPT, LENS_FILES_REFUSED, asIsTargetOf, flatMeta, groupProblem, isSpherical, kindOf, metaOf, pairLensFiles, postSource, projectionOf, publishBody, shelfOf, sortItems, spatialOf, spatialSource, stagedItem, stereoOf,
+  ACCEPT, LENS_FILES_REFUSED, asIsTargetOf, flatMeta, groupProblem, isSpherical, kindOf, metaOf, pairLensFiles, postProjectionOf, postSource, projectionOf, publishBody, shelfOf, sortItems, spatialOf, spatialSource, stagedItem, stereoOf,
 } from '../components/upload/mediaItems.js';
 
 // Upload: the person's media, grouped by what each file needs next. Files that
@@ -96,6 +96,11 @@ export default function UploadPage() {
   useEffect(() => {
     if (shapeKept && !cfgs[shapeKept].upscaleOnly) cfgs[shapeKept].setMode(MODES[1]);
   }, [shapeKept, shapeKept && cfgs[shapeKept].upscaleOnly]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Extend+ is picked in the file dialog for a flat video; anywhere else the mode goes back to Fill.
+  const extendPlusFits = !!features.extend_plus && makeMode && cover.kind === 'video' && !keepsShape(cover);
+  useEffect(() => {
+    if (cfgs.video.extendPlus && !extendPlusFits) cfgs.video.setMode(MODES[0]);
+  }, [cfgs.video.extendPlus, extendPlusFits]); // eslint-disable-line react-hooks/exhaustive-deps
   // A 3D file is quoted in its layout, from the frame it is made from (as processForm sends it):
   // Cloud AI upscales and prices it one eye at a time.
   const quotedMeta = (item) => (stereoOf(item) ? { ...metaOf(item), stereo_layout: stereoOf(item) } : metaOf(item));
@@ -122,7 +127,8 @@ export default function UploadPage() {
   const quoteStale = targetKinds.some((kind) => fundings[kind].quoteStale);
   // Files that already have their shape have nothing to fill; with no upscale nothing would change.
   const allMatch = targets.length > 0 && targets.every((item) => matchesTarget(flatMeta(item.meta), cfgs[item.kind].shapeFor(flatMeta(item.meta))));
-  const nothingToDo = allMatch && targets.every((item) => cfgs[item.kind].noUpscale);
+  // Extend+ always makes a new 4K 180° file, whatever shape the clip has.
+  const nothingToDo = allMatch && targets.every((item) => cfgs[item.kind].noUpscale && !cfgs[item.kind].extendPlus);
   // The shape the options show for a kind: the pick, else the one all its files share.
   const shownShape = (kind) => {
     const shapes = new Set(targets.filter((item) => item.kind === kind).map((item) => cfgs[kind].shapeFor(flatMeta(item.meta))));
@@ -210,6 +216,13 @@ export default function UploadPage() {
     return fd;
   };
 
+  // One Extend+ job: the staged clip, its quote and the part of it to take.
+  const extendPlusBody = (meta, quoteByStage, name) => {
+    const quote = quoteByStage.get(meta.stage_id);
+    if (!quote?.quote_id) throw new Error(`A fresh quote is unavailable for ${name}.`);
+    return { stage_id: meta.stage_id, quote_id: quote.quote_id, ...cfgs.video.parametersFor(meta) };
+  };
+
   const make = async () => {
     setMakeError('');
     for (const kind of targetKinds) {
@@ -236,11 +249,13 @@ export default function UploadPage() {
         const quoteByStage = new Map(freshQuotes.map((quote) => [quote.stage_id, quote]));
         // One request per file; a failed one does not stop the rest.
         for (const item of targets.filter((entry) => entry.kind === kind)) {
-          const fd = processForm(kind, metaOf(item), quoteByStage, item.name, stereoOf(item), projectionOf(item));
+          const extendPlus = kind === 'video' && cfgs.video.extendPlus;
           const started = { lastActionAt: Date.now(), convert: null, spatial: null, checked: false };
           try {
-            const res = await api.form(`/api/${kind}/process`, fd);
-            patch(item.id, { ...started, render: { jobId: res.job_id, status: 'working', startedAt: Date.now() } });
+            const res = extendPlus
+              ? await api.post('/api/extend-plus/jobs', extendPlusBody(metaOf(item), quoteByStage, item.name))
+              : await api.form(`/api/${kind}/process`, processForm(kind, metaOf(item), quoteByStage, item.name, stereoOf(item), projectionOf(item)));
+            patch(item.id, { ...started, render: { jobId: res.job_id, status: 'working', startedAt: Date.now(), ...(extendPlus ? { kind: 'extend_plus' } : {}) } });
           } catch (submissionError) {
             if (submissionError?.code === 'QUEUE_FULL') {
               full = true;
@@ -281,7 +296,7 @@ export default function UploadPage() {
 
   // ── Depth version (spatial 3D) of the open post: only a 2D post gets one ──
   const posting = !!cover && !makeMode && !cover.posted && openItems.every((item) => postSource(item, asIs(item)));
-  const spatialShown = posting && !!features.spatial_default && openItems.every((item) => !stereoOf(item) && !item.convert && !isSpherical(item));
+  const spatialShown = posting && !!features.spatial_default && openItems.every((item) => !stereoOf(item) && !item.convert && postProjectionOf(item) === 'flat');
   // Made only once asked for: the ADD DEPTH button marks every file of the open post.
   const spatialWanted = openItems.some((item) => item.depth);
   const spatialSlots = spatialShown && spatialWanted ? openItems : [];
@@ -357,7 +372,8 @@ export default function UploadPage() {
 
   // ── Options and the Make button ──
   const keepShape = targetKinds.length > 0 && targetKinds.every((kind) => cfgs[kind].upscaleOnly);
-  const makeLabel = `${quoteStale ? 'Retry quote & ' : ''}${allMatch || keepShape ? (quoteStale ? 'upscale' : 'Upscale') : `${quoteStale ? 'fill' : 'Fill'}${targets.length > 1 ? ` ${targets.length}` : ''}`}${totalCredits ? ` · ${totalCredits} credits` : ''}`;
+  const extendPlusMake = targetKinds.includes('video') && cfgs.video.extendPlus;
+  const makeLabel = extendPlusMake ? `${quoteStale ? 'Retry quote & make' : 'Make'} 4K 180°${totalCredits ? ` · ${totalCredits} credits` : ''}` : `${quoteStale ? 'Retry quote & ' : ''}${allMatch || keepShape ? (quoteStale ? 'upscale' : 'Upscale') : `${quoteStale ? 'fill' : 'Fill'}${targets.length > 1 ? ` ${targets.length}` : ''}`}${totalCredits ? ` · ${totalCredits} credits` : ''}`;
   const makeButton = (
     <Button
       variant="primary"
@@ -417,11 +433,12 @@ export default function UploadPage() {
     <JobWatcher
       key={job.jobId}
       jobId={job.jobId}
-      kind={item.kind}
+      kind={job.kind || item.kind}
       onProgress={(state) => setProgress((all) => ({ ...all, [job.jobId]: state }))}
       {...extra}
       onSettled={(state) => {
         setSettled((count) => count + 1);
+        if (job.kind === 'extend_plus' && state?.status === 'failed') setMakeError(extendPlusFailedMessage());
         if (slot === 'spatial') {
           patch(item.id, (current) => ({ spatial: { ...current.spatial, status: state?.status === 'complete' ? 'done' : 'failed' } }));
           return;
@@ -582,7 +599,10 @@ export default function UploadPage() {
           onRedo={!group && cover.live && !cover.posted && shelf(cover) === 'ready' && !converting ? () => setOpen({ ...open, redo: true }) : undefined}
           onRedoBack={open.redo && shelf(cover) === 'ready' ? () => setOpen({ ...open, redo: false }) : undefined}
           onPick={pickFor(cover.kind)}
-          canConvert={!!features.stereo_convert && !group && !stereoOf(cover) && !isSpherical(cover)}
+          extendPlusOn={!!features.extend_plus}
+          // A failed Make of this file (one already in its shape is not in the options any more).
+          makeError={cover.render?.status === 'failed' ? makeErrorBox : null}
+          canConvert={!!features.stereo_convert && !group && !stereoOf(cover) && postProjectionOf(cover) === 'flat'}
           convertBusy={convertBusy || blocked.length > 0}
           convertError={convertError}
           onConvert={startConvert}

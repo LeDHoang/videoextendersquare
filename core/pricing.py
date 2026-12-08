@@ -37,6 +37,8 @@ class StageCost:
     rounding_rule: str
     constraints: dict[str, Any]
     details: dict[str, Any]
+    # Who runs the stage: "fal", or "gpu" for Extend+ on our rented GPU.
+    provider: str = "fal"
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -54,6 +56,7 @@ class StageCost:
             "rounding_rule": self.rounding_rule,
             "constraints": self.constraints,
             "details": self.details,
+            "provider": self.provider,
         }
 
 
@@ -370,6 +373,17 @@ def quote_video(
         "video", stages, effective_duration=float(effective), square_input=is_square,
         target_aspect=target, extend=extend, source_fps=source_fps, source_frames=source_frames,
     )
+
+
+def quote_extend_plus(*, duration: float, params: dict[str, Any]) -> dict[str, Any]:
+    """Price an Extend+ job: one flat-priced clip of 1-15 s on our rented GPU."""
+    entry = models.VIDEO_EXTEND_PLUS[0]
+    effective = _effective_duration(duration, params)
+    if effective < 1:
+        raise PricingError(f"{entry['label']} needs a segment of 1 s or more.")
+    check_outpaint_source_seconds(entry, float(effective))
+    stage = _stage("extend_plus", entry, _decimal(entry["price_usd"]), duration_seconds=float(effective))
+    return _quote_payload("extend_plus", [replace(stage, provider="gpu")], effective_duration=float(effective))
 
 
 def image_work_dimensions(width: int, height: int, target: str = "1:1") -> tuple[int, int, float]:

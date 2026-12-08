@@ -13,7 +13,7 @@ import StudioStage from './StudioStage.jsx';
 import { ModeChoice, QualityChoice, Step } from './OptionsPanel.jsx';
 import { MODES } from './useExtendConfig.js';
 import PostForm from './PostForm.jsx';
-import { asIsTargetOf, eyeOrderOf, isSpherical, metaOf, noStereoReason, postSource, projectionOf, shelfOf, spatialOf, stereoOf, suggestedStereoOf } from './mediaItems.js';
+import { asIsTargetOf, eyeOrderOf, isExtendPlusResult, isSpherical, metaOf, noStereoReason, postProjectionOf, postSource, projectionOf, shelfOf, spatialOf, stereoOf, suggestedStereoOf } from './mediaItems.js';
 
 // A result made elsewhere has no upload here; its stage is the square master.
 const [MASTER_SIDE] = masterSize(1, 1, '1:1');
@@ -62,6 +62,8 @@ export default function MediaDialog({
   onStereo,
   onRedo,          // open the options for a file that is already postable, or undefined
   onPick,          // (mode, engine): Original / Extend or the quality was picked
+  extendPlusOn,    // the server's extend_plus flag
+  makeError,       // why the last Make did not start, shown while the options are closed, or null
   onRedoBack,
   canConvert,
   convertBusy,
@@ -102,8 +104,9 @@ export default function MediaDialog({
   };
   const posted = cover.posted;
   // One VR view for the whole post: a VIEW row (FLAT / 180° / 360°) and a 3D row (2D / SBS / TB).
-  const vrChoice = !posted && !working && convert?.status !== 'ready';
-  const projection = projectionOf(cover);
+  // An Extend+ result is 180° and nothing else; a redo picks the view of the upload.
+  const vrChoice = !posted && !working && convert?.status !== 'ready' && (makeMode || !isExtendPlusResult(cover));
+  const projection = makeMode ? projectionOf(cover) : postProjectionOf(cover);
   const vrValue = { projection, stereo_layout: stereo || 'mono', stereo_half: cover.stereoHalf ?? null, eye_order: eyeOrderOf(cover) };
   // The fisheye conversion this view offers (server/fisheye.py layouts): two
   // circles as 180° 3D, one the server found as 180° 2D, or a back-to-back
@@ -135,7 +138,7 @@ export default function MediaDialog({
   const trim = trimmed ? { ...trimmed, onChange: (start, dur) => cfg.setTrim(cover.meta.stage_id, { start, dur }) } : null;
   // The size the file will come out at with the current options.
   const [masterWidth, masterHeight] = cfg.upscaleOnly ? keptMasterSize(meta.width, meta.height, stereo) : masterSize(meta.width, meta.height, target);
-  const targetLabel = !(makeMode || working)
+  const targetLabel = !(makeMode || working) || cfg.extendPlus
     ? null
     : !cfg.noUpscale
       ? `${masterWidth}×${masterHeight}`
@@ -170,6 +173,7 @@ export default function MediaDialog({
             targetLabel={targetLabel}
             target={target}
             outpaintActive={!cfg.upscaleOnly}
+            extendPlus={makeMode && cfg.extendPlus}
             trim={trim}
             onMoveGalleryItem={onMove}
             onRemoveGalleryItem={onRemove}
@@ -214,7 +218,7 @@ export default function MediaDialog({
                 </VrViewPicker>
               </Step>
             ) : null}
-            {modeChoice ? <ModeChoice value={shownMode} onChange={pickMode} isVideo={cover.kind === 'video'} originalOnly={isSpherical(cover) || !!stereo} /> : null}
+            {modeChoice ? <ModeChoice value={shownMode} onChange={pickMode} isVideo={cover.kind === 'video'} originalOnly={isSpherical(cover) || !!stereo} extendPlus={extendPlusOn && cover.kind === 'video' && !isSpherical(cover) && !stereo} /> : null}
             {asIsChoice && !makeMode ? (
               <Step title="Quality">
                 <QualityChoice engines={cfg.engines} value="" onChange={(engine) => onPick(shownMode, engine)} />
@@ -251,14 +255,15 @@ export default function MediaDialog({
             ) : working ? (
               <div className="sx-media-working">
                 {progress[render.jobId] ? <Progress job={progress[render.jobId]} name={cover.name} /> : <p role="status" className="sx-studio-note">Starting…</p>}
-                <CancelJobButton jobId={render.jobId} kind={cover.kind} />
+                {progress[render.jobId]?.status === 'finalizing' ? null : <CancelJobButton jobId={render.jobId} kind={render.kind || cover.kind} />}
               </div>
             ) : (
               <>
+                {makeError}
                 {!group ? (
                   <div className="sx-media-actions" role="group" aria-label="File actions">
                     {result ? (
-                      <IconButton as="a" href={result.download_url} download label={convert?.status === 'ready' ? 'Download the 3D file' : 'Download the 2K file'}>
+                      <IconButton as="a" href={result.download_url} download label={convert?.status === 'ready' ? 'Download the 3D file' : render?.kind === 'extend_plus' ? 'Download the 4K file' : 'Download the 2K file'}>
                         <DownloadIcon />
                       </IconButton>
                     ) : null}

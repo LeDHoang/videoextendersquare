@@ -1,6 +1,7 @@
 """Build the runai baseline prompts from the committed builders (scripts/vr-outpaint/ltx25).
 
-Usage: build_runai.py [VIDEO [SUFFIX]]   VIDEO in input/ (default tron15s.mp4), SUFFIX on the prompt names (e.g. _ig)
+Usage: build_runai.py [VIDEO [SUFFIX [FRAMES]]]   VIDEO in input/ (default tron15s.mp4), SUFFIX on the prompt names
+(e.g. _ig), FRAMES the one-pass (*_15s*) prompts' frame count (8k + 1, default 361; the Extend+ worker sets it per clip)
 
   h2176s2        the quality baseline (3840², frames 0..120): gqf8ms2 (the round-16 baseline: b25 (c) on the
                  IC-LoRA-merged fp8 transformer, the GPU glue nodes of vrop_fast.py, 768 px VAE tiles, the sparse guide
@@ -23,6 +24,7 @@ REPO = os.path.dirname(B)
 P = f"{B}/prompts"
 VIDEO = sys.argv[1] if len(sys.argv) > 1 else "tron15s.mp4"
 SUF = sys.argv[2] if len(sys.argv) > 2 else ""
+FRAMES = int(sys.argv[3]) if len(sys.argv) > 3 else 361
 os.makedirs(P, exist_ok=True)
 subprocess.run([sys.executable, f"{REPO}/scripts/vr-outpaint/ltx25/build_prompts25.py", P], check=True)
 b25 = json.load(open(f"{P}/b25.json"))
@@ -169,9 +171,9 @@ runs = {"h2176s2": hq, "h2176s2_w": warm(hq, "h2176s2_w_comp")}
 runs["h2176s2_2k_w"] = out2k(runs["h2176s2_w"], "h2176s2_2k_w_comp")
 runs["h1536s2_w"] = warm(hs, "h1536s2_w_comp")
 runs["h1536s2_2k_w"] = out2k(runs["h1536s2_w"], "h1536s2_2k_w_comp")
-runs["h1536s2_15s_2k"] = out2k(one_pass(hs, 361, ""), "h1536s2_15s_2k_comp")
-runs["h1536s2_15s"] = one_pass(hs, 361, "h1536s2_15s_comp")
-runs["h2176s2_15s_2k"] = out2k(one_pass(hq, 361, ""), "h2176s2_15s_2k_comp")
+runs["h1536s2_15s_2k"] = out2k(one_pass(hs, FRAMES, ""), "h1536s2_15s_2k_comp")
+runs["h1536s2_15s"] = one_pass(hs, FRAMES, "h1536s2_15s_comp")
+runs["h2176s2_15s_2k"] = out2k(one_pass(hq, FRAMES, ""), "h2176s2_15s_2k_comp")
 for k, v in runs.items():
     for n in ("load", "loadcal"):
         v[n]["inputs"]["video"] = VIDEO

@@ -3062,13 +3062,20 @@
       const mbps = vrLinkMbps();
       return mbps > 0 && mbps < VR_MASTER_HEADROOM * entry.master_mbps;
     }
+    // <reels-playable> (extracted by web/tests/reels-playable.test.js)
     // Whether this browser can decode the master's codec (master_codec):
-    // H.264 everywhere, HEVC/AV1/VP9 where canPlayType says so, MV-HEVC and
-    // anything else (VC-1, MPEG-2, ...) nowhere.
+    // H.264 everywhere up to level 5.2's frame size, HEVC/AV1/VP9 where
+    // canPlayType says so, MV-HEVC and anything else (VC-1, MPEG-2, ...)
+    // nowhere. width/height are the whole decoded frame (both eyes of a
+    // side-by-side file). Past 4096x2304 an H.264 master needs level 6.0,
+    // which hardware decoders show as green blocks; HEVC there needs level 6.0.
+    const LEVEL_5_2_PIXELS = 4096 * 2304;
     function masterPlayable(entry) {
       const codec = entry && entry.master_codec;
-      if (codec == null || codec === 'h264') return true;
-      if (codec === 'hevc') return canPlayHevc();
+      const big = entry && entry.width * entry.height > LEVEL_5_2_PIXELS;
+      if (codec == null) return true;
+      if (codec === 'h264') return !big;
+      if (codec === 'hevc') return big ? canPlayHevc6() : canPlayHevc();
       const types = { av1: 'video/mp4; codecs="av01.0.08M.08"', vp9: 'video/webm; codecs="vp9"' };
       if (!types[codec]) return false;
       try { return !!(video.canPlayType && video.canPlayType(types[codec])); } catch (e) { return false; }
@@ -3088,6 +3095,15 @@
       }
       return hevcPlayable;
     }
+    let hevc6Playable = null;
+    function canPlayHevc6() {
+      if (hevc6Playable === null) {
+        try { hevc6Playable = !!(video.canPlayType && video.canPlayType('video/mp4; codecs="hvc1.1.6.L180.90"')); }
+        catch (e) { hevc6Playable = false; }
+      }
+      return hevc6Playable;
+    }
+    // </reels-playable>
     function wantsVr2kIn2d(entry, item) {
       return !entry.display_url && !!entry.vr2k_url && !(item && item.vr2kFailed) && linkIsSlow() && canPlayHevc();
     }

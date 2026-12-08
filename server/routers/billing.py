@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from core import models as model_catalog
 from pipeline.utils import get_image_dimensions, get_video_dimensions_and_duration, get_video_frame_metadata, shown_image_size
 from server.billing.crypto import FalKeyConfigurationError, encrypt_fal_key, key_hint
-from server.billing.parameters import image_parameters, model_defaults, video_parameters
+from server.billing.parameters import extend_plus_parameters, image_parameters, model_defaults, video_parameters
 from server.billing.service import (
     BillingError,
     BillingNotConfigured,
@@ -29,6 +29,7 @@ from server.billing.service import (
 )
 from server.billing.stripe_service import catalog as pack_catalog
 from server.billing.stripe_service import create_checkout, process_webhook
+from server.extend_plus import config as extend_plus_config
 from server.social.auth import AuthContext, rate_limiter, request_identity, require_auth, require_auth_csrf, stage_owner_matches, validate_origin
 from server.social.database import get_db
 from server.social.models import FalCredential, utcnow
@@ -90,6 +91,12 @@ def _billing_http_error(exc: BillingError):
     raise HTTPException(status_code=status, detail={"code": code or "BILLING_ERROR", "message": str(exc)})
 
 
+def require_extend_plus(db: Session, context: AuthContext) -> None:
+    """404 unless Extend+ is on and open to this caller (spec 5.11)."""
+    if not (extend_plus_config.enabled() and extend_plus_config.extend_plus_allowed(db, context.user)):
+        raise HTTPException(status_code=404, detail={"code": "EXTEND_PLUS_DISABLED", "message": "Extend+ is not available."})
+
+
 def _staged_metadata(kind: str, stage_id: str, request: Request, context: AuthContext) -> tuple[str, int, int, float | None, float | None, int | None]:
     if kind == "image":
         from server.routers.image import STAGED_UPLOADS
@@ -105,7 +112,7 @@ def _staged_metadata(kind: str, stage_id: str, request: Request, context: AuthCo
         except ValueError as ex:
             raise HTTPException(status_code=413, detail={"code": "IMAGE_DIMENSIONS_TOO_LARGE", "message": str(ex)}) from ex
         return path, width, height, None, None, None
-    if kind == "video":
+    if kind in ("video", "extend_plus"):
         from server.routers.video import STAGED_UPLOADS
 
         staged = STAGED_UPLOADS.get(stage_id)
@@ -113,10 +120,24 @@ def _staged_metadata(kind: str, stage_id: str, request: Request, context: AuthCo
         owner = staged[2] if staged and len(staged) > 2 else None
         if not path or not os.path.exists(path) or not stage_owner_matches(owner, request, context):
             raise HTTPException(status_code=400, detail={"code": "INVALID_STAGE", "message": "Upload is invalid or expired."})
+        if kind == "extend_plus":
+            # The upload's stored verdict (video.py); none stored refuses too.
+            source = staged[6] if len(staged) > 6 else None
+            if not source or source["projection"] != "flat" or source["fisheye"] or source["stereo"]:
+                raise HTTPException(
+                    status_code=400,
+                    detail={"code": "EXTEND_PLUS_SOURCE", "message": "Extend+ needs a flat (not 180°/360° or 3D) video."},
+                )
         width, height, duration = _cached_probe(f"vid:{stage_id}", path, lambda: get_video_dimensions_and_duration(path, display=True))
         fps, frames = _cached_probe(f"frames:{stage_id}", path, lambda: get_video_frame_metadata(path))
         return path, width, height, duration, fps, frames
     raise HTTPException(status_code=422, detail={"code": "INVALID_KIND", "message": "kind must be image or video."})
+
+
+def _parameters(kind: str, raw: dict, defaults: dict[str, str]) -> dict:
+    if kind == "extend_plus":
+        return extend_plus_parameters(raw)
+    return image_parameters(raw, defaults) if kind == "image" else video_parameters(raw, defaults)
 
 
 def _priced_size(kind: str, stage_id: str, params: dict, width: int, height: int) -> tuple[int, int]:
@@ -208,11 +229,10 @@ def quote(
     except BillingError as exc:
         _billing_http_error(exc)
     kind = body.kind.strip().casefold()
+    if kind == "extend_plus":
+        require_extend_plus(db, context)
     stage_path, width, height, duration, source_fps, source_frames = _staged_metadata(kind, body.stage_id, request, context)
-    defaults = model_defaults(db)
-    parameters = (
-        image_parameters(body.parameters, defaults) if kind == "image" else video_parameters(body.parameters, defaults)
-    )
+    parameters = _parameters(kind, body.parameters, model_defaults(db))
     priced_w, priced_h = _priced_size(kind, body.stage_id, parameters, width, height)
     try:
         row = create_quote(
@@ -254,11 +274,10 @@ def estimate(
     rate_limiter.check(db, f"estimate:{context.user.id}", max(quote_rpm * 4, 60), 60)
     rate_limiter.check(db, f"estimate-ip:{request_identity(request)}", max(quote_rpm * 16, 240), 60)
     kind = body.kind.strip().casefold()
+    if kind == "extend_plus":
+        require_extend_plus(db, context)
     _stage_path, width, height, duration, source_fps, source_frames = _staged_metadata(kind, body.stage_id, request, context)
-    defaults = model_defaults(db)
-    parameters = (
-        image_parameters(body.parameters, defaults) if kind == "image" else video_parameters(body.parameters, defaults)
-    )
+    parameters = _parameters(kind, body.parameters, model_defaults(db))
     priced_w, priced_h = _priced_size(kind, body.stage_id, parameters, width, height)
     try:
         snapshot = price_job(

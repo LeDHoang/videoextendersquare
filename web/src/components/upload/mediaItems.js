@@ -152,6 +152,12 @@ export function projectionOf(item) {
 // A 180° or 360° file keeps its panorama only in its own shape: it posts as it
 // is, or upscaled under Original. Extend, a depth version or MAKE 3D would break it.
 export const isSpherical = (item) => projectionOf(item) !== 'flat';
+
+// A ready Extend+ result: a 180° file made from a flat upload, which is still the
+// one a redo starts from (projectionOf stays the upload's view).
+export const isExtendPlusResult = (item) => item.render?.status === 'ready' && item.render.kind === 'extend_plus';
+// How a post of this item is shown in VR: an Extend+ result is 180°, anything else as projectionOf.
+export const postProjectionOf = (item) => (isExtendPlusResult(item) ? 'equirect180' : projectionOf(item));
 // The shape `item` must already have to post as it is (see postSource), with its kind's options.
 // A 180°/360° or 3D file keeps its shape: as it is, or upscaled whole once a quality is picked.
 export const asIsTargetOf = (item, cfg) => (isSpherical(item) || stereoOf(item) ? (cfg.noUpscale ? null : false) : cfg.asIsShapeFor(metaOf(item)));
@@ -211,7 +217,7 @@ export function publishBody(items, draft, spatialJobIds) {
   const source = postSource(cover, null);
   const extras = rest.map((item) => postSource(item, null));
   const stereo = stereoOf(cover);
-  const projection = projectionOf(cover);
+  const projection = postProjectionOf(cover);
   const location = draft.location;
   return {
     kind: cover.kind,
@@ -252,11 +258,15 @@ export function publishBody(items, draft, spatialJobIds) {
   };
 }
 
+// Rows that are a tile of their own: a made square, or an Extend+ 180° result.
+const TILE_ROLES = new Set(['square', 'ext180']);
 const ROW_STATUS = { working: 'working', ready: 'ready', failed: 'failed', cancelled: 'cancelled' };
 
 function jobFromRow(row) {
   return {
     jobId: row.job_id,
+    // An Extend+ job is followed and cancelled on its own routes, even after a reload.
+    ...(row.role === 'ext180' ? { kind: 'extend_plus' } : {}),
     status: ROW_STATUS[row.status] || 'failed',
     startedAt: Date.parse(row.created_at),
     kept: row.kept,
@@ -266,6 +276,10 @@ function jobFromRow(row) {
       ? {
         download_url: row.download_url,
         preview_url: row.media_url,
+        // The 4K master of an Extend+ result: the headset plays it, a download gives it.
+        master_url: row.master_url,
+        // Its codec and size, for the player's decoder check (utils/masterPlayable.js).
+        ...(row.role === 'ext180' ? { master_codec: 'hevc', master_width: 3840, master_height: 3840 } : {}),
         ...(row.role === '3d' ? { stereo_layout: 'sbs' } : {}),
         // An upscaled 3D upload keeps its layout.
         ...(row.role === 'square' && row.stereo_layout ? { stereo_layout: row.stereo_layout, upscaled: true } : {}),
@@ -278,7 +292,7 @@ function jobFromRow(row) {
 function keepLocal(local, row) {
   if (!local) return null;
   if (local.jobId === row.job_id) {
-    return local.status === 'ready' ? { ...jobFromRow(row), status: 'ready', result: local.result } : local.status === 'working' ? local : null;
+    return local.status === 'ready' ? { ...jobFromRow(row), status: 'ready', result: local.result || jobFromRow(row).result } : local.status === 'working' ? local : null;
   }
   return (local.startedAt || 0) > Date.parse(row.created_at) ? local : null;
 }
@@ -305,7 +319,7 @@ export function mergeServerRenders(items, rows, stages) {
     ...(row.post_id && !item.posted ? { posted: { post_id: row.post_id } } : {}),
   });
 
-  for (const row of ordered.filter((entry) => entry.role === 'square')) {
+  for (const row of ordered.filter((entry) => TILE_ROLES.has(entry.role))) {
     const id = row.source_stage_id || row.job_id;
     const existing = byId.get(id);
     if (!existing && row.status !== 'ready' && row.status !== 'working') continue;
@@ -334,7 +348,7 @@ export function mergeServerRenders(items, rows, stages) {
     byId.set(id, touch({ ...base, render, thumb: row.thumb_url || base.thumb }, row));
   }
 
-  for (const row of ordered.filter((entry) => entry.role !== 'square')) {
+  for (const row of ordered.filter((entry) => !TILE_ROLES.has(entry.role))) {
     const owner = [...byId.values()].find((item) => (
       (row.source_job_id && item.render?.jobId === row.source_job_id) || (row.source_stage_id && item.id === row.source_stage_id)
     ));

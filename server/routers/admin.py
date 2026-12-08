@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from server import alert_sensitivity, kill_switch, media_store, metrics, upload_log
 from server.billing.service import debit_credits, get_wallet, grant_credits, list_transactions
+from server.extend_plus import config as extend_plus_config
 from server.jobs import job_manager
 from server.routers.account_safety import erase_account, serialize_report
 from server.routers.social import configured_role, role_rank
@@ -35,6 +36,7 @@ from server.social.auth import (
 )
 from server.social.database import get_db
 from server.social.models import (
+    AppSetting,
     AuthSession,
     Comment,
     Post,
@@ -88,6 +90,14 @@ class SwitchesRequest(ReasonRequest):
     paid: bool
     # Also stop queued and running jobs the new state no longer allows.
     cancel_running: bool = False
+
+
+class ExtendPlusRequest(ReasonRequest):
+    access: Literal["admin", "allowlist", "all"] | None = None
+    # User ids let in while access is "allowlist".
+    allowlist: list[str] | None = None
+    # Resume dispatch that the dispatcher paused (provider auth error, spend ceiling).
+    unpause: bool = False
 
 
 class SensitivityRequest(ReasonRequest):
@@ -464,6 +474,48 @@ def set_switches(
     )
     db.commit()
     return {"switches": after, "cancelled": cancelled}
+
+
+def extend_plus_payload(db: Session) -> dict:
+    return {
+        "access": extend_plus_config.access(db),
+        "allowlist": extend_plus_config.allowlist(db),
+        "paused": extend_plus_config.paused(db),
+    }
+
+
+@router.put("/extend-plus")
+def set_extend_plus(
+    req: ExtendPlusRequest,
+    context: AuthContext = Depends(require_admin_csrf),
+    db: Session = Depends(get_db),
+):
+    """Who may use Extend+, and resuming a paused dispatch."""
+    reason = staff_reason(db, context.user, req.reason)
+    before = extend_plus_payload(db)
+    values = {extend_plus_config.ACCESS_KEY: req.access, extend_plus_config.ALLOWLIST_KEY: req.allowlist}
+    for key, value in values.items():
+        if value is None:
+            continue
+        if key == extend_plus_config.ALLOWLIST_KEY:
+            value = sorted({user_id.strip() for user_id in value if user_id.strip()})
+        row = db.get(AppSetting, key)
+        if row is None:
+            db.add(AppSetting(key=key, value=value, updated_by=context.user.id))
+        else:
+            row.value = value
+            row.updated_by = context.user.id
+            row.updated_at = utcnow()
+    if req.unpause:
+        db.query(AppSetting).filter(AppSetting.key == extend_plus_config.PAUSED_KEY).delete(synchronize_session=False)
+    db.flush()
+    after = extend_plus_payload(db)
+    record_action(
+        db, context.user, "system.extend_plus", "system", "extend_plus",
+        reason=reason, details={"before": before, "after": after},
+    )
+    db.commit()
+    return after
 
 
 def sensitivity_payload(db: Session) -> dict:
