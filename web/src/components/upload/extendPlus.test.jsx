@@ -133,7 +133,7 @@ describe('Extend+ on the Upload page', () => {
     await waitFor(() => expect(modeRadio()).not.toBeNull());
     fireEvent.click(modeRadio());
     await waitFor(() => expect(mocks.quote).toHaveBeenCalledWith('extend_plus', 'st-clip.mp4', { trim_start: 0, trim_duration: 12.5 }, expect.anything()));
-    expect(await screen.findByText(/About 8–12 min once it starts/)).toBeInTheDocument();
+    expect(await screen.findByText(/about 8–12 min once it starts/)).toBeInTheDocument();
     // Credits only: no BYOK choice.
     expect(screen.queryByRole('radiogroup', { name: 'Cloud payment source' })).toBeNull();
   });

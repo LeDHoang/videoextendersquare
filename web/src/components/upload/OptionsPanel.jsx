@@ -208,6 +208,7 @@ export default function OptionsPanel({ cfg, funding, probes, allMatch, shape, on
       <div className="sx-media-options">
         <Step title="Pay with">
           <CloudFundingPanel
+            titled={false}
             required={funding.cloudRequired}
             paymentSource="credits"
             onChange={funding.setPaymentSource}
@@ -406,6 +407,7 @@ export default function OptionsPanel({ cfg, funding, probes, allMatch, shape, on
 
       <Step title="Pay with">
         <CloudFundingPanel
+          titled={false}
           required={funding.cloudRequired}
           paymentSource={funding.paymentSource}
           onChange={funding.setPaymentSource}

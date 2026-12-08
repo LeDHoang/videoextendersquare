@@ -3372,6 +3372,40 @@ code {
   gap: var(--sx-2) var(--sx-4);
 }
 
+/* Pay-with summary: the cost large on one line, the details muted below it. */
+.sx-cost-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sx-2);
+  margin-top: var(--sx-3);
+}
+
+.sx-cost-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--sx-3);
+}
+
+.sx-cost-amount {
+  font: 700 1.25rem/1.1 var(--sx-font-mono);
+  color: var(--sx-accent);
+  white-space: nowrap;
+}
+
+.sx-cost-line-sub {
+  color: var(--sx-ink-3);
+}
+
+.sx-cost-line-sub > :last-child {
+  color: var(--sx-ink-2);
+  text-align: right;
+}
+
+.sx-cost-summary > .sx-btn {
+  align-self: flex-start;
+}
+
 .sx-cost-disclosure {
   margin: var(--sx-3) 0 0;
   font-size: var(--sx-t-small);

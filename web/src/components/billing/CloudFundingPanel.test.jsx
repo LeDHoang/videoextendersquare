@@ -51,7 +51,8 @@ describe('CloudFundingPanel', () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByText(/INSUFFICIENT ECHO CREDITS/)).toBeInTheDocument();
+    expect(screen.getByText('NOT ENOUGH CREDITS')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'ADD CREDITS' })).toBeInTheDocument();
     await user.click(screen.getByRole('radio', { name: 'MY FAL KEY' }));
     expect(onChange).toHaveBeenCalledWith('byok');
   });
@@ -69,11 +70,10 @@ describe('CloudFundingPanel', () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByText(/5 credits \(estimate only\)/)).toBeInTheDocument();
+    expect(screen.getByText('≈ 5 credits')).toBeInTheDocument();
     expect(screen.getByText(/Estimated cost/)).toBeInTheDocument();
-    expect(screen.getByText(/\$0\.0350 USD across 1 item\(s\)/)).toBeInTheDocument();
-    expect(screen.getByText(/ECHO CREDITS ARE DISABLED/)).toBeInTheDocument();
-    expect(screen.queryByText(/INSUFFICIENT ECHO CREDITS/)).toBeNull();
+    expect(screen.getByText(/CREDITS ARE OFF HERE/)).toBeInTheDocument();
+    expect(screen.queryByText('NOT ENOUGH CREDITS')).toBeNull();
   });
 
   it('discloses that cloud uploads go to fal.ai, and stays silent for local processing', () => {
@@ -82,7 +82,7 @@ describe('CloudFundingPanel', () => {
         <CloudFundingPanel required paymentSource="credits" onChange={() => {}} quoteState={quoteState} />
       </MemoryRouter>,
     );
-    expect(screen.getByTestId('fal-disclosure')).toHaveTextContent(/sends the photos or videos you upload.*to fal\.ai/);
+    expect(screen.getByTestId('fal-disclosure')).toHaveTextContent(/uploads and settings go to fal\.ai, a third-party AI provider/);
     expect(screen.getByRole('link', { name: 'Privacy Policy' })).toHaveAttribute('href', '/privacy');
     unmount();
 
@@ -115,8 +115,8 @@ describe('CloudFundingPanel', () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByText(/\$0\.0350 USD across 1 item\(s\)/)).toBeInTheDocument();
-    expect(screen.getByText(/Charges go directly to your Fal account/)).toBeInTheDocument();
+    expect(screen.getByText('$0.035')).toBeInTheDocument();
+    expect(screen.getByText('your fal key ••••1234')).toBeInTheDocument();
   });
 
   it('marks approximate estimates', () => {
@@ -131,7 +131,7 @@ describe('CloudFundingPanel', () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByText(/≈ \$0\.0350 USD across 1 item\(s\) \(approximate\)/)).toBeInTheDocument();
+    expect(screen.getByText('≈ $0.035')).toBeInTheDocument();
   });
 
   it('hides the provider estimate in BYOK mode when nothing was priced', () => {
@@ -147,7 +147,7 @@ describe('CloudFundingPanel', () => {
       </MemoryRouter>,
     );
 
-    expect(screen.queryByText(/Provider estimate/)).toBeNull();
+    expect(screen.queryByText(/^Cost/)).toBeNull();
   });
 
   it('locks credit selection for BYOK-only models', () => {
@@ -165,7 +165,7 @@ describe('CloudFundingPanel', () => {
 
     expect(screen.getByRole('radio', { name: 'ECHO CREDITS' })).toBeDisabled();
     expect(screen.getByRole('radio', { name: 'MY FAL KEY' })).not.toBeDisabled();
-    expect(screen.getByText(/REQUIRES MY FAL KEY/)).toBeInTheDocument();
+    expect(screen.getByText(/NEEDS YOUR OWN FAL KEY/)).toBeInTheDocument();
   });
 
   it('shows the BYOK notice even before the automatic switch lands on credits', () => {
@@ -182,6 +182,6 @@ describe('CloudFundingPanel', () => {
     );
 
     expect(screen.getByRole('radio', { name: 'ECHO CREDITS' })).toBeDisabled();
-    expect(screen.getByText(/REQUIRES MY FAL KEY/)).toBeInTheDocument();
+    expect(screen.getByText(/NEEDS YOUR OWN FAL KEY/)).toBeInTheDocument();
   });
 });

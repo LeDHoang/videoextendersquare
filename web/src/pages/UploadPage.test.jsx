@@ -441,7 +441,7 @@ describe('UploadPage — video extender parity', () => {
     fireEvent.click(radio('Upscale Engine', 'Cloud AI'));
     expect(radio('FAL Upscale Model', /CUSTOM \(my-upscaler\)/)).toHaveAttribute('aria-checked', 'true');
     await waitFor(() => expect(radio('Cloud payment source', 'MY FAL KEY')).toHaveAttribute('aria-checked', 'true'));
-    expect(screen.getByText('THE SELECTED CUSTOM / NON-DETERMINISTIC MODEL REQUIRES MY FAL KEY')).toBeInTheDocument();
+    expect(screen.getByText('THIS MODEL NEEDS YOUR OWN FAL KEY')).toBeInTheDocument();
   });
 
   it('hides options fal withdrew and falls back to the first one still offered', async () => {
@@ -619,12 +619,11 @@ describe('UploadPage — image extender parity', () => {
     await pick(['wide.png']);
     await waitFor(() => expect(mocks.estimate).toHaveBeenCalledWith('image', 'st-wide.png', expect.any(Object), expect.anything()));
     expect(mocks.quote).not.toHaveBeenCalled();
-    expect(await screen.findByText(/7 credits \(estimate only\)/)).toBeInTheDocument();
-    expect(screen.getByText(/\$0\.0500 USD across 1 item\(s\)/)).toBeInTheDocument();
-    expect(screen.getByText(/ECHO CREDITS ARE DISABLED/)).toBeInTheDocument();
+    expect(await screen.findByText('≈ 7 credits')).toBeInTheDocument();
+    expect(screen.getByText(/CREDITS ARE OFF HERE/)).toBeInTheDocument();
 
     fireEvent.click(radio('Cloud payment source', 'MY FAL KEY'));
-    expect(await screen.findByText(/\$0\.0500 USD across 1 item\(s\)/)).toBeInTheDocument();
+    expect(await screen.findByText('$0.050')).toBeInTheDocument();
     fireEvent.click(renderButton());
     await waitFor(() => expect(mocks.form).toHaveBeenCalledTimes(1));
     const submitted = formObject(mocks.form.mock.calls[0][1]);
