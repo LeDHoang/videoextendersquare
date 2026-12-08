@@ -190,7 +190,8 @@ def reap_stale_reservations(db: Session | None = None) -> dict[str, int]:
     fal_request_id (nothing remote to reconcile). ``submitted`` stages WITH a
     request id are left alone — Fal may still be running them. A ``reserved``
     stage behind settled ones (crash between two stages) is released once no
-    stage is still at Fal and the job no longer runs in this process.
+    stage is still at Fal. A job still queued or running in this process is
+    never reaped, however old: its own callbacks settle it.
 
     A billing with a non-fal (Extend+ gpu) stage is left alone while its
     Extend+ job is not terminal: the dispatcher's deadlines time it out.
@@ -230,6 +231,9 @@ def reap_stale_reservations(db: Session | None = None) -> dict[str, int]:
                 is not None
             ):
                 continue
+            if _job_running(billing.job_id):
+                # Still queued or running here: its own callbacks settle it.
+                continue
             if all(stage.status == "reserved" for stage in stages):
                 finalize_job_failure(session, billing.job_id, error_code="reservation_expired")
                 stats["released_billings"] += 1
@@ -242,11 +246,10 @@ def reap_stale_reservations(db: Session | None = None) -> dict[str, int]:
                         released += 1
                 stats["released_stages"] += released
                 # A crash between stages leaves a later stage reserved behind a
-                # settled one. Release it once nothing is left at fal and no
-                # job in this process can still submit it.
+                # settled one. Release it once nothing is left at fal.
                 reserved = [stage for stage in stages if stage.status == "reserved"]
                 active = any(stage.status in {"submitted", "capturing", "releasing"} for stage in stages)
-                if reserved and not active and not _job_running(billing.job_id):
+                if reserved and not active:
                     finalize_job_failure(session, billing.job_id, error_code="reservation_expired")
                     stats["released_stages"] += len(reserved)
                     stats["released_billings"] += 1

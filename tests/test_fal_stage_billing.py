@@ -279,3 +279,21 @@ def test_reaper_leaves_a_later_stage_of_a_job_still_running(sessions, monkeypatc
             job_manager.discard_job(billing.job_id)
         assert stats["released_stages"] == 0
         assert _stages(db, billing)["upscale"].status == "reserved"
+
+
+def test_reaper_leaves_a_queued_job_past_the_reservation_ttl(sessions):
+    from server.billing.runtime import reap_stale_reservations
+    from server.jobs import job_manager
+
+    with sessions() as db:
+        user, billing = _two_stage_job(db, "queued")
+        billing.created_at = utcnow() - timedelta(minutes=60)
+        db.commit()
+        job_manager.create_job("video", job_id=billing.job_id)
+        try:
+            stats = reap_stale_reservations(db)
+        finally:
+            job_manager.discard_job(billing.job_id)
+        assert stats["released_stages"] == 0
+        assert {s.status for s in _stages(db, billing).values()} == {"reserved"}
+        assert get_wallet(db, user.id)["reserved_credits"] > 0
