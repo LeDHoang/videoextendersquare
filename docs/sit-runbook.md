@@ -253,6 +253,8 @@ SIT reports to the same Sentry project with `environment=sit`. The three alert r
 
 Mirrors `docs/deploy-runbook.md` §Cloudflare.
 
+**Status 2026-12-09:** SIT has run on these since 2026-11 (CI probe 26/26 through Cloudflare Access on 2026-11-29; `sit.echomultiverse.com` answers 302 to the Access login, and `sit-media.echomultiverse.com` answers through R2). The boxes were not ticked step by step; confirm each one in the Cloudflare dashboard before ticking it.
+
 - [ ] Tunnel `echo-sit`. Put its connector token into `TUNNEL_TOKEN`. Add the public hostname `sit.echomultiverse.com` with service `http://proxy:8000`, as prod uses. Leave HTTP Host Header empty. SIT's `cloudflared` runs on the SIT daemon's network, so `proxy` resolves to the SIT proxy.
 - [ ] R2 bucket for SIT public media, location hint `apac`:
   - custom domain `sit-media.echomultiverse.com`

@@ -33,7 +33,7 @@ Complete each item once per environment. Tick it in your own copy of this list.
   - Checked with curl: HTTP→HTTPS 301; `/api/*` always `cf-cache-status: DYNAMIC` (until the anonymous list rule below is applied); media returns 206 with ACAO, `Vary: Origin` and `Content-Range`, and `MISS` then `HIT`.
 - Origin traffic is restricted to the Tunnel (checked 2026-11-07): ufw allows only 22/tcp, the app listens on loopback only, and a forged `CF-Connecting-IP` is rejected by Cloudflare.
 - HSTS is on (2026-11-07), raised 2026-11-17 to `max-age=15552000` (6 months) with includeSubDomains; no preload. Checked with curl on `echomultiverse.com`, `sit` and `media`.
-- Still open: SMTP. The restore drill and the nightly backup to the private bucket are done (2026-11-01).
+- SMTP is done (2026-11-14, Resend). The restore drill and the nightly backup to the private bucket are done (2026-11-01).
 
 ### Cloudflare
 
@@ -132,24 +132,27 @@ Complete each item once per environment. Tick it in your own copy of this list.
 
 - [ ] **fal.ai.** On the dashboard, set a spend limit and an alert for the platform `FAL_KEY`.
 - [ ] **UptimeRobot.** Add an HTTPS monitor on `https://<domain>/api/readyz`. It returns 200 when the DB is reachable and 503 when it is not. Alert by email or push.
-- [ ] **Sentry.** Create a project and set `SENTRY_DSN`. Releases are tagged with `GIT_SHA`, which is passed as a build arg.
+- [x] **Sentry.** Create a project and set `SENTRY_DSN`. Releases are tagged with `GIT_SHA`, which is passed as a build arg.
   The in-app watchdog (`SX_ALERT_*`) and the low-disk check log errors, and Sentry turns those into events.
   In Sentry, add an alert rule that notifies you on every new issue whose message starts with `ALERT ` or `Low disk space`.
   The same DSN also sends traces (`SENTRY_TRACES_SAMPLE_RATE`, default 0.2; health checks are skipped), INFO+ logs, and the watchdog counters as metrics. All of these fit in the free Developer plan. Profiling is not included in that plan, so it stays off.
   After the domain is live, add a Sentry uptime monitor on `https://<domain>/api/readyz` (the free plan includes one). It can replace UptimeRobot.
-- [ ] **Backups.** Set `BACKUP_SENTRY_CRON_URL` for `deploy/backup.sh`, which creates a Sentry cron monitor on the first run. A healthchecks.io check (`BACKUP_PING_URL`) also works.
+  **Done:** production reports to Sentry with traces, logs and metrics (2026-10-27), and the watchdog rule emails on every event (checked on production 2026-11-19). Whether an uptime monitor exists (here or in UptimeRobot) is not recorded (2026-12-09).
+- [x] **Backups.** Set `BACKUP_SENTRY_CRON_URL` for `deploy/backup.sh`, which creates a Sentry cron monitor on the first run. A healthchecks.io check (`BACKUP_PING_URL`) also works. **Done 2026-11-01:** the Sentry `echo-backup` check-in is ok.
 
 ### Secret escrow
 
 Store these in a password manager **outside the VPS** before the first user signs up:
 
-- [ ] `SX_SECURITY_SECRET`
-- [ ] `SX_MESSAGE_ENCRYPTION_KEY`. Losing it makes every DM and all report evidence unreadable.
-- [ ] `SX_FAL_KEY_ENCRYPTION_KEY`. Losing it makes saved per-user fal keys unreadable.
+- [x] `SX_SECURITY_SECRET`
+- [x] `SX_MESSAGE_ENCRYPTION_KEY`. Losing it makes every DM and all report evidence unreadable.
+- [x] `SX_FAL_KEY_ENCRYPTION_KEY`. Losing it makes saved per-user fal keys unreadable.
 - [ ] The R2 app token and the R2 backup token.
 - [ ] The backup age private key (`docs/backup-restore-runbook.md`). Keep it only here, never on the VPS. Losing it makes every backup unreadable.
 - [ ] `TUNNEL_TOKEN`.
 - [ ] `POSTGRES_PASSWORD`.
+
+The first three were escrowed 2026-10-29 (`docs/to-beta.md`, Secrets section). For the rest, escrow is not recorded item by item (2026-12-09): confirm in the password manager and tick them.
 
 A database backup is useless without the first three secrets (`docs/backup-restore-runbook.md`).
 
