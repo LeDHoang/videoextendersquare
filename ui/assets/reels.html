@@ -3466,10 +3466,18 @@
       if (restart) startLookAround(item);
     }
 
+    function enterLookAround() {
+      const item = videoData[idx];
+      if (item && !isImageItem(item)) {
+        lookSourceKey = screenKey(item);
+        syncStereoSource();
+      }
+      startLookAround(item);
+    }
+
     if (lookBtn) {
       lookBtn.addEventListener('click', (event) => {
         event.stopPropagation();
-        const item = videoData[idx];
         if (look.on) {
           stopLookAround();
           if (lookSourceKey) {
@@ -3478,12 +3486,56 @@
           }
           return;
         }
-        if (item && !isImageItem(item)) {
-          lookSourceKey = screenKey(item);
-          syncStereoSource();
-        }
-        startLookAround(item);
+        enterLookAround();
       });
+    }
+
+    // Holding still on a post that offers LOOK AROUND enters it: the right
+    // mouse button on a laptop, a long touch on a phone, the trigger in
+    // Quest Browser. It fires before the browser's own long-press menu, and
+    // that menu and the release's click (a play toggle) are swallowed.
+    const LOOK_HOLD_MS = 400;
+    const LOOK_HOLD_SLOP = 10;
+    let lookHold = null;
+    let lookHoldFired = false;
+    // Only the picture itself, as for tap-to-play: the buttons over it keep their own presses.
+    function onLookMedia(target) {
+      return !!target && (target.tagName === 'VIDEO' || target.tagName === 'IMG' || target.id === 'videoWrap');
+    }
+    function cancelLookHold() {
+      if (lookHold) clearTimeout(lookHold.timer);
+      lookHold = null;
+    }
+    if (lookBtn && videoWrap && videoWrap.addEventListener) {
+      videoWrap.addEventListener('pointerdown', (event) => {
+        cancelLookHold();
+        lookHoldFired = false;
+        if (lookBtn.hidden || look.on || !onLookMedia(event.target) || (event.button !== 0 && event.button !== 2)) return;
+        lookHold = {
+          id: event.pointerId,
+          x: event.clientX,
+          y: event.clientY,
+          timer: setTimeout(() => {
+            lookHold = null;
+            if (lookBtn.hidden || look.on) return;
+            lookHoldFired = true;
+            enterLookAround();
+          }, LOOK_HOLD_MS),
+        };
+      });
+      videoWrap.addEventListener('pointermove', (event) => {
+        if (!lookHold || event.pointerId !== lookHold.id) return;
+        if (Math.hypot(event.clientX - lookHold.x, event.clientY - lookHold.y) > LOOK_HOLD_SLOP) cancelLookHold();
+      });
+      ['pointerup', 'pointercancel', 'pointerleave'].forEach((type) => videoWrap.addEventListener(type, cancelLookHold));
+      videoWrap.addEventListener('contextmenu', (event) => {
+        if (!lookBtn.hidden || lookHoldFired) event.preventDefault();
+      });
+      videoWrap.addEventListener('click', (event) => {
+        if (!lookHoldFired || !onLookMedia(event.target)) return;
+        lookHoldFired = false;
+        event.stopImmediatePropagation();
+      }, true);
     }
     // </reels-look-around>
 
