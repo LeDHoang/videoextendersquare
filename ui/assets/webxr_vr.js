@@ -9759,6 +9759,7 @@ window.WebXRVR = window.WebXRVR || (function () {
     let dist = 3;
     let hovering = -1;
     let overScreen = false;
+    let onDome = false;
     let screenHitUv = null;
     // Panel hover region is recomputed from the ray every frame (drives
     // hover highlighting + stick-scroll targeting in both loops).
@@ -9831,6 +9832,16 @@ window.WebXRVR = window.WebXRVR || (function () {
             screenHitUv = hits[0].uv || null;
           }
         }
+        // A 180/360 post hides the flat screen behind its dome. Nothing else
+        // hit: end on the dome, where the wearer looks, not 3 m out where the
+        // dot shows double.
+        if (hovering < 0 && !overScreen && sphereMesh && sphereMesh.visible) {
+          const domeDist = raySphereHit(origin, direction, sphereMesh.position, SPHERE_RADIUS_M);
+          if (domeDist > 0) {
+            dist = domeDist;
+            onDome = true;
+          }
+        }
       }
       // Track hover over a pop-up comment on the reels screen (panel closed).
       overlayHoverId = null;
@@ -9861,7 +9872,8 @@ window.WebXRVR = window.WebXRVR || (function () {
       if (camera) {
         try { reticleMesh.quaternion.copy(camera.quaternion); } catch (e2) {}
       }
-      const s = isHover ? 0.07 : 0.045;
+      // On the dome the dot grows with distance to look as big as at 3 m.
+      const s = (isHover ? 0.07 : 0.045) * (onDome ? dist / 3 : 1);
       reticleMesh.scale.set(s, s, 1);
       reticleMesh.material.opacity = isHover ? 1.0 : 0.85;
     } catch (e) {}

@@ -6259,6 +6259,36 @@ function sphereDirAt(geo, u, v) {
   return p.map((c) => Math.round((c / r) * 100) / 100 + 0);
 }
 
+test('on a 180/360 post the laser ends on the dome, its dot the same size to the eye', () => {
+  const { renderer, api, frame } = stereoHarness(stereoVideo('eq-laser', 'mono', 1088, 1088));
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const len = (v) => Math.hypot(v[0], v[1], v[2]);
+  // Flat screen hidden behind the dome: a laser that hits nothing used to stop at
+  // 3 m, so a wearer looking at the picture 25 m away saw its dot double.
+  renderer.setSourceProjection('equirect180');
+  frame();
+  const cam = api.getCamera();
+  const origin = { x: cam.position.x, y: cam.position.y - 0.3, z: cam.position.z };
+  for (const dir of [{ x: 0, y: 0, z: -1 }, { x: 0.6, y: 0, z: -0.8 }]) {
+    api.updateLaserPointer(origin, dir);
+    const info = api.getSceneInfo();
+    const end = info.pointer.beam.end;
+    const fromHead = len(sub(end, [cam.position.x, cam.position.y, cam.position.z]));
+    closeTo(fromHead, 25, 1e-3);
+    // The dot grows with its distance, so it looks as big as it does at 3 m.
+    const dist = len(sub(info.reticle.pos, info.pointer.beam.start));
+    closeTo(info.reticle.scale[0] / dist, 0.045 / 3, 1e-3);
+  }
+  // A flat post keeps today's laser: nothing hit, it stops at 3 m.
+  renderer.setSourceProjection('flat');
+  frame();
+  api.updateLaserPointer({ x: 0, y: 1.6, z: 0 }, { x: 0, y: 0, z: 1 });
+  const info = api.getSceneInfo();
+  closeTo(len(sub(info.pointer.beam.end, info.pointer.beam.start)), 3, 1e-6);
+  closeTo(info.reticle.scale[0], 0.045, 1e-6);
+  renderer.stopPreview();
+});
+
 test('equirect spheres put the frame centre straight ahead, right on the right, top up', () => {
   const { renderer, api } = stereoHarness(stereoVideo('eq-geo', 'mono', 2048, 1024));
   // 360: centre ahead (-Z), quarter points right (+X) and left (-X), the seam behind (+Z).
