@@ -295,9 +295,9 @@ export default function WalletPage() {
           {wallet ? (
             <>
               <div className="sx-cr-balance">
-                <IndustrialCreditsIcon className="sx-cr-coin" />
+                <IndustrialCreditsIcon className="sx-cr-coin" aria-hidden="true" />
                 <span>{formatCredits(available)}</span>
-                <small>credits</small>
+                <span className="sx-sr-only"> credits</span>
               </div>
               <div className="sx-cr-hero-sub">
                 ≈ {formatUsd(available)} of cloud work
@@ -339,7 +339,11 @@ export default function WalletPage() {
               return (
                 <article className={'sx-cr-pack' + (featured ? ' sx-cr-pack--featured' : '')} key={pack.id}>
                   <div className="sx-cr-pack-tag">{featured ? 'Most popular' : (PACK_NAMES[pack.id] || pack.label)}</div>
-                  <div className="sx-cr-pack-credits"><b>{formatCredits(pack.credits)}</b> credits</div>
+                  <div className="sx-cr-pack-credits">
+                    <IndustrialCreditsIcon className="sx-cr-coin" aria-hidden="true" />
+                    <b>{formatCredits(pack.credits)}</b>
+                    <span className="sx-sr-only"> credits</span>
+                  </div>
                   {bonus > 0 ? <div className="sx-cr-bonus">+{formatCredits(bonus)} bonus</div> : null}
                   <p className="sx-cr-pack-blurb">{PACK_BLURBS[pack.id] || 'One-time purchase. Credits never expire.'}</p>
                   <button

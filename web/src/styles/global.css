@@ -3397,6 +3397,18 @@ code {
   color: var(--sx-ink-3);
 }
 
+.sx-cost-credits {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25em;
+}
+
+.sx-cost-coin {
+  flex: none;
+  width: 0.95em;
+  height: 0.95em;
+}
+
 .sx-cost-line-sub > :last-child {
   color: var(--sx-ink-2);
   text-align: right;
@@ -9524,15 +9536,6 @@ a.sx-ps-btn { text-decoration: none; }
   overflow-wrap: anywhere;
 }
 
-.sx-cr-balance small {
-  align-self: flex-end;
-  padding-bottom: 0.35em;
-  color: var(--sx-ink-3);
-  font-size: var(--sx-t-body);
-  font-weight: 500;
-  letter-spacing: 0;
-}
-
 .sx-cr-coin {
   flex: none;
   width: 0.85em;
@@ -9645,8 +9648,16 @@ a.sx-ps-btn { text-decoration: none; }
 .sx-cr-pack--featured .sx-cr-pack-tag { color: var(--sx-accent-hi); }
 
 .sx-cr-pack-credits {
+  display: flex;
+  align-items: center;
+  gap: var(--sx-2);
   color: var(--sx-ink-2);
   font-size: var(--sx-t-body);
+}
+
+.sx-cr-pack-credits .sx-cr-coin {
+  width: 1.5rem;
+  height: 1.5rem;
 }
 
 .sx-cr-pack-credits b {

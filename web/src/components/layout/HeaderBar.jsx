@@ -532,8 +532,8 @@ export default function HeaderBar({ onToggleSidebar, sidebarOpen = false, hidden
                   title="Open ECHO Credits wallet"
                   aria-label={wallet?.available_credits != null ? `${wallet.available_credits} credits` : NAV.credits.label}
                 >
-                  <span>{wallet?.available_credits ?? '—'}</span>
                   <NAV.credits.Icon className="sx-top-btn-svg" />
+                  <span>{wallet?.available_credits ?? '—'}</span>
                   {awardFlash && (
                     <span key={awardFlash.at} className="sx-top-credits-bubble" role="status" data-testid="credits-award-bubble">
                       {awardFlash.jackpot ? `JACKPOT +${awardFlash.amount}` : `+${awardFlash.amount}`}

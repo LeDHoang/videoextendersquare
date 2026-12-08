@@ -70,7 +70,7 @@ describe('CloudFundingPanel', () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByText('≈ 5 credits')).toBeInTheDocument();
+    expect(screen.getByText((_, el) => el?.classList.contains('sx-cost-amount') && el.textContent.replace(/\s+/g, ' ').trim() === '≈ 5 credits')).toBeInTheDocument();
     expect(screen.getByText(/Estimated cost/)).toBeInTheDocument();
     expect(screen.getByText(/CREDITS ARE OFF HERE/)).toBeInTheDocument();
     expect(screen.queryByText('NOT ENOUGH CREDITS')).toBeNull();

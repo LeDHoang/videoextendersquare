@@ -619,7 +619,7 @@ describe('UploadPage — image extender parity', () => {
     await pick(['wide.png']);
     await waitFor(() => expect(mocks.estimate).toHaveBeenCalledWith('image', 'st-wide.png', expect.any(Object), expect.anything()));
     expect(mocks.quote).not.toHaveBeenCalled();
-    expect(await screen.findByText('≈ 7 credits')).toBeInTheDocument();
+    expect(await screen.findByText((_, el) => el?.classList.contains('sx-cost-amount') && el.textContent.replace(/\s+/g, ' ').trim() === '≈ 7 credits')).toBeInTheDocument();
     expect(screen.getByText(/CREDITS ARE OFF HERE/)).toBeInTheDocument();
 
     fireEvent.click(radio('Cloud payment source', 'MY FAL KEY'));

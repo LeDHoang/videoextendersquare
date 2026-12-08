@@ -1,10 +1,22 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { Button, Segmented } from '../ui/controls.jsx';
 import { Eyebrow, GatedReason } from '../ui/primitives.jsx';
+import { IndustrialCreditsIcon } from '../icons/index.jsx';
 import { useAuth } from '../../hooks/AuthContext.jsx';
 import { useWallet } from '../../hooks/WalletContext.jsx';
 
 const OPTIONS = ['ECHO CREDITS', 'MY FAL KEY'];
+
+// A credit amount as the coin and the number; screen readers still hear "N credits".
+function Credits({ value }) {
+  return (
+    <span className="sx-cost-credits">
+      <IndustrialCreditsIcon className="sx-cost-coin" aria-hidden="true" />
+      {value}
+      <span className="sx-sr-only"> credits</span>
+    </span>
+  );
+}
 
 // Third-party processing disclosure. Shown with every cloud-mode panel, which each page renders
 // directly above its render/submit button (ImagePage, VideoPage, the Upload page's OptionsPanel).
@@ -61,11 +73,14 @@ export default function CloudFundingPanel({ required, paymentSource, onChange, q
         <div className="sx-cost-summary">
           <div className="sx-cost-line">
             <span>{estimateOnly ? 'Estimated cost' : 'Cost'}{items}</span>
-            <strong className="sx-cost-amount">{quoteState.loading ? '…' : `${approxCredits}${totalCredits} credits`}</strong>
+            <strong className="sx-cost-amount">{quoteState.loading ? '…' : <>{approxCredits}<Credits value={totalCredits} /></>}</strong>
           </div>
           <div className="sx-cost-line sx-cost-line-sub">
             <span>Balance</span>
-            <span>{balance ?? '—'}{creditsOn && !quoteState.loading && quotes.length > 0 && !insufficient ? ` → ${after} after` : ''}</span>
+            <span>
+              {balance != null ? <Credits value={balance} /> : '—'}
+              {creditsOn && !quoteState.loading && quotes.length > 0 && !insufficient ? <> → <Credits value={after} /> after</> : null}
+            </span>
           </div>
           {extendPlus ? <div className="sx-cost-line sx-cost-line-sub"><span>Time</span><span>about 8–12 min once it starts</span></div> : null}
           {catalog && !catalog.credits_enabled ? <GatedReason>CREDITS ARE OFF HERE · ESTIMATE ONLY</GatedReason> : null}
