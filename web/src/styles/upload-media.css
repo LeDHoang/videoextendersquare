@@ -658,6 +658,32 @@
   gap: var(--sx-3);
 }
 
+/* The post form: its own framed panel, so posting reads apart from making the file. */
+.sx-media-post {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sx-3);
+  padding: var(--sx-4);
+  border: 1px solid var(--sx-rule-strong);
+  border-top: 3px solid var(--sx-accent);
+  border-radius: var(--sx-radius);
+  background: var(--sx-surface);
+}
+
+.sx-media-post-title {
+  display: flex;
+  align-items: center;
+  gap: var(--sx-2);
+  margin: 0;
+  font: 600 var(--sx-t-h3)/1.2 var(--sx-font-display);
+  letter-spacing: -0.01em;
+}
+
+.sx-media-post-title svg {
+  width: 18px;
+  height: 18px;
+}
+
 /* Typed text reads in the same sans as the caption box; mono stays for labels. */
 .sx-media-dialog .sx-input,
 .sx-media-dialog .sx-select {

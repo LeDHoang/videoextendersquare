@@ -321,11 +321,15 @@ export default function MediaDialog({
                   </div>
                 ) : null}
 
-                <PostForm draft={draft} onChange={onDraft} />
-                <Button variant="primary" className="sx-studio-render" disabled={postDisabled} disabledReasons={postReasons} loading={publishing} onClick={onPost}>
-                  <SendIcon /> POST
-                </Button>
-                {postError ? <ErrorBox title="POST FAILED">{postError}</ErrorBox> : null}
+                {/* The post itself sits in its own panel, apart from how the file is made. */}
+                <section className="sx-media-post" aria-labelledby="sx-media-post-title">
+                  <h3 className="sx-media-post-title" id="sx-media-post-title"><SendIcon /> Post details</h3>
+                  <PostForm draft={draft} onChange={onDraft} />
+                  <Button variant="primary" className="sx-studio-render" disabled={postDisabled} disabledReasons={postReasons} loading={publishing} onClick={onPost}>
+                    <SendIcon /> POST
+                  </Button>
+                  {postError ? <ErrorBox title="POST FAILED">{postError}</ErrorBox> : null}
+                </section>
               </>
             )}
           </div>
