@@ -16,6 +16,7 @@ const BUY_PATH = '/wallet#add-credits';
 const TASKS = [
   { id: 'video_extend', title: 'Widen a video', note: (r) => `${r.video.seconds} s vertical clip (${r.video.width}×${r.video.height}) filled to square` },
   { id: 'video_upscale', title: 'Upscale a video', note: (r) => `The same ${r.video.seconds} s clip, upscaled` },
+  { id: 'video_extend_plus', title: 'Make a 180° VR video', note: () => 'Any clip of 1–15 s, one flat price, delivered in 4K' },
   { id: 'image_extend', title: 'Widen a photo', note: (r) => `Vertical photo (${r.image.width}×${r.image.height}) filled to square` },
   { id: 'image_upscale', title: 'Upscale a photo', note: () => 'The same photo, upscaled' },
 ];

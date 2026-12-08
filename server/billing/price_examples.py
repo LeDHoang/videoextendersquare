@@ -11,9 +11,9 @@ from __future__ import annotations
 from typing import Any
 
 from core import models
-from core.pricing import PricingError, quote_image, quote_video
+from core.pricing import PricingError, quote_extend_plus, quote_image, quote_video
 
-from .parameters import image_parameters, video_parameters
+from .parameters import extend_plus_parameters, image_parameters, video_parameters
 
 # A 10 s vertical phone clip at 30 fps, and a vertical phone photo.
 REFERENCE = {
@@ -44,9 +44,17 @@ _TASKS = (
 )
 
 
-def price_examples() -> list[dict[str, Any]]:
+def _extend_plus(_params: dict[str, Any]) -> dict[str, Any]:
+    clip = REFERENCE["video"]
+    return quote_extend_plus(duration=clip["seconds"], params=extend_plus_parameters({}))
+
+
+def price_examples(*, extend_plus: bool = False) -> list[dict[str, Any]]:
+    """Each credit model on the reference clip or photo. Extend+ is listed
+    only when *extend_plus* is set (open to every user)."""
+    tasks = _TASKS + ((("video_extend_plus", models.VIDEO_EXTEND_PLUS, _extend_plus, lambda m: {}),) if extend_plus else ())
     examples = []
-    for task, catalog, quote, params in _TASKS:
+    for task, catalog, quote, params in tasks:
         for entry in catalog:
             if not entry.get("credit_enabled"):
                 continue

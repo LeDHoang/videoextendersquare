@@ -20,6 +20,7 @@ const EXAMPLES = {
     { task: 'video_extend', model: 'fal-ai/ltx-2.3-quality/outpaint', label: 'LTX 2.3 Quality', option: '720p', credits: 41, usd: '0.41' },
     { task: 'video_extend', model: 'luma/agent/ray/v3.2/reframe', label: 'Luma Ray 3.2 Reframe', option: '1080p', credits: 486, usd: '4.86' },
     { task: 'video_upscale', model: 'fal-ai/bytedance-upscaler/upscale/video', label: 'Bytedance Upscaler', option: '2k', credits: 20, usd: '0.20' },
+    { task: 'video_extend_plus', model: 'echo/extend-plus-180-4k', label: 'Extend+ 4K 180°', option: '', credits: 100, usd: '1.00' },
     { task: 'image_extend', model: 'fal-ai/image-apps-v2/outpaint', label: 'Image Apps Outpaint', option: '', credits: 10, usd: '0.10' },
   ],
 };
@@ -91,6 +92,11 @@ describe('PricingPage', () => {
     expect(rows[1]).toHaveTextContent('486 credits');
     const upscale = screen.getByRole('region', { name: 'Upscale a video' });
     expect(upscale).toHaveTextContent('2K');
+    const vr = screen.getByRole('region', { name: 'Make a 180° VR video' });
+    expect(vr).toHaveTextContent('Any clip of 1–15 s, one flat price, delivered in 4K');
+    expect(vr).toHaveTextContent('Extend+ 4K 180°');
+    expect(vr).toHaveTextContent('100 credits');
+    expect(vr).toHaveTextContent('$1.00');
     expect(screen.getByRole('region', { name: 'Widen a photo' })).toHaveTextContent('10 credits');
     expect(screen.queryByRole('region', { name: 'Upscale a photo' })).toBeNull();
   });

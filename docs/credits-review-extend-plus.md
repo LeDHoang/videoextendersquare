@@ -123,9 +123,9 @@ The first fal run passed 19 of 24. After the fixes below (`extend-plus` `a98aa48
 
 ## Gaps from the merge
 
-- **`/pricing` does not list Extend+.** `server/billing/price_examples.py` (stripe branch) prices the four fal catalogs only. After the merge, add `VIDEO_EXTEND_PLUS` there, shown only while Extend+ is open to everyone (`extend_plus_access = all`).
+- **`/pricing` lists Extend+** (fixed): a "Make a 180° VR video" row at its real quote, 100 credits ($1.00). It shows only while `SX_EXTEND_PLUS_ENABLED` is on and Extend+ access is `all`.
 - **No real GPU backend.** `server/extend_plus/backends` has only `fake`. The worker image has not been built and no model bundle is published. The live GPU test below needs those first.
-- **Sign-up from `/pricing` loses its target:** after email verification the user lands on `/reels`, not `/wallet#add-credits`.
+- **Sign-up from `/pricing` lands on `/reels`** after email verification, not `/wallet#add-credits`. Kept as is by decision.
 - **Wallet history** shows refunds under Usage and disputes under Payments (already on `dev`).
 
 ## Before the live test

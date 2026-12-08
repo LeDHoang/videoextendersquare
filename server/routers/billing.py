@@ -179,11 +179,15 @@ def billing_catalog():
 
 
 @router.get("/api/billing/price-examples")
-def billing_price_examples():
-    """Public: every credit model priced on a reference clip and photo (the /pricing page)."""
+def billing_price_examples(db: Session = Depends(get_db)):
+    """Public: every credit model priced on a reference clip and photo (the /pricing page).
+
+    Extend+ is listed only while it is on and open to everyone.
+    """
     from server.billing.price_examples import REFERENCE, price_examples
 
-    return {"reference": REFERENCE, "examples": price_examples()}
+    extend_plus = extend_plus_config.enabled() and extend_plus_config.access(db) == "all"
+    return {"reference": REFERENCE, "examples": price_examples(extend_plus=extend_plus)}
 
 
 @router.get("/api/billing/wallet")
