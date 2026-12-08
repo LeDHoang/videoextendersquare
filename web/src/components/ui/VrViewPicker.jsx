@@ -106,7 +106,8 @@ function eyeWidthNote(width) {
 // `locked` (a reason) keeps the 3D row on the layout `value` already has.
 // A value with `eye_order` ('lr' / 'rl') also gets an EYE ORDER row for a 3D
 // pick; onChange then gets { eye_order }.
-export default function VrViewPicker({ value, onChange, frames = [], noStereo = '', locked = '', suggested = null, children }) {
+// `eyes={false}` hides the EYES and EYE ORDER rows: both stay on their detected values.
+export default function VrViewPicker({ value, onChange, frames = [], noStereo = '', locked = '', suggested = null, eyes = true, children }) {
   const id = useId();
   const blocks = Object.fromEntries(Object.keys(VR_LAYOUTS).map((layout) => [
     layout, locked && layout !== value.stereo_layout ? locked : layoutBlock(layout, frames, noStereo),
@@ -132,7 +133,7 @@ export default function VrViewPicker({ value, onChange, frames = [], noStereo = 
         reasonId={reasonId}
         tagged={suggested !== 'mono' ? suggested : null}
       />
-      {value.projection === 'flat' && value.stereo_layout !== 'mono' ? (
+      {eyes && value.projection === 'flat' && value.stereo_layout !== 'mono' ? (
         <Row
           label="EYES"
           options={VR_EYE_WIDTHS}
@@ -141,7 +142,7 @@ export default function VrViewPicker({ value, onChange, frames = [], noStereo = 
           reasonId={reasonId}
         />
       ) : null}
-      {'eye_order' in value && value.stereo_layout !== 'mono' ? (
+      {eyes && 'eye_order' in value && value.stereo_layout !== 'mono' ? (
         <Row
           label="EYE ORDER"
           options={VR_EYE_ORDERS}
@@ -151,7 +152,7 @@ export default function VrViewPicker({ value, onChange, frames = [], noStereo = 
         />
       ) : null}
       <p className="sx-studio-note">{viewNote(value.projection, value.stereo_layout)}</p>
-      {value.projection === 'flat' && value.stereo_layout !== 'mono'
+      {eyes && value.projection === 'flat' && value.stereo_layout !== 'mono'
         ? <p className="sx-studio-note">{eyeWidthNote(eyeWidthOf(value, frames[0]))}</p>
         : null}
       {reasons.map((reason, index) => (

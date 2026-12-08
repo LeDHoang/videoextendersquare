@@ -13,7 +13,7 @@ import StudioStage from './StudioStage.jsx';
 import { ModeChoice, QualityChoice, Step } from './OptionsPanel.jsx';
 import { MODES } from './useExtendConfig.js';
 import PostForm from './PostForm.jsx';
-import { asIsTargetOf, eyeOrderOf, isExtendPlusResult, isSpherical, metaOf, noStereoReason, postProjectionOf, postSource, projectionOf, shelfOf, spatialOf, stereoOf, suggestedStereoOf } from './mediaItems.js';
+import { asIsTargetOf, isExtendPlusResult, isSpherical, metaOf, noStereoReason, postProjectionOf, postSource, projectionOf, shelfOf, spatialOf, stereoOf, suggestedStereoOf } from './mediaItems.js';
 
 // A result made elsewhere has no upload here; its stage is the square master.
 const [MASTER_SIDE] = masterSize(1, 1, '1:1');
@@ -107,7 +107,8 @@ export default function MediaDialog({
   // An Extend+ result is 180° and nothing else; a redo picks the view of the upload.
   const vrChoice = !posted && !working && convert?.status !== 'ready' && (makeMode || !isExtendPlusResult(cover));
   const projection = makeMode ? projectionOf(cover) : postProjectionOf(cover);
-  const vrValue = { projection, stereo_layout: stereo || 'mono', stereo_half: cover.stereoHalf ?? null, eye_order: eyeOrderOf(cover) };
+  // Eye width and eye order are not asked here: they follow the frame and the file (Edit post can fix the width).
+  const vrValue = { projection, stereo_layout: stereo || 'mono' };
   // The fisheye conversion this view offers (server/fisheye.py layouts): two
   // circles as 180° 3D, one the server found as 180° 2D, or a back-to-back
   // pair as 360° 2D (pre-ticked when the server found it).
@@ -184,16 +185,16 @@ export default function MediaDialog({
               <Step title="VR view">
                 <VrViewPicker
                   value={vrValue}
-                  onChange={(change) => onStereo('eye_order' in change ? { eyeOrderPick: change.eye_order } : {
+                  onChange={(change) => onStereo({
                     ...('projection' in change ? { projectionPick: change.projection } : {}),
                     ...('stereo_layout' in change ? { stereoPick: change.stereo_layout } : {}),
-                    ...('stereo_half' in change ? { stereoHalf: change.stereo_half } : {}),
                     fisheye: false,
                   })}
                   frames={items.map((item) => item.meta).filter(Boolean)}
                   noStereo={noStereo}
                   locked={locked}
                   suggested={suggestedStereoOf(cover.meta, projection)}
+                  eyes={false}
                 >
                   {note ? <p className="sx-monospace-sm">{note}</p> : null}
                   {makeIn2d ? <p className="sx-studio-note">SBS and TB keep the frame: no Extend, and an upscale keeps both eyes.</p> : null}

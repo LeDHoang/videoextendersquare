@@ -919,25 +919,16 @@ describe('UploadPage — posting', () => {
     expect(mocks.upload).not.toHaveBeenCalled();
   });
 
-  it('starts the eye order from the detected label and sends it with a 3D post', async () => {
+  it('asks no eye width or order for a 3D upload and sends the detected order', async () => {
     mocks.post.mockResolvedValue({ meta: { title: 'r' }, post_id: 'p-rl', rel_path: 'uploads/rl.mp4', media_url: null, processing: true });
     renderPage();
     await pick(['rl.mp4']);
     await waitFor(() => isView('FLAT SBS'));
-    expect(radio('EYE ORDER', 'Right first')).toHaveAttribute('aria-checked', 'true');
-    fireEvent.click(radio('EYE ORDER', 'Left first'));
-    expect(radio('EYE ORDER', 'Left first')).toHaveAttribute('aria-checked', 'true');
+    expect(screen.queryByRole('radiogroup', { name: 'EYES' })).toBeNull();
+    expect(screen.queryByRole('radiogroup', { name: 'EYE ORDER' })).toBeNull();
     fireEvent.click(postButton());
     await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(1));
-    expect(mocks.post.mock.calls[0][1]).toMatchObject({ stage_id: 'st-rl.mp4', stereo_layout: 'sbs', eye_order: 'lr' });
-  });
-
-  it('shows no eye order for a 2D pick', async () => {
-    renderPage();
-    await pick(['rl.mp4']);
-    await waitFor(() => isView('FLAT SBS'));
-    fireEvent.click(layoutOpt('2D'));
-    expect(screen.queryByRole('radiogroup', { name: 'EYE ORDER' })).toBeNull();
+    expect(mocks.post.mock.calls[0][1]).toMatchObject({ stage_id: 'st-rl.mp4', stereo_layout: 'sbs', eye_order: 'rl' });
   });
 
   it('discards a file from the shelf without opening it', async () => {

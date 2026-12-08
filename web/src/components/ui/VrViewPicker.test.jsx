@@ -48,6 +48,16 @@ describe('VrViewPicker', () => {
     expect(screen.queryByRole('radiogroup', { name: 'EYES' })).toBeNull();
   });
 
+  it('hides the EYES and EYE ORDER rows and their note with eyes={false}', () => {
+    render(
+      <VrViewPicker value={{ projection: 'flat', stereo_layout: 'sbs', eye_order: 'rl' }} onChange={vi.fn()} frames={[{ width: 1920, height: 1080 }]} eyes={false} />,
+    );
+    expect(screen.getByRole('radiogroup', { name: '3D' })).toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup', { name: 'EYES' })).toBeNull();
+    expect(screen.queryByRole('radiogroup', { name: 'EYE ORDER' })).toBeNull();
+    expect(screen.queryByText(/^HALF:/)).toBeNull();
+  });
+
   it('sends only the row that changed', () => {
     const onChange = vi.fn();
     render(<VrViewPicker value={{ projection: 'flat', stereo_layout: 'mono' }} onChange={onChange} frames={[{ width: 3840, height: 1920 }]} />);
