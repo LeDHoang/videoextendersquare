@@ -23,7 +23,7 @@
 #                        reels player live verification, WebXR emulation)
 #                        plus metavr device rigs (debug-quest-square-capture.cjs:
 #                        logcat + screenshot + diag + ovrgpuprofiler capture for
-#                        the VR black-squares investigation — see docs/vr-black-
+#                        the VR black-squares investigation — see docs/archive/vr-black-
 #                        squares-investigation.md §7.1)
 #   *.py               — batch pipeline utilities (upscale/spatialize batches,
 #                        fal playground, GPU keepalive). Each bootstraps

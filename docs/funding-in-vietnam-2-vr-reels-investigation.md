@@ -12,7 +12,7 @@ Source:
 Related records:
 
 - [VR playback investigation](vr-reels-playback-investigation.md)
-- [Earth mode plan](immersive-reels-earth-plan.md)
+- [Earth mode plan](archive/immersive-reels-earth-plan.md)
 - [Recommendation-system plan](x-recommendation-system-plan.md)
 - [Beta checklist](to-beta.md)
 - [Ordered action list](todolist.md)
@@ -85,9 +85,9 @@ Important implementation anchors:
 - `pipeline/spatial_worker.py:1`: local video-to-SBS implementation.
 - `ui/assets/reels.html:2589`: comments.
 - `ui/assets/reels.html:3000`: engagement actions.
-- `docs/immersive-reels-earth-plan.md:53`: Earth mode.
+- `docs/archive/immersive-reels-earth-plan.md:53`: Earth mode.
 - `docs/x-recommendation-system-plan.md:91`: recommendation architecture.
-- `docs/outpainting-credits-progress.md:12`: credits and billing.
+- `docs/archive/outpainting-credits-progress.md:12`: credits and billing.
 
 ## Attachment review
 

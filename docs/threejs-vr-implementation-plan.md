@@ -176,7 +176,7 @@ The desktop preview inspector (`/reels/immersive-preview`) allows complete testi
 
 ### 4.3 v8.3 Lock-to-Viewer, Controller Input & Comment Surfaces (2026-09-20)
 Restores the v5.2 interaction model in the Three.js engine (full checklist in
-[`docs/v8.3-vr-parity-restore-plan.md`](file:///Users/hoangleduc/Documents/[ez]/Coding/VR%20Tiktok/videoextendersquare/docs/v8.3-vr-parity-restore-plan.md)):
+[`docs/archive/v8.3-vr-parity-restore-plan.md`](file:///Users/hoangleduc/Documents/[ez]/Coding/VR%20Tiktok/videoextendersquare/docs/archive/v8.3-vr-parity-restore-plan.md)):
 - **Head lock** (`applyLockToViewer`): screen at `screenDistance` (default 2.24 m) along head
   forward, orientation = head quaternion — perpendicular, centered, 4.0 m wide so it fills the
   horizontal view. Per-frame in the XR loop and in headset-POV preview; re-posed via
@@ -202,7 +202,7 @@ Restores the v5.2 interaction model in the Three.js engine (full checklist in
   session, toggled with the dock (B button, 5 s auto-hide while playing).
 
 ### 4.4 v8.4 Device Fixes (2026-09-20, from on-device Quest testing)
-Full checklist in [`docs/v8.4-vr-device-fixes-plan.md`](file:///Users/hoangleduc/Documents/[ez]/Coding/VR%20Tiktok/videoextendersquare/docs/v8.4-vr-device-fixes-plan.md):
+Full checklist in [`docs/archive/v8.4-vr-device-fixes-plan.md`](file:///Users/hoangleduc/Documents/[ez]/Coding/VR%20Tiktok/videoextendersquare/docs/archive/v8.4-vr-device-fixes-plan.md):
 - **Tandem rig** (owner-confirmed): dock + comments + guide always derive from the *live* screen
   transform — locked, the whole rig follows the head in tandem; unlocked, it freezes in the room.
   Screen takes the full head quaternion; panels stay roll-free (`faceViewerLevel`).
@@ -371,14 +371,14 @@ Owner decisions: (1) Phase 1+2 first, Phase 3+4 after confirmation; (2) keep v8 
 - **Popup overlay**: `renderOverlayCanvas` + `resolveOverlayCommentAt` (max 3, middle-left, `[t,t+4.2s]`, fades, hover pill), transparent quad sharing the screen pose, click → panel scroll+highlight; suppressed while panel open.
 - **Comments LEFT + guide RIGHT**: screen-tracking poses/sizes replace the hardcoded right-side panel; full panel interaction (hover regions, tabs, drag/wheel scroll, seek/like/profile/account, DOM-overlay Quest keyboard → `onPostComment`); guide 440×760 with vector controller + six mapping cards, B-coupled with 5 s auto-hide.
 - **Verification**: 56/56 node tests; `npm run build --prefix web` clean; `npm test --prefix web` green (13 vitest + node suite); live `scripts/verify_v83_parity_live.cjs` 16/16 green on `/reels/immersive-preview` (locked screen `(0,1.6,−2.24)`, comments −3.248 / guide +3.226, live input drive, red-tint paint proof, zero page errors). Full headset session still needs on-device confirmation (USB workflow in §6 unchanged).
-- **Checklist**: [`docs/v8.3-vr-parity-restore-plan.md`](file:///Users/hoangleduc/Documents/[ez]/Coding/VR%20Tiktok/videoextendersquare/docs/v8.3-vr-parity-restore-plan.md) (all workstreams A–G green).
+- **Checklist**: [`docs/archive/v8.3-vr-parity-restore-plan.md`](file:///Users/hoangleduc/Documents/[ez]/Coding/VR%20Tiktok/videoextendersquare/docs/archive/v8.3-vr-parity-restore-plan.md) (all workstreams A–G green).
 
 ### ✅ v8.4 Device Fixes (2026-09-20, done — 4 on-device Quest reports)
 - **Panels in front + tandem**: paint-order ladder (`depthTest:false`, screen 0 / overlay 2 / dock 3 / comments+guide 4 — legacy drew with `DEPTH_TEST` effectively off); lock special-cases deleted so dock/panels always derive from the live screen transform (locked = head tandem, unlocked = room freeze, per owner model); curvature `scale.set(s,s,s)` (upstream uniform dome scaling).
 - **Controller photo**: guide uses live `window.QUEST_CONTROLLER_B64` (542×900, already injected) with vector fallback + dirty-flag re-upload on late arrival.
 - **Glitch fixes**: dirty-only overlay (ID-set/hover key, fade ≤10 Hz only while visible, zero uploads when empty — kills the v8.3 10 Hz 1024² churn); `LinearFilter` + no-mipmaps on all 10 canvas textures (legacy sampling); `setVideoUploadMode('subimage'|'respec')` + `?vrTexMode=respec` (forces full `texImage2D` re-specs — decisive sub-image driver test); ~1 Hz XR telemetry POST to `/api/reels/diag` while presenting.
-- **Verification**: 62/62 node tests; build + web tests green; live probe 20/20 green (tandem dock, paint ladder, linear sampling, dirty-only overlay, respec switch, red-tint paint proof, zero page errors). **Open: owner on-device A/B** (head-turn ±40°, photo check, comment-heavy reel in both upload modes, diag watch) — see `docs/v8.4-vr-device-fixes-plan.md` W5.5.
-- **Checklist**: [`docs/v8.4-vr-device-fixes-plan.md`](file:///Users/hoangleduc/Documents/[ez]/Coding/VR%20Tiktok/videoextendersquare/docs/v8.4-vr-device-fixes-plan.md) (W1–W4 green, W5.5 owner-side open).
+- **Verification**: 62/62 node tests; build + web tests green; live probe 20/20 green (tandem dock, paint ladder, linear sampling, dirty-only overlay, respec switch, red-tint paint proof, zero page errors). **Open: owner on-device A/B** (head-turn ±40°, photo check, comment-heavy reel in both upload modes, diag watch) — see `docs/archive/v8.4-vr-device-fixes-plan.md` W5.5.
+- **Checklist**: [`docs/archive/v8.4-vr-device-fixes-plan.md`](file:///Users/hoangleduc/Documents/[ez]/Coding/VR%20Tiktok/videoextendersquare/docs/archive/v8.4-vr-device-fixes-plan.md) (W1–W4 green, W5.5 owner-side open).
 
 ### ✅ v8.5 Legacy-Lock Revert + Bisection Flags (2026-09-20, done)
 - **Exact legacy locked/unlocked restored** (owner reversal of the tandem rig): locked = head-locked
@@ -525,7 +525,7 @@ Owner decisions: (1) Phase 1+2 first, Phase 3+4 after confirmation; (2) keep v8 
   `videoUploads` ≈ 30/s, lower `dtMaxMs`. Then `?domoverlay=0` for the compositor layer.
 
 ### ✅ v8.10 First-Frame Hold (2026-09-20, done — owner: freeze-then-cut works, first frames still square)
-> Full evidence record: [`docs/vr-black-squares-investigation.md`](file:///Users/hoangleduc/Documents/[ez]/Coding/VR%20Tiktok/videoextendersquare/docs/vr-black-squares-investigation.md) (telemetry captures, elimination matrix, per-version fixes, open items, on-device protocol).
+> Full evidence record: [`docs/archive/vr-black-squares-investigation.md`](file:///Users/hoangleduc/Documents/[ez]/Coding/VR%20Tiktok/videoextendersquare/docs/archive/vr-black-squares-investigation.md) (telemetry captures, elimination matrix, per-version fixes, open items, on-device protocol).
 - **Diagnosis**: a just-switched visual cut in on the first `HAVE_CURRENT_DATA` frame, which
   after a src-swap/seek can be decoder resync garbage (corrupt references → blocky first
   frames until the decoder settles). Matches the owner report exactly (clean between

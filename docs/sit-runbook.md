@@ -12,7 +12,7 @@ Files:
 - `deploy/compose.sit.yaml`: the compose override (OOM priority, memory split, Mailpit).
 - `deploy/env.sit.example`: the SIT `.env` template.
 - `deploy/sit/`: the host config this runbook installs.
-- `docs/superpowers/specs/2026-11-12-sit-environment-design.md`: the design and its reasons.
+- `docs/archive/superpowers/specs/2026-11-12-sit-environment-design.md`: the design and its reasons.
 
 ## One-time setup
 

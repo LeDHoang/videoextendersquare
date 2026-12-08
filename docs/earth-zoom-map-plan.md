@@ -738,7 +738,7 @@ Each phase is demoable on its own and leaves `make test` green.
 
 ## 13. Earth Zoom V3 Implementation & Verification
 
-The v2 map zoom architecture underwent a comprehensive review and v3 upgrade (see [earth-zoom-v3-plan.md](file:///Users/hoangleduc/Documents/[ez]/Coding/VR%20Tiktok/videoextendersquare/docs/earth-zoom-v3-plan.md)):
+The v2 map zoom architecture underwent a comprehensive review and v3 upgrade (see [earth-zoom-v3-plan.md](file:///Users/hoangleduc/Documents/[ez]/Coding/VR%20Tiktok/videoextendersquare/docs/archive/earth-zoom-v3-plan.md)):
 1. **Full-Globe Drag Fix**: Resolved pointer drag direction unwrapping in `updateEarthDrag` so full-globe rotation is preserved at $S=1$.
 2. **Network Resilience & Offline Tripwire Fix**: Raised consecutive failure tripwire to 8 and upstream timeout to 10s. Wheel zoom no longer triggers spurious "MAP OFFLINE" events.
 3. **LOD Z-Fighting Elimination**: Coarse fallback parent tiles assigned `renderOrder = 1` and $0.2\text{ mm}$ inward offset, while fine child tiles render at `renderOrder = 2`, preventing blurry ancestor tiles from rendering over sharp street maps.
