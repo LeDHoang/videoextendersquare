@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
   hardRedirect: vi.fn(),
   auth: { user: null, loading: false, setUser: vi.fn() },
   api: { get: vi.fn(), patch: vi.fn(), put: vi.fn(), delete: vi.fn(), upload: vi.fn() },
-  wallet: { falKey: { configured: true, hint: '••••9883' }, saveFalKey: vi.fn(), deleteFalKey: vi.fn() },
+  wallet: { falKey: { configured: true, hint: '••••9883' } },
 }));
 
 vi.mock('../api/client.js', () => ({ api: mocks.api }));
@@ -138,13 +138,11 @@ describe('ProfileSettingsPage', () => {
     expect(change).not.toHaveAttribute('aria-describedby');
   });
 
-  it('says why Save key is locked until the key is long enough', () => {
+  it('sends fal key changes to the wallet instead of editing the key here', () => {
     renderPage();
-    const save = screen.getByRole('button', { name: 'Save key' });
-    expect(save).toHaveAccessibleDescription('Paste a key of at least 8 characters to save it.');
-    fireEvent.change(screen.getByPlaceholderText('Paste your fal.ai key'), { target: { value: 'fal-key-12345' } });
-    expect(save).toBeEnabled();
-    expect(screen.queryByText('Paste a key of at least 8 characters to save it.')).not.toBeInTheDocument();
+    expect(screen.getByText(/SAVED ••••9883/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Manage key in wallet' })).toHaveAttribute('href', '/wallet#fal-key');
+    expect(screen.queryByRole('button', { name: 'Save key' })).not.toBeInTheDocument();
   });
 
   it('blocks a handle (stripping @) and refreshes the blocked list', async () => {

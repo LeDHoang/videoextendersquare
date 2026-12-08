@@ -84,7 +84,7 @@ function Check({ pass, children, advisory = false }) {
 export default function ProfileSettingsPage() {
   const { user, loading, setUser } = useAuth();
   const toast = useToast();
-  const { falKey, saveFalKey, deleteFalKey } = useWallet();
+  const { falKey } = useWallet();
   const navigate = useNavigate();
   const avatarInputRef = useRef(null);
   const [form, setForm] = useState({ display_name: '', bio: '', website: '' });
@@ -92,8 +92,6 @@ export default function ProfileSettingsPage() {
   const [profileStatus, setProfileStatus] = useState(null);
   const [profileFieldError, setProfileFieldError] = useState({});
   const [avatarStatus, setAvatarStatus] = useState(null);
-  const [keyValue, setKeyValue] = useState('');
-  const [keyStatus, setKeyStatus] = useState(null);
   const [passwords, setPasswords] = useState({ current_password: '', new_password: '' });
   const [passwordStatus, setPasswordStatus] = useState(null);
   const [blocked, setBlocked] = useState(null);
@@ -196,31 +194,6 @@ export default function ProfileSettingsPage() {
     }
   });
 
-  const submitKey = (event) => {
-    event.preventDefault();
-    if (keyValue.trim().length < 8) return undefined;
-    return run('key', async () => {
-      setKeyStatus(null);
-      try {
-        await saveFalKey(keyValue.trim());
-        setKeyValue('');
-        toast('Key saved.');
-      } catch (requestError) {
-        setKeyStatus({ ok: false, text: requestError.message || 'Could not save the key.' });
-      }
-    });
-  };
-
-  const removeKey = () => run('key', async () => {
-    setKeyStatus(null);
-    try {
-      await deleteFalKey();
-      toast('Key removed.');
-    } catch (requestError) {
-      setKeyStatus({ ok: false, text: requestError.message || 'Could not remove the key.' });
-    }
-  });
-
   const newPassword = passwords.new_password;
   const passwordRules = {
     length: newPassword.length >= PASSWORD_MIN && newPassword.length <= PASSWORD_MAX,
@@ -315,7 +288,6 @@ export default function ProfileSettingsPage() {
   // screen only once that form has been started: an untouched form needs no warning.
   const passwordStarted = Boolean(passwords.current_password || newPassword);
   const deleteStarted = Boolean(deleteForm.current_password || deleteForm.confirmation);
-  const keyShort = keyValue.trim().length < 8;
 
   return (
     <div className="sx-ps">
@@ -410,25 +382,8 @@ export default function ProfileSettingsPage() {
             title="Fal API key"
             status={falKey?.configured ? { tone: 'ok', text: 'SAVED ' + (falKey.hint || '') } : { tone: 'muted', text: 'NOT SET' }}
           >
-            <form className="sx-ps-form" onSubmit={submitKey}>
-              <p className="sx-ps-hint">Optional: pay fal.ai directly instead of using credits. Stored encrypted.</p>
-              <FormField label={falKey?.configured ? 'REPLACE KEY' : 'FAL KEY'} id="ps-fal-key">
-                <input className="sx-ps-input" type="password" autoComplete="off" spellCheck={false} placeholder="Paste your fal.ai key" value={keyValue} onChange={(event) => setKeyValue(event.target.value)} />
-              </FormField>
-              <div className="sx-ps-actions">
-                <button
-                  type="submit"
-                  className="sx-ps-btn"
-                  disabled={busy === 'key' || keyShort}
-                  aria-describedby={keyShort ? 'ps-key-why' : undefined}
-                >Save key</button>
-                {falKey?.configured ? (
-                  <button type="button" className="sx-ps-btn sx-ps-btn--quiet" disabled={busy === 'key'} onClick={removeKey}>Remove key</button>
-                ) : null}
-              </div>
-              {keyShort ? <p id="ps-key-why" className={keyValue ? 'sx-ps-hint' : 'sx-sr-only'}>Paste a key of at least 8 characters to save it.</p> : null}
-              <Feedback state={keyStatus} />
-            </form>
+            <p className="sx-ps-hint">Optional: pay fal.ai directly instead of using credits.</p>
+            <Link to="/wallet#fal-key" className="sx-ps-btn sx-ps-list-note">{falKey?.configured ? 'Manage key in wallet' : 'Add key in wallet'}</Link>
           </Panel>
         </div>
 

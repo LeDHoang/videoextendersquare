@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { Link, Navigate } from 'react-router-dom';
+import { Link, Navigate, useLocation } from 'react-router-dom';
 import { api } from '../api/client.js';
 import { IndustrialCreditsIcon } from '../components/icons/index.jsx';
 import FormField from '../components/ui/FormField.jsx';
@@ -98,6 +98,7 @@ function TransactionRow({ row }) {
 export default function WalletPage() {
   const { user, loading: authLoading } = useAuth();
   const toast = useToast();
+  const { hash } = useLocation();
   const { wallet, catalog, catalogStatus, falKey, refresh, saveFalKey, deleteFalKey } = useWallet();
   const [ledger, setLedger] = useState({ rows: [], status: 'loading', hasMore: false, loadingMore: false, loadError: false });
   const [historyView, setHistoryView] = useState('usage');
@@ -119,6 +120,13 @@ export default function WalletPage() {
     mountedRef.current = true;
     return () => { mountedRef.current = false; };
   }, []);
+
+  // A link from another page (e.g. settings' "Add key in wallet" to #fal-key)
+  // lands on that section once the page has rendered.
+  useEffect(() => {
+    if (!hash || authLoading || !user) return;
+    document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView({ block: 'start' });
+  }, [hash, authLoading, user]);
 
   const loadTransactions = useCallback(async ({ append = false } = {}) => {
     const cursor = append ? rowsRef.current[rowsRef.current.length - 1]?.id : null;

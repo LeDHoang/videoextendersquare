@@ -93,6 +93,18 @@ describe('WalletPage', () => {
     window.history.replaceState({}, '', '/wallet');
   });
 
+  it('scrolls to the section a link from another page points at', () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      renderPage('/wallet#fal-key');
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      expect(scrollIntoView.mock.contexts[0]).toBe(document.getElementById('fal-key'));
+    } finally {
+      delete Element.prototype.scrollIntoView;
+    }
+  });
+
   describe('owner-only access', () => {
     it('sends signed-out visitors to login without requesting any wallet data', () => {
       mocks.auth.user = null;
