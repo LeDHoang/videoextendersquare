@@ -9040,9 +9040,8 @@ body:has(.sx-message-launcher) .sx-shell { padding-bottom: 64px; }
 
 .sx-ps-panel-head h2 {
   margin: 0;
-  font: 800 1rem/1.2 var(--sx-font-sans);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font: 700 1.2rem/1.2 var(--sx-font-sans);
+  letter-spacing: -0.01em;
   color: var(--sx-ink);
 }
 
@@ -9154,7 +9153,6 @@ body:has(.sx-message-launcher) .sx-shell { padding-bottom: 64px; }
 }
 
 .sx-ps-hint em { font-style: normal; color: var(--sx-ink-3); }
-.sx-ps-unsaved { color: var(--sx-warn-hi); letter-spacing: 0.1em; }
 
 .sx-ps-input {
   width: 100%;
@@ -9254,8 +9252,7 @@ body:has(.sx-message-launcher) .sx-shell { padding-bottom: 64px; }
   cursor: not-allowed;
 }
 
-.sx-ps-btn:focus-visible,
-.sx-ps-link:focus-visible {
+.sx-ps-btn:focus-visible {
   outline: var(--sx-focus-ring);
   outline-offset: var(--sx-focus-offset);
 }
@@ -9318,34 +9315,6 @@ body:has(.sx-message-launcher) .sx-shell { padding-bottom: 64px; }
   color: var(--sx-danger-hi);
 }
 
-.sx-ps-keycard {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sx-3);
-  margin-bottom: var(--sx-4);
-  padding: var(--sx-3) var(--sx-4);
-  border: 1px solid var(--sx-rule);
-  background: var(--sx-surface-2);
-}
-
-.sx-ps-keyvalue {
-  margin-top: 4px;
-  color: var(--sx-ink);
-  font: 600 var(--sx-t-eyebrow)/1.3 var(--sx-font-mono);
-}
-
-.sx-ps-keyvalue b { color: var(--sx-ink-2); font-weight: 700; }
-
-.sx-ps-badge {
-  padding: 3px 8px;
-  border: 1px solid var(--sx-success-border);
-  background: var(--sx-success-dim);
-  color: var(--sx-success-hi);
-  font: 700 var(--sx-t-eyebrow)/1.2 var(--sx-font-mono);
-  letter-spacing: 0.08em;
-}
-
 .sx-ps-checks {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -9374,6 +9343,8 @@ body:has(.sx-message-launcher) .sx-shell { padding-bottom: 64px; }
 }
 
 .sx-ps-inline .sx-ps-input { flex: 1; min-width: 0; }
+
+.sx-ps-list-note { margin-top: var(--sx-4); }
 
 .sx-ps-list {
   margin-top: var(--sx-4);
@@ -9428,34 +9399,6 @@ body:has(.sx-message-launcher) .sx-shell { padding-bottom: 64px; }
 
 .sx-ps-row strong { color: var(--sx-ink); overflow-wrap: anywhere; }
 .sx-ps-row small { color: var(--sx-ink-3); overflow-wrap: anywhere; }
-
-.sx-ps-list-empty {
-  padding: var(--sx-3);
-  border-top: 1px solid var(--sx-rule);
-  color: var(--sx-ink-3);
-  font: 600 var(--sx-t-eyebrow)/1 var(--sx-font-mono);
-  letter-spacing: 0.12em;
-}
-
-.sx-ps-foot {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--sx-3);
-  padding-top: var(--sx-5);
-  border-top: 1px solid var(--sx-rule);
-}
-
-.sx-ps-link {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--sx-ink-3);
-  font: 600 var(--sx-t-eyebrow)/1 var(--sx-font-mono);
-  letter-spacing: 0.1em;
-  cursor: pointer;
-}
-
-.sx-ps-link:hover { color: var(--sx-accent); }
 
 @media (max-width: 1000px) {
   .sx-ps-grid { grid-template-columns: 1fr; }

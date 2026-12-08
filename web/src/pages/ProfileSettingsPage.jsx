@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Navigate, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { api } from '../api/client.js';
 import { PasswordMeter } from '../components/auth/AuthKit.jsx';
 import Dialog from '../components/ui/Dialog.jsx';
@@ -23,18 +23,17 @@ const AVATAR_ERRORS = {
 };
 
 const BLOCK_ERRORS = {
-  SELF_BLOCK: 'You cannot restrict your own account.',
+  SELF_BLOCK: "You can't block yourself.",
   USER_NOT_FOUND: 'No active profile has that handle.',
 };
 
-function Panel({ title, note, tone, status, children, id }) {
+function Panel({ title, tone, status, children, id }) {
   const titleId = useId();
   return (
     <section className={'sx-ps-panel' + (tone ? ' sx-ps-panel--' + tone : '')} aria-labelledby={titleId} id={id}>
       <header className="sx-ps-panel-head">
         <h2 id={titleId}>{title}</h2>
         {status ? <span className={'sx-ps-panel-note sx-ps-panel-note--' + (status.tone || 'muted')}>{status.text}</span> : null}
-        {!status && note ? <span className="sx-ps-panel-note">{note}</span> : null}
       </header>
       {children}
     </section>
@@ -70,7 +69,7 @@ function Check({ pass, children, advisory = false }) {
   return (
     <li className={'sx-ps-check' + (pass ? ' sx-ps-check--pass' : '')}>
       <span aria-hidden="true">{pass ? '✓' : '○'}</span>
-      <span>{children}{advisory ? <em> · RECOMMENDED</em> : null}</span>
+      <span>{children}{advisory ? <em> (recommended)</em> : null}</span>
     </li>
   );
 }
@@ -266,9 +265,9 @@ export default function ProfileSettingsPage() {
         // Keep anything the user already started typing for the next handle.
         setBlockHandle((current) => (current.trim().replace(/^@+/, '') === handle ? '' : current));
         setBlockedOpen(true);
-        toast('@' + handle + ' restricted.');
+        toast('@' + handle + ' blocked.');
       } catch (requestError) {
-        setBlockStatus({ ok: false, text: BLOCK_ERRORS[requestError.code] || requestError.message || 'Could not restrict this account.' });
+        setBlockStatus({ ok: false, text: BLOCK_ERRORS[requestError.code] || requestError.message || 'Could not block this account.' });
       }
     });
   };
@@ -312,22 +311,25 @@ export default function ProfileSettingsPage() {
   };
 
   const blockedCount = blocked?.length ?? 0;
+  // Why a button is disabled is always read out to screen readers, but shows on
+  // screen only once that form has been started: an untouched form needs no warning.
+  const passwordStarted = Boolean(passwords.current_password || newPassword);
+  const deleteStarted = Boolean(deleteForm.current_password || deleteForm.confirmation);
+  const keyShort = keyValue.trim().length < 8;
 
   return (
     <div className="sx-ps">
       <header className="sx-ps-head">
         <div>
-          <h1 className="sx-ps-title">PROFILE SETTINGS</h1>
-          <div className="sx-ps-kicker">SIGNED IN AS @{user.username} · ONLY YOU CAN SEE AND CHANGE THIS PAGE</div>
+          <h1 className="sx-ps-title">Profile settings</h1>
+          <div className="sx-ps-kicker">SIGNED IN AS @{user.username}</div>
         </div>
-        <button type="button" className="sx-xh-btn" onClick={() => navigate('/profile/' + user.username)}>
-          <span className="sx-xh-btn-icon" aria-hidden="true">←</span><span>VIEW PROFILE</span>
-        </button>
+        <Link to={'/profile/' + user.username} className="sx-ps-btn sx-ps-btn--small sx-ps-btn--quiet">View profile</Link>
       </header>
 
       <div className="sx-ps-grid">
         <div className="sx-ps-col">
-          <Panel title="PUBLIC PROFILE" note="DISPLAY · BIO · AVATAR">
+          <Panel title="Public profile">
             <div className="sx-ps-avatar">
               <div className="sx-ps-avatar-dock">
                 <span className="sx-ps-avatar-disc" style={user.avatar_url ? undefined : { backgroundColor: user.avatar_color }}>
@@ -336,13 +338,13 @@ export default function ProfileSettingsPage() {
               </div>
               <div className="sx-ps-avatar-body">
                 <div className="sx-ps-avatar-name">@{user.username}</div>
-                <p className="sx-ps-hint">PNG, JPEG or WebP · up to 5 MB · cropped square to 512 px.</p>
+                <p className="sx-ps-hint">PNG, JPEG or WebP, up to 5 MB.</p>
                 <div className="sx-ps-actions">
                   <button type="button" className="sx-ps-btn" disabled={busy === 'avatar'} onClick={() => avatarInputRef.current?.click()}>
-                    {busy === 'avatar' ? 'WORKING…' : user.avatar_url ? 'REPLACE AVATAR' : 'UPLOAD AVATAR'}
+                    {busy === 'avatar' ? 'Working…' : user.avatar_url ? 'Change photo' : 'Upload photo'}
                   </button>
                   {user.avatar_url ? (
-                    <button type="button" className="sx-ps-btn sx-ps-btn--quiet" disabled={busy === 'avatar'} onClick={removeAvatar}>REMOVE</button>
+                    <button type="button" className="sx-ps-btn sx-ps-btn--quiet" disabled={busy === 'avatar'} onClick={removeAvatar}>Remove</button>
                   ) : null}
                 </div>
                 <input
@@ -359,7 +361,7 @@ export default function ProfileSettingsPage() {
             </div>
 
             <form className="sx-ps-form" onSubmit={saveProfile} noValidate>
-              <FormField label="USERNAME" meta="[IMMUTABLE HANDLE]" id="ps-username">
+              <FormField label="USERNAME" id="ps-username">
                 {(field) => (
                   <div className="sx-ps-locked">
                     <input {...field} className="sx-ps-input" value={user.username} readOnly aria-readonly="true" />
@@ -373,10 +375,10 @@ export default function ProfileSettingsPage() {
                 <input className="sx-ps-input" maxLength={60} value={form.display_name} onChange={(event) => { setForm({ ...form, display_name: event.target.value }); setProfileFieldError({}); }} />
               </FormField>
               <FormField
-                label="CREATOR BIO"
-                meta={form.bio.length + ' / ' + BIO_MAX + ' CHARS'}
+                label="BIO"
+                meta={form.bio.length + ' / ' + BIO_MAX}
                 id="ps-bio"
-                hint={hasRichBio ? null : 'Tip: #tags, @mentions and links like example.com are styled on your profile.'}
+                hint={hasRichBio ? null : '#tags, @mentions and links get highlighted.'}
                 error={profileFieldError.bio}
               >
                 {(field) => (
@@ -391,56 +393,47 @@ export default function ProfileSettingsPage() {
                   </>
                 )}
               </FormField>
-              <FormField label="WEBSITE / PORTFOLIO" id="ps-website" error={profileFieldError.website}>
-                <input className="sx-ps-input" type="text" inputMode="url" autoCapitalize="none" spellCheck={false} placeholder="example.com or https://example.com" value={form.website} onChange={(event) => { setForm({ ...form, website: event.target.value }); setProfileFieldError({}); }} />
+              <FormField label="WEBSITE" id="ps-website" error={profileFieldError.website}>
+                <input className="sx-ps-input" type="text" inputMode="url" autoCapitalize="none" spellCheck={false} placeholder="example.com" value={form.website} onChange={(event) => { setForm({ ...form, website: event.target.value }); setProfileFieldError({}); }} />
               </FormField>
               <div className="sx-ps-submit">
                 <button type="submit" className="sx-ps-btn sx-ps-btn--primary" disabled={busy === 'profile' || !dirty}>
-                  <span>{busy === 'profile' ? 'SAVING…' : 'UPDATE PROFILE'}</span><span aria-hidden="true">→</span>
+                  {busy === 'profile' ? 'Saving…' : 'Save profile'}
                 </button>
-                {dirty ? <button type="button" className="sx-ps-btn sx-ps-btn--quiet" onClick={resetProfile}>DISCARD CHANGES</button> : null}
+                {dirty ? <button type="button" className="sx-ps-btn sx-ps-btn--quiet" onClick={resetProfile}>Discard</button> : null}
               </div>
-              {dirty && !profileStatus ? <p className="sx-ps-hint sx-ps-unsaved">UNSAVED CHANGES</p> : null}
               <Feedback state={profileStatus} />
             </form>
           </Panel>
 
           <Panel
-            title="API KEY"
-            note="FAL.AI · BRING YOUR OWN"
-            status={falKey?.configured ? { tone: 'ok', text: 'SAVED' } : { tone: 'muted', text: 'NOT SET' }}
+            title="Fal API key"
+            status={falKey?.configured ? { tone: 'ok', text: 'SAVED ' + (falKey.hint || '') } : { tone: 'muted', text: 'NOT SET' }}
           >
-            <div className="sx-ps-keycard">
-              <div>
-                <div className="sx-ps-meta">FAL.AI API KEY</div>
-                <div className="sx-ps-keyvalue">
-                  {falKey?.configured ? <>ACTIVE KEY: <b>{falKey.hint || 'saved'}</b></> : 'NO PERSONAL KEY · USING CREDITS'}
-                </div>
-              </div>
-              {falKey?.configured ? <span className="sx-ps-badge">[SAVED]</span> : null}
-            </div>
             <form className="sx-ps-form" onSubmit={submitKey}>
-              <FormField label={falKey?.configured ? 'REPLACE KEY' : 'PERSONAL FAL API KEY'} id="ps-fal-key">
-                <input className="sx-ps-input" type="password" autoComplete="off" spellCheck={false} placeholder="Paste your Fal.ai key" value={keyValue} onChange={(event) => setKeyValue(event.target.value)} />
+              <p className="sx-ps-hint">Optional: pay fal.ai directly instead of using credits. Stored encrypted.</p>
+              <FormField label={falKey?.configured ? 'REPLACE KEY' : 'FAL KEY'} id="ps-fal-key">
+                <input className="sx-ps-input" type="password" autoComplete="off" spellCheck={false} placeholder="Paste your fal.ai key" value={keyValue} onChange={(event) => setKeyValue(event.target.value)} />
               </FormField>
-              <p className="sx-ps-hint">Stored encrypted and bound to your account. It is never shown again, only its last four characters.</p>
               <div className="sx-ps-actions">
                 <button
                   type="submit"
                   className="sx-ps-btn"
-                  disabled={busy === 'key' || keyValue.trim().length < 8}
-                  aria-describedby={keyValue.trim().length < 8 ? 'ps-key-why' : undefined}
-                >SAVE KEY</button>
-                <button type="button" className="sx-ps-btn sx-ps-btn--quiet" disabled={busy === 'key' || !falKey?.configured} onClick={removeKey}>REMOVE KEY</button>
+                  disabled={busy === 'key' || keyShort}
+                  aria-describedby={keyShort ? 'ps-key-why' : undefined}
+                >Save key</button>
+                {falKey?.configured ? (
+                  <button type="button" className="sx-ps-btn sx-ps-btn--quiet" disabled={busy === 'key'} onClick={removeKey}>Remove key</button>
+                ) : null}
               </div>
-              {keyValue.trim().length < 8 ? <p id="ps-key-why" className="sx-ps-hint">Paste a key of at least 8 characters to save it.</p> : null}
+              {keyShort ? <p id="ps-key-why" className={keyValue ? 'sx-ps-hint' : 'sx-sr-only'}>Paste a key of at least 8 characters to save it.</p> : null}
               <Feedback state={keyStatus} />
             </form>
           </Panel>
         </div>
 
         <div className="sx-ps-col">
-          <Panel title="PASSWORD MANAGEMENT" note={'MIN ' + PASSWORD_MIN + ' CHARACTERS'}>
+          <Panel title="Password">
             <form className="sx-ps-form" onSubmit={changePassword}>
               <FormField label="CURRENT PASSWORD" id="ps-current-password">
                 <PasswordInput name="current password" autoComplete="current-password" placeholder="••••••••••••" value={passwords.current_password} onChange={(event) => setPasswords({ ...passwords, current_password: event.target.value })} />
@@ -450,9 +443,9 @@ export default function ProfileSettingsPage() {
               </FormField>
               <PasswordMeter password={newPassword} />
               <ul className="sx-ps-checks" aria-label="Password requirements">
-                <Check pass={passwordRules.length}>{PASSWORD_MIN}–{PASSWORD_MAX} CHARACTERS</Check>
-                <Check pass={passwordRules.different}>DIFFERENT FROM CURRENT</Check>
-                <Check pass={passwordRules.mixed} advisory>NUMBER &amp; SYMBOL</Check>
+                <Check pass={passwordRules.length}>{PASSWORD_MIN}–{PASSWORD_MAX} characters</Check>
+                <Check pass={passwordRules.different}>Different from current</Check>
+                <Check pass={passwordRules.mixed} advisory>Number &amp; symbol</Check>
               </ul>
               <button
                 type="submit"
@@ -460,62 +453,62 @@ export default function ProfileSettingsPage() {
                 disabled={busy === 'password' || !canChangePassword}
                 aria-describedby={passwordWhy ? 'ps-password-why' : undefined}
               >
-                {busy === 'password' ? 'UPDATING…' : 'UPDATE PASSWORD'}
+                {busy === 'password' ? 'Changing…' : 'Change password'}
               </button>
-              {passwordWhy ? <p id="ps-password-why" className="sx-ps-hint">{passwordWhy}</p> : null}
+              {passwordWhy ? <p id="ps-password-why" className={passwordStarted ? 'sx-ps-hint' : 'sx-sr-only'}>{passwordWhy}</p> : null}
               <Feedback state={passwordStatus} />
             </form>
           </Panel>
 
-          <Panel title="BLOCKED ACCOUNTS" note="RESTRICTED PROFILES">
+          <Panel title="Blocked accounts">
             <form className="sx-ps-form" onSubmit={addBlock}>
-              <FormField label="RESTRICT A HANDLE" meta={'[' + blockedCount + ' RESTRICTED]'} id="ps-block-handle">
+              <FormField label="BLOCK SOMEONE" id="ps-block-handle">
                 {(field) => (
                   <div className="sx-ps-inline">
-                    <input {...field} className="sx-ps-input" autoCapitalize="none" spellCheck={false} placeholder="@handle to restrict…" value={blockHandle} onChange={(event) => setBlockHandle(event.target.value)} />
-                    <button type="submit" className="sx-ps-btn" disabled={busy === 'block' || !blockHandle.trim().replace(/^@+/, '')}>RESTRICT</button>
+                    <input {...field} className="sx-ps-input" autoCapitalize="none" spellCheck={false} placeholder="@handle" value={blockHandle} onChange={(event) => setBlockHandle(event.target.value)} />
+                    <button type="submit" className="sx-ps-btn" disabled={busy === 'block' || !blockHandle.trim().replace(/^@+/, '')}>Block</button>
                   </div>
                 )}
               </FormField>
               <Feedback state={blockStatus} />
             </form>
-            <div className="sx-ps-list">
-              <div className="sx-ps-list-head">
-                <span><strong>BLOCKED HANDLES</strong><em>[{blockedCount}]</em></span>
-                <button type="button" className="sx-ps-btn sx-ps-btn--small" aria-expanded={blockedOpen} onClick={() => setBlockedOpen((open) => !open)}>
-                  {blockedOpen ? 'COLLAPSE LIST [−]' : 'EXPAND LIST [+]'}
-                </button>
-              </div>
-              {blockedOpen ? (
-                blocked === null ? <div className="sx-ps-list-empty">LOADING…</div> : blocked.length ? (
+            {blocked === null ? <p className="sx-ps-hint sx-ps-list-note">Loading…</p> : blockedCount ? (
+              <div className="sx-ps-list">
+                <div className="sx-ps-list-head">
+                  <span><strong>BLOCKED</strong><em>{blockedCount}</em></span>
+                  <button type="button" className="sx-ps-btn sx-ps-btn--small sx-ps-btn--quiet" aria-expanded={blockedOpen} onClick={() => setBlockedOpen((open) => !open)}>
+                    {blockedOpen ? 'Hide' : 'Show'}
+                  </button>
+                </div>
+                {blockedOpen ? (
                   <ul className="sx-ps-rows">
                     {blocked.map((person) => (
                       <li key={person.id} className="sx-ps-row">
                         <span><strong>@{person.username}</strong>{person.display_name ? <small>{person.display_name}</small> : null}</span>
-                        <button type="button" className="sx-ps-btn sx-ps-btn--small" disabled={busy === 'block'} onClick={() => unblockUser(person.username)}>UNBLOCK</button>
+                        <button type="button" className="sx-ps-btn sx-ps-btn--small" disabled={busy === 'block'} onClick={() => unblockUser(person.username)}>Unblock</button>
                       </li>
                     ))}
                   </ul>
-                ) : <div className="sx-ps-list-empty">NO BLOCKED PROFILES</div>
-              ) : null}
-            </div>
+                ) : null}
+              </div>
+            ) : <p className="sx-ps-hint sx-ps-list-note">You haven't blocked anyone.</p>}
           </Panel>
 
           {user.can_moderate ? (
-            <Panel title="MODERATION" note="BETA SAFETY QUEUE">
-              <button type="button" className="sx-ps-btn" onClick={() => navigate('/moderation')}>OPEN MODERATION QUEUE</button>
+            <Panel title="Moderation">
+              <button type="button" className="sx-ps-btn" onClick={() => navigate('/moderation')}>Open moderation queue</button>
             </Panel>
           ) : null}
 
-          <Panel title="DELETE ACCOUNT" tone="danger" status={{ tone: 'danger', text: 'IRREVERSIBLE' }}>
+          <Panel title="Delete account" tone="danger">
             <form className="sx-ps-form" onSubmit={deleteAccount}>
               <p className="sx-ps-hint">
-                Permanently closes your account, hides all of your posts and comments, and removes your saved Fal.ai key. Messages you sent are hidden from the people you talked with and kept for moderation and safety. This cannot be undone.
+                Closes your account for good. Your posts and comments are hidden and your saved fal key is deleted. Messages you sent are hidden from others but kept for safety review.
               </p>
-              <FormField label="CURRENT PASSWORD" id="ps-delete-password">
+              <FormField label="PASSWORD" id="ps-delete-password">
                 <input className="sx-ps-input" type="password" autoComplete="current-password" value={deleteForm.current_password} onChange={(event) => setDeleteForm({ ...deleteForm, current_password: event.target.value })} />
               </FormField>
-              <FormField label={'TYPE "' + user.username + '" TO AUTHORIZE'} id="ps-delete-confirm">
+              <FormField label={'TYPE "' + user.username + '" TO CONFIRM'} id="ps-delete-confirm">
                 <input className="sx-ps-input sx-ps-input--danger" autoCapitalize="none" spellCheck={false} placeholder={user.username} value={deleteForm.confirmation} onChange={(event) => setDeleteForm({ ...deleteForm, confirmation: event.target.value })} />
               </FormField>
               <button
@@ -524,9 +517,9 @@ export default function ProfileSettingsPage() {
                 disabled={busy === 'delete' || !deleteReady}
                 aria-describedby={deleteReady ? undefined : 'ps-delete-why'}
               >
-                {busy === 'delete' ? 'DELETING…' : 'DELETE ACCOUNT'}
+                {busy === 'delete' ? 'Deleting…' : 'Delete account'}
               </button>
-              {deleteReady ? null : <p id="ps-delete-why" className="sx-ps-hint">Enter your password and type your username to delete.</p>}
+              {deleteReady ? null : <p id="ps-delete-why" className={deleteStarted ? 'sx-ps-hint' : 'sx-sr-only'}>Enter your password and type your username to delete.</p>}
               <Feedback state={deleteStatus} />
             </form>
             {deleteConfirmOpen ? (
@@ -537,9 +530,9 @@ export default function ProfileSettingsPage() {
                     <IconButton variant="plain" label="Close" data-dialog-close onClick={() => setDeleteConfirmOpen(false)}>×</IconButton>
                   </div>
                   <div className="sx-post-editor-fields">
-                    <p id="ps-delete-confirm-text" className="sx-ps-hint">Are you sure you want to delete your account? Your profile, posts, comments and viewing history are removed for good. This cannot be undone.</p>
-                    <button type="button" className="sx-ps-btn sx-ps-btn--block" data-autofocus onClick={() => setDeleteConfirmOpen(false)}>CANCEL, KEEP MY ACCOUNT</button>
-                    <button type="button" className="sx-ps-btn sx-ps-btn--danger sx-ps-btn--block" onClick={confirmDeleteAccount}>YES, DELETE MY ACCOUNT</button>
+                    <p id="ps-delete-confirm-text" className="sx-ps-hint">Your profile, posts, comments and viewing history go away for good. This can't be undone.</p>
+                    <button type="button" className="sx-ps-btn sx-ps-btn--block" data-autofocus onClick={() => setDeleteConfirmOpen(false)}>Keep my account</button>
+                    <button type="button" className="sx-ps-btn sx-ps-btn--danger sx-ps-btn--block" onClick={confirmDeleteAccount}>Delete my account</button>
                   </div>
                 </section>
               </Dialog>
@@ -547,10 +540,6 @@ export default function ProfileSettingsPage() {
           </Panel>
         </div>
       </div>
-
-      <footer className="sx-ps-foot">
-        <button type="button" className="sx-ps-link" onClick={() => navigate('/reels')}>← RETURN TO REELS</button>
-      </footer>
     </div>
   );
 }

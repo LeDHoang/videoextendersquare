@@ -73,10 +73,10 @@ describe('ProfileSettingsPage', () => {
   it('saves display name, bio and a bare-domain website through PATCH /me', async () => {
     mocks.api.patch.mockResolvedValue({ user: { ...OWNER, bio: 'hi #test', website: 'test.com' } });
     renderPage();
-    const save = screen.getByRole('button', { name: /UPDATE PROFILE/ });
+    const save = screen.getByRole('button', { name: 'Save profile' });
     expect(save).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('CREATOR BIO'), { target: { value: 'hi #test' } });
-    fireEvent.change(screen.getByLabelText('WEBSITE / PORTFOLIO'), { target: { value: 'test.com' } });
+    fireEvent.change(screen.getByLabelText('BIO'), { target: { value: 'hi #test' } });
+    fireEvent.change(screen.getByLabelText('WEBSITE'), { target: { value: 'test.com' } });
     expect(screen.getByText('PREVIEW')).toBeInTheDocument();
     fireEvent.click(save);
     await waitFor(() => expect(mocks.api.patch).toHaveBeenCalledWith('/api/users/me', {
@@ -89,8 +89,8 @@ describe('ProfileSettingsPage', () => {
   it('shows a rejected save inline next to the button', async () => {
     mocks.api.patch.mockRejectedValue(new Error('Enter a valid website such as example.com or https://example.com.'));
     renderPage();
-    fireEvent.change(screen.getByLabelText('WEBSITE / PORTFOLIO'), { target: { value: 'nope' } });
-    fireEvent.click(screen.getByRole('button', { name: /UPDATE PROFILE/ }));
+    fireEvent.change(screen.getByLabelText('WEBSITE'), { target: { value: 'nope' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/valid website/);
   });
 
@@ -100,9 +100,9 @@ describe('ProfileSettingsPage', () => {
     });
     mocks.api.patch.mockRejectedValue(error);
     renderPage();
-    const website = screen.getByLabelText('WEBSITE / PORTFOLIO');
+    const website = screen.getByLabelText('WEBSITE');
     fireEvent.change(website, { target: { value: 'nope' } });
-    fireEvent.click(screen.getByRole('button', { name: /UPDATE PROFILE/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/valid website/);
     expect(website).toHaveAttribute('aria-invalid', 'true');
     expect(website).toHaveAccessibleDescription(/valid website/);
@@ -112,17 +112,21 @@ describe('ProfileSettingsPage', () => {
 
   it('says why account deletion is locked until both fields are filled', () => {
     renderPage();
-    const remove = screen.getByRole('button', { name: 'DELETE ACCOUNT' });
+    const remove = screen.getByRole('button', { name: 'Delete account' });
     expect(remove).toHaveAccessibleDescription('Enter your password and type your username to delete.');
-    fireEvent.change(screen.getByLabelText('CURRENT PASSWORD', { selector: '#ps-delete-password' }), { target: { value: 'pw' } });
-    fireEvent.change(screen.getByLabelText(/TO AUTHORIZE/), { target: { value: 'echodev' } });
+    // read out from the start, but shown on screen only once the form is started
+    const why = screen.getByText('Enter your password and type your username to delete.');
+    expect(why).toHaveClass('sx-sr-only');
+    fireEvent.change(screen.getByLabelText('PASSWORD', { selector: '#ps-delete-password' }), { target: { value: 'pw' } });
+    expect(why).toHaveClass('sx-ps-hint');
+    fireEvent.change(screen.getByLabelText(/TO CONFIRM/), { target: { value: 'echodev' } });
     expect(remove).toBeEnabled();
     expect(screen.queryByText('Enter your password and type your username to delete.')).not.toBeInTheDocument();
   });
 
-  it('says why UPDATE PASSWORD is locked, naming the first unmet requirement', () => {
+  it('says why Change password is locked, naming the first unmet requirement', () => {
     renderPage();
-    const change = screen.getByRole('button', { name: 'UPDATE PASSWORD' });
+    const change = screen.getByRole('button', { name: 'Change password' });
     expect(change).toHaveAccessibleDescription('Enter your current password to change it.');
     fireEvent.change(screen.getByLabelText('CURRENT PASSWORD', { selector: '#ps-current-password' }), { target: { value: 'old-password-1' } });
     fireEvent.change(screen.getByLabelText('NEW PASSWORD'), { target: { value: 'short' } });
@@ -134,28 +138,28 @@ describe('ProfileSettingsPage', () => {
     expect(change).not.toHaveAttribute('aria-describedby');
   });
 
-  it('says why SAVE KEY is locked until the key is long enough', () => {
+  it('says why Save key is locked until the key is long enough', () => {
     renderPage();
-    const save = screen.getByRole('button', { name: 'SAVE KEY' });
+    const save = screen.getByRole('button', { name: 'Save key' });
     expect(save).toHaveAccessibleDescription('Paste a key of at least 8 characters to save it.');
-    fireEvent.change(screen.getByPlaceholderText('Paste your Fal.ai key'), { target: { value: 'fal-key-12345' } });
+    fireEvent.change(screen.getByPlaceholderText('Paste your fal.ai key'), { target: { value: 'fal-key-12345' } });
     expect(save).toBeEnabled();
     expect(screen.queryByText('Paste a key of at least 8 characters to save it.')).not.toBeInTheDocument();
   });
 
-  it('restricts a handle (stripping @) and refreshes the blocked list', async () => {
+  it('blocks a handle (stripping @) and refreshes the blocked list', async () => {
     mocks.api.put.mockResolvedValue({ blocked: true });
     renderPage();
     await screen.findByText('@spambot');
-    fireEvent.change(screen.getByLabelText('RESTRICT A HANDLE'), { target: { value: '@troll' } });
-    fireEvent.click(screen.getByRole('button', { name: 'RESTRICT' }));
+    fireEvent.change(screen.getByLabelText('BLOCK SOMEONE'), { target: { value: '@troll' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Block' }));
     await waitFor(() => expect(mocks.api.put).toHaveBeenCalledWith('/api/users/troll/block'));
-    expect(await screen.findByText('@troll restricted.')).toBeInTheDocument();
+    expect(await screen.findByText('@troll blocked.')).toBeInTheDocument();
   });
 
   it('keeps password change and account deletion locked until their rules pass', () => {
     renderPage();
-    const change = screen.getByRole('button', { name: 'UPDATE PASSWORD' });
+    const change = screen.getByRole('button', { name: 'Change password' });
     expect(change).toBeDisabled();
     fireEvent.change(screen.getByLabelText('CURRENT PASSWORD', { selector: '#ps-current-password' }), { target: { value: 'old-password-1' } });
     fireEvent.change(screen.getByLabelText('NEW PASSWORD'), { target: { value: 'short' } });
@@ -163,10 +167,10 @@ describe('ProfileSettingsPage', () => {
     fireEvent.change(screen.getByLabelText('NEW PASSWORD'), { target: { value: 'a-much-longer-1!' } });
     expect(change).toBeEnabled();
 
-    const terminate = screen.getByRole('button', { name: 'DELETE ACCOUNT' });
-    fireEvent.change(screen.getByLabelText('CURRENT PASSWORD', { selector: '#ps-delete-password' }), { target: { value: 'pw' } });
+    const terminate = screen.getByRole('button', { name: 'Delete account' });
+    fireEvent.change(screen.getByLabelText('PASSWORD', { selector: '#ps-delete-password' }), { target: { value: 'pw' } });
     expect(terminate).toBeDisabled();
-    fireEvent.change(screen.getByLabelText(/TO AUTHORIZE/), { target: { value: 'echodev' } });
+    fireEvent.change(screen.getByLabelText(/TO CONFIRM/), { target: { value: 'echodev' } });
     expect(terminate).toBeEnabled();
   });
 
@@ -185,7 +189,7 @@ describe('ProfileSettingsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Hide new password' }));
     expect(fresh).toHaveAttribute('type', 'password');
     // the account-deletion password stays masked
-    expect(screen.getByLabelText('CURRENT PASSWORD', { selector: '#ps-delete-password' })).toHaveAttribute('type', 'password');
+    expect(screen.getByLabelText('PASSWORD', { selector: '#ps-delete-password' })).toHaveAttribute('type', 'password');
   });
 
   it('shows a live strength meter for the new password, using the server minimum', () => {
@@ -206,57 +210,57 @@ describe('ProfileSettingsPage', () => {
     await screen.findByText('@spambot');
     const apiError = (code, message) => Object.assign(new Error(message), { code });
     mocks.api.put.mockRejectedValueOnce(apiError('SELF_BLOCK', 'You cannot block yourself.'));
-    fireEvent.change(screen.getByLabelText('RESTRICT A HANDLE'), { target: { value: 'echodev' } });
-    fireEvent.click(screen.getByRole('button', { name: 'RESTRICT' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('You cannot restrict your own account.');
+    fireEvent.change(screen.getByLabelText('BLOCK SOMEONE'), { target: { value: 'echodev' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Block' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent("You can't block yourself.");
     mocks.api.put.mockRejectedValueOnce(apiError('USER_NOT_FOUND', 'Profile not found.'));
-    fireEvent.change(screen.getByLabelText('RESTRICT A HANDLE'), { target: { value: 'ghost' } });
-    fireEvent.click(screen.getByRole('button', { name: 'RESTRICT' }));
+    fireEvent.change(screen.getByLabelText('BLOCK SOMEONE'), { target: { value: 'ghost' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Block' }));
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('No active profile has that handle.'));
     expect(mocks.api.get).toHaveBeenCalledTimes(1); // list only fetched on mount, never refreshed after a failure
     expect(screen.getByText('@spambot')).toBeInTheDocument();
   });
 
-  it('keeps the restrict button disabled for an empty or @-only handle', () => {
+  it('keeps the block button disabled for an empty or @-only handle', () => {
     renderPage();
-    const restrict = screen.getByRole('button', { name: 'RESTRICT' });
-    expect(restrict).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('RESTRICT A HANDLE'), { target: { value: '  @@ ' } });
-    expect(restrict).toBeDisabled();
+    const block = screen.getByRole('button', { name: 'Block' });
+    expect(block).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('BLOCK SOMEONE'), { target: { value: '  @@ ' } });
+    expect(block).toBeDisabled();
   });
 
   it('unblocks a handle and drops it from the list', async () => {
     mocks.api.delete.mockResolvedValue({ blocked: false });
     renderPage();
     await screen.findByText('@spambot');
-    fireEvent.click(screen.getByRole('button', { name: 'UNBLOCK' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Unblock' }));
     await waitFor(() => expect(mocks.api.delete).toHaveBeenCalledWith('/api/users/spambot/block'));
-    expect(await screen.findByText('NO BLOCKED PROFILES')).toBeInTheDocument();
+    expect(await screen.findByText("You haven't blocked anyone.")).toBeInTheDocument();
     expect(screen.getByText('@spambot unblocked.')).toBeInTheDocument();
   });
 
-  it('is titled DELETE ACCOUNT and has no avatar SIGNED IN badge', () => {
+  it('is titled Delete account and has no avatar SIGNED IN badge', () => {
     renderPage();
-    expect(screen.getByRole('heading', { name: 'DELETE ACCOUNT' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Delete account' })).toBeInTheDocument();
     expect(screen.queryByText('PURGE PROTOCOL', { exact: false })).not.toBeInTheDocument();
     expect(screen.queryByText('● SIGNED IN')).not.toBeInTheDocument();
   });
 
   it('warns that sent messages are hidden from contacts but kept for moderation', () => {
     renderPage();
-    expect(screen.getByText(/Messages you sent are hidden from the people you talked with and kept for moderation and safety\./)).toBeInTheDocument();
+    expect(screen.getByText(/Messages you sent are hidden from others but kept for safety review\./)).toBeInTheDocument();
   });
 
   function armDelete(password = 'pw-correct-1', typed = 'echodev') {
-    fireEvent.change(screen.getByLabelText('CURRENT PASSWORD', { selector: '#ps-delete-password' }), { target: { value: password } });
-    fireEvent.change(screen.getByLabelText(/TO AUTHORIZE/), { target: { value: typed } });
-    return screen.getByRole('button', { name: 'DELETE ACCOUNT' });
+    fireEvent.change(screen.getByLabelText('PASSWORD', { selector: '#ps-delete-password' }), { target: { value: password } });
+    fireEvent.change(screen.getByLabelText(/TO CONFIRM/), { target: { value: typed } });
+    return screen.getByRole('button', { name: 'Delete account' });
   }
 
   it('does not delete when the typed handle is wrong, even with a password', () => {
     renderPage();
     expect(armDelete('pw-correct-1', 'someone-else')).toBeDisabled();
-    fireEvent.submit(screen.getByLabelText(/TO AUTHORIZE/).closest('form'));
+    fireEvent.submit(screen.getByLabelText(/TO CONFIRM/).closest('form'));
     expect(mocks.api.delete).not.toHaveBeenCalled();
   });
 
@@ -265,7 +269,7 @@ describe('ProfileSettingsPage', () => {
     renderPage();
     fireEvent.click(armDelete('pw-correct-1', '@EchoDev'));
     expect(mocks.api.delete).not.toHaveBeenCalled();
-    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'YES, DELETE MY ACCOUNT' }));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete my account' }));
     await waitFor(() => expect(mocks.api.delete).toHaveBeenCalledWith('/api/users/me', {
       current_password: 'pw-correct-1', confirmation: 'DELETE',
     }));
@@ -273,12 +277,12 @@ describe('ProfileSettingsPage', () => {
     await waitFor(() => expect(mocks.hardRedirect).toHaveBeenCalledWith('/reels'));
   });
 
-  it('asks "are you sure" first, and cancelling deletes nothing', () => {
+  it('asks for confirmation first, and cancelling deletes nothing', () => {
     renderPage();
     fireEvent.click(armDelete());
     const dialog = screen.getByRole('alertdialog');
-    expect(dialog).toHaveTextContent(/Are you sure you want to delete your account\?/);
-    fireEvent.click(within(dialog).getByRole('button', { name: 'CANCEL, KEEP MY ACCOUNT' }));
+    expect(dialog).toHaveTextContent(/This can't be undone\./);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Keep my account' }));
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     expect(mocks.api.delete).not.toHaveBeenCalled();
   });
@@ -290,7 +294,7 @@ describe('ProfileSettingsPage', () => {
     fireEvent.click(submit);
     const dialog = screen.getByRole('alertdialog', { name: /DELETE @/ });
     expect(dialog.tagName).toBe('DIALOG');
-    expect(within(dialog).getByRole('button', { name: 'CANCEL, KEEP MY ACCOUNT' })).toHaveFocus();
+    expect(within(dialog).getByRole('button', { name: 'Keep my account' })).toHaveFocus();
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     expect(submit).toHaveFocus();
@@ -301,10 +305,10 @@ describe('ProfileSettingsPage', () => {
     mocks.api.delete.mockRejectedValue(new Error('Current password is incorrect.'));
     renderPage();
     fireEvent.click(armDelete());
-    fireEvent.click(screen.getByRole('button', { name: 'YES, DELETE MY ACCOUNT' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete my account' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Current password is incorrect.');
     expect(mocks.hardRedirect).not.toHaveBeenCalled();
     expect(mocks.auth.setUser).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'DELETE ACCOUNT' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Delete account' })).toBeEnabled();
   });
 });
