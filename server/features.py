@@ -42,3 +42,9 @@ def stereo_convert_enabled() -> bool:
 def spatial_default_enabled() -> bool:
     """Every upload gets a colour+depth spatial version (on by default) and this host can make it."""
     return feature_enabled("SX_SPATIAL_DEFAULT_ENABLED") and stereo_convert_installed()
+
+
+def spatial_video_enabled() -> bool:
+    """The spatial version is made for videos too (off by default: on a CPU-only host
+    a 10 s 1080p clip took about an hour and 5 GB of RAM, measured 2026-12-08)."""
+    return feature_enabled("SX_SPATIAL_VIDEO_ENABLED", default=False) and spatial_default_enabled()

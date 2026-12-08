@@ -1707,8 +1707,16 @@ describe('UploadPage — depth version for VR', () => {
   beforeEach(() => {
     failOn = null;
     skipOn = null;
-    mocks.features = { spatial_default: true, stereo_convert: true };
+    mocks.features = { spatial_default: true, spatial_video: true, stereo_convert: true };
     answer();
+  });
+
+  it('offers no depth version for a video unless the server allows videos', async () => {
+    mocks.features = { spatial_default: true, stereo_convert: true };
+    renderPage();
+    await pick(['square.mp4']);
+    await waitFor(() => expect(postButton()).toBeEnabled());
+    expect(screen.queryByRole('button', { name: /ADD DEPTH FOR VR/ })).toBeNull();
   });
 
   it('makes the depth version once asked and publishes it beside the 2D file', async () => {

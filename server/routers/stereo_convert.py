@@ -72,6 +72,8 @@ def convert_to_3d(
         enabled = feature_enabled("SX_STEREO_CONVERT_ENABLED", default=False)
     if not enabled:
         raise HTTPException(status_code=404, detail="Not Found")
+    if req.depth_pack and req.kind == "video" and not feature_enabled("SX_SPATIAL_VIDEO_ENABLED", default=False):
+        raise _reject("VIDEO_DEPTH_OFF", "The depth version is made for images only for now.")
     if not stereo_convert_installed():
         raise HTTPException(
             status_code=503,

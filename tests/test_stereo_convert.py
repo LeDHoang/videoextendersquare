@@ -360,12 +360,16 @@ def test_depth_pack_image_makes_the_sbsd_spatial_version(client, tmp_path, monke
     assert _convert(client, {"kind": "image", "stage_id": stage, "depth_pack": True}).status_code == 404
 
 
-def test_depth_pack_video_from_an_extend_render(client, tmp_path):
+def test_depth_pack_video_from_an_extend_render(client, tmp_path, monkeypatch):
     user = _register(client, "spatial_vid")
     render = tmp_path / "render.mp4"
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=96x96:r=10:d=1",
                     "-c:v", "libx264", "-pix_fmt", "yuv420p", str(render)], check=True)
     extend_job = _finished_job("video", user["id"], render)
+    # Videos are off unless SX_SPATIAL_VIDEO_ENABLED is set.
+    off = _convert(client, {"kind": "video", "job_id": extend_job, "depth_pack": True})
+    assert off.status_code == 400 and off.json()["detail"]["code"] == "VIDEO_DEPTH_OFF"
+    monkeypatch.setenv("SX_SPATIAL_VIDEO_ENABLED", "1")
     response = _convert(client, {"kind": "video", "job_id": extend_job, "depth_pack": True})
     assert response.status_code == 200, response.text
     rec = _wait(response.json()["job_id"])
@@ -394,6 +398,10 @@ def test_config_reports_spatial_default(client, monkeypatch):
 
     monkeypatch.setattr(features, "stereo_convert_installed", lambda: True)
     assert client.get("/api/config").json()["features"]["spatial_default"] is True
+    assert client.get("/api/config").json()["features"]["spatial_video"] is False
+    monkeypatch.setenv("SX_SPATIAL_VIDEO_ENABLED", "1")
+    assert client.get("/api/config").json()["features"]["spatial_video"] is True
+    monkeypatch.delenv("SX_SPATIAL_VIDEO_ENABLED")
     monkeypatch.setenv("SX_SPATIAL_DEFAULT_ENABLED", "0")
     assert client.get("/api/config").json()["features"]["spatial_default"] is False
     monkeypatch.delenv("SX_SPATIAL_DEFAULT_ENABLED")
@@ -468,6 +476,7 @@ def test_slideshow_publishes_a_spatial_version_per_slide_to_r2(client, r2, tmp_p
 
 
 def test_video_spatial_version_is_recorded_after_the_background_assets(client, r2, tmp_path, monkeypatch):
+    monkeypatch.setenv("SX_SPATIAL_VIDEO_ENABLED", "1")
     user = _register(client, "spatial_pub_vid")
     clip = _stage_video(tmp_path, user, "clip")
     spatial = _spatial(client, {"kind": "video", "stage_id": clip})

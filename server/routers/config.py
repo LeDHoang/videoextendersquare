@@ -9,7 +9,7 @@ from server import kill_switch
 from server import media as SM
 from server.billing.parameters import CATALOG_DEFAULTS, MODEL_OVERRIDES_KEY, model_defaults
 from server.extend_plus import config as extend_plus_config
-from server.features import reel_pack_features, spatial_default_enabled, stereo_convert_enabled
+from server.features import reel_pack_features, spatial_default_enabled, spatial_video_enabled, stereo_convert_enabled
 from server.social.auth import AuthContext, get_optional_auth, require_admin_csrf, validate_origin
 from server.social.database import get_db
 from server.social.models import AppSetting, utcnow
@@ -43,6 +43,7 @@ def get_config(context: AuthContext | None = Depends(get_optional_auth), db: Ses
             "reel_packs": reel_pack_features(),
             "stereo_convert": stereo_convert_enabled(),
             "spatial_default": spatial_default_enabled(),
+            "spatial_video": spatial_video_enabled(),
             # For the caller: the flag is on and the access setting lets them in.
             "extend_plus": extend_plus_config.enabled() and extend_plus_config.extend_plus_allowed(db, context.user if context else None),
         },

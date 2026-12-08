@@ -296,7 +296,9 @@ export default function UploadPage() {
 
   // ── Depth version (spatial 3D) of the open post: only a 2D post gets one ──
   const posting = !!cover && !makeMode && !cover.posted && openItems.every((item) => postSource(item, asIs(item)));
-  const spatialShown = posting && !!features.spatial_default && openItems.every((item) => !stereoOf(item) && !item.convert && postProjectionOf(item) === 'flat');
+  // Videos get one only when the server says so (features.spatial_video): a CPU host is far too slow for them.
+  const spatialShown = posting && !!features.spatial_default && openItems.every((item) => !stereoOf(item) && !item.convert && postProjectionOf(item) === 'flat'
+    && (item.kind === 'image' || !!features.spatial_video));
   // Made only once asked for: the ADD DEPTH button marks every file of the open post.
   const spatialWanted = openItems.some((item) => item.depth);
   const spatialSlots = spatialShown && spatialWanted ? openItems : [];
