@@ -696,8 +696,38 @@ describe('UploadPage — posting', () => {
     expect(path).toBe('/api/uploads/publish');
     expect(body).toMatchObject({ kind: 'image', title: 'square', stage_id: 'st-square.png' });
     expect(body.job_id).toBeUndefined();
-    expect(await screen.findByText('✓ POSTED')).toBeInTheDocument();
+    // The receipt: live and public, the post as it went out, and where to take it.
+    expect(await screen.findByRole('heading', { name: /^Posted\s?\.$/ })).toBeInTheDocument();
+    expect(screen.getByText('LIVE')).toBeInTheDocument();
+    expect(screen.getByText('PUBLIC')).toBeInTheDocument();
+    expect(within(screen.getByRole('article', { name: 'Your post' })).getByRole('heading', { name: 'square' })).toBeInTheDocument();
     expect(button('▶ PLAY IN REELS')).toBeInTheDocument();
+    expect(button('VIEW ON PROFILE')).toBeInTheDocument();
+    expect(button('+ POST ANOTHER FILE')).toBeInTheDocument();
+    // No post id came back, so there is no link to copy.
+    expect(screen.queryByRole('button', { name: 'COPY LINK' })).not.toBeInTheDocument();
+  });
+
+  it('shows a private post with its tags and copies its link', async () => {
+    const writeText = vi.fn().mockResolvedValue();
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    mocks.post.mockResolvedValue({
+      post_id: 'p42',
+      meta: { title: 'square', caption: 'Morning light', tags: ['vr180', 'canon'], visibility: 'private', media_type: 'image', creator: { username: 'maker' } },
+      rel_path: 'uploads/square.png',
+    });
+    renderPage();
+    await pick(['square.png']);
+    fireEvent.click(await screen.findByLabelText('PRIVATE POST'));
+    fireEvent.click(postButton());
+    const card = await screen.findByRole('article', { name: 'Your post' });
+    expect(screen.getByText('PRIVATE')).toBeInTheDocument();
+    expect(screen.getByText('Only you and anyone with the link can see it.', { selector: '.sx-posted p' })).toBeInTheDocument();
+    expect(within(card).getByText('Morning light')).toBeInTheDocument();
+    expect(within(card).getByText('#vr180')).toBeInTheDocument();
+    expect(within(card).getByText('@maker · PHOTO')).toBeInTheDocument();
+    fireEvent.click(button('COPY LINK'));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/reels?post=p42`));
   });
 
   it('needs a title to post', async () => {
@@ -1287,6 +1317,10 @@ describe('UploadPage — 3D stereo posts', () => {
     expect(screen.getByText('Getting ready — your profile lists it until it goes live.')).toBeInTheDocument();
     expect(screen.queryByText('✓ POSTED')).toBeNull();
     expect(screen.queryByRole('button', { name: /PLAY IN REELS/ })).toBeNull();
+    // Nobody else can open it yet, so there is no link to copy; the profile lists it.
+    expect(screen.queryByText('LIVE')).toBeNull();
+    expect(screen.queryByRole('button', { name: /COPY LINK/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /VIEW ON PROFILE/ })).toHaveClass('sx-primary');
   });
 
   it('starts detected stacked fisheye circles on 180° TB, ticked, and sends the conversion', async () => {
