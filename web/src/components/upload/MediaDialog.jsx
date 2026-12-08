@@ -7,7 +7,8 @@ import { Button, ToggleRow } from '../ui/controls.jsx';
 import { STEREO_LABELS, stereoEyeSize, stereoFrame } from '../../utils/mediaFormat.js';
 import { masterSize } from '../../utils/aspect.js';
 import { matchesTarget } from '../../utils/cloudBilling.js';
-import { CloseIcon, CubeIcon, DownloadIcon, IndustrialReelsIcon, RedoIcon, SendIcon, SquareIcon } from '../icons/index.jsx';
+import { CloseIcon, CubeIcon, DownloadIcon, IndustrialProfileIcon, IndustrialReelsIcon, RedoIcon, SendIcon, ShareIcon, SquareIcon } from '../icons/index.jsx';
+import { useToast } from '../ui/Toast.jsx';
 import StudioStage from './StudioStage.jsx';
 import { ModeChoice, QualityChoice, Step } from './OptionsPanel.jsx';
 import { MODES } from './useExtendConfig.js';
@@ -112,6 +113,75 @@ function ProjectionChoice({ item, onChange }) {
   );
 }
 
+// After posting: what went live (a card with the post as viewers see it), the
+// way to watch it, the link to share it, and the way on to the next file.
+function PostedReceipt({ posted, draft, cover, count, user, onClose, onStep }) {
+  const navigate = useNavigate();
+  const toast = useToast();
+  const meta = posted.meta || {};
+  const title = meta.title || draft.title;
+  const caption = meta.caption ?? draft.caption;
+  const tags = meta.tags || draft.tags || [];
+  const isPrivate = (meta.visibility || draft.visibility) === 'private';
+  const username = meta.creator?.username || user.username;
+  const kind = meta.media_type || posted.media_type || cover.kind;
+  const thumb = posted.poster_url || posted.preview_url || (kind === 'image' ? meta.url : null) || cover.thumb;
+  const layout = STEREO_LABELS[meta.stereo_layout];
+  const wrap = meta.projection && meta.projection !== 'flat' ? PROJECTION_LABELS[meta.projection] : null;
+  const format = [
+    '@' + username,
+    count > 1 ? `${count} IMAGES, ONE POST` : kind === 'video' ? 'VIDEO' : 'PHOTO',
+    layout ? `3D ${layout}` : wrap,
+  ].filter(Boolean).join(' · ');
+  const reelsPath = posted.post_id
+    ? `/reels?post=${encodeURIComponent(posted.post_id)}&codec=all`
+    : posted.rel_path ? `/reels?folder=uploads&codec=all&sort=newest&play=${encodeURIComponent(posted.rel_path)}` : null;
+  const profile = () => navigate('/profile/' + encodeURIComponent(username));
+  const copyLink = async () => {
+    const url = `${window.location.origin}/reels?post=${encodeURIComponent(posted.post_id)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      toast('Link copied.');
+    } catch {
+      if (window.prompt('Copy post link', url) !== null) toast('Link copied.');
+    }
+  };
+
+  return (
+    <div className="sx-posted">
+      <div className="sx-posted-kicker" role="status">
+        <span className="sx-posted-live">LIVE</span>
+        <span className={`sx-posted-badge${isPrivate ? ' sx-private' : ''}`}>{isPrivate ? 'PRIVATE' : 'PUBLIC'}</span>
+      </div>
+      <h2 className="sx-posted-headline">Posted<span>.</span></h2>
+      <article className="sx-posted-card" aria-label="Your post">
+        {thumb ? (
+          <div className="sx-posted-thumb">
+            <img src={thumb} alt="" />
+            {layout ? <span>3D</span> : count > 1 ? <span>1/{count}</span> : null}
+          </div>
+        ) : null}
+        <div className="sx-posted-info">
+          <h3>{title}</h3>
+          {caption ? <p>{caption}</p> : null}
+          {tags.length ? <ul className="sx-posted-tags">{tags.map((tag) => <li key={tag}>#{tag}</li>)}</ul> : null}
+          <div className="sx-posted-format">{format}</div>
+        </div>
+      </article>
+      {isPrivate ? <p className="sx-studio-note">Only you and anyone with the link can see it.</p> : null}
+      {reelsPath ? <Button variant="primary" onClick={() => navigate(reelsPath)}>▶ PLAY IN REELS</Button> : null}
+      <div className="sx-posted-row">
+        {posted.post_id ? <Button onClick={copyLink}><ShareIcon className="sx-btn-icon" aria-hidden="true" /> COPY LINK</Button> : null}
+        <Button variant={reelsPath ? 'secondary' : 'primary'} onClick={profile}><IndustrialProfileIcon className="sx-btn-icon" aria-hidden="true" /> VIEW ON PROFILE</Button>
+      </div>
+      <div className="sx-posted-foot">
+        <Button className="sx-posted-link" onClick={onClose}>+ POST ANOTHER FILE</Button>
+        {onStep ? <Button className="sx-posted-link" onClick={() => onStep(1)}>NEXT FILE ›</Button> : null}
+      </div>
+    </div>
+  );
+}
+
 function ErrorBox({ title, children }) {
   return (
     <div className="sx-error-box" role="alert">
@@ -154,7 +224,6 @@ export default function MediaDialog({
   onPost,
   user,
 }) {
-  const navigate = useNavigate();
   const cover = items[0];
   const group = items.length > 1;
   const meta = cover.meta || MASTER_META;
@@ -244,23 +313,7 @@ export default function MediaDialog({
             ) : null}
 
             {posted ? (
-              <>
-                <div className="sx-accent-block" role="status">
-                  <div className="sx-accent-block-title">✓ POSTED</div>
-                  <div className="sx-accent-block-body"><p>{posted.meta?.title || draft.title}</p></div>
-                </div>
-                <div className="sx-studio-actions">
-                  {posted.rel_path ? (
-                    <Button variant="primary" onClick={() => navigate(posted.post_id
-                      ? `/reels?post=${encodeURIComponent(posted.post_id)}&codec=all`
-                      : `/reels?folder=uploads&codec=all&sort=newest&play=${encodeURIComponent(posted.rel_path)}`)}>
-                      ▶ PLAY IN REELS
-                    </Button>
-                  ) : null}
-                  <Button onClick={() => navigate('/explore')}>EXPLORE</Button>
-                  <Button onClick={() => navigate('/profile/' + (posted.meta?.creator?.username || user.username))}>PROFILE</Button>
-                </div>
-              </>
+              <PostedReceipt posted={posted} draft={draft} cover={cover} count={items.length} user={user} onClose={onClose} onStep={onStep} />
             ) : makeMode ? (
               <>
                 {onRedoBack && !asIsChoice ? <Button onClick={onRedoBack}>‹ BACK TO POST</Button> : null}
