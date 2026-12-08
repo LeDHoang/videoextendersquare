@@ -8020,8 +8020,18 @@
       }
     });
 
+    // <reels-wheel-nav>
     // Mouse Wheel Scroll: Horizontal Pan in Fullscreen or Vertical Reel Switch
-    let scrollTimeout;
+    // A gesture is a run of wheel events with no gap over WHEEL_GESTURE_GAP_MS:
+    // one mouse notch, one trackpad swipe, or one push of the Quest joystick
+    // (Quest Browser sends it as many small steps). Its deltas add up, and it
+    // moves one reel once they pass WHEEL_STEP_PX.
+    const WHEEL_STEP_PX = 50;
+    const WHEEL_GESTURE_GAP_MS = 200;
+    const WHEEL_LINE_PX = 40; // 3 lines (a Firefox notch) = 120 px, a Chrome notch
+    let wheelSum = 0;
+    let wheelMoved = false;
+    let wheelGestureEnd = null;
     frame.addEventListener('wheel', (e) => {
       if (drawerBlocksPlayer()) return;
       if (isCurrentFullscreen() && Math.abs(e.deltaX) > Math.abs(e.deltaY) && Math.abs(e.deltaX) > 5) {
@@ -8030,15 +8040,19 @@
         return;
       }
       e.preventDefault();
-      clearTimeout(scrollTimeout);
-      scrollTimeout = setTimeout(() => {
-        if (e.deltaY > 20) {
-          nextVideo();
-        } else if (e.deltaY < -20) {
-          prevVideo();
-        }
-      }, 50);
+      clearTimeout(wheelGestureEnd);
+      wheelGestureEnd = setTimeout(() => {
+        wheelSum = 0;
+        wheelMoved = false;
+      }, WHEEL_GESTURE_GAP_MS);
+      if (wheelMoved) return;
+      wheelSum += e.deltaMode === 1 ? e.deltaY * WHEEL_LINE_PX : e.deltaY;
+      if (Math.abs(wheelSum) < WHEEL_STEP_PX) return;
+      wheelMoved = true;
+      if (wheelSum > 0) nextVideo();
+      else prevVideo();
     }, { passive: false });
+    // </reels-wheel-nav>
 
     // Touch Gestures: Horizontal Pan in Fullscreen, Vertical Swipe for Navigation
     let touchStartX = 0;
