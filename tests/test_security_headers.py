@@ -166,8 +166,7 @@ def test_policy_contents(client, monkeypatch):
     # The VR image player fetch()es the prefetched next image's blob: URL.
     assert "blob:" in directives["connect-src"]
     assert directives["frame-ancestors"] == ["'none'"]
-    # ComparePage puts /api/compare/player in an iframe.
-    assert "'self'" in directives["frame-src"]
+    assert "'self'" not in directives["frame-src"]
     assert directives["object-src"] == ["'none'"]
     assert directives["base-uri"] == ["'none'"]
 
@@ -250,13 +249,6 @@ def test_reels_player_style_is_nonced(client, monkeypatch):
     response = client.get("/api/reels/player")
     nonce = _header_nonce(response)
     assert response.text.count("<style") == response.text.count(f'<style nonce="{nonce}"') >= 1
-
-
-def test_compare_player_may_be_framed_same_origin(client, monkeypatch):
-    monkeypatch.setenv("SX_CSP_MODE", "report")
-    response = client.get("/api/compare/player", params={"pair": "missing"})
-    assert response.headers["x-frame-options"] == "SAMEORIGIN"
-    assert "frame-ancestors 'self'" in _csp(response)
 
 
 def test_nonce_html_skips_already_nonced_tags():

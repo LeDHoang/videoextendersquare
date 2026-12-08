@@ -1,7 +1,7 @@
 """Square Extender 2K — FastAPI application factory.
 
 Serves:
-  /api/*        — REST + SSE endpoints (image/video pipelines, reels, compare)
+  /api/*        — REST + SSE endpoints (image/video pipelines, reels)
   /media/*      — static files from output/ (Range-capable; replaces the old
                   mediaserver.py on port 8502). Dev only: in production
                   (SX_ENV=production) published media is served from R2.
@@ -439,13 +439,10 @@ def create_app() -> FastAPI:
     # errors get an ID too (security headers sit inside it).
     app.add_middleware(RequestIDMiddleware)
 
-    from server.routers import account_safety, admin, billing, compare, config, extend_plus, health, image, map_tiles, messages, model_info, packs, reels, rewards, social, stereo_convert, support, upload_parts, uploads, video
+    from server.routers import account_safety, admin, billing, config, extend_plus, health, image, map_tiles, messages, model_info, packs, reels, rewards, social, stereo_convert, support, upload_parts, uploads, video
 
     production = is_production()
     modules = [health, config, model_info, billing, image, video, extend_plus, account_safety, admin, social, packs, messages, reels, map_tiles, rewards, uploads, upload_parts, stereo_convert, support]
-    if not production:
-        # Compare reads output/pairs through /media; neither exists in production.
-        modules.append(compare)
     for module in modules:
         app.include_router(module.router)
 
@@ -454,7 +451,7 @@ def create_app() -> FastAPI:
     if not production:
         # Static media serving (replaces mediaserver.py port 8502).
         # Starlette's StaticFiles supports HTTP Range requests, so video seeking
-        # inside the Reels/Compare iframes works. Never in production: output/
+        # inside the Reels iframe works. Never in production: output/
         # holds unpublished uploads, logs and test folders. Published media is
         # served from R2 (SX_MEDIA_BASE_URL) there.
         app.mount("/media", CachedStaticFiles(directory=output_dir), name="media")

@@ -51,10 +51,6 @@ def fake_ffmpeg(monkeypatch):
 
     monkeypatch.setattr(tooling, "run", fake_run)
     monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}")
-    # Keep the STUDIO probes out of it (they need vspipe, tested elsewhere).
-    monkeypatch.setattr(tooling, "vapoursynth_available", lambda: False)
-    monkeypatch.setattr(tooling, "find_ffms2_plugin", lambda: None)
-    monkeypatch.setattr(tooling, "find_znedi3_plugin", lambda: None)
     monkeypatch.setattr(tooling, "_ENCODER_CACHE", None)
     return state
 

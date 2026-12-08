@@ -34,7 +34,6 @@ test('video parameters preserve quote-sensitive trim and model options', () => {
     prompt: 'extend',
     upscaleOnly: false,
     falPicked: false,
-    studioPicked: false,
     sharpening: 0.25,
     outpaintModel: 'luma/agent/ray/v3.2/reframe',
     upscaleModel: 'fal-ai/bytedance-upscaler/upscale/video',
@@ -43,15 +42,15 @@ test('video parameters preserve quote-sensitive trim and model options', () => {
     trimDuration: 5,
   });
 
-  assert.equal(parameters.upscale_engine, 'fast');
+  assert.equal(parameters.upscale_engine, 'none');
   assert.equal(parameters.trim_enabled, true);
   assert.equal(parameters.trim_duration, 5);
   assert.deepEqual(parameters.ltx_loras, []);
 });
 
 test('cloud detection skips square local work but includes outpaint and Fal upscale', () => {
-  assert.equal(stagedItemNeedsCloud({ width: 1000, height: 1000 }, { upscale_only: false, upscale_engine: 'fast' }), false);
-  assert.equal(stagedItemNeedsCloud({ width: 1000, height: 500 }, { upscale_only: false, upscale_engine: 'fast' }), true);
+  assert.equal(stagedItemNeedsCloud({ width: 1000, height: 1000 }, { upscale_only: false, upscale_engine: 'none' }), false);
+  assert.equal(stagedItemNeedsCloud({ width: 1000, height: 500 }, { upscale_only: false, upscale_engine: 'none' }), true);
   assert.equal(stagedItemNeedsCloud({ width: 1000, height: 1000 }, { upscale_only: true, upscale_engine: 'fal' }), true);
 });
 
@@ -61,16 +60,16 @@ test('the Fill with AI shape is sent as target_aspect, never under Keep shape', 
   assert.equal(appendProcessingParameters(new FormData(), fill).get('target_aspect'), '16:9');
   assert.equal('target_aspect' in imageBillingParameters({ ...base, upscaleOnly: true, targetAspect: '16:9' }), false);
   assert.equal('target_aspect' in imageBillingParameters({ ...base, upscaleOnly: false }), false);
-  const video = videoBillingParameters({ ...base, upscaleOnly: false, studioPicked: false, targetAspect: '9:16' });
+  const video = videoBillingParameters({ ...base, upscaleOnly: false, targetAspect: '9:16' });
   assert.equal(video.target_aspect, '9:16');
 });
 
 test('cloud detection follows the target shape', () => {
-  const fast = { upscale_only: false, upscale_engine: 'fast' };
+  const fast = { upscale_only: false, upscale_engine: 'none' };
   assert.equal(stagedItemNeedsCloud({ width: 1920, height: 1080 }, { ...fast, target_aspect: '16:9' }), false);
   assert.equal(stagedItemNeedsCloud({ width: 1920, height: 1080 }, { ...fast, target_aspect: '9:16' }), true);
   assert.equal(stagedItemNeedsCloud({ width: 1000, height: 1000 }, { ...fast, target_aspect: '16:9' }), true);
-  assert.equal(stagedItemNeedsCloud({ width: 1500, height: 1200 }, { upscale_only: true, upscale_engine: 'fast' }), false);
+  assert.equal(stagedItemNeedsCloud({ width: 1500, height: 1200 }, { upscale_only: true, upscale_engine: 'none' }), false);
   assert.equal(stagedItemNeedsCloud({}, { ...fast, target_aspect: '1:1' }), true);
 });
 
@@ -85,7 +84,6 @@ test('missing optionals never serialize as undefined or NaN', () => {
   const parameters = videoBillingParameters({
     upscaleOnly: true,
     falPicked: false,
-    studioPicked: false,
     outpaintModel: 'luma/agent/ray/v3.2/reframe',
     upscaleModel: 'fal-ai/bytedance-upscaler/upscale/video',
   });

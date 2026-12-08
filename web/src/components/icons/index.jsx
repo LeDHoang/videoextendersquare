@@ -11,7 +11,6 @@ export { RawIcon } from './RawIcon.jsx';
 
 export { IndustrialImageIcon } from './IndustrialImageIcon.jsx';
 export { IndustrialVideoIcon } from './IndustrialVideoIcon.jsx';
-export { IndustrialCompareIcon } from './IndustrialCompareIcon.jsx';
 export { IndustrialReelsIcon } from './IndustrialReelsIcon.jsx';
 export { IndustrialExploreIcon } from './IndustrialExploreIcon.jsx';
 export { IndustrialMessageIcon } from './IndustrialMessageIcon.jsx';

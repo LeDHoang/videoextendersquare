@@ -89,37 +89,6 @@ def build_probes() -> dict[str, Probe]:
         "Needed for browser-playable previews. HEVC will not play in the player.",
     )
 
-    has_vs = tooling.vapoursynth_available()
-    out["vapoursynth"] = Probe(
-        "vapoursynth", "STUDIO", has_vs, "degrade",
-        "available" if has_vs else "unavailable",
-        "Studio engine needs VapourSynth + vspipe on PATH. Fast engine is unaffected.",
-    )
-
-    # A plugin file on disk is not proof: smoke-test each studio plugin
-    # through vspipe with the same load lines a studio render uses.
-    ffms2 = tooling.find_ffms2_plugin()
-    has_ffms2, ffms2_err = tooling.smoke_ffms2(ffms2) if has_vs else (False, "")
-    out["ffms2"] = Probe(
-        "ffms2", "FFMS2", has_ffms2, "degrade",
-        "available" if has_ffms2 else ("not loadable" if ffms2 else "not found"),
-        "Studio engine decodes video through the ffms2 source plugin."
-        + (f" Found at: {ffms2}" if ffms2 else
-           " Install it (macOS: brew install ffms2, Windows: vsrepo install ffms2).")
-        + (f" vspipe smoke test failed: {ffms2_err}" if ffms2_err else ""),
-    )
-
-    plugin = tooling.find_znedi3_plugin()
-    has_znedi3, znedi3_err = tooling.smoke_znedi3(plugin) if has_vs else (False, "")
-    out["znedi3"] = Probe(
-        "znedi3", "ZNEDI3", has_znedi3, "degrade",
-        "available" if has_znedi3 else ("not loadable" if plugin else "not found"),
-        f"Studio engine needs the znedi3 plugin."
-        + (f" Found at: {plugin}" if plugin else
-           " Install VapourSynth via winget or pip install vapoursynth.")
-        + (f" vspipe smoke test failed: {znedi3_err}" if znedi3_err else ""),
-    )
-
     return out
 
 
@@ -133,10 +102,6 @@ def fal_key_probe() -> Probe:
         "Cloud outpainting needs a key from https://fal.ai/dashboard/keys. "
         "Upscale-only mode works without one.",
     )
-
-
-def studio_available(probes: dict[str, Probe]) -> bool:
-    return probes["vapoursynth"].ok and probes["ffms2"].ok and probes["znedi3"].ok
 
 
 def blockers(probes: dict[str, Probe], *, need_video: bool = False) -> list[Probe]:

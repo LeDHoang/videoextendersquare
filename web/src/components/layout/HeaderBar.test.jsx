@@ -271,7 +271,9 @@ describe('HeaderBar beta navigation', () => {
 
   it('keeps the tool shortcuts for an admin', async () => {
     mocks.user = { id: 'usr-1', username: 'boss', role: 'admin' };
-    expect(await searchFor('compare')).toBe('/compare');
+    expect(await searchFor('video')).toBe('/video');
+    cleanup();
+    expect(await searchFor('compare')).toBe('/explore?search=compare');
   });
 
   it('lists matching places and opens the location page on Enter', async () => {

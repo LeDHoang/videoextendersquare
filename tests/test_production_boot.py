@@ -22,25 +22,23 @@ def _paths(application) -> set[str]:
     return mounts | set(application.openapi()["paths"])
 
 
-def test_dev_app_mounts_media_and_compare(monkeypatch):
+def test_dev_app_mounts_media(monkeypatch):
     monkeypatch.delenv("SX_ENV", raising=False)
     paths = _paths(app_module.create_app())
     assert "/media" in paths
-    assert any(p.startswith("/api/compare") for p in paths)
+    assert not any(p.startswith("/api/compare") for p in paths)
 
 
-def test_production_app_drops_media_mount_and_compare(monkeypatch):
+def test_production_app_drops_media_mount(monkeypatch):
     monkeypatch.setenv("SX_ENV", "production")
     application = app_module.create_app()
     paths = _paths(application)
     assert "/media" not in paths
     assert "/avatars" in paths
-    assert not any(p.startswith("/api/compare") for p in paths)
     # Without lifespan (no DB needed): unmounted /media must be a real 404,
     # not the SPA shell.
     client = TestClient(application)
     assert client.get("/media/uploads/x.mp4").status_code == 404
-    assert client.get("/api/compare/prepare").status_code == 404
 
 
 DOCS_PATHS = {"/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"}

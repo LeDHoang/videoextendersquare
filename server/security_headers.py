@@ -46,9 +46,6 @@ CSP_REPORT_MAX_BYTES = 8 * 1024
 CSP_REPORT_RATE = 20  # reports per IP per window
 CSP_REPORT_WINDOW_S = 60.0
 
-# Same-origin iframe embeds (ComparePage renders /api/compare/player in an
-# iframe). Everything else may not be framed at all.
-_SAME_ORIGIN_FRAMEABLE = ("/api/compare/player",)
 # FastAPI's Swagger/ReDoc pages load their bundles from cdn.jsdelivr.net with
 # un-nonced tags; they get the static headers but no CSP.
 _CSP_EXEMPT = ("/docs", "/redoc")
@@ -111,7 +108,7 @@ def build_policy(nonce: str, mode: str | None = None) -> str:
         ("media-src", ["'self'", "blob:", *media]),
         # blob: for the VR image player, which fetch()es the prefetched next image's object URL.
         ("connect-src", ["'self'", "blob:", *media, NOMINATIM]),
-        ("frame-src", ["'self'", TURNSTILE]),
+        ("frame-src", [TURNSTILE]),
         ("frame-ancestors", ["'none'"]),
         ("object-src", ["'none'"]),
         ("base-uri", ["'none'"]),
@@ -170,22 +167,19 @@ class SecurityHeadersMiddleware:
         nonce = new_nonce()
         scope.setdefault("state", {})[CSP_NONCE_KEY] = nonce
         path = scope.get("path", "")
-        frameable = path in _SAME_ORIGIN_FRAMEABLE
         mode = csp_mode()
         policy = None
         # Production serves no API docs: those paths fall through to the SPA shell
         # and get the same policy as any other page.
         if mode != "off" and not (path.startswith(_CSP_EXEMPT) and not is_production()):
             policy = build_policy(nonce, mode)
-            if frameable:
-                policy = policy.replace("frame-ancestors 'none'", "frame-ancestors 'self'")
 
         async def send_with_headers(message):
             if message["type"] == "http.response.start":
                 headers = MutableHeaders(scope=message)
                 headers.setdefault("X-Content-Type-Options", NOSNIFF)
                 headers.setdefault("Referrer-Policy", REFERRER_POLICY)
-                headers.setdefault("X-Frame-Options", "SAMEORIGIN" if frameable else "DENY")
+                headers.setdefault("X-Frame-Options", "DENY")
                 headers.setdefault("Cross-Origin-Opener-Policy", COOP)
                 headers.setdefault("Permissions-Policy", PERMISSIONS_POLICY)
                 if policy:

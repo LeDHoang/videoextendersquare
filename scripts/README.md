@@ -70,7 +70,6 @@
 #   dev/               — one-off paid-API / hardware experiment scripts, NOT
 #                        collected by pytest (deliberately not named test_*):
 #                          dev/ltx_lora_debug_job.py    — real fal.ai LoRA job (~$0.01)
-#                          dev/vpy_znedi3_experiment.py — local VapourSynth/znedi3 test
 #                          dev/experiment_fetch_city_photos.py — free Wikimedia Commons
 #                            city photos → reports/city_photos/ (+ credits.json)
 #                          dev/experiment_apply_city_photos.py — hardlink those photos over

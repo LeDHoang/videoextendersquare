@@ -22,9 +22,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 # ffmpeg provides both ffmpeg and ffprobe, which the pipeline shells out to.
-# Note: this image has no VapourSynth/znedi3, so the "Studio" upscale engine is
-# unavailable inside the container. The app detects this and disables it with an
-# explanation; the "Fast" and "FAL AI" engines work normally.
 # procps provides `ps` for checking ffmpeg niceness in production.
 # apt is listed so the build takes its trixie-security update (CVE-2026-109518,
 # fixed in 3.0.4); drop it once the pinned base image ships the fixed apt.
@@ -78,7 +75,7 @@ COPY core/ core/
 COPY pipeline/ pipeline/
 COPY migrations/ migrations/
 COPY alembic.ini .
-# The server reads only ui/assets (server/routers/reels.py, compare.py); the
+# The server reads only ui/assets (server/routers/reels.py); the
 # old Streamlit modules next to it stay out of the image.
 COPY ui/assets/ ui/assets/
 # Read at runtime by server/routers/reels.py: player icon SVGs and the Earth

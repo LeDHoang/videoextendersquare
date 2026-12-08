@@ -7,7 +7,6 @@ import { useDocumentTitle, routeTitle } from './hooks/useDocumentTitle.js';
 
 const ImagePage = lazy(() => import('./pages/ImagePage.jsx'));
 const VideoPage = lazy(() => import('./pages/VideoPage.jsx'));
-const ComparePage = lazy(() => import('./pages/ComparePage.jsx'));
 const ReelsPage = lazy(() => import('./pages/ReelsPage.jsx'));
 const ImmersivePreviewPage = lazy(() => import('./pages/ImmersivePreviewPage.jsx'));
 const ExplorePage = lazy(() => import('./pages/ExplorePage.jsx'));
@@ -41,7 +40,6 @@ export default function App() {
           <Route index element={<Navigate to="/reels" replace />} />
           <Route path="/image" element={<RequireAuth adminOnly><ImagePage /></RequireAuth>} />
           <Route path="/video" element={<RequireAuth adminOnly><VideoPage /></RequireAuth>} />
-          <Route path="/compare" element={<RequireAuth adminOnly><ComparePage /></RequireAuth>} />
           <Route path="/reels" element={<ReelsPage />} />
           <Route path="/reels/immersive-preview" element={<RequireAuth adminOnly><ImmersivePreviewPage /></RequireAuth>} />
           <Route path="/explore" element={<ExplorePage />} />

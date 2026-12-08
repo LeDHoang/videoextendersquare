@@ -105,7 +105,7 @@ export function ReelsPlayerSkeleton({ label = 'Loading player' }) {
   );
 }
 
-// Generic hero + content placeholder (route transitions, Compare).
+// Generic hero + content placeholder (route transitions).
 export function SectionSkeleton({ label = 'Loading section', compact = false }) {
   return (
     <div role="status" aria-busy="true" aria-label={label}>

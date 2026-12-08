@@ -3,9 +3,6 @@ input/
 output/
 logs/
 
-# VapourSynth cache files
-*.ffindex
-
 # Python
 __pycache__/
 *.py[cod]

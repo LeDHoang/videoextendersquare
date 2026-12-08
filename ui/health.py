@@ -20,7 +20,6 @@ from core import tooling as _tooling
 HEVC_CANDIDATES = _tooling.HEVC_CANDIDATES
 Probe = _probes.Probe
 fal_key_probe = _probes.fal_key_probe
-studio_available = _probes.studio_available
 blockers = _probes.blockers
 smoke_encode = _tooling.smoke_encode
 ensure_ffmpeg_on_path = _tooling.ensure_ffmpeg_on_path

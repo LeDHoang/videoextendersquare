@@ -448,8 +448,8 @@ def log_pipeline_execution(item_name, kind, input_path, output_path, metrics, pa
     and estimated cost to persistent log files inside logs/.
 
     Deliberately NOT inside output/ — output/ is mounted at /media by
-    server/app.py (Range-capable static serving for the Reels/Compare
-    players), so a log living there was silently public at
+    server/app.py (Range-capable static serving for the Reels
+    player), so a log living there was silently public at
     /media/pipeline.log, leaking internal filesystem paths and per-job cost
     estimates to anyone who could reach the app.
     """

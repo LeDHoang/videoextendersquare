@@ -245,7 +245,6 @@ test('browsing pages opt into the full-width layout, forms and settings keep the
     'ExplorePage.jsx': /<div className="sx-wide-page">/,
     'TagExplorePage.jsx': /<div className="sx-tag-page sx-wide-page">/,
     'LocationExplorePage.jsx': /<div className="sx-tag-page sx-wide-page">/,
-    'ComparePage.jsx': /<div className="sx-wide-page"/,
     'ProfilePage.jsx': /<div className="sx-wide-page">/,
     'PackPage.jsx': /<div className="sx-pk sx-wide-page">/,
   };
@@ -254,7 +253,6 @@ test('browsing pages opt into the full-width layout, forms and settings keep the
     assert.doesNotMatch(read('web/src/pages/' + file), /sx-wide-page/, file + ' stays at the readable width');
   }
   // the old per-page strips that defeated the wider shell are gone
-  assert.doesNotMatch(read('web/src/pages/ComparePage.jsx'), /maxWidth: 1400/);
   assert.doesNotMatch(globalCss, /\.sx-pk \{\s*width: 100%;\s*max-width: 1560px;/);
   assert.match(globalCss, /@media \(min-width: 1700px\) \{\s*\.sx-pk-grid \{\s*grid-template-columns: minmax\(0, 760px\) minmax\(0, 1fr\);/);
 });

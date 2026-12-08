@@ -5,7 +5,6 @@ const BASE = 'ECHO';
 const STATIC_TITLES = {
   '/image': 'Image',
   '/video': 'Video',
-  '/compare': 'Compare',
   '/reels': 'Reels',
   '/reels/immersive-preview': 'Immersive preview',
   '/explore': 'Explore',

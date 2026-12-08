@@ -1,11 +1,11 @@
-"""Loopback HTTP media server for the compare slider and VR reels.
+"""Loopback HTTP media server for the VR reels.
 
 Replaces the old `http.server` on a hardcoded port 8080 that the user had to
 start by hand and which failed silently (videos simply never loaded).
 
 Binds 0.0.0.0 on a fixed port (default 8502, configurable via SX_MEDIA_PORT),
-serves only from one root directory, and supports range requests so the compare
-slider can seek.  The non-loopback bind allows Meta Quest browsers and HTTPS
+serves only from one root directory, and supports range requests so the player
+can seek.  The non-loopback bind allows Meta Quest browsers and HTTPS
 tunnels to reach the media server.
 """
 

@@ -108,7 +108,7 @@ describe('Sidebar beta navigation', () => {
     return Array.from(nav.querySelectorAll('.sx-sidebar-nav-label')).map((node) => node.textContent);
   };
 
-  it('hides Image, Video and Compare from a regular user', () => {
+  it('hides Image and Video from a regular user', () => {
     mockUseAuth.mockReturnValue({ user: { id: 'u1', username: 'alex', role: 'user' } });
     mockUseWallet.mockReturnValue({ wallet: null, falKey: { configured: false, hint: '' } });
     expect(navLabels()).toEqual(['Reels', 'Explore', 'Messages', 'Upload', 'Saved', 'Settings']);
@@ -137,10 +137,10 @@ describe('Sidebar beta navigation', () => {
     expect(screen.getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe('/settings/profile');
   });
 
-  it('shows Image, Video and Compare to an admin', () => {
+  it('shows Image and Video to an admin', () => {
     mockUseAuth.mockReturnValue({ user: { id: 'u1', username: 'boss', role: 'admin' } });
     mockUseWallet.mockReturnValue({ wallet: null, falKey: { configured: false, hint: '' } });
-    expect(navLabels()).toEqual(['Reels', 'Explore', 'Messages', 'Upload', 'Image', 'Video', 'Compare', 'Saved', 'Settings']);
+    expect(navLabels()).toEqual(['Reels', 'Explore', 'Messages', 'Upload', 'Image', 'Video', 'Saved', 'Settings']);
   });
 });
 

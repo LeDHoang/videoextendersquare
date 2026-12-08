@@ -16,10 +16,9 @@ function compactCount(value) {
   return String(count);
 }
 
-// Compare, Video and Image are admin-only in the beta; others fall through to an Explore search.
+// Video and Image are admin-only in the beta; others fall through to an Explore search.
 function commandFallback(query, isAdmin) {
   const value = query.toLowerCase();
-  if (isAdmin && (value.includes('comp') || value === 'ab' || value.includes('diff'))) return '/compare';
   if (value.includes('upload') || value.includes('post') || value.includes('share') || value.includes('publish')) return '/upload';
   if (value === 'explore' || value === 'gallery' || value === 'browse') return '/explore';
   if (value === 'reels' || value === 'vr' || value === 'quest' || value === '3d') return '/reels';

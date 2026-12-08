@@ -30,27 +30,23 @@ Ultra-smooth 1:1 square reels player with synchronized dynamic ambient glow (Amb
 Step inside an atmospheric midnight-blue cosmos with 1,800 breathing stars, real-time radiant video glow, 6DOF natural grab-and-drag, and 3D floating spatial transport panel.
 ![WebXR VR Mode Simulation](docs/images/reels_vr_mode.png)
 
-### 5. Fast vs Studio Render Comparison Inspector
-Interactive side-by-side A/B slider comparing Lanczos4+CAS against ZNEDI3 neural interpolation with synchronized video scrubbing and dual proxy streaming.
-![Compare Page Interface](docs/images/compare_slider.png)
-
-### 6. Reel Packs — Curated Spatial Master Collections
+### 5. Reel Packs — Curated Spatial Master Collections
 Authored, finite collections with stable `/packs/:id` URLs, collage covers, tracklist management, creator profiles, and identical playback state across 2D desktop and WebXR headsets.
 ![Reel Packs Collection View](docs/images/reel_packs.png)
 
-### 7. Social Discovery & Explore Grid
+### 6. Social Discovery & Explore Grid
 Multi-tier discovery across `ALL / REELS / PACKS`, folder categories, HEVC raw master filters, location heat tags, and instant shuffled video playback.
 ![Explore Social Gallery](docs/images/explore_social.png)
 
-### 8. Direct Messaging & Rich Reel Sharing
+### 7. Direct Messaging & Rich Reel Sharing
 Real-time threaded direct messaging with conversation requests, encrypted-at-rest delivery, rich embedded reel cards, and floating quick-access message dock.
 ![Direct Messaging and Chat](docs/images/messages_chat.png)
 
-### 9. ECHO Credits Wallet & Stripe Top-up
+### 8. ECHO Credits Wallet & Stripe Top-up
 Balance ledger, Stripe checkout packages, watch-to-earn reward history, and optional creator Bring-Your-Own-Key (BYOK) encrypted Fal credential storage.
 ![ECHO Credits Wallet](docs/images/wallet_credits.png)
 
-### 10. Desktop Immersive WebXR Scene Inspector
+### 9. Desktop Immersive WebXR Scene Inspector
 Diagnostic desktop tool replicating the exact Three.js 3D WebXR coordinate space, curved video geometry, controller guides, and draw-call telemetry without requiring a physical headset.
 ![Desktop Immersive Scene Inspector](docs/images/immersive_preview.png)
 
@@ -72,7 +68,7 @@ Diagnostic desktop tool replicating the exact Three.js 3D WebXR coordinate space
 ### 🎨 Generative 1:1 Square Outpainting & 4K Encoding
 - **Dual Pipeline Modes**:
   - **OUTPAINT + UPSCALE**: Generatively extends portrait/landscape videos to 1:1 square via supported `fal.ai` models (LTX 2.3, Luma Ray 3.2 Reframe, or Wan VACE) before upscaling.
-  - **UPSCALE ONLY**: Runs locally with FAST/STUDIO, or through supported Fal upscalers when FAL AI is selected.
+  - **UPSCALE ONLY**: Runs through supported Fal upscalers when FAL AI is selected; NO UPSCALE only reshapes the frame locally.
 - **Bytedance Video Upscaler Integration**:
   - Model ID: `fal-ai/bytedance-upscaler/upscale/video`
   - Custom target resolution (`1080p`, `2k`, `4k`), frame rate (`30fps`, `60fps`), quality tier, scenario presets, and fidelity settings.
@@ -146,7 +142,7 @@ cd ..
 ### 3. Configuration
 Create a `.env` file in the project root:
 
-Start from `.env.example`. For local-only FAST/STUDIO processing, the credits flags and Fal key can remain disabled/blank. To enable account-funded cloud processing, configure at least:
+Start from `.env.example`. For local-only (no upscale) processing, the credits flags and Fal key can remain disabled/blank. To enable account-funded cloud processing, configure at least:
 
 ```env
 FAL_KEY=your_platform_fal_key
@@ -237,7 +233,7 @@ WebXR requires a **Secure Context** (`https://` or `localhost`).
 videoextendersquare/
 ├── web/                    # Modern React 19 + Vite 6 SPA
 │   ├── src/
-│   │   ├── pages/          # Image, Video, Reels, Compare, Explore, Tag/Location,
+│   │   ├── pages/          # Image, Video, Reels, Explore, Tag/Location,
 │   │   │                   # Upload, Auth, Profile(+Settings), Packs(+Editor),
 │   │   │                   # Messages, Wallet, Moderation, ImmersivePreview
 │   │   ├── components/     # UI primitives, controls, packs, messaging, layout, icons
@@ -249,17 +245,17 @@ videoextendersquare/
 │   ├── app.py              # Application lifecycle & middleware
 │   ├── features.py         # Runtime feature flags (e.g. Reel Packs rollout)
 │   ├── routers/            # image, video, reels, packs, messages, social,
-│   │                       # billing, rewards, compare, config, uploads, ...
+│   │                       # billing, rewards, config, uploads, ...
 │   ├── media.py            # H.264 proxy transcoding & pair scanning
 │   ├── jobs.py             # Asynchronous task runner with SSE broadcast
 │   └── social/             # Auth, models, services, messaging crypto, safety
 ├── migrations/             # Alembic schema versions (Packs: 20260913_0009)
 ├── tests/                  # Backend integration tests (incl. test_reel_packs.py)
 ├── pipeline/               # Core media transformation workers
-│   ├── image_worker.py     # Flux outpainting & Lanczos4 / FAL upscaling
+│   ├── image_worker.py     # Flux outpainting & FAL upscaling
 │   ├── video_worker.py     # Video outpainting (LTX/Luma/Wan) & HEVC encoding
 │   └── utils.py            # Geometric padding math & FFmpeg probing
-├── ui/assets/              # WebGL & WebXR shaders (webxr_vr.js, reels.html, compare.html)
+├── ui/assets/              # WebGL & WebXR shaders (webxr_vr.js, reels.html)
 └── docs/images/            # High-resolution documentation screenshots
 ```
 

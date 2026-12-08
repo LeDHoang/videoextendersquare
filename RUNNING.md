@@ -90,8 +90,7 @@ docker compose --profile tunnel up -d            # + cloudflared
 
 - The image (`Dockerfile`) copies only the runtime trees (`server core pipeline
   migrations ui` + the built React app), runs as non-root uid 10001, and wraps
-  `ffmpeg` in `nice` (`SX_FFMPEG_NICE`, default 10). No VapourSynth/znedi3 inside
-  the container, so the STUDIO engine is auto-disabled (FAST and FAL AI work).
+  `ffmpeg` in `nice` (`SX_FFMPEG_NICE`, default 10).
 - `deploy/entrypoint.sh` runs `alembic upgrade head`, then **one** uvicorn worker
   (`--proxy-headers`, 20 s graceful shutdown). Never add workers: JobManager and
   staged uploads are in-process.
@@ -254,7 +253,7 @@ Recommended rollout order:
 4. Enable reel rewards and monitor per-user/per-IP claim rates before production rollout.
 5. Before Horizon Store distribution, verify the current external-payment policy from a supported macOS/Windows `metavr` host; this Linux host cannot run the required Meta documentation check.
 
-Credits never expire, are non-transferable, and have no cash value. Refunds/disputes may make a wallet negative, which blocks new platform-funded jobs. FAST/STUDIO work remains anonymous and free; all Fal-backed work requires sign-in and either ECHO Credits or a saved personal key.
+Credits never expire, are non-transferable, and have no cash value. Refunds/disputes may make a wallet negative, which blocks new platform-funded jobs. Local no-upscale work remains anonymous and free; all Fal-backed work requires sign-in and either ECHO Credits or a saved personal key.
 
 Reward anti-gaming posture (accepted, documented): the watch threshold uses the client-reported duration, but every claim is additionally gated by server-observed elapsed time (impression `first_visible_at` → event `created_at`), foreground-playback telemetry, 1 credit per 10 distinct eligible reels, 5 credits per user per UTC day, and a keyed-IP daily cap. A forged short duration still requires real foreground watch time to pass the server gate, and farming throughput is capped by the daily limits.
 

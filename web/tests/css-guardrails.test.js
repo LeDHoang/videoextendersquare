@@ -8,10 +8,10 @@ import stylelint from 'stylelint';
 // holds those counts so they can only go down. When you remove some, lower the number here.
 const BASELINE = {
   'src/styles/global.css': {
-    'color-no-hex': 17,
+    'color-no-hex': 15,
     'function-disallowed-list': 28,
-    'declaration-no-important': 148,
-    'declaration-property-value-allowed-list': 25,
+    'declaration-no-important': 138,
+    'declaration-property-value-allowed-list': 22,
     'declaration-property-value-disallowed-list': 14,
   },
 };

@@ -1879,7 +1879,7 @@ button:hover .sx-sidebar-hero-logo,
 }
 
 
-/* Browsing pages (Reels, Explore, tag and location feeds, Compare, profiles, packs) use the whole
+/* Browsing pages (Reels, Explore, tag and location feeds, profiles, packs) use the whole
    screen: grids add columns and the player grows instead of sitting in a 1440px strip.
    Pages marked sx-wide-page opt in. Forms and settings keep the readable cap. */
 .sx-main:has(> .sx-wide-page) {
@@ -3676,19 +3676,6 @@ code {
   z-index: 26 !important;
 }
 
-.sx-viewport-wrapper.sx-pseudo-fullscreen {
-  position: fixed !important;
-  inset: 0 !important;
-  width: 100vw !important;
-  height: 100dvh !important;
-  max-width: none !important;
-  max-height: none !important;
-  z-index: 99999 !important;
-  margin: 0 !important;
-  border-radius: 0 !important;
-  background: #000000 !important;
-}
-
 .sx-frame {
   border: 1px solid var(--sx-rule-strong);
 }
@@ -3901,34 +3888,7 @@ code {
   word-break: break-all;
 }
 
-/* ─── Stitch A/B Compare Layout Styles ──────────────────── */
-
-.sx-compare-header {
-  border-bottom: 2px solid var(--sx-accent);
-  padding-bottom: var(--sx-5);
-  margin-bottom: var(--sx-6);
-  box-shadow: var(--sx-shadow-card);
-}
-
-.sx-compare-title {
-  font-family: var(--sx-font-display);
-  font-size: clamp(2rem, 5vw, 3.5rem);
-  line-height: 1;
-  letter-spacing: -0.04em;
-  text-transform: uppercase;
-  color: var(--sx-ink);
-  margin: 0 0 var(--sx-3) 0;
-}
-
-.sx-compare-kicker {
-  font-family: var(--sx-font-mono);
-  font-size: var(--sx-t-eyebrow);
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--sx-ink-3);
-  margin-bottom: var(--sx-4);
-}
+/* ─── Control Rail ──────────────────── */
 
 .sx-control-rail {
   display: flex;
@@ -4022,169 +3982,6 @@ code {
   color: var(--sx-on-accent);
   border-color: var(--sx-accent);
   font-weight: 800;
-}
-
-.sx-viewport-wrapper {
-  position: relative;
-  width: 100%;
-  max-width: 900px;
-  max-width: min(100%, 1100px, 90dvh);
-  aspect-ratio: 1 / 1;
-  margin: 0 auto var(--sx-6) auto;
-  border: 1px solid var(--sx-rule-strong);
-  background: #000000;
-  overflow: hidden;
-}
-
-/* Side-by-side masters — stacks below 600px where ~160px panes would
-   make native video controls unusable. */
-.sx-compare-2up {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-}
-
-@media (max-width: 600px) {
-  .sx-compare-2up {
-    grid-template-columns: 1fr;
-  }
-  .sx-badge-fast,
-  .sx-badge-studio {
-    font-size: var(--sx-t-eyebrow);
-    padding: 2px 8px;
-    top: 8px;
-  }
-  .sx-badge-fast {
-    left: 8px;
-  }
-  .sx-badge-studio {
-    right: 8px;
-  }
-}
-
-.sx-badge-fast {
-  position: absolute;
-  top: 16px;
-  left: 16px;
-  background: var(--sx-accent);
-  color: var(--sx-on-accent);
-  padding: 4px 12px;
-  font-family: var(--sx-font-mono);
-  font-size: var(--sx-t-eyebrow);
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  z-index: 20;
-  pointer-events: none;
-}
-
-.sx-badge-studio {
-  position: absolute;
-  top: 16px;
-  right: 16px;
-  background: var(--sx-ink);
-  color: var(--sx-on-accent);
-  padding: 4px 12px;
-  font-family: var(--sx-font-mono);
-  font-size: var(--sx-t-eyebrow);
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  z-index: 20;
-  pointer-events: none;
-}
-
-.sx-telemetry-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--sx-4);
-  max-width: 900px;
-  margin: 0 auto var(--sx-6) auto;
-}
-
-@media (max-width: 768px) {
-  .sx-telemetry-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-.sx-telemetry-card {
-  background: var(--sx-surface);
-  border: 1px solid var(--sx-rule);
-  padding: var(--sx-5);
-  position: relative;
-  overflow: hidden;
-}
-
-.sx-telemetry-card.sx-fast-card::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 4px;
-  background: var(--sx-accent);
-}
-
-.sx-telemetry-card.sx-studio-card::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 4px;
-  background: var(--sx-ink);
-}
-
-.sx-telemetry-title {
-  font-family: var(--sx-font-display);
-  font-size: 1.15rem;
-  color: var(--sx-ink);
-  text-transform: uppercase;
-  letter-spacing: -0.02em;
-  margin: 0 0 var(--sx-4) 0;
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-}
-
-.sx-telemetry-tag {
-  font-family: var(--sx-font-mono);
-  font-size: var(--sx-t-eyebrow);
-  font-weight: 700;
-  letter-spacing: 0.1em;
-}
-
-.sx-telemetry-table {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  background: var(--sx-rule);
-  border: 1px solid var(--sx-rule);
-}
-
-.sx-telemetry-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  background: var(--sx-surface-2);
-  padding: var(--sx-3);
-  min-width: 0;
-}
-
-.sx-telemetry-row .sx-telemetry-val {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sx-telemetry-label {
-  font-family: var(--sx-font-mono);
-  font-size: var(--sx-t-eyebrow);
-  color: var(--sx-ink-3);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
 }
 
 .sx-telemetry-val {

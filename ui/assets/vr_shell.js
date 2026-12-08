@@ -15,7 +15,7 @@
   // Routes that need the 2D site (forms, uploads, payments, auth). Matched on the pathname.
   const HANDOFF = [
     /^\/(login|signup|verify-email|forgot-password|reset-password)$/,
-    /^\/(upload|image|video|compare)$/,
+    /^\/(upload|image|video)$/,
     /^\/settings(\/|$)/,
     /^\/packs\/new$/,
     /^\/packs\/[^/]+\/edit$/,

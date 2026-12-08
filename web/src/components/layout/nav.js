@@ -1,5 +1,4 @@
 import {
-  IndustrialCompareIcon,
   IndustrialCreditsIcon,
   IndustrialExploreIcon,
   IndustrialImageIcon,
@@ -26,14 +25,13 @@ export const NAV = {
   credits: { to: '/wallet', label: 'Credits', Icon: IndustrialCreditsIcon }, // TEMP glyph — final art to follow
   image: { to: '/image', label: 'Image', Icon: IndustrialImageIcon, adminOnly: true },
   video: { to: '/video', label: 'Video', Icon: IndustrialVideoIcon, adminOnly: true },
-  compare: { to: '/compare', label: 'Compare', Icon: IndustrialCompareIcon, adminOnly: true },
   settings: { to: '/settings/profile', label: 'Settings', Icon: IndustrialSettingsIcon },
   staff: { to: '/moderation', label: 'Staff', Icon: IndustrialStaffIcon },
 };
 
 export const HEADER_NAV = [NAV.reels, NAV.explore];
 
-export const SIDEBAR_NAV = [NAV.reels, NAV.explore, NAV.messages, NAV.upload, NAV.image, NAV.video, NAV.compare];
+export const SIDEBAR_NAV = [NAV.reels, NAV.explore, NAV.messages, NAV.upload, NAV.image, NAV.video];
 
 export const BOTTOM_NAV = [NAV.reels, NAV.explore, NAV.upload, NAV.messages];
 
