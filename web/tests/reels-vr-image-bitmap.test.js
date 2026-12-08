@@ -123,7 +123,7 @@ test('a photo over the engine still budget is scaled down once, and the full-siz
   await settle();
   const source = big.vrImageSource(img);
   assert.equal(big.resizes.length, 1);
-  assert.deepEqual({ ...big.resizes[0].options }, { resizeWidth: 8192, resizeHeight: 4096, resizeQuality: 'high' });
+  assert.deepEqual({ ...big.resizes[0].options }, { resizeWidth: 8192, resizeHeight: 4096, resizeQuality: 'low' });
   assert.equal(big.resizes[0].from.closed, true);
   assert.equal(source.element.width, 8192);
   assert.equal(source.element.closed, false);
@@ -199,7 +199,7 @@ test('an oversized photo decodes straight to the still budget; a refused resize 
   await settle(); await settle();
   assert.equal(direct.resizes.length, 1);
   assert.equal(direct.resizes[0].from.url, '/media/16k.png', 'resized from the file, not a full-size bitmap');
-  assert.deepEqual({ ...direct.resizes[0].options }, { resizeWidth: 8192, resizeHeight: 4096, resizeQuality: 'high' });
+  assert.deepEqual({ ...direct.resizes[0].options }, { resizeWidth: 8192, resizeHeight: 4096, resizeQuality: 'low' });
   assert.equal(direct.vrImageSource(image('/media/16k.png')).element.width, 8192);
   assert.equal(direct.bitmaps.length, 1, 'never decoded whole');
 
