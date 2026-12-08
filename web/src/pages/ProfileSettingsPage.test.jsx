@@ -77,13 +77,31 @@ describe('ProfileSettingsPage', () => {
     expect(save).toBeDisabled();
     fireEvent.change(screen.getByLabelText('BIO'), { target: { value: 'hi #test' } });
     fireEvent.change(screen.getByLabelText('WEBSITE'), { target: { value: 'test.com' } });
-    expect(screen.getByText('PREVIEW')).toBeInTheDocument();
     fireEvent.click(save);
     await waitFor(() => expect(mocks.api.patch).toHaveBeenCalledWith('/api/users/me', {
       display_name: 'EchoDev', bio: 'hi #test', website: 'test.com',
     }));
     expect(await screen.findByText('Profile updated.')).toBeInTheDocument();
     expect(mocks.auth.setUser).toHaveBeenCalled();
+  });
+
+  it('previews the public profile as it is typed, before saving', () => {
+    renderPage();
+    const preview = screen.getByRole('group', { name: 'Profile preview' });
+    expect(within(preview).getByText('EchoDev')).toBeInTheDocument();
+    expect(within(preview).getByText('@echodev')).toBeInTheDocument();
+    expect(within(preview).getByText('hello')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('DISPLAY NAME'), { target: { value: 'New Name' } });
+    fireEvent.change(screen.getByLabelText('BIO'), { target: { value: 'hi #test' } });
+    fireEvent.change(screen.getByLabelText('WEBSITE'), { target: { value: 'https://test.com' } });
+    expect(within(preview).getByText('New Name')).toBeInTheDocument();
+    expect(preview).toHaveTextContent('hi #test');
+    expect(within(preview).getByText('test.com ↗')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('DISPLAY NAME'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('BIO'), { target: { value: '' } });
+    expect(within(preview).getByText('echodev')).toBeInTheDocument();
+    expect(within(preview).getByText('No bio yet.')).toBeInTheDocument();
+    expect(mocks.api.patch).not.toHaveBeenCalled();
   });
 
   it('shows a rejected save inline next to the button', async () => {

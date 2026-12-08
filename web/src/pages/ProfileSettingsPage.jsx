@@ -119,7 +119,10 @@ export default function ProfileSettingsPage() {
   const dirty = form.display_name !== (user.display_name || '')
     || form.bio !== (user.bio || '')
     || form.website !== (user.website || '');
-  const initials = (user.display_name || user.username).slice(0, 2).toUpperCase();
+  // The preview card shows the form as typed, so it reads like the public profile will after saving.
+  const previewName = form.display_name.trim() || user.username;
+  const initials = previewName.slice(0, 2).toUpperCase();
+  const previewWebsite = form.website.trim().replace(/^https?:\/\//, '');
   const hasRichBio = tokenizeRichText(form.bio).some((part) => part.type !== 'text');
 
   const run = async (name, work) => {
@@ -302,15 +305,20 @@ export default function ProfileSettingsPage() {
       <div className="sx-ps-grid">
         <div className="sx-ps-col">
           <Panel title="Public profile">
-            <div className="sx-ps-avatar">
+            <div className="sx-ps-avatar" role="group" aria-label="Profile preview">
+              <span className="sx-ps-preview-tag" aria-hidden="true">PREVIEW</span>
               <div className="sx-ps-avatar-dock">
                 <span className="sx-ps-avatar-disc" style={user.avatar_url ? undefined : { backgroundColor: user.avatar_color }}>
                   {user.avatar_url ? <img src={user.avatar_url} alt="" /> : initials}
                 </span>
               </div>
               <div className="sx-ps-avatar-body">
-                <div className="sx-ps-avatar-name">@{user.username}</div>
-                <p className="sx-ps-hint">PNG, JPEG or WebP, up to 5 MB.</p>
+                <div className="sx-pf-identity">
+                  <strong className="sx-pf-name">{previewName}</strong>
+                  <p className="sx-pf-handle">@{user.username}</p>
+                  {form.bio.trim() ? <p className="sx-pf-bio"><RichText text={form.bio} /></p> : <p className="sx-ps-hint">No bio yet.</p>}
+                  {previewWebsite ? <span className="sx-pf-link">{previewWebsite} ↗</span> : null}
+                </div>
                 <div className="sx-ps-actions">
                   <button type="button" className="sx-ps-btn" disabled={busy === 'avatar'} onClick={() => avatarInputRef.current?.click()}>
                     {busy === 'avatar' ? 'Working…' : user.avatar_url ? 'Change photo' : 'Upload photo'}
@@ -318,6 +326,7 @@ export default function ProfileSettingsPage() {
                   {user.avatar_url ? (
                     <button type="button" className="sx-ps-btn sx-ps-btn--quiet" disabled={busy === 'avatar'} onClick={removeAvatar}>Remove</button>
                   ) : null}
+                  <span className="sx-ps-hint">PNG, JPEG or WebP, up to 5 MB.</span>
                 </div>
                 <input
                   ref={avatarInputRef}
@@ -353,17 +362,7 @@ export default function ProfileSettingsPage() {
                 hint={hasRichBio ? null : '#tags, @mentions and links get highlighted.'}
                 error={profileFieldError.bio}
               >
-                {(field) => (
-                  <>
-                    <textarea {...field} className="sx-ps-input sx-ps-textarea" rows={3} maxLength={BIO_MAX} value={form.bio} onChange={(event) => { setForm({ ...form, bio: event.target.value }); setProfileFieldError({}); }} />
-                    {hasRichBio ? (
-                      <div className="sx-pf-bio-preview" aria-label="Bio preview">
-                        <span>PREVIEW</span>
-                        <p className="sx-pf-bio"><RichText text={form.bio} /></p>
-                      </div>
-                    ) : null}
-                  </>
-                )}
+                <textarea className="sx-ps-input sx-ps-textarea" rows={3} maxLength={BIO_MAX} value={form.bio} onChange={(event) => { setForm({ ...form, bio: event.target.value }); setProfileFieldError({}); }} />
               </FormField>
               <FormField label="WEBSITE" id="ps-website" error={profileFieldError.website}>
                 <input className="sx-ps-input" type="text" inputMode="url" autoCapitalize="none" spellCheck={false} placeholder="example.com" value={form.website} onChange={(event) => { setForm({ ...form, website: event.target.value }); setProfileFieldError({}); }} />

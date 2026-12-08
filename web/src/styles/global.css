@@ -8948,25 +8948,6 @@ body:has(.sx-message-launcher) .sx-shell { padding-bottom: 64px; }
   outline-offset: 2px;
 }
 
-.sx-pf-bio-preview {
-  margin-top: var(--sx-2);
-  padding: var(--sx-3);
-  border: 1px dashed var(--sx-rule-strong);
-  background: var(--sx-surface);
-}
-
-.sx-pf-bio-preview > span {
-  display: block;
-  margin-bottom: var(--sx-1);
-  color: var(--sx-ink-3);
-  font: 700 var(--sx-t-eyebrow)/1 var(--sx-font-mono);
-  letter-spacing: 0.14em;
-}
-
-.sx-pf-bio-preview .sx-pf-bio {
-  margin: 0;
-}
-
 /* ---------- Profile settings (sx-ps) ---------- */
 .sx-ps {
   display: grid;
@@ -9059,6 +9040,7 @@ body:has(.sx-message-launcher) .sx-shell { padding-bottom: 64px; }
 .sx-ps-panel-note--danger { color: var(--sx-danger-hi); }
 
 .sx-ps-avatar {
+  position: relative;
   display: flex;
   gap: var(--sx-5);
   align-items: flex-start;
@@ -9098,14 +9080,23 @@ body:has(.sx-message-launcher) .sx-shell { padding-bottom: 64px; }
   min-width: 0;
   flex: 1;
   display: grid;
-  gap: var(--sx-2);
+  gap: var(--sx-4);
 }
 
-.sx-ps-avatar-name {
-  font: 800 0.9rem/1.2 var(--sx-font-sans);
-  color: var(--sx-ink);
-  overflow-wrap: anywhere;
+/* The avatar box is a live preview of the public profile, in the profile page's
+   own type, scaled down to fit the panel. */
+.sx-ps-preview-tag {
+  position: absolute;
+  top: var(--sx-3);
+  right: var(--sx-3);
+  color: var(--sx-ink-3);
+  font: 700 var(--sx-t-eyebrow)/1 var(--sx-font-mono);
+  letter-spacing: 0.14em;
 }
+
+.sx-ps-avatar .sx-pf-identity { gap: var(--sx-1, 4px); padding-right: var(--sx-6); }
+.sx-ps-avatar .sx-pf-name { font-size: clamp(1.3rem, 2.6vw, 1.8rem); }
+.sx-ps-avatar .sx-ps-actions { align-items: center; }
 
 .sx-ps-file {
   position: absolute;
@@ -9406,6 +9397,7 @@ body:has(.sx-message-launcher) .sx-shell { padding-bottom: 64px; }
 
 @media (max-width: 520px) {
   .sx-ps-avatar { flex-direction: column; align-items: center; text-align: center; }
+  .sx-ps-avatar .sx-pf-identity { justify-items: center; padding-right: 0; }
   .sx-ps-actions { justify-content: center; }
   .sx-ps-checks { grid-template-columns: 1fr; }
   .sx-ps-inline { flex-direction: column; }
