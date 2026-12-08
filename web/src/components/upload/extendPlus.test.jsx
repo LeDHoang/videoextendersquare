@@ -173,6 +173,23 @@ describe('Extend+ on the Upload page', () => {
     await waitFor(() => expect(mocks.post).toHaveBeenCalledWith('/api/extend-plus/jobs', expect.objectContaining({ stage_id: 'st-wide.mp4' })));
   });
 
+  it('keeps Extend+ after the dialog closes and makes the clip from the page', async () => {
+    // Regression: closing the dialog put the mode back to Extend, and a 16:9 clip went
+    // back to the ready shelf, so the page made or priced it as a Fill.
+    mocks.post.mockResolvedValue({ job_id: 'ep-1' });
+    renderPage();
+    pick(['wide.mp4']);
+    await waitFor(() => expect(modeRadio()).not.toBeNull());
+    fireEvent.click(modeRadio());
+    await waitFor(() => expect(mocks.quote).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(makeButton()).not.toBeDisabled());
+    expect(screen.getByRole('button', { name: 'Open wide.mp4' }).closest('li')).toHaveClass('sx-needs');
+    fireEvent.click(makeButton());
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledWith('/api/extend-plus/jobs', expect.objectContaining({ stage_id: 'st-wide.mp4' })));
+    expect(mocks.form).not.toHaveBeenCalled();
+  });
+
   it('maps_busy_error', async () => {
     mocks.post.mockRejectedValue(Object.assign(new Error('busy'), { status: 429, code: 'EXTEND_PLUS_BUSY' }));
     renderPage();

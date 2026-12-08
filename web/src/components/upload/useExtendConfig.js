@@ -194,7 +194,8 @@ export function useVideoExtendConfig(models) {
   const falPicked = engine === 'FAL AI';
   // No Quality card picked: the file keeps its own resolution, not upscaled to 2K.
   const noUpscale = engine === '';
-  const target = useTargetShape(upscaleOnly, noUpscale);
+  // Extend+ makes every flat clip, whatever its shape: none posts as it is.
+  const target = useTargetShape(upscaleOnly, noUpscale && !extendPlus);
   const targetAspect = upscaleOnly ? null : target.shape;
   const outpaintEntry = outpaintCatalog.find((e) => e.label === outpaintOpt) || outpaintCatalog[0];
   const upscaleEntry = upscaleCatalog.find((e) => e.label === falUpscale) || upscaleCatalog[0];

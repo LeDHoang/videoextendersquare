@@ -95,8 +95,10 @@ export default function UploadPage() {
   useEffect(() => {
     if (shapeKept && !cfgs[shapeKept].upscaleOnly) cfgs[shapeKept].setMode(MODES[1]);
   }, [shapeKept, shapeKept && cfgs[shapeKept].upscaleOnly]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Extend+ is picked in the file dialog for a flat video; anywhere else the mode goes back to Fill.
-  const extendPlusFits = !!features.extend_plus && makeMode && cover.kind === 'video' && !keepsShape(cover);
+  // Extend+ is picked in the file dialog for a flat video and holds for the videos after it
+  // closes, like any other pick; it goes back to Fill only when the feature is off. A
+  // 180°/360° or 3D clip is never a target for it (see keepsShape above).
+  const extendPlusFits = !!features.extend_plus;
   useEffect(() => {
     if (cfgs.video.extendPlus && !extendPlusFits) cfgs.video.setMode(MODES[0]);
   }, [cfgs.video.extendPlus, extendPlusFits]); // eslint-disable-line react-hooks/exhaustive-deps
