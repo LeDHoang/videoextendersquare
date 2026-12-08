@@ -136,7 +136,7 @@ def test_submit_after_shutdown_is_503(app, manager, monkeypatch):
         assert staged.status_code == 200, staged.text
         refused = client.post(
             "/api/image/process",
-            data={"stage_id": staged.json()["stage_id"], "upscale_only": "false", "upscale_engine": "fast"},
+            data={"stage_id": staged.json()["stage_id"], "upscale_only": "false", "upscale_engine": "none"},
             headers=headers,
         )
     assert refused.status_code == 503

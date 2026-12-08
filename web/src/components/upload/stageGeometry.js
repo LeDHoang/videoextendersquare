@@ -125,7 +125,7 @@ export function pipelineSummary({ kind, path = 'extend', upscaleOnly, outpaintLa
     const label = (upscaleLabel || 'FAL').toUpperCase();
     parts.push(`UPSCALE: ${label}${kind === 'video' && /bytedance/i.test(upscaleLabel || '') && bytedanceRes ? ` ${String(bytedanceRes).toUpperCase()}` : ''}`);
   } else {
-    parts.push(`UPSCALE: ${engine === 'STUDIO' ? 'STUDIO NNEDI3' : 'FAST LANCZOS'}`);
+    parts.push('NO UPSCALE');
   }
   return parts.join(' · ');
 }

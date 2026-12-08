@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import UploadZone from '../ui/UploadZone.jsx';
 import { onRovingKeyDown } from '../ui/roving.js';
 import { formatClock, stageLayout } from './stageGeometry.js';
-import { TARGET_ASPECTS, aspectMatches, masterSize } from '../../utils/aspect.js';
+import { masterSize } from '../../utils/aspect.js';
 import { STEREO_LABELS, leftEyeSize, stereoEyeSize } from '../../utils/mediaFormat.js';
 import { resultPlayUrl } from '../../utils/masterPlayable.js';
 
@@ -311,7 +311,6 @@ export default function StudioStage({
   target = '1:1',
   trim,
   outpaintActive,
-  extendPlus = false, // Extend+ is picked: a 180° file is made whatever shape the clip has
   onMoveGalleryItem,
   onRemoveGalleryItem,
   onRemoveBatchItem,
@@ -349,8 +348,6 @@ export default function StudioStage({
       || (isSlideshow && cover?.width && cover?.height ? { width: cover.width, height: cover.height } : null)
       || (geometry && !isSlideshow ? { width: geometry.stageWidth, height: geometry.stageHeight } : null);
   const [masterWidth, masterHeight] = masterSize(1, 1, target || '1:1');
-  // The shape a file already has and is kept in: the target, else its own when it is one of the three.
-  const already = target || (geometry && TARGET_ASPECTS.find((shape) => aspectMatches(geometry.width, geometry.height, shape))) || null;
   const showZones = !showExtended && !isSlideshow && !stereo && geometry && !geometry.square && extendPath && !upscaleOnly;
   const meta = selected?.meta || {};
   const stageLabel = showExtended
@@ -482,9 +479,6 @@ export default function StudioStage({
           ) : null}
 
           {selected && stageLabel ? <span className="sx-studio-stage-label">{stageLabel}</span> : null}
-          {selected && !showExtended && geometry?.square && !isSlideshow && already && !extendPlus ? (
-            <span className="sx-studio-flag sx-ok">ALREADY {already}</span>
-          ) : null}
           {selected && !showExtended && !extendPath && layout !== 'batch' ? (
             <span className={`sx-studio-flag ${stereo ? 'sx-ok' : ''}`}>{stereo ? '3D · PUBLISHED AS-IS' : 'PUBLISHED AS-IS'}</span>
           ) : null}

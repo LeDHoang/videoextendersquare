@@ -287,7 +287,7 @@ def test_video_already_at_the_target_skips_outpaint_and_masters_wide(tmp_path):
                     "-c:v", "libx264", "-pix_fmt", "yuv420p", str(clip)], check=True)
     (_url, out), metrics = video_worker.process_video(str(clip), "", target_aspect="16:9")
     try:
-        assert _stream(out) == "3640,2048,1:1"
+        assert _stream(out) == "128,72,1:1"
         assert metrics["skipped_stages"] == ["outpaint"]
     finally:
         Path(out).unlink(missing_ok=True)
@@ -298,7 +298,7 @@ def test_rotated_video_keeps_its_shown_shape_without_a_rotation_tag(tmp_path):
     clip = rotated_video(tmp_path / "phone.mp4", "256x144", 90)
     (_url, out), _metrics = video_worker.process_video(str(clip), "", upscale_only=True, target_aspect="9:16")
     try:
-        assert _stream(out) == "2048,3640,1:1"
+        assert _stream(out) == "144,256,1:1"
         assert not video_worker._is_rotated(out)
     finally:
         Path(out).unlink(missing_ok=True)
@@ -315,19 +315,18 @@ def _exif_rotated_still(path: Path) -> Path:
 
 @needs_ffmpeg
 @pytest.mark.parametrize(
-    ("suffix", "target", "engine", "dims"),
+    ("suffix", "target", "dims"),
     [
-        ("jpg", "9:16", "fast", (2048, 3640)),  # keep shape, as shown (portrait)
-        ("png", "1:1", "fast", (2048, 3640)),
-        ("jpg", "1:1", "none", (72, 128)),
-        ("jpg", None, "fast", (2048, 2048)),    # legacy: square
+        ("jpg", "9:16", (72, 128)),  # keep shape, as shown (portrait)
+        ("png", "1:1", (72, 128)),
+        ("jpg", None, (128, 128)),   # legacy: square
     ],
 )
-def test_exif_rotated_still_is_baked_upright(tmp_path, monkeypatch, suffix, target, engine, dims):
+def test_exif_rotated_still_is_baked_upright(tmp_path, monkeypatch, suffix, target, dims):
     monkeypatch.chdir(tmp_path)
     src = _exif_rotated_still(tmp_path / f"phone.{suffix}")
     _url, out = image_worker.process_image(
-        str(src), "", upscale_only=True, upscale_engine=engine, target_aspect=target,
+        str(src), "", upscale_only=True, target_aspect=target,
     )
     assert get_image_dimensions(out) == dims
 
@@ -520,7 +519,7 @@ def test_stereo_video_upscales_whole_and_never_extends(app, tmp_path, monkeypatc
         owner = f"user:{user['id']}"
         video_router.STAGED_UPLOADS["pair"] = (str(pair), time.time(), owner)
         video_router.STAGED_UPLOADS["spatial"] = (str(original), time.time(), owner, "spatial.mov", str(copy))
-        form = {"upscale_engine": "fast", "target_aspect": "16:9", "stereo_layout": "sbs"}
+        form = {"upscale_engine": "none", "target_aspect": "16:9", "stereo_layout": "sbs"}
         extend = client.post("/api/video/process", data={**form, "stage_id": "pair", "upscale_only": "false"}, headers=_csrf(client))
         assert extend.status_code == 400
         assert "Extend" in extend.json()["detail"]
@@ -550,7 +549,7 @@ def test_an_insta360_video_upscale_keeps_the_camera_trailer(app, tmp_path, monke
     with TestClient(app) as client:
         user = _register(client, "insta360_upscaler")
         video_router.STAGED_UPLOADS["rs"] = (str(staged), time.time(), f"user:{user['id']}")
-        form = {"stage_id": "rs", "upscale_engine": "fast", "target_aspect": "16:9", "upscale_only": "true", "projection": "equirect360"}
+        form = {"stage_id": "rs", "upscale_engine": "none", "target_aspect": "16:9", "upscale_only": "true", "projection": "equirect360"}
         response = client.post("/api/video/process", data=form, headers=_csrf(client))
         assert response.status_code == 200, response.text
     worker = _stereo_clip(tmp_path / "worker-out.mp4", "512x256")
@@ -567,7 +566,7 @@ def test_stereo_image_upscales_whole_and_never_extends(app, tmp_path, monkeypatc
     with TestClient(app) as client:
         user = _register(client, "stereo_image_upscaler")
         image_router.STAGED_UPLOADS["pair"] = (str(pair), time.time(), f"user:{user['id']}")
-        form = {"stage_id": "pair", "upscale_engine": "fast", "target_aspect": "16:9", "stereo_layout": "tb"}
+        form = {"stage_id": "pair", "upscale_engine": "none", "target_aspect": "16:9", "stereo_layout": "tb"}
         assert client.post("/api/image/process", data={**form, "upscale_only": "false"}, headers=_csrf(client)).status_code == 400
         response = client.post("/api/image/process", data={**form, "upscale_only": "true"}, headers=_csrf(client))
         assert response.status_code == 200, response.text
@@ -658,15 +657,14 @@ def test_stereo_image_master_keeps_both_eyes(tmp_path):
     _url, out = image_worker.process_image(str(src), "", upscale_only=True, target_aspect="16:9", stereo_layout="sbs")
     try:
         with Image.open(out) as img:
-            assert img.size == (4096, 2048)
-            assert img.getpixel((1024, 1024))[0] > 200 and img.getpixel((3072, 1024))[2] > 200
+            assert img.size == (128, 64)
+            assert img.getpixel((32, 32))[0] > 200 and img.getpixel((96, 32))[2] > 200
     finally:
         Path(out).unlink(missing_ok=True)
 
 
 @needs_ffmpeg
-@pytest.mark.parametrize("engine", ["fast", "studio"])
-def test_a_sphere_upscale_records_its_projection_for_the_upload_list(app, tmp_path, monkeypatch, engine):
+def test_a_sphere_upscale_records_its_projection_for_the_upload_list(app, tmp_path, monkeypatch):
     from server import render_index
 
     clip = _stereo_clip(tmp_path / "pano.mp4", "256x128")
@@ -680,8 +678,8 @@ def test_a_sphere_upscale_records_its_projection_for_the_upload_list(app, tmp_pa
         owner = f"user:{user['id']}"
         video_router.STAGED_UPLOADS["pano"] = (str(clip), time.time(), owner)
         image_router.STAGED_UPLOADS["pano"] = (str(still), time.time(), owner)
-        form = {"stage_id": "pano", "upscale_engine": "fast", "upscale_only": "true", "target_aspect": "16:9"}
-        video = client.post("/api/video/process", data={**form, "upscale_engine": engine, "projection": "equirect360"}, headers=_csrf(client))
+        form = {"stage_id": "pano", "upscale_engine": "none", "upscale_only": "true", "target_aspect": "16:9"}
+        video = client.post("/api/video/process", data={**form, "projection": "equirect360"}, headers=_csrf(client))
         image = client.post("/api/image/process", data={**form, "projection": "equirect180", "stereo_layout": "tb"}, headers=_csrf(client))
         bad = client.post("/api/video/process", data={**form, "projection": "cubemap"}, headers=_csrf(client))
     assert video.status_code == 200 and image.status_code == 200, (video.text, image.text)

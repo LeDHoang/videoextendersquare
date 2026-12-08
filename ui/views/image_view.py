@@ -128,9 +128,9 @@ def render(ctx: dict) -> None:
 
         C.eyebrow("UPSCALE ENGINE")
         engine = st.segmented_control(
-            "Engine", ["FAST", "FAL AI"], default="FAST",
+            "Engine", ["NO UPSCALE", "FAL AI"], default="NO UPSCALE",
             label_visibility="collapsed", key=S.wkey(NS, "engine"),
-        ) or "FAST"
+        ) or "NO UPSCALE"
         fal_picked = engine == "FAL AI"
 
         fal_upscale_model = ctx["models"]["upscale_img"]
@@ -191,7 +191,7 @@ def render(ctx: dict) -> None:
                     "fal_key": ctx["fal_key"] if needs_key else None,
                     "upscale_only": upscale_only,
                     "sharpening": sharpening,
-                    "upscale_engine": "fal" if fal_picked else "fast",
+                    "upscale_engine": "fal" if fal_picked else "none",
                     "upscale_model": fal_upscale_model,
                 })
 

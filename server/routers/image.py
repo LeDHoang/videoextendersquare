@@ -188,7 +188,7 @@ def start_image_process(
     # None: a legacy caller that names no shape keeps today's square behaviour.
     target_aspect: str | None = Form(None),
     sharpening: float = Form(0.0),
-    upscale_engine: str = Form("fast"),
+    upscale_engine: str = Form("none"),
     # Empty: the same default the quote used (billing/parameters.py model_defaults).
     upscale_model: str = Form(""),
     outpaint_model: str = Form(""),

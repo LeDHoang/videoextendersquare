@@ -128,7 +128,7 @@ def upload(client):
 def process(client, stage_id):
     return client.post(
         "/api/image/process",
-        data={"stage_id": stage_id, "upscale_only": "false", "upscale_engine": "fast"},
+        data={"stage_id": stage_id, "upscale_only": "false", "upscale_engine": "none"},
         headers=csrf_headers(client),
     )
 

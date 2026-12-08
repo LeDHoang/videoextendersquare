@@ -19,7 +19,7 @@ import { billingErrorMessage } from '../utils/billingErrors.js';
 import { assertUploadSize } from '../utils/uploadLimits.js';
 
 const MODES = ['OUTPAINT + UPSCALE', 'UPSCALE ONLY'];
-const ENGINES = ['FAST', 'STUDIO', 'FAL AI'];
+const ENGINES = ['NO UPSCALE', 'FAL AI'];
 const CREDIT_OUTPAINT_MODELS = new Set([
   'fal-ai/ltx-2.3-quality/outpaint',
   'fal-ai/ltx-2.3-quality/outpaint/lora',
@@ -47,7 +47,6 @@ export default function VideoPage() {
   const blocked = ['ffmpeg', 'ffprobe', 'encoder']
     .filter((id) => probes[id] && !probes[id].ok)
     .map((id) => probes[id]);
-  const studioOk = probes.vapoursynth?.ok && probes.ffms2?.ok && probes.znedi3?.ok;
 
   const models = cfg?.config?.models || {};
   const outpaintCatalog = models.video_outpaint_catalog || [];
@@ -61,7 +60,7 @@ export default function VideoPage() {
   const [mode, setMode] = useState(MODES[0]);
   const [outpaintOpt, setOutpaintOpt] = useState(defaultOutpaint);
   const [prompt, setPrompt] = useState('Seamlessly extend the background environment, cool lighting, neutral color temperature, matching original white balance and color palette.');
-  const [engine, setEngine] = useState('FAST');
+  const [engine, setEngine] = useState('NO UPSCALE');
   const [falUpscale, setFalUpscale] = useState(defaultUpscale);
   const [sharpening, setSharpening] = useState(0.5);
   const [ltxResPicked, setLtxRes] = useState('720p');
@@ -94,7 +93,6 @@ export default function VideoPage() {
 
   const upscaleOnly = mode === 'UPSCALE ONLY';
   const falPicked = engine === 'FAL AI';
-  const studioPicked = engine === 'STUDIO';
   const outpaintEntry = outpaintCatalog.find((e) => e.label === outpaintOpt) || outpaintCatalog[0];
   const upscaleEntry = upscaleCatalog.find((e) => e.label === falUpscale) || upscaleCatalog[0];
   // Options fal still accepts; the server withdraws the others (server/fal_schemas.py).
@@ -134,7 +132,6 @@ export default function VideoPage() {
     prompt,
     upscaleOnly,
     falPicked,
-    studioPicked,
     sharpening,
     outpaintModel,
     upscaleModel,
@@ -162,7 +159,7 @@ export default function VideoPage() {
     trimDuration: trimDur,
     customOutpaintArgs: outpaintEntry?.is_custom ? outArgs.args : {},
     customUpscaleArgs: upscaleEntry?.is_custom ? upArgs.args : {},
-  }), [prompt, upscaleOnly, falPicked, studioPicked, sharpening, outpaintModel, upscaleModel, ltxRes, ltxAudio, ltxGuidance, ltxPromptExpansion, ltxNegativePrompt, loraList, minimaxRes, minimaxSeed, ltx25Res, ltx25Anchor, seedvrFactor, seedvrTarget, btdRes, btdFps, btdTier, btdPreset, btdFidelity, trimEnabled, trimStart, trimDur, outpaintEntry?.is_custom, outArgs.args, upscaleEntry?.is_custom, upArgs.args]);
+  }), [prompt, upscaleOnly, falPicked, sharpening, outpaintModel, upscaleModel, ltxRes, ltxAudio, ltxGuidance, ltxPromptExpansion, ltxNegativePrompt, loraList, minimaxRes, minimaxSeed, ltx25Res, ltx25Anchor, seedvrFactor, seedvrTarget, btdRes, btdFps, btdTier, btdPreset, btdFidelity, trimEnabled, trimStart, trimDur, outpaintEntry?.is_custom, outArgs.args, upscaleEntry?.is_custom, upArgs.args]);
   const quoteItems = useMemo(
     () => items.filter((item) => stagedItemNeedsCloud(item, parameters)).map((item) => ({ stage_id: item.stage_id })),
     [items, parameters],
@@ -191,7 +188,7 @@ export default function VideoPage() {
       byokOnly || !catalog?.credits_enabled || insufficientCredits
     ))
   );
-  const disabled = blocked.length > 0 || fundingBlocked || (studioPicked && !studioOk) || busy;
+  const disabled = blocked.length > 0 || fundingBlocked || busy;
 
   useEffect(() => {
     if (byokOnly) {
@@ -615,42 +612,28 @@ export default function VideoPage() {
               </>
             ) : null}
 
-            {studioPicked && !studioOk ? (
-              <AccentBlock
-                title="STUDIO ENGINE UNAVAILABLE"
-                tone="warn"
-                lines={[
-                  'This system is missing VapourSynth, the ffms2 source plugin or the znedi3 plugin, so the neural STUDIO upscale engine cannot execute.',
-                  'FAST engine uses Lanczos4 + CAS and is fully operational.',
-                ]}
-                code={['pip install vapoursynth', '+ ffms2 + vsznedi3 plugins']}
-              />
-            ) : null}
-
-            {!studioPicked ? (
-              <div>
-                <Eyebrow>CONTRAST ADAPTIVE SHARPENING (CAS)</Eyebrow>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--sx-4)' }}>
-                  <input
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.05}
-                    value={sharpening}
-                    disabled={!probes.cas?.ok}
-                    onChange={(e) => setSharpening(Number(e.target.value))}
-                    aria-label="CAS Sharpening level"
-                    aria-valuemin={0}
-                    aria-valuemax={1}
-                    aria-valuenow={sharpening}
-                  />
-                  <span className="sx-stat-value" style={{ fontSize: '1.2rem', minWidth: '4ch' }}>
-                    {Math.round(sharpening * 100)}%
-                  </span>
-                </div>
-                {!probes.cas?.ok ? <GatedReason>CAS FILTER UNAVAILABLE — SHARPENING WILL BE SKIPPED</GatedReason> : null}
+            <div>
+              <Eyebrow>CONTRAST ADAPTIVE SHARPENING (CAS)</Eyebrow>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--sx-4)' }}>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={sharpening}
+                  disabled={!probes.cas?.ok}
+                  onChange={(e) => setSharpening(Number(e.target.value))}
+                  aria-label="CAS Sharpening level"
+                  aria-valuemin={0}
+                  aria-valuemax={1}
+                  aria-valuenow={sharpening}
+                />
+                <span className="sx-stat-value" style={{ fontSize: '1.2rem', minWidth: '4ch' }}>
+                  {Math.round(sharpening * 100)}%
+                </span>
               </div>
-            ) : null}
+              {!probes.cas?.ok ? <GatedReason>CAS FILTER UNAVAILABLE — SHARPENING WILL BE SKIPPED</GatedReason> : null}
+            </div>
 
             <div>
               <Eyebrow>CLIP TRIMMING (MAX 15 SECONDS)</Eyebrow>
@@ -697,7 +680,6 @@ export default function VideoPage() {
                 disabled={disabled}
                 disabledReasons={[
                   blocked.length && blocked[0].label + ' UNAVAILABLE — CHECK SYSTEM PROBES',
-                  !blocked.length && studioPicked && !studioOk && 'STUDIO ENGINE NOT INSTALLED — PLEASE SWITCH TO FAST OR FAL AI',
                 ]}
                 loading={busy}
                 onClick={render}

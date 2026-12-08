@@ -95,8 +95,8 @@ describe('labels', () => {
     expect(pipelineSummary({ kind: 'image', path: 'skip' })).toBe('AS-IS · NO EXTEND');
     expect(pipelineSummary({ kind: 'video', outpaintLabel: 'LTX 2.3 Quality', engine: 'FAL AI', upscaleLabel: 'Bytedance Upscaler', bytedanceRes: '4k' }))
       .toBe('OUTPAINT: LTX 2.3 QUALITY · UPSCALE: BYTEDANCE UPSCALER 4K');
-    expect(pipelineSummary({ kind: 'video', upscaleOnly: true, engine: 'STUDIO' })).toBe('UPSCALE: STUDIO NNEDI3');
-    expect(pipelineSummary({ kind: 'image', outpaintLabel: 'Image Apps Outpaint', engine: 'FAST' }))
-      .toBe('OUTPAINT: IMAGE APPS OUTPAINT · UPSCALE: FAST LANCZOS');
+    expect(pipelineSummary({ kind: 'video', upscaleOnly: true, engine: '' })).toBe('NO UPSCALE');
+    expect(pipelineSummary({ kind: 'image', outpaintLabel: 'Image Apps Outpaint', engine: '' }))
+      .toBe('OUTPAINT: IMAGE APPS OUTPAINT · NO UPSCALE');
   });
 });

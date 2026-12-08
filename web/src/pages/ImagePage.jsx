@@ -18,7 +18,7 @@ import { billingErrorMessage } from '../utils/billingErrors.js';
 import { assertUploadSize } from '../utils/uploadLimits.js';
 
 const MODES = ['OUTPAINT + UPSCALE', 'UPSCALE ONLY'];
-const ENGINES = ['FAST', 'FAL AI'];
+const ENGINES = ['NO UPSCALE', 'FAL AI'];
 // Fallback while /api/config loads — the live catalog (stock + CUSTOM) comes
 // from the backend's core/models.py so sidebar overrides actually take effect.
 const FALLBACK_FAL_MODELS = ['Clarity Upscaler', 'CCSR', 'AuraSR', 'ESRGAN'];
@@ -48,7 +48,7 @@ export default function ImagePage() {
   const [items, setItems] = useState([]);
   const [mode, setMode] = useState(MODES[0]);
   const [prompt, setPrompt] = useState('Seamlessly extend the background environment, high details, matching texture and lighting.');
-  const [engine, setEngine] = useState('FAST');
+  const [engine, setEngine] = useState('NO UPSCALE');
   const [falModel, setFalModel] = useState('Clarity Upscaler');
   const [sharpening, setSharpening] = useState(0.5);
   const [jobs, setJobs] = useState([]);

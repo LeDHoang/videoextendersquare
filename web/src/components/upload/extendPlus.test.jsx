@@ -192,10 +192,7 @@ describe('A clip already in a fill shape', () => {
     pick(['wide.mp4']);
     await waitFor(() => expect(modeRadio()).not.toBeNull());
     fireEvent.click(screen.getByRole('radio', { name: 'Extend' }));
-    expect(await screen.findByText('ALREADY 16:9')).toBeInTheDocument();
     fireEvent.click(modeRadio());
-    // Extend+ makes a 180° file from any shape: no shape flag on its stage.
-    await waitFor(() => expect(screen.queryByText(/^ALREADY/)).toBeNull());
     await waitFor(() => expect(makeButton()).not.toBeDisabled());
     fireEvent.click(makeButton());
     await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(1));

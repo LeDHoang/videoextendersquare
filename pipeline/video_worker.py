@@ -8,14 +8,7 @@ import subprocess
 import fal_client
 from PIL import Image
 from core import models as _models
-from core.tooling import (
-    ffms2_load_lines,
-    find_ffms2_plugin,
-    find_vspipe,
-    find_znedi3_plugin,
-    pick_encoder,
-    znedi3_load_lines,
-)
+from core.tooling import pick_encoder
 from pipeline.utils import (
     get_video_dimensions_and_duration,
     get_video_codec,
@@ -375,7 +368,7 @@ def process_video(
     upscale_model="fal-ai/seedvr/upscale/video",
     upscale_only=False,
     sharpening=0.0,
-    upscale_engine="fast",
+    upscale_engine="none",
     **kwargs,
 ):
     """
@@ -420,7 +413,7 @@ def _process_video_impl(
     upscale_model="fal-ai/seedvr/upscale/video",
     upscale_only=False,
     sharpening=0.0,
-    upscale_engine="fast",
+    upscale_engine="none",
     **kwargs,
 ):
     t0 = time.time()
@@ -879,115 +872,12 @@ def _process_video_impl(
         if os.path.exists(temp_fal_vid):
             os.unlink(temp_fal_vid)
         upscale_time = time.time() - t_up_stage_start
-    elif upscale_engine == "studio":
-        if status_callback:
-            status_callback("Performing studio-quality VapourSynth upscale (znedi3 + FineSharp). This will take a LONG time...")
-
-        vpy_path = os.path.join(tempfile.gettempdir(), f"upscale_{uid}.vpy")
-
-        # ffms2 decodes the coded frame and ignores the display rotation, so a
-        # rotated clip is first re-encoded upright (ffmpeg applies the rotation).
-        studio_source = temp_outpaint_path
-        if _is_rotated(temp_outpaint_path):
-            studio_source = os.path.join(tempfile.gettempdir(), f"studio_upright_{uid}.mp4")
-            temp_paths.append(studio_source)
-            subprocess.run(
-                ["ffmpeg", "-y", "-i", temp_outpaint_path, "-map", "0:v:0",
-                 "-c:v", "libx264", "-preset", "fast", "-crf", "17", studio_source],
-                check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            )
-
-        # Same lines the ffms2/znedi3 health probes smoke-test (core.tooling).
-        load_ffms2 = ffms2_load_lines(find_ffms2_plugin())
-        load_znedi3 = znedi3_load_lines(find_znedi3_plugin())
-
-        with open(vpy_path, "w") as f:
-            f.write(f'''import vapoursynth as vs
-
-core = vs.core
-{load_ffms2}{load_znedi3}
-abs_video_path = r'{os.path.abspath(studio_source)}'
-clip = core.ffms2.Source(abs_video_path)
-clip = core.znedi3.nnedi3(clip, field=1, dh=True, nsize=0, nns=3, qual=2, pscrn=2)
-clip = core.resize.Spline36(clip, width={master_w}, height={master_h})
-clip.set_output()
-''')
-
-        encoder, encoder_opts = pick_encoder()
-        vspipe = find_vspipe()
-
-        audio_src = video_to_process if has_audio_stream(video_to_process) else (temp_outpaint_path if has_audio_stream(temp_outpaint_path) else None)
-
-        # Honour the user's sharpening slider instead of a hardcoded cas=0.5.
-        vf_filter = f"cas={sharpening}" if sharpening > 0.0 else None
-
-        ffmpeg_cmd = ["ffmpeg", "-y", "-i", "-"]
-        if audio_src:
-            ffmpeg_cmd += ["-i", audio_src]
-        if vf_filter:
-            ffmpeg_cmd += ["-vf", vf_filter]
-        if audio_src:
-            ffmpeg_cmd += ["-map", "0:v:0", "-map", "1:a:0", "-c:v", encoder, *encoder_opts, "-c:a", "copy", "-shortest"]
-        else:
-            ffmpeg_cmd += ["-c:v", encoder, *encoder_opts]
-        ffmpeg_cmd += [output_video_path]
-
-        # Piped directly (no shell, no string interpolation of paths into a
-        # shell command) so this runs on Windows without Git Bash and isn't
-        # vulnerable to a filename/path containing a quote character.
-        stderr_log_path = os.path.join(tempfile.gettempdir(), f"studio_ffmpeg_stderr_{uid}.log")
-        vspipe_proc = None
-        ffmpeg_proc = None
-        try:
-            t_master_start = time.time()
-            with open(stderr_log_path, "wb") as stderr_log:
-                vspipe_proc = subprocess.Popen(
-                    [vspipe, "-c", "y4m", vpy_path, "-"],
-                    stdout=subprocess.PIPE,
-                )
-                ffmpeg_proc = subprocess.Popen(
-                    ffmpeg_cmd,
-                    stdin=vspipe_proc.stdout,
-                    stdout=subprocess.DEVNULL,
-                    stderr=stderr_log,
-                )
-                vspipe_proc.stdout.close()  # let ffmpeg own the read end (SIGPIPE-safe)
-                ffmpeg_rc = ffmpeg_proc.wait()
-                vspipe_rc = vspipe_proc.wait()
-            master_time = time.time() - t_master_start
-
-            if ffmpeg_rc != 0 or vspipe_rc != 0:
-                tail = ""
-                try:
-                    with open(stderr_log_path, "r", errors="replace") as f:
-                        tail = "\n".join(f.read().strip().splitlines()[-20:])
-                except OSError:
-                    pass
-                raise RuntimeError(
-                    f"Studio pipeline failed (vspipe rc={vspipe_rc}, ffmpeg rc={ffmpeg_rc}):\n{tail}"
-                )
-        finally:
-            for proc in (vspipe_proc, ffmpeg_proc):
-                if proc and proc.poll() is None:
-                    proc.kill()
-            if os.path.exists(vpy_path):
-                os.unlink(vpy_path)
-            if os.path.exists(stderr_log_path):
-                os.unlink(stderr_log_path)
-            if studio_source != temp_outpaint_path and os.path.exists(studio_source):
-                os.unlink(studio_source)
-        upscale_time = time.time() - t_up_stage_start
     else:
-        # "none" keeps the frame's own resolution: shape it, do not upscale to 2K.
-        target = (master_w, master_h)
-        if upscale_engine == "none":
-            src_w, src_h, _ = get_video_dimensions_and_duration(temp_outpaint_path, display=True)
-            target = master_dims(src_w, src_h, extend_aspect, keep_shape, upscale=False)
+        # No upscale: keep the frame's own resolution, only shape it.
+        src_w, src_h, _ = get_video_dimensions_and_duration(temp_outpaint_path, display=True)
+        target = master_dims(src_w, src_h, extend_aspect, keep_shape, upscale=False)
         if status_callback:
-            status_callback(
-                f"Encoding the {target[0]}x{target[1]} master with no upscale..." if upscale_engine == "none"
-                else "Performing hardware-accelerated 2K upscale via FFmpeg..."
-            )
+            status_callback(f"Encoding the {target[0]}x{target[1]} master with no upscale...")
 
         vf_parts = [] if _is_already_square(temp_outpaint_path, target) else [scale_vf(*target)]
         if sharpening > 0.0:

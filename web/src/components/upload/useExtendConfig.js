@@ -15,8 +15,8 @@ export const MODES = ['FILL WITH AI', 'KEEP SHAPE'];
 // A paid 4K 180° render on our own GPU. Only a flat mono video can pick it, and
 // only while the server's extend_plus flag is on (the mode choice offers it).
 export const EXTEND_PLUS = 'EXTEND+ 4K 180°';
-export const IMG_ENGINES = ['FAST', 'FAL AI'];
-export const VID_ENGINES = ['FAST', 'STUDIO', 'FAL AI'];
+export const IMG_ENGINES = ['FAL AI'];
+export const VID_ENGINES = ['FAL AI'];
 
 // Fallback while /api/config loads (same list as ImagePage).
 export const FALLBACK_FAL_MODELS = ['Clarity Upscaler', 'CCSR', 'AuraSR', 'ESRGAN'];
@@ -128,7 +128,6 @@ export function useImageExtendConfig(models) {
     upscaleOnly,
     falPicked,
     noUpscale,
-    studioPicked: false,
     upscaleCatalog,
     upscaleOptions,
     upscaleEntry,
@@ -197,7 +196,6 @@ export function useVideoExtendConfig(models) {
   const noUpscale = engine === '';
   const target = useTargetShape(upscaleOnly, noUpscale);
   const targetAspect = upscaleOnly ? null : target.shape;
-  const studioPicked = engine === 'STUDIO';
   const outpaintEntry = outpaintCatalog.find((e) => e.label === outpaintOpt) || outpaintCatalog[0];
   const upscaleEntry = upscaleCatalog.find((e) => e.label === falUpscale) || upscaleCatalog[0];
   // Options fal still accepts; the server withdraws the others (server/fal_schemas.py).
@@ -241,7 +239,6 @@ export function useVideoExtendConfig(models) {
     upscaleOnly,
     targetAspect,
     falPicked,
-    studioPicked,
     noUpscale,
     sharpening,
     outpaintModel,
@@ -267,7 +264,7 @@ export function useVideoExtendConfig(models) {
     bytedanceFidelity: btdFidelity,
     customOutpaintArgs: outpaintEntry?.is_custom ? outArgs.args : {},
     customUpscaleArgs: upscaleEntry?.is_custom ? upArgs.args : {},
-  }), [prompt, upscaleOnly, targetAspect, falPicked, studioPicked, noUpscale, sharpening, outpaintModel, upscaleModel, ltxRes, ltxAudio, ltxGuidance, ltxPromptExpansion, ltxNegativePrompt, loraList, minimaxRes, minimaxSeed, ltx25Res, ltx25Anchor, seedvrFactor, seedvrTarget, btdRes, btdFps, btdTier, btdPreset, btdFidelity, outpaintEntry?.is_custom, outArgs.args, upscaleEntry?.is_custom, upArgs.args]);
+  }), [prompt, upscaleOnly, targetAspect, falPicked, noUpscale, sharpening, outpaintModel, upscaleModel, ltxRes, ltxAudio, ltxGuidance, ltxPromptExpansion, ltxNegativePrompt, loraList, minimaxRes, minimaxSeed, ltx25Res, ltx25Anchor, seedvrFactor, seedvrTarget, btdRes, btdFps, btdTier, btdPreset, btdFidelity, outpaintEntry?.is_custom, outArgs.args, upscaleEntry?.is_custom, upArgs.args]);
 
   const outpaintCreditSupported = outpaintEntry?.credit_enabled ?? CREDIT_VIDEO_OUTPAINT_MODELS.has(outpaintModel);
   const upscaleCreditSupported = upscaleEntry?.credit_enabled ?? CREDIT_VIDEO_UPSCALE_MODELS.has(upscaleModel);
@@ -338,7 +335,6 @@ export function useVideoExtendConfig(models) {
     upscaleOnly,
     falPicked,
     noUpscale,
-    studioPicked,
     ltxPicked,
     minimaxPicked,
     ltx25Picked,

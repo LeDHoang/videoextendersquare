@@ -44,13 +44,13 @@ def _mean_volume(path):
     return float(re.search(r"mean_volume: (-?[\d.]+) dB", out).group(1))
 
 
-def test_fast_master_uses_trimmed_audio(tmp_path):
+def test_master_uses_trimmed_audio(tmp_path):
     src = tmp_path / "source.mp4"
     _source(src)
     (_url, output), _metrics = video_worker.process_video(
         str(src), "",
         upscale_only=True,
-        upscale_engine="fast",
+        upscale_engine="none",
         trim_enabled=True,
         trim_start=3.0,
         trim_duration=2.0,

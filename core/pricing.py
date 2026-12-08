@@ -287,7 +287,7 @@ def quote_video(
         else:
             raise PricingError("This video outpainting model requires a personal Fal key.")
 
-    if str(params.get("upscale_engine") or "fast").casefold() == "fal":
+    if str(params.get("upscale_engine") or "none").casefold() == "fal":
         upscale_model = models.normalize_model_id(
             str(params.get("upscale_model") or models.DEFAULT_VIDEO_MODELS["upscale_vid"])
         )
@@ -440,7 +440,7 @@ def quote_image(*, width: int, height: int, params: dict[str, Any]) -> dict[str,
             )
         )
 
-    if str(params.get("upscale_engine") or "fast").casefold() == "fal":
+    if str(params.get("upscale_engine") or "none").casefold() == "fal":
         model_id = models.normalize_model_id(str(params.get("upscale_model") or models.IMAGE_MODELS["upscale_img"]))
         entry = _catalog_entry(model_id, models.IMAGE_UPSCALE)
         if not entry:

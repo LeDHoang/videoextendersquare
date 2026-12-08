@@ -1,9 +1,9 @@
-import { AccentBlock, GatedReason } from '../ui/primitives.jsx';
+import { GatedReason } from '../ui/primitives.jsx';
 import { ToggleRow } from '../ui/controls.jsx';
 import CustomModelPanel from '../ui/CustomModelPanel.jsx';
 import { onRovingKeyDown, tabStop } from '../ui/roving.js';
 import CloudFundingPanel from '../billing/CloudFundingPanel.jsx';
-import { CheckIcon, CloudIcon, CubeIcon, NoneIcon, SendIcon, SquareIcon } from '../icons/index.jsx';
+import { CheckIcon, CloudIcon, NoneIcon, SquareIcon } from '../icons/index.jsx';
 import { EXTEND_PLUS, MODES, MAX_LORAS } from './useExtendConfig.js';
 import { LTX25_ANCHORS } from '../../utils/modelOptions.js';
 import { TARGET_ASPECTS } from '../../utils/aspect.js';
@@ -35,8 +35,6 @@ const SHAPE_CARDS = {
 // '' is no upscale: the file keeps its own resolution.
 const ENGINE_CARDS = {
   '': { name: 'No upscale', hint: 'Keeps its own resolution', Icon: NoneIcon },
-  FAST: { name: 'Fast', hint: 'On this server, no credits', Icon: SendIcon },
-  STUDIO: { name: 'Studio', hint: 'Slower, cleaner detail', Icon: CubeIcon },
   'FAL AI': { name: 'Cloud AI', hint: 'Best detail, uses credits', Icon: CloudIcon },
 };
 
@@ -189,7 +187,7 @@ function LoraStack({ cfg }) {
 // files would be made in (null when they differ).
 // `onPick(mode, engine)`: set in the file dialog, which shows Original / Extend
 // above the panel; the panel then leaves the mode out and routes picks there.
-export default function OptionsPanel({ cfg, funding, probes, studioOk, allMatch, shape, onPick }) {
+export default function OptionsPanel({ cfg, funding, probes, allMatch, shape, onPick }) {
   const isVideo = cfg.kind === 'video';
   const outpaint = !cfg.upscaleOnly && !allMatch;
   const ltx = isVideo && outpaint && cfg.ltxPicked;
@@ -226,17 +224,6 @@ export default function OptionsPanel({ cfg, funding, probes, studioOk, allMatch,
 
       <Step title="Quality">
         <QualityChoice engines={cfg.engines} value={cfg.engine} onChange={onPick ? (engine) => onPick(cfg.mode, engine) : cfg.setEngine} />
-        {isVideo && cfg.studioPicked && !studioOk ? (
-          <AccentBlock
-            title="STUDIO ENGINE UNAVAILABLE"
-            tone="warn"
-            lines={[
-              'This system is missing VapourSynth, the ffms2 source plugin or the znedi3 plugin, so the neural STUDIO upscale engine cannot execute.',
-              'FAST engine uses Lanczos4 + CAS and is fully operational.',
-            ]}
-            code={['pip install vapoursynth', '+ ffms2 + vsznedi3 plugins']}
-          />
-        ) : null}
       </Step>
 
       {(outpaint && (isVideo ? cfg.outpaintCatalog.length > 0 || cfg.outpaintEntry?.is_custom : cfg.outpaintCustom)) || cfg.falPicked ? (
@@ -390,26 +377,24 @@ export default function OptionsPanel({ cfg, funding, probes, studioOk, allMatch,
             <Select id="studio-seedvr-target" label="TARGET RESOLUTION TIER" value={cfg.seedvrTarget} onChange={cfg.setSeedvrTarget} options={cfg.videoOptions.seedvrTarget} />
           </div>
         ) : null}
-        {!cfg.studioPicked ? (
-          <div className="sx-studio-inset">
-            <Label value={`${Math.round(cfg.sharpening * 100)}%`}>SHARPENING</Label>
-            <input
-              type="range"
-              className="sx-studio-range"
-              min={0}
-              max={1}
-              step={0.05}
-              value={cfg.sharpening}
-              disabled={!probes.cas?.ok}
-              onChange={(e) => cfg.setSharpening(Number(e.target.value))}
-              aria-label="CAS Sharpening level"
-              aria-valuemin={0}
-              aria-valuemax={1}
-              aria-valuenow={cfg.sharpening}
-            />
-            {!probes.cas?.ok ? <GatedReason>CAS FILTER UNAVAILABLE — SHARPENING WILL BE SKIPPED</GatedReason> : null}
-          </div>
-        ) : null}
+        <div className="sx-studio-inset">
+          <Label value={`${Math.round(cfg.sharpening * 100)}%`}>SHARPENING</Label>
+          <input
+            type="range"
+            className="sx-studio-range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={cfg.sharpening}
+            disabled={!probes.cas?.ok}
+            onChange={(e) => cfg.setSharpening(Number(e.target.value))}
+            aria-label="CAS Sharpening level"
+            aria-valuemin={0}
+            aria-valuemax={1}
+            aria-valuenow={cfg.sharpening}
+          />
+          {!probes.cas?.ok ? <GatedReason>CAS FILTER UNAVAILABLE — SHARPENING WILL BE SKIPPED</GatedReason> : null}
+        </div>
       </details>
 
       <Step title="Pay with">

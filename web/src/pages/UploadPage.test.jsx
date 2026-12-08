@@ -71,7 +71,7 @@ function memoryStorage() {
 }
 
 const OK = { ok: true };
-const ALL_PROBES = { ffmpeg: OK, ffprobe: OK, encoder: OK, cas: OK, vapoursynth: OK, ffms2: OK, znedi3: OK };
+const ALL_PROBES = { ffmpeg: OK, ffprobe: OK, encoder: OK, cas: OK };
 
 const MODELS = {
   outpaint_vid: 'fal-ai/ltx-2.3-quality/outpaint',
@@ -198,10 +198,10 @@ const isView = (both) => {
 const renderButton = () => screen.getByRole('button', { name: /^(Fill|Retry quote & fill)|^(Upscale|Retry quote & upscale)/ });
 const postButton = () => screen.getByRole('button', { name: 'POST' });
 const button = (name) => screen.getByRole('button', { name });
-// Quality starts on No upscale; these flows check the Fast output and its size.
-async function pickFast(size) {
-  await waitFor(() => radio('Upscale Engine', 'Fast'));
-  fireEvent.click(radio('Upscale Engine', 'Fast'));
+// Quality starts on No upscale; these flows check the Cloud AI output and its size.
+async function pickCloud(size) {
+  await waitFor(() => radio('Upscale Engine', 'Cloud AI'));
+  fireEvent.click(radio('Upscale Engine', 'Cloud AI'));
   return screen.findByText(size);
 }
 const MINE = { items: [], stages: [], retention: { stage_seconds: 6 * 3600, result_seconds: 30 * 86400 } };
@@ -239,7 +239,7 @@ describe('UploadPage — video extender parity', () => {
   it('maps a portrait clip onto the square stage with its outpaint bands', async () => {
     renderPage();
     await pick(['portrait.mp4']);
-    expect(await pickFast('1080×1350 ➔ 2048×2048')).toBeInTheDocument();
+    expect(await pickCloud('1080×1350 ➔ 2048×2048')).toBeInTheDocument();
     expect(screen.queryByText('PAD: 135px [L/R]')).toBeNull();
     expect(screen.getAllByText('+135px OUTPAINT')).toHaveLength(2);
     // The stage stays uncluttered: no zone names, telemetry box or spec grid.
@@ -263,10 +263,8 @@ describe('UploadPage — video extender parity', () => {
     fireEvent.click(radio('Outpaint Model', /Luma Ray 3\.2/));
     expect(screen.getByText('MAX 10s')).toBeInTheDocument();
     expect(range()).toHaveAttribute('aria-valuetext', '00:00.00 to 00:10.00');
-    // Original with no upscale or a local upscale makes the whole clip.
+    // Original with no upscale makes the whole clip.
     fireEvent.click(radio('Video Pipeline Mode', 'Original'));
-    expect(range()).toBeNull();
-    fireEvent.click(radio('Upscale Engine', 'Fast'));
     expect(range()).toBeNull();
     fireEvent.click(radio('Upscale Engine', 'Cloud AI'));
     expect(screen.getByText('MAX 15s')).toBeInTheDocument();
@@ -303,7 +301,7 @@ describe('UploadPage — video extender parity', () => {
     mocks.form.mockResolvedValue({ job_id: 'job-v1' });
     renderPage();
     await pick(['portrait.mp4']);
-    await pickFast('1080×1350 ➔ 2048×2048');
+    await pickCloud('1080×1350 ➔ 2048×2048');
 
     fireEvent.click(radio('Outpaint Model', /LTX 2\.3 Quality \+ LoRA/));
     const addLora = () => fireEvent.click(screen.getByRole('button', { name: '+ ADD LoRA' }));
@@ -338,8 +336,7 @@ describe('UploadPage — video extender parity', () => {
       prompt: 'neon city',
       upscaleOnly: false,
       falPicked: true,
-      studioPicked: false,
-      sharpening: 0.8,
+        sharpening: 0.8,
       outpaintModel: 'fal-ai/ltx-2.3-quality/outpaint/lora',
       upscaleModel: 'fal-ai/seedvr/upscale/video',
       ltxResolution: '1080p',
@@ -371,7 +368,7 @@ describe('UploadPage — video extender parity', () => {
     mocks.form.mockResolvedValue({ job_id: 'job-v2' });
     renderPage();
     await pick(['portrait.mp4']);
-    await pickFast('1080×1350 ➔ 2048×2048');
+    await pickCloud('1080×1350 ➔ 2048×2048');
     fireEvent.click(radio('Upscale Engine', 'Cloud AI'));
     const group = screen.getByRole('group', { name: 'Bytedance upscaler settings' });
     fireEvent.change(within(group).getByLabelText('TARGET RESOLUTION'), { target: { value: '2k' } });
@@ -387,8 +384,7 @@ describe('UploadPage — video extender parity', () => {
       prompt: VID_PROMPT_DEFAULT,
       upscaleOnly: false,
       falPicked: true,
-      studioPicked: false,
-      sharpening: 0.5,
+        sharpening: 0.5,
       outpaintModel: 'fal-ai/ltx-2.3-quality/outpaint',
       upscaleModel: 'fal-ai/bytedance-upscaler/upscale/video',
       ltxResolution: '720p',
@@ -412,22 +408,6 @@ describe('UploadPage — video extender parity', () => {
     }), { payment_source: 'credits', quote_id: 'q-st-portrait.mp4' }));
   });
 
-  it('gates STUDIO when VapourSynth is missing and hides CAS for it', async () => {
-    mocks.probes = { ...ALL_PROBES, vapoursynth: { ok: false } };
-    renderPage();
-    await pick(['portrait.mp4']);
-    await pickFast('1080×1350 ➔ 2048×2048');
-    expect(screen.getByLabelText('CAS Sharpening level')).toBeInTheDocument();
-    fireEvent.click(radio('Upscale Engine', 'Studio'));
-    expect(screen.getByText('STUDIO ENGINE UNAVAILABLE')).toBeInTheDocument();
-    expect(screen.getByText('STUDIO ENGINE NOT INSTALLED — PLEASE SWITCH TO FAST OR FAL AI')).toBeInTheDocument();
-    expect(screen.queryByLabelText('CAS Sharpening level')).toBeNull();
-    // Blocked with a reason: still focusable, and the reason is its description.
-    expect(renderButton()).toHaveAttribute('aria-disabled', 'true');
-    expect(renderButton()).not.toBeDisabled();
-    expect(renderButton()).toHaveAccessibleDescription('STUDIO ENGINE NOT INSTALLED — PLEASE SWITCH TO FAST OR FAL AI');
-  });
-
   it('names a missing tool without detail when production sends status only', async () => {
     mocks.probes = { ...ALL_PROBES, ffmpeg: { id: 'ffmpeg', label: 'ffmpeg', ok: false, severity: 'error' } };
     renderPage();
@@ -437,21 +417,11 @@ describe('UploadPage — video extender parity', () => {
     expect(banner).not.toHaveTextContent('undefined');
   });
 
-  it('gates STUDIO when the ffms2 source plugin does not load', async () => {
-    mocks.probes = { ...ALL_PROBES, ffms2: { ok: false } };
-    renderPage();
-    await pick(['portrait.mp4']);
-    await pickFast('1080×1350 ➔ 2048×2048');
-    fireEvent.click(radio('Upscale Engine', 'Studio'));
-    expect(screen.getByText('STUDIO ENGINE UNAVAILABLE')).toBeInTheDocument();
-    expect(renderButton()).toHaveAttribute('aria-disabled', 'true');
-  });
-
   it('disables CAS with a reason when the filter probe fails', async () => {
     mocks.probes = { ...ALL_PROBES, cas: { ok: false } };
     renderPage();
     await pick(['portrait.mp4']);
-    await pickFast('1080×1350 ➔ 2048×2048');
+    await pickCloud('1080×1350 ➔ 2048×2048');
     expect(screen.getByLabelText('CAS Sharpening level')).toBeDisabled();
     expect(screen.getByText('CAS FILTER UNAVAILABLE — SHARPENING WILL BE SKIPPED')).toBeInTheDocument();
   });
@@ -467,7 +437,7 @@ describe('UploadPage — video extender parity', () => {
     };
     renderPage();
     await pick(['portrait.mp4']);
-    await pickFast('1080×1350 ➔ 2048×2048');
+    await pickCloud('1080×1350 ➔ 2048×2048');
     fireEvent.click(radio('Upscale Engine', 'Cloud AI'));
     expect(radio('FAL Upscale Model', /CUSTOM \(my-upscaler\)/)).toHaveAttribute('aria-checked', 'true');
     await waitFor(() => expect(radio('Cloud payment source', 'MY FAL KEY')).toHaveAttribute('aria-checked', 'true'));
@@ -483,7 +453,7 @@ describe('UploadPage — video extender parity', () => {
     };
     renderPage();
     await pick(['portrait.mp4']);
-    await pickFast('1080×1350 ➔ 2048×2048');
+    await pickCloud('1080×1350 ➔ 2048×2048');
     const values = (select) => within(select).getAllByRole('option').map((node) => node.value);
     const ltx = screen.getByLabelText('OUTPUT RESOLUTION TIER');
     expect(values(ltx)).toEqual(['1080p', '480p']);
@@ -500,8 +470,7 @@ describe('UploadPage — H3 Max and LTX 2.5 reframe settings', () => {
     targetAspect: '1:1',
     prompt: VID_PROMPT_DEFAULT,
     upscaleOnly: false,
-    falPicked: false,
-    studioPicked: false,
+    falPicked: true,
     sharpening: 0.5,
     upscaleModel: 'fal-ai/bytedance-upscaler/upscale/video',
     ltxResolution: '720p',
@@ -529,7 +498,7 @@ describe('UploadPage — H3 Max and LTX 2.5 reframe settings', () => {
     mocks.form.mockResolvedValue({ job_id: 'job-h3' });
     renderPage();
     await pick(['portrait.mp4']);
-    await pickFast('1080×1350 ➔ 2048×2048');
+    await pickCloud('1080×1350 ➔ 2048×2048');
     fireEvent.click(radio('Outpaint Model', /MiniMax H3 Max Reframe/));
     const group = screen.getByRole('group', { name: 'MiniMax H3 Max settings' });
     const values = (select) => within(select).getAllByRole('option').map((node) => node.value);
@@ -556,7 +525,7 @@ describe('UploadPage — H3 Max and LTX 2.5 reframe settings', () => {
     mocks.form.mockResolvedValue({ job_id: 'job-ltx25' });
     renderPage();
     await pick(['portrait.mp4']);
-    await pickFast('1080×1350 ➔ 2048×2048');
+    await pickCloud('1080×1350 ➔ 2048×2048');
     fireEvent.click(radio('Outpaint Model', /LTX 2\.5 Reframe/));
     expect(screen.queryByLabelText('NEGATIVE PROMPT FILTER')).toBeNull();
     expect(screen.queryByLabelText('OUTPUT RESOLUTION TIER')).toBeNull();
@@ -580,10 +549,10 @@ describe('UploadPage — image extender parity', () => {
     mocks.form.mockResolvedValue({ job_id: 'job-i1' });
     renderPage();
     await pick(['wide.png']);
-    expect(await pickFast('1500×1200 ➔ 2048×2048')).toBeInTheDocument();
+    expect(await pickCloud('1500×1200 ➔ 2048×2048')).toBeInTheDocument();
     expect(screen.queryByText('PAD: 150px [T/B]')).toBeNull();
     const engines = within(screen.getByRole('radiogroup', { name: 'Upscale Engine' })).getAllByRole('radio').map((node) => node.textContent.trim());
-    expect(engines).toEqual(['No upscale', 'Fast', 'Cloud AI']);
+    expect(engines).toEqual(['No upscale', 'Cloud AI']);
     fireEvent.click(radio('Upscale Engine', 'Cloud AI'));
     fireEvent.click(radio('FAL Model', /CCSR/));
     await waitFor(() => expect(radio('Cloud payment source', 'MY FAL KEY')).toHaveAttribute('aria-checked', 'true'));
@@ -611,15 +580,14 @@ describe('UploadPage — image extender parity', () => {
 
   });
 
-  it('keeps KEEP SHAPE + FAST local and upscales the file in its own shape', async () => {
+  it('keeps KEEP SHAPE with a Cloud AI upscale and upscales the file in its own shape', async () => {
     mocks.form.mockResolvedValue({ job_id: 'job-i2' });
     renderPage();
     await pick(['wide.png']);
-    await pickFast('1500×1200 ➔ 2048×2048');
+    await pickCloud('1500×1200 ➔ 2048×2048');
     fireEvent.click(radio('Pipeline Mode', 'Original'));
     expect(screen.getByText('1500×1200 ➔ 2560×2048')).toBeInTheDocument();
     expect(screen.queryByRole('radiogroup', { name: 'Shape' })).toBeNull();
-    expect(screen.getByText('LOCAL PROCESSING · NO CREDITS REQUIRED')).toBeInTheDocument();
     expect(screen.queryByLabelText('OUTPAINT EXTENSION PROMPT')).toBeNull();
     fireEvent.click(renderButton());
     await waitFor(() => expect(mocks.form).toHaveBeenCalledTimes(1));
@@ -627,19 +595,19 @@ describe('UploadPage — image extender parity', () => {
       prompt: IMG_PROMPT_DEFAULT,
       upscaleOnly: true,
       sharpening: 0.5,
-      falPicked: false,
+      falPicked: true,
       upscaleModel: 'fal-ai/clarity-upscaler',
       outpaintModel: 'fal-ai/image-apps-v2/outpaint',
       customOutpaintArgs: {},
       customUpscaleArgs: {},
-    }), { target_aspect: '1:1' })); // Named shape: the server keeps the file's own shape.
+    }), { target_aspect: '1:1', payment_source: 'credits', quote_id: 'q-st-wide.png' })); // Named shape: the server keeps the file's own shape.
   });
 
   it('shows the custom image outpaint panel when the sidebar sets one', async () => {
     mocks.models = { ...MODELS, outpaint_img: 'me/my-outpaint' };
     renderPage();
     await pick(['wide.png']);
-    await pickFast('1500×1200 ➔ 2048×2048');
+    await pickCloud('1500×1200 ➔ 2048×2048');
     expect(screen.getAllByText(/CUSTOM OUTPAINT \(my-outpaint\)|CUSTOM \(my-outpaint\)/).length).toBeGreaterThan(0);
     await waitFor(() => expect(radio('Cloud payment source', 'MY FAL KEY')).toHaveAttribute('aria-checked', 'true'));
   });
@@ -667,16 +635,16 @@ describe('UploadPage — image extender parity', () => {
   it('keeps each kind\'s settings when another file is staged', async () => {
     renderPage();
     await pick(['portrait.mp4']);
-    await pickFast('1080×1350 ➔ 2048×2048');
+    await pickCloud('1080×1350 ➔ 2048×2048');
     fireEvent.change(screen.getByLabelText('OUTPAINT EXTENSION PROMPT'), { target: { value: 'video prompt' } });
-    fireEvent.click(radio('Upscale Engine', 'Studio'));
+    fireEvent.click(radio('Upscale Engine', 'Cloud AI'));
     await pick(['wide.png']);
     await waitFor(() => expect(screen.getByLabelText('OUTPAINT EXTENSION PROMPT')).toHaveValue(IMG_PROMPT_DEFAULT));
     expect(radio('Upscale Engine', 'No upscale')).toHaveAttribute('aria-checked', 'true');
     await pick(['portrait.mp4']);
     await screen.findByText('1080×1350 ➔ 2048×2048');
     expect(screen.getByLabelText('OUTPAINT EXTENSION PROMPT')).toHaveValue('video prompt');
-    expect(radio('Upscale Engine', 'Studio')).toHaveAttribute('aria-checked', 'true');
+    expect(radio('Upscale Engine', 'Cloud AI')).toHaveAttribute('aria-checked', 'true');
   });
 });
 
@@ -685,7 +653,7 @@ describe('UploadPage — posting', () => {
     mocks.post.mockResolvedValue({ meta: { title: 'square' }, rel_path: 'uploads/square.png', media_url: '/media/uploads/square.png' });
     renderPage();
     await pick(['square.png']);
-    expect(await screen.findByText('ALREADY 1:1')).toBeInTheDocument();
+    await screen.findByRole('region', { name: 'Master stage' });
     // Nothing to make square: the dialog goes straight to the post form, as Original with no upscale.
     expect(radio('Pipeline Mode', 'Original')).toHaveAttribute('aria-checked', 'true');
     expect(radio('Upscale Engine', 'No upscale')).toHaveAttribute('aria-checked', 'true');
@@ -712,7 +680,7 @@ describe('UploadPage — posting', () => {
     mocks.form.mockResolvedValue({ job_id: 'job-up' });
     renderPage();
     await pick(['square.mp4']);
-    await screen.findByText('ALREADY 1:1');
+    await screen.findByRole('region', { name: 'Master stage' });
     expect(radio('Video Pipeline Mode', 'Original')).toHaveAttribute('aria-checked', 'true');
     expect(radio('Upscale Engine', 'No upscale')).toHaveAttribute('aria-checked', 'true');
     // Kept as it is: no target size is promised.
@@ -724,7 +692,7 @@ describe('UploadPage — posting', () => {
     expect(renderButton()).toHaveAttribute('aria-disabled', 'true');
     expect(renderButton()).toHaveAccessibleDescription('PICK ANOTHER SHAPE OR AN UPSCALE');
     // Extend with an upscale makes it 2K at the same shape.
-    fireEvent.click(radio('Upscale Engine', 'Fast'));
+    fireEvent.click(radio('Upscale Engine', 'Cloud AI'));
     expect(screen.getByText('480×480 ➔ 2048×2048')).toBeInTheDocument();
     expect(renderButton()).not.toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(radio('Upscale Engine', 'No upscale'));
@@ -733,19 +701,19 @@ describe('UploadPage — posting', () => {
     expect(screen.getByLabelText('TITLE')).toHaveValue('square');
     expect(radio('Upscale Engine', 'No upscale')).toHaveAttribute('aria-checked', 'true');
     // Original with an upscale keeps the shape and makes it 2K.
-    fireEvent.click(radio('Upscale Engine', 'Fast'));
+    fireEvent.click(radio('Upscale Engine', 'Cloud AI'));
     expect(screen.getByText('480×480 ➔ 2048×2048')).toBeInTheDocument();
     expect(screen.queryByRole('radiogroup', { name: 'Video Shape' })).toBeNull();
     fireEvent.click(renderButton());
     await waitFor(() => expect(mocks.form).toHaveBeenCalledTimes(1));
-    expect(formObject(mocks.form.mock.calls[0][1])).toMatchObject({ upscale_engine: 'fast', upscale_only: 'true' });
+    expect(formObject(mocks.form.mock.calls[0][1])).toMatchObject({ upscale_engine: 'fal', upscale_only: 'true' });
   });
 
   it('fills a clip with no upscale', async () => {
     mocks.form.mockResolvedValue({ job_id: 'job-none' });
     renderPage();
     await pick(['portrait.mp4']);
-    await pickFast('1080×1350 ➔ 2048×2048');
+    await pickCloud('1080×1350 ➔ 2048×2048');
     fireEvent.click(radio('Upscale Engine', 'No upscale'));
     fireEvent.click(renderButton());
     await waitFor(() => expect(mocks.form).toHaveBeenCalledTimes(1));
@@ -756,7 +724,7 @@ describe('UploadPage — posting', () => {
     mocks.post.mockResolvedValue({ meta: { title: 'portrait' }, rel_path: 'uploads/p.mp4', media_url: '/m' });
     renderPage();
     await pick(['portrait.mp4']);
-    await pickFast('1080×1350 ➔ 2048×2048');
+    await pickCloud('1080×1350 ➔ 2048×2048');
     fireEvent.click(radio('Upscale Engine', 'No upscale'));
     fireEvent.click(radio('Video Pipeline Mode', 'Original'));
     // Nothing is filled or upscaled: the file is ready and goes to the post form,
@@ -799,7 +767,7 @@ describe('UploadPage — posting', () => {
     mocks.form.mockResolvedValue({ job_id: 'job-hd' });
     renderPage();
     await pick(['hd.png']);
-    expect(await screen.findByText('ALREADY 16:9')).toBeInTheDocument();
+    await screen.findByRole('region', { name: 'Master stage' });
     expect(radio('Pipeline Mode', 'Original')).toHaveAttribute('aria-checked', 'true');
     expect(button('Open hd.png').closest('li')).toHaveClass('sx-ready');
     fireEvent.click(radio('Pipeline Mode', 'Extend'));
@@ -818,7 +786,7 @@ describe('UploadPage — posting', () => {
     expect(button('Open hd.png').closest('li')).toHaveClass('sx-ready');
     expect(button('Open square.png').closest('li')).toHaveClass('sx-ready');
     fireEvent.click(button('Open hd.png'));
-    fireEvent.click(await screen.findByRole('radio', { name: 'Fast' }));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Cloud AI' }));
     fireEvent.click(button('Close'));
     expect(button('Open hd.png').closest('li')).toHaveClass('sx-needs');
     expect(button('Open square.png').closest('li')).toHaveClass('sx-needs');
@@ -829,12 +797,12 @@ describe('UploadPage — posting', () => {
     mocks.post.mockResolvedValue({ meta: { title: 'square' }, rel_path: 'uploads/x.png', media_url: '/m' });
     renderPage();
     await pick(['square.png']);
-    await screen.findByText('ALREADY 1:1');
-    fireEvent.click(radio('Upscale Engine', 'Fast'));
-    expect(screen.getByText('LOCAL PROCESSING · NO CREDITS REQUIRED')).toBeInTheDocument();
+    await screen.findByRole('region', { name: 'Master stage' });
+    fireEvent.click(radio('Upscale Engine', 'Cloud AI'));
+    await waitFor(() => expect(renderButton()).toHaveTextContent('3 credits'));
     fireEvent.click(renderButton());
     await waitFor(() => expect(mocks.form).toHaveBeenCalledTimes(1));
-    expect(formObject(mocks.form.mock.calls[0][1]).payment_source).toBeUndefined();
+    expect(formObject(mocks.form.mock.calls[0][1])).toMatchObject({ upscale_engine: 'fal', payment_source: 'credits' });
     expect(radio('Stage view', 'EXTENDED')).toBeDisabled();
     fireEvent.click(await screen.findByRole('button', { name: 'FINISH job-sq' }));
     expect(await screen.findByAltText('Rendered result for square.png')).toHaveAttribute('src', '/api/jobs/job-sq/download');
@@ -1041,9 +1009,10 @@ describe('UploadPage — several files at once', () => {
     await screen.findByRole('button', { name: /^Fill 3/ });
     fireEvent.click(button('Options'));
     expect(radio('Options for', 'IMAGES')).toHaveAttribute('aria-checked', 'true');
-    expect(within(screen.getByRole('radiogroup', { name: 'Upscale Engine' })).getAllByRole('radio')).toHaveLength(3);
+    expect(within(screen.getByRole('radiogroup', { name: 'Upscale Engine' })).getAllByRole('radio')).toHaveLength(2);
     fireEvent.click(radio('Options for', 'VIDEOS'));
-    expect(within(screen.getByRole('radiogroup', { name: 'Upscale Engine' })).getAllByRole('radio')).toHaveLength(4);
+    expect(radio('Options for', 'VIDEOS')).toHaveAttribute('aria-checked', 'true');
+    expect(within(screen.getByRole('radiogroup', { name: 'Upscale Engine' })).getAllByRole('radio')).toHaveLength(2);
     fireEvent.click(button('Close'));
 
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select tall.png' }));
@@ -1327,7 +1296,7 @@ describe('UploadPage — 3D stereo posts', () => {
     expect(screen.getByText(/Detected: one fisheye circle/)).toBeInTheDocument();
     expect(circleBox()).toBeChecked();
     expect(screen.getByText('Shown as 180°.')).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: 'Fast' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Cloud AI' })).toBeInTheDocument();
     fireEvent.click(postButton());
     await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(1));
     expect(mocks.post.mock.calls[0][1]).toMatchObject({ stage_id: 'st-circle.jpg', projection: 'equirect180', fisheye: true });
@@ -1354,10 +1323,10 @@ describe('UploadPage — 3D stereo posts', () => {
     await waitFor(() => checked('360° 2D'));
     expect(b2bBox()).toBeChecked();
     expect(screen.getByText('Shown as 360°.')).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: 'Fast' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Cloud AI' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('radio', { name: '180°' }));
     await waitFor(() => expect(b2bBox()).toBeNull());
-    expect(screen.getByRole('radio', { name: 'Fast' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Cloud AI' })).toBeInTheDocument();
   });
 
   it('offers the back-to-back choice unticked on any 2:1 360° 2D file the server did not flag', async () => {
@@ -1375,7 +1344,7 @@ describe('UploadPage — 3D stereo posts', () => {
     expect(circleBox()).toBeChecked();
     expect(screen.getByText('Shown as 180°.')).toBeInTheDocument();
     // The upscaled circles are converted.
-    expect(screen.getByRole('radio', { name: 'Fast' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Cloud AI' })).toBeInTheDocument();
   });
 
   it('offers the single-circle choice only for a detected circle', async () => {
@@ -1391,11 +1360,11 @@ describe('UploadPage — 3D stereo posts', () => {
     renderPage();
     await pick(['q360.mp4']);
     await waitFor(() => checked('180° TB'));
-    expect(screen.getByRole('radio', { name: 'Fast' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Cloud AI' })).toBeInTheDocument();
     expect(screen.getByText('Shown as 180°.')).toBeInTheDocument();
     fireEvent.click(fisheyeBox());
     expect(fisheyeBox()).not.toBeChecked();
-    expect(screen.getByRole('radio', { name: 'Fast' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Cloud AI' })).toBeInTheDocument();
     fireEvent.click(postButton());
     await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(1));
     expect(mocks.post.mock.calls[0][1].fisheye).toBeUndefined();
@@ -1425,8 +1394,8 @@ describe('UploadPage — 3D stereo posts', () => {
     mocks.form.mockResolvedValue({ job_id: 'job-sq' });
     renderPage();
     await pick(['square.png']);
-    await screen.findByText('ALREADY 1:1');
-    fireEvent.click(radio('Upscale Engine', 'Fast'));
+    await screen.findByRole('region', { name: 'Master stage' });
+    fireEvent.click(radio('Upscale Engine', 'Cloud AI'));
     fireEvent.click(renderButton());
     fireEvent.click(await screen.findByRole('button', { name: 'FINISH job-sq' }));
     await screen.findByAltText('Rendered result for square.png');
@@ -1504,19 +1473,19 @@ describe('UploadPage — 180°/360° video', () => {
     expect(screen.queryByRole('button', { name: /ADD DEPTH FOR VR/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Make 3D' })).toBeNull();
     // An upscale keeps the shape: quality only, no shape to pick.
-    fireEvent.click(radio('Upscale Engine', 'Fast'));
+    fireEvent.click(radio('Upscale Engine', 'Cloud AI'));
     expect(extendCard()).toBeNull();
     expect(screen.queryByRole('radiogroup', { name: 'Video Shape' })).toBeNull();
     fireEvent.click(renderButton());
     await waitFor(() => expect(mocks.form).toHaveBeenCalledTimes(1));
-    expect(formObject(mocks.form.mock.calls[0][1])).toMatchObject({ stage_id: 'st-pano.mp4', upscale_engine: 'fast', upscale_only: 'true' });
+    expect(formObject(mocks.form.mock.calls[0][1])).toMatchObject({ stage_id: 'st-pano.mp4', upscale_engine: 'fal', upscale_only: 'true' });
   });
 
   it('switches a 360 file to Original when Extend was picked for another video', async () => {
     mocks.form.mockResolvedValue({ job_id: 'job-up' });
     renderPage();
     await pick(['portrait.mp4']);
-    await pickFast('1080×1350 ➔ 2048×2048');
+    await pickCloud('1080×1350 ➔ 2048×2048');
     expect(radio('Video Pipeline Mode', 'Extend')).toHaveAttribute('aria-checked', 'true');
     fireEvent.click(button('Close'));
     await pick(['pano.mp4']);
@@ -1525,7 +1494,7 @@ describe('UploadPage — 180°/360° video', () => {
     expect(extendCard()).toBeNull();
     fireEvent.click(renderButton());
     await waitFor(() => expect(mocks.form).toHaveBeenCalledTimes(1));
-    expect(formObject(mocks.form.mock.calls[0][1])).toMatchObject({ stage_id: 'st-pano.mp4', upscale_engine: 'fast', upscale_only: 'true' });
+    expect(formObject(mocks.form.mock.calls[0][1])).toMatchObject({ stage_id: 'st-pano.mp4', upscale_engine: 'fal', upscale_only: 'true' });
   });
 
   it('pre-selects a square 360 file as a top-bottom eye pair and posts it in 3D', async () => {
@@ -1573,12 +1542,12 @@ describe('UploadPage — 180°/360° video', () => {
     await pick(['pano-tb.mp4']);
     await waitFor(() => isView('360° TB'));
     expect(radio('Upscale Engine', 'Cloud AI')).toBeInTheDocument();
-    fireEvent.click(radio('Upscale Engine', 'Fast'));
+    fireEvent.click(radio('Upscale Engine', 'Cloud AI'));
     expect(extendCard()).toBeNull();
     fireEvent.click(renderButton());
     await waitFor(() => expect(mocks.form).toHaveBeenCalledTimes(1));
     expect(formObject(mocks.form.mock.calls[0][1]))
-      .toMatchObject({ stage_id: 'st-pano-tb.mp4', upscale_engine: 'fast', upscale_only: 'true', stereo_layout: 'tb', projection: 'equirect360' });
+      .toMatchObject({ stage_id: 'st-pano-tb.mp4', upscale_engine: 'fal', upscale_only: 'true', stereo_layout: 'tb', projection: 'equirect360' });
     fireEvent.click(await screen.findByRole('button', { name: 'FINISH job-up-tb' }));
     await waitFor(() => isView('360° TB'));
     for (const name of ['2D', 'SBS']) {
@@ -1613,7 +1582,7 @@ describe('UploadPage — MAKE 3D', () => {
     answer('job-3d-img');
     renderPage();
     await pick(['square.png']);
-    await screen.findByText('ALREADY 1:1');
+    await screen.findByRole('region', { name: 'Master stage' });
     fireEvent.click(make3d());
     await waitFor(() => expect(mocks.post).toHaveBeenCalledWith('/api/stereo/convert', { kind: 'image', stage_id: 'st-square.png' }));
     // Running: nothing can be posted yet, and it cannot be started twice.
@@ -1641,7 +1610,7 @@ describe('UploadPage — MAKE 3D', () => {
     answer('job-3d-vid');
     renderPage();
     await pick(['square.mp4']);
-    await screen.findByText('ALREADY 1:1');
+    await screen.findByRole('region', { name: 'Master stage' });
     fireEvent.click(make3d());
     fireEvent.click(await screen.findByRole('button', { name: 'FINISH job-3d-vid' }));
     expect(await screen.findByText('3D SIDE-BY-SIDE · LEFT EYE')).toBeInTheDocument();
@@ -1678,7 +1647,7 @@ describe('UploadPage — MAKE 3D', () => {
     mocks.post.mockRejectedValueOnce(Object.assign(new Error('3D conversion is not installed on this server.'), { status: 503, code: 'STEREO_CONVERT_UNAVAILABLE' }));
     renderPage();
     await pick(['square.png']);
-    await screen.findByText('ALREADY 1:1');
+    await screen.findByRole('region', { name: 'Master stage' });
     fireEvent.click(make3d());
     expect(await screen.findByText('MAKE 3D is not available on this server right now.')).toBeInTheDocument();
     expect(make3d()).toBeEnabled();
@@ -1702,7 +1671,7 @@ describe('UploadPage — MAKE 3D', () => {
   it('is not offered when the server cannot convert', async () => {
     renderPage();
     await pick(['square.png']);
-    await screen.findByText('ALREADY 1:1');
+    await screen.findByRole('region', { name: 'Master stage' });
     expect(screen.queryByRole('button', { name: 'Make 3D' })).toBeNull();
   });
 });

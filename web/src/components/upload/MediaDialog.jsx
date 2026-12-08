@@ -174,7 +174,6 @@ export default function MediaDialog({
             targetLabel={targetLabel}
             target={target}
             outpaintActive={!cfg.upscaleOnly}
-            extendPlus={makeMode && cfg.extendPlus}
             trim={trim}
             onMoveGalleryItem={onMove}
             onRemoveGalleryItem={onRemove}

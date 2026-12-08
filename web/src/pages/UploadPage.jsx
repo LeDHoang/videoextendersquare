@@ -42,7 +42,6 @@ export default function UploadPage() {
   const health = useHealthContext();
   const cfgCtx = useConfigContext();
   const probes = health?.probes || {};
-  const studioOk = probes.vapoursynth?.ok && probes.ffms2?.ok && probes.znedi3?.ok;
   const models = cfgCtx?.config?.models || {};
   const features = cfgCtx?.config?.features || {};
 
@@ -122,7 +121,6 @@ export default function UploadPage() {
 
   const blockedIds = items.some((item) => item.kind === 'video') ? ['ffmpeg', 'ffprobe', 'encoder'] : ['ffmpeg', 'ffprobe'];
   const blocked = blockedIds.filter((id) => probes[id] && !probes[id].ok).map((id) => probes[id]);
-  const studioBlocked = targetKinds.includes('video') && cfgs.video.studioPicked && !studioOk;
   const fundingBlocked = targetKinds.some((kind) => fundings[kind].fundingBlocked);
   const quoteStale = targetKinds.some((kind) => fundings[kind].quoteStale);
   // Files that already have their shape have nothing to fill; with no upscale nothing would change.
@@ -378,11 +376,10 @@ export default function UploadPage() {
     <Button
       variant="primary"
       className="sx-studio-render"
-      disabled={blocked.length > 0 || fundingBlocked || studioBlocked || makeBusy || !targets.length || nothingToDo}
+      disabled={blocked.length > 0 || fundingBlocked || makeBusy || !targets.length || nothingToDo}
       disabledReasons={[
         blocked.length && blocked[0].label + ' UNAVAILABLE — CHECK SYSTEM PROBES',
-        !blocked.length && studioBlocked && 'STUDIO ENGINE NOT INSTALLED — PLEASE SWITCH TO FAST OR FAL AI',
-        !blocked.length && !studioBlocked && fundingBlocked && 'CHOOSE HOW TO PAY IN OPTIONS',
+        !blocked.length && fundingBlocked && 'CHOOSE HOW TO PAY IN OPTIONS',
         !targets.length && 'TICK THE FILES TO MAKE',
         nothingToDo && 'PICK ANOTHER SHAPE OR AN UPSCALE',
       ]}
@@ -419,7 +416,6 @@ export default function UploadPage() {
         cfg={cfgs[kind]}
         funding={{ ...fundings[kind], setPaymentSource }}
         probes={probes}
-        studioOk={studioOk}
         allMatch={allMatch}
         shape={shownShape(kind)}
       />

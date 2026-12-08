@@ -51,7 +51,7 @@ STAGE_TTL_S = 6 * 3600
 # Fields the worker branches on by exact string match (server/pipeline/video_worker.py) —
 # an unrecognized value doesn't error there, it silently falls through to a
 # default branch, so reject anything outside the known set up front instead.
-_UPSCALE_ENGINES = {"fast", "fal", "studio", "none"}
+_UPSCALE_ENGINES = {"fal", "none"}
 _LTX_RESOLUTIONS = {"480p", "720p", "1080p"}
 _LTX_TRANSFORMERS = {"high", "low", "both"}
 _LTX25_ANCHORS = {"center", "top", "bottom", "left", "right", "top_left", "top_right", "bottom_left", "bottom_right"}
@@ -406,7 +406,7 @@ def start_video_process(
     upscale_only: bool = Form(False),
     # None: a legacy caller that names no shape keeps today's square behaviour.
     target_aspect: str | None = Form(None),
-    upscale_engine: str = Form("fast"),
+    upscale_engine: str = Form("none"),
     sharpening: float = Form(0.0),
     # Empty: the same default the quote used (billing/parameters.py model_defaults).
     outpaint_model: str = Form(""),

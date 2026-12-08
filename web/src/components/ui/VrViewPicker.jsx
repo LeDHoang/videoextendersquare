@@ -9,7 +9,6 @@ export const VR_PROJECTIONS = { flat: 'FLAT', equirect180: '180°', equirect360:
 export const VR_LAYOUTS = { mono: '2D', sbs: 'SBS', tb: 'TB' };
 export const VR_EYE_WIDTHS = { full: 'FULL', half: 'HALF' };
 export const VR_EYE_ORDERS = { lr: 'Left first', rl: 'Right first' };
-const PAIR_WORDS = { sbs: 'side by side', tb: 'stacked top over bottom' };
 
 /** Why `layout` cannot be picked for these frames ({ width, height }), or ''. `noStereo` blocks SBS and TB. */
 export function layoutBlock(layout, frames = [], noStereo = '') {
@@ -20,14 +19,6 @@ export function layoutBlock(layout, frames = [], noStereo = '') {
     if (eye) return `${VR_LAYOUTS[layout]} gives each eye ${eye.width}×${eye.height} px. 3D needs at least ${MIN_EYE_SIDE}×${MIN_EYE_SIDE}.`;
   }
   return '';
-}
-
-function viewNote(projection, layout) {
-  const where = projection === 'flat'
-    ? 'Shown on a screen in VR'
-    : `Wraps around the viewer in VR (${VR_PROJECTIONS[projection]} equirectangular)`;
-  if (layout !== 'sbs' && layout !== 'tb') return projection === 'flat' ? `${where}.` : `${where}. 2D views show the whole frame.`;
-  return `${where}, in 3D: one picture per eye, ${PAIR_WORDS[layout]}. 2D views show the left eye.`;
 }
 
 // Arrows, Home and End move to the next option that can be picked, from any
@@ -151,7 +142,6 @@ export default function VrViewPicker({ value, onChange, frames = [], noStereo = 
           reasonId={reasonId}
         />
       ) : null}
-      <p className="sx-studio-note">{viewNote(value.projection, value.stereo_layout)}</p>
       {eyes && value.projection === 'flat' && value.stereo_layout !== 'mono'
         ? <p className="sx-studio-note">{eyeWidthNote(eyeWidthOf(value, frames[0]))}</p>
         : null}

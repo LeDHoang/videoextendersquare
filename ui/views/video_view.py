@@ -56,7 +56,6 @@ def _staged_upload():
 def render(ctx: dict) -> None:
     probes = ctx["probes"]
     blocked = H.blockers(probes, need_video=True)
-    studio_ok = H.studio_available(probes)
 
     C.hero("Square Extender 2K", "VIDEO · 1:1 · 2048×2048 · OUTPAINT + UPSCALE")
 
@@ -231,10 +230,9 @@ def render(ctx: dict) -> None:
 
         C.eyebrow("UPSCALE ENGINE")
         engine = st.segmented_control(
-            "Engine", ["FAST", "STUDIO", "FAL AI"], default="FAST",
+            "Engine", ["NO UPSCALE", "FAL AI"], default="NO UPSCALE",
             label_visibility="collapsed", key=S.wkey(NS, "engine"),
-        ) or "FAST"
-        studio_picked = engine == "STUDIO"
+        ) or "NO UPSCALE"
         fal_picked = engine == "FAL AI"
 
         fal_upscale_model = ctx["models"]["upscale_vid"]
@@ -307,34 +305,16 @@ def render(ctx: dict) -> None:
                             key=S.wkey(NS, "seedvr_target")
                         )
 
-        if studio_picked and not studio_ok:
-            missing = []
-            if not probes["vapoursynth"].ok:
-                missing.append("VapourSynth + vspipe")
-            if not probes["ffms2"].ok:
-                missing.append("the ffms2 source plugin")
-            if not probes["znedi3"].ok:
-                missing.append("the znedi3 plugin")
-            C.accent_block(
-                "STUDIO UNAVAILABLE",
-                [f"This machine is missing {' and '.join(missing)}, so the "
-                 "znedi3 neural upscale cannot run.",
-                 "FAST uses Lanczos4 + CAS via FFmpeg and works now."],
-                code=["pip install vapoursynth", "+ ffms2 + vsznedi3 plugins"],
-            )
-
         cas_ok = probes["cas"].ok
-        sharpening = 0.0
-        if not studio_picked:
-            C.eyebrow("SHARPEN (CAS)")
-            sharpening = st.slider(
-                "Sharpening", 0.0, 1.0, 0.5, 0.05,
-                label_visibility="collapsed", disabled=not cas_ok,
-                key=S.wkey(NS, "sharpen"),
-            )
-            if not cas_ok:
-                C.gated_reason("CAS FILTER UNAVAILABLE — SHARPENING SKIPPED")
-                sharpening = 0.0
+        C.eyebrow("SHARPEN (CAS)")
+        sharpening = st.slider(
+            "Sharpening", 0.0, 1.0, 0.5, 0.05,
+            label_visibility="collapsed", disabled=not cas_ok,
+            key=S.wkey(NS, "sharpen"),
+        )
+        if not cas_ok:
+            C.gated_reason("CAS FILTER UNAVAILABLE — SHARPENING SKIPPED")
+            sharpening = 0.0
 
         C.eyebrow("TRIM INPUT VIDEO (MAX 15 SECONDS)")
         max_source_dur = max([item["meta"]["dur"] for item in items]) if items else 60.0
@@ -372,8 +352,7 @@ def render(ctx: dict) -> None:
 
         needs_key = (not upscale_only) or fal_picked
         missing_key = needs_key and not ctx["fal"].ok
-        studio_blocked = studio_picked and not studio_ok
-        disabled = (bool(blocked) or missing_key or studio_blocked
+        disabled = (bool(blocked) or missing_key
                     or S.get(NS, "running", False))
 
         # ── Pre-Render Cost Breakdown Calculation ──
@@ -461,8 +440,6 @@ def render(ctx: dict) -> None:
 
         if blocked:
             C.gated_reason(f"{blocked[0].label} UNAVAILABLE — SEE SYSTEM")
-        elif studio_blocked:
-            C.gated_reason("STUDIO ENGINE NOT INSTALLED — SWITCH TO FAST OR FAL AI")
         elif missing_key:
             C.gated_reason("FAL KEY REQUIRED FOR OUTPAINTING / FAL AI UPSCALE")
 
@@ -481,7 +458,7 @@ def render(ctx: dict) -> None:
                     "upscale_model": fal_upscale_model if fal_picked else ctx["models"]["upscale_vid"],
                     "upscale_only": upscale_only,
                     "sharpening": sharpening,
-                    "upscale_engine": "fal" if fal_picked else ("studio" if studio_picked else "fast"),
+                    "upscale_engine": "fal" if fal_picked else "none",
                     "ltx_resolution": ltx_resolution,
                     "ltx_audio": ltx_audio,
                     "ltx_guidance": ltx_guidance,

@@ -122,7 +122,7 @@ def test_quote_reuse_and_tamper_are_rejected(sessions):
         user = add_user(db)
         grant_credits(db, user.id, 20, source="purchase", idempotency_key="purchase:2")
         db.commit()
-        params = {"prompt": "", "upscale_only": False, "upscale_engine": "fast", "outpaint_model": "fal-ai/image-apps-v2/outpaint", "upscale_model": "fal-ai/clarity-upscaler", "sharpening": 0.0, "custom_outpaint_args": {}, "custom_upscale_args": {}}
+        params = {"prompt": "", "upscale_only": False, "upscale_engine": "none", "outpaint_model": "fal-ai/image-apps-v2/outpaint", "upscale_model": "fal-ai/clarity-upscaler", "sharpening": 0.0, "custom_outpaint_args": {}, "custom_upscale_args": {}}
         quote = create_quote(db, user_id=user.id, kind="image", stage_id="img", width=1000, height=500, duration=None, params=params)
         changed = dict(params, prompt="tampered")
         with pytest.raises(QuoteError, match="do not match"):
@@ -133,7 +133,7 @@ def test_quote_reuse_and_tamper_are_rejected(sessions):
             create_billing_job(db, user_id=user.id, job_id="again", kind="image", payment_source="credits", stage_id="img", params=params, quote_id=quote.id)
 
 
-IMAGE_PARAMS = {"prompt": "", "upscale_only": False, "upscale_engine": "fast", "outpaint_model": "fal-ai/image-apps-v2/outpaint", "upscale_model": "fal-ai/clarity-upscaler", "sharpening": 0.0, "custom_outpaint_args": {}, "custom_upscale_args": {}}
+IMAGE_PARAMS = {"prompt": "", "upscale_only": False, "upscale_engine": "none", "outpaint_model": "fal-ai/image-apps-v2/outpaint", "upscale_model": "fal-ai/clarity-upscaler", "sharpening": 0.0, "custom_outpaint_args": {}, "custom_upscale_args": {}}
 
 
 def test_daily_spend_cap_blocks_a_job_and_keeps_the_quote(sessions):
@@ -398,7 +398,7 @@ def test_swapped_upload_between_quote_and_submit_is_rejected(sessions, tmp_path)
         user = add_user(db, "swap_user")
         grant_credits(db, user.id, 100, source="purchase", idempotency_key="purchase:swap")
         db.commit()
-        params = {"prompt": "", "upscale_only": False, "sharpening": 0.0, "upscale_engine": "fast", "outpaint_model": "fal-ai/image-apps-v2/outpaint", "upscale_model": "fal-ai/clarity-upscaler", "custom_outpaint_args": {}, "custom_upscale_args": {}}
+        params = {"prompt": "", "upscale_only": False, "sharpening": 0.0, "upscale_engine": "none", "outpaint_model": "fal-ai/image-apps-v2/outpaint", "upscale_model": "fal-ai/clarity-upscaler", "custom_outpaint_args": {}, "custom_upscale_args": {}}
         first = tmp_path / "first.png"
         first.write_bytes(b"original-bytes")
         quote = create_quote(

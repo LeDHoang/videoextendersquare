@@ -92,7 +92,7 @@ def _upscale_image_eyes(fal, model, arguments, source, layout, eye_master, uid, 
                 os.unlink(path)
 
 
-def process_image(image_source, prompt, fal_key=None, status_callback=None, upscale_only=False, sharpening=0.0, upscale_engine="fast", upscale_model="fal-ai/clarity-upscaler", outpaint_model="fal-ai/image-apps-v2/outpaint", custom_outpaint_args=None, custom_upscale_args=None, billing_callback=None, target_aspect=None, stereo_layout="mono"):
+def process_image(image_source, prompt, fal_key=None, status_callback=None, upscale_only=False, sharpening=0.0, upscale_engine="none", upscale_model="fal-ai/clarity-upscaler", outpaint_model="fal-ai/image-apps-v2/outpaint", custom_outpaint_args=None, custom_upscale_args=None, billing_callback=None, target_aspect=None, stereo_layout="mono"):
     """
     Saves image, uploads to Fal, calculates padding, calls Image Apps outpaint,
     and upscales the output using local FFmpeg or fal.ai cloud upscale.
@@ -104,8 +104,8 @@ def process_image(image_source, prompt, fal_key=None, status_callback=None, upsc
         status_callback: Optional status updates callback.
         upscale_only: If True, skips outpainting and only scales the original image.
         sharpening: Contrast Adaptive Sharpening (CAS) strength (0.0 to 1.0).
-        upscale_engine: "fast" (FFmpeg Lanczos+CAS), "fal" (fal.ai Cloud Upscaler) or
-            "none" (made square at its own resolution, no upscale).
+        upscale_engine: "fal" (fal.ai Cloud Upscaler) or "none" (made square
+            at its own resolution, no upscale).
         upscale_model: Model ID to use for fal.ai upscaling.
         target_aspect: Shape to extend to ("1:1", "16:9", "9:16"). None is a
             legacy caller: today's square behaviour. With upscale_only, a
@@ -288,13 +288,13 @@ def process_image(image_source, prompt, fal_key=None, status_callback=None, upsc
             if upscale_engine == "fal":
                 status_callback("Finalizing 2K square output via FFmpeg...")
             else:
-                status_callback("Performing local high-quality Lanczos4 upscale via FFmpeg...")
+                status_callback("Encoding the image with no upscale...")
 
         import subprocess
         # Use FFmpeg to scale the image using Lanczos and optional CAS sharpening
         # The 2K master at the target (or the source's own shape when keeping
         # it); "none" keeps the frame's own resolution.
-        if upscale_engine == "none":
+        if upscale_engine != "fal":
             master = master_dims(*get_image_dimensions(temp_outpaint_path), extend_aspect, keep_shape, upscale=False)
         else:
             master = master_dims(*get_image_dimensions(image_to_process), extend_aspect, keep_shape, stereo_layout=stereo_layout)

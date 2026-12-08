@@ -97,20 +97,20 @@ def test_upload_and_processing_require_sign_in(app, tmp_path, monkeypatch):
 
         denied = anonymous.post(
             "/api/image/process",
-            data={"stage_id": local_id, "upscale_only": "false", "upscale_engine": "fast"},
+            data={"stage_id": local_id, "upscale_only": "false", "upscale_engine": "none"},
         )
         assert denied.status_code == 401
         assert denied.json()["detail"]["code"] == "AUTH_REQUIRED"
         no_csrf = client.post(
             "/api/image/process",
-            data={"stage_id": local_id, "upscale_only": "false", "upscale_engine": "fast"},
+            data={"stage_id": local_id, "upscale_only": "false", "upscale_engine": "none"},
         )
         assert no_csrf.status_code == 403
 
         # Square local work stays free, but is owned like every other job.
         accepted = client.post(
             "/api/image/process",
-            data={"stage_id": local_id, "upscale_only": "false", "upscale_engine": "fast"},
+            data={"stage_id": local_id, "upscale_only": "false", "upscale_engine": "none"},
             headers=csrf_headers(client),
         )
         assert accepted.status_code == 200, accepted.text
@@ -150,7 +150,7 @@ def test_staged_uploads_are_owner_private(app, tmp_path, monkeypatch):
         "prompt": "",
         "upscale_only": False,
         "sharpening": 0.0,
-        "upscale_engine": "fast",
+        "upscale_engine": "none",
         "upscale_model": "fal-ai/clarity-upscaler",
         "outpaint_model": "fal-ai/image-apps-v2/outpaint",
         "custom_outpaint_args": {},
@@ -174,7 +174,7 @@ def test_staged_uploads_are_owner_private(app, tmp_path, monkeypatch):
 
         foreign_process = other_client.post(
             "/api/image/process",
-            data={"stage_id": stage_id, "upscale_only": "false", "upscale_engine": "fast"},
+            data={"stage_id": stage_id, "upscale_only": "false", "upscale_engine": "none"},
             headers=csrf_headers(other_client),
         )
         assert foreign_process.status_code == 400
@@ -274,7 +274,7 @@ def test_enqueue_failure_releases_reserved_credits(app, tmp_path, monkeypatch):
         "prompt": "",
         "upscale_only": False,
         "sharpening": 0.0,
-        "upscale_engine": "fast",
+        "upscale_engine": "none",
         "upscale_model": "fal-ai/clarity-upscaler",
         "outpaint_model": "fal-ai/image-apps-v2/outpaint",
         "custom_outpaint_args": {},
