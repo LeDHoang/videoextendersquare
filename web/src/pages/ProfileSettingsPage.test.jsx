@@ -104,6 +104,26 @@ describe('ProfileSettingsPage', () => {
     expect(mocks.api.patch).not.toHaveBeenCalled();
   });
 
+  it('opens the photo picker from the avatar itself', () => {
+    const pick = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {});
+    try {
+      renderPage();
+      expect(screen.queryByRole('button', { name: /Upload photo/i })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Upload profile photo' }));
+      expect(pick).toHaveBeenCalledTimes(1);
+      expect(pick.mock.contexts[0]).toBe(screen.getByLabelText('Choose avatar image'));
+    } finally {
+      pick.mockRestore();
+    }
+  });
+
+  it('offers to change or remove a photo once one is set', () => {
+    mocks.auth.user = { ...OWNER, avatar_url: '/media/avatars/u1.webp' };
+    renderPage();
+    expect(screen.getByRole('button', { name: 'Change profile photo' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove photo' })).toBeInTheDocument();
+  });
+
   it('shows a rejected save inline next to the button', async () => {
     mocks.api.patch.mockRejectedValue(new Error('Enter a valid website such as example.com or https://example.com.'));
     renderPage();

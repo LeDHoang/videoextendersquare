@@ -9056,7 +9056,99 @@ body:has(.sx-message-launcher) .sx-shell { padding-bottom: 64px; }
   padding: 4px;
   border: 2px solid var(--sx-accent);
   border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  font: inherit;
   box-shadow: 0 0 15px var(--sx-accent-glow);
+  cursor: pointer;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+/* Hover lifts the avatar and shows CHANGE over it; a press sinks it. The pencil
+   badge stays visible so touch screens, which have no hover, still see it. */
+.sx-ps-avatar-dock:hover:not(:disabled) {
+  transform: translateY(-2px) scale(1.03);
+  box-shadow: 0 6px 22px var(--sx-accent-glow);
+}
+
+.sx-ps-avatar-dock:active:not(:disabled) {
+  transform: scale(0.95);
+  transition-duration: 0.06s;
+}
+
+.sx-ps-avatar-dock:focus-visible {
+  outline: var(--sx-focus-ring);
+  outline-offset: var(--sx-focus-offset);
+}
+
+.sx-ps-avatar-dock:disabled { cursor: progress; }
+
+.sx-ps-avatar-overlay {
+  position: absolute;
+  inset: 4px;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 4px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--sx-ink) 78%, transparent);
+  color: var(--sx-bg);
+  font: 700 var(--sx-t-eyebrow)/1 var(--sx-font-mono);
+  letter-spacing: 0.12em;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+  pointer-events: none;
+}
+
+.sx-ps-avatar-dock:hover .sx-ps-avatar-overlay,
+.sx-ps-avatar-dock:focus-visible .sx-ps-avatar-overlay,
+.sx-ps-avatar-dock.is-busy .sx-ps-avatar-overlay {
+  opacity: 1;
+}
+
+.sx-ps-avatar-dock.is-busy .sx-ps-avatar-overlay {
+  animation: sx-ps-avatar-busy 0.9s ease-in-out infinite alternate;
+}
+
+@keyframes sx-ps-avatar-busy {
+  from { background: color-mix(in srgb, var(--sx-ink) 60%, transparent); }
+  to { background: color-mix(in srgb, var(--sx-ink) 85%, transparent); }
+}
+
+.sx-ps-avatar-overlay .sx-ps-avatar-icon { --sx-icon-accent: currentColor; }
+
+.sx-ps-avatar-badge {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--sx-surface-2);
+  border-radius: 50%;
+  background: var(--sx-accent);
+  color: var(--sx-on-accent);
+  --sx-icon-accent: currentColor;
+  transition: transform 0.18s ease;
+}
+
+.sx-ps-avatar-dock:hover:not(:disabled) .sx-ps-avatar-badge { transform: rotate(-12deg) scale(1.12); }
+
+.sx-ps-avatar-icon {
+  width: 16px;
+  height: 16px;
+  display: block;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sx-ps-avatar-dock,
+  .sx-ps-avatar-badge,
+  .sx-ps-avatar-overlay { transition: none; }
+  .sx-ps-avatar-dock:hover:not(:disabled),
+  .sx-ps-avatar-dock:active:not(:disabled),
+  .sx-ps-avatar-dock:hover:not(:disabled) .sx-ps-avatar-badge { transform: none; }
+  .sx-ps-avatar-dock.is-busy .sx-ps-avatar-overlay { animation: none; }
 }
 
 .sx-ps-avatar-disc {

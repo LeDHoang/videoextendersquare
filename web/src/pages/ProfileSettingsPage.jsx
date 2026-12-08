@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { api } from '../api/client.js';
 import { PasswordMeter } from '../components/auth/AuthKit.jsx';
+import { EditIcon } from '../components/icons/index.jsx';
 import Dialog from '../components/ui/Dialog.jsx';
 import FormField from '../components/ui/FormField.jsx';
 import IconButton from '../components/ui/IconButton.jsx';
@@ -307,11 +308,24 @@ export default function ProfileSettingsPage() {
           <Panel title="Public profile">
             <div className="sx-ps-avatar" role="group" aria-label="Profile preview">
               <span className="sx-ps-preview-tag" aria-hidden="true">PREVIEW</span>
-              <div className="sx-ps-avatar-dock">
+              {/* The avatar itself is the photo picker. */}
+              <button
+                type="button"
+                className={'sx-ps-avatar-dock' + (busy === 'avatar' ? ' is-busy' : '')}
+                disabled={busy === 'avatar'}
+                onClick={() => avatarInputRef.current?.click()}
+                aria-label={user.avatar_url ? 'Change profile photo' : 'Upload profile photo'}
+                title="PNG, JPEG or WebP, up to 5 MB"
+              >
                 <span className="sx-ps-avatar-disc" style={user.avatar_url ? undefined : { backgroundColor: user.avatar_color }}>
                   {user.avatar_url ? <img src={user.avatar_url} alt="" /> : initials}
                 </span>
-              </div>
+                <span className="sx-ps-avatar-overlay" aria-hidden="true">
+                  <EditIcon className="sx-ps-avatar-icon" />
+                  {busy === 'avatar' ? 'UPLOADING…' : 'CHANGE'}
+                </span>
+                <span className="sx-ps-avatar-badge" aria-hidden="true"><EditIcon className="sx-ps-avatar-icon" /></span>
+              </button>
               <div className="sx-ps-avatar-body">
                 <div className="sx-pf-identity">
                   <strong className="sx-pf-name">{previewName}</strong>
@@ -319,15 +333,11 @@ export default function ProfileSettingsPage() {
                   {form.bio.trim() ? <p className="sx-pf-bio"><RichText text={form.bio} /></p> : <p className="sx-ps-hint">No bio yet.</p>}
                   {previewWebsite ? <span className="sx-pf-link">{previewWebsite} ↗</span> : null}
                 </div>
-                <div className="sx-ps-actions">
-                  <button type="button" className="sx-ps-btn" disabled={busy === 'avatar'} onClick={() => avatarInputRef.current?.click()}>
-                    {busy === 'avatar' ? 'Working…' : user.avatar_url ? 'Change photo' : 'Upload photo'}
-                  </button>
-                  {user.avatar_url ? (
-                    <button type="button" className="sx-ps-btn sx-ps-btn--quiet" disabled={busy === 'avatar'} onClick={removeAvatar}>Remove</button>
-                  ) : null}
-                  <span className="sx-ps-hint">PNG, JPEG or WebP, up to 5 MB.</span>
-                </div>
+                {user.avatar_url ? (
+                  <div className="sx-ps-actions">
+                    <button type="button" className="sx-ps-btn sx-ps-btn--small sx-ps-btn--quiet" disabled={busy === 'avatar'} onClick={removeAvatar}>Remove photo</button>
+                  </div>
+                ) : null}
                 <input
                   ref={avatarInputRef}
                   type="file"

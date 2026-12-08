@@ -712,7 +712,9 @@ button.sx-explore-loc-link:hover {
 .sx-account-avatar,
 .sx-profile-avatar,
 .sx-bottom-nav-avatar,
-.sx-ps-avatar-disc {
+.sx-ps-avatar-disc,
+.sx-ps-avatar-overlay,
+.sx-ps-avatar-badge {
   border-radius: var(--sx-radius);
 }
 .sx-ps-avatar-dock {
