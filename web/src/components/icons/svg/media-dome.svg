@@ -1,0 +1,5 @@
+<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" stroke="currentColor" stroke-width="1.5" stroke-linejoin="bevel">
+  <!-- Chamfered half dome (a 180° view), accent floor line -->
+  <path d="M3 17V12L5 8L8 5.5H16L19 8L21 12V17"/>
+  <path d="M1.5 17H22.5" stroke="var(--sx-icon-accent, var(--sx-accent, #ff3b1f))" stroke-width="1.8"/>
+</svg>

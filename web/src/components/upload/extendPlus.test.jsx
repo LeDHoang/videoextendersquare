@@ -61,7 +61,7 @@ const META = {
   'sbs.mp4': meta('sbs.mp4', 3840, 1920, { stereo: { candidate: 'sbs', detected: true, method: 'content', score: 0.91 } }),
 };
 
-const MODE_NAME = 'EXTEND+ 4K 180°';
+const MODE_NAME = 'Extend+ 4K 180°';
 const fileOf = (name) => new File(['x'], name, { type: 'video/mp4' });
 let view;
 function renderPage() {

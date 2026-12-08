@@ -550,8 +550,25 @@
   flex-direction: column;
   border: 1px solid var(--sx-rule-strong);
   border-top: 4px solid var(--sx-accent);
+  border-radius: calc(var(--sx-radius) * 2);
+  overflow: hidden;
   background: var(--sx-bg);
   box-shadow: var(--sx-shadow-popover);
+}
+
+/* Every framed control in the dialog takes the house corner, like its buttons and fields. */
+.sx-media-dialog :is(.sx-seg, .sx-studio-toolbar, .sx-studio-pill, .sx-studio-stage, .sx-studio-flag,
+  .sx-studio-transport, .sx-studio-track, .sx-studio-track-input, .sx-studio-tbtn, .sx-studio-chip) {
+  border-radius: var(--sx-radius);
+}
+
+/* A segment's fill follows the rounded frame at its two ends. */
+.sx-media-dialog .sx-seg button:first-child {
+  border-radius: calc(var(--sx-radius) - 1px) 0 0 calc(var(--sx-radius) - 1px);
+}
+
+.sx-media-dialog .sx-seg button:last-child {
+  border-radius: 0 calc(var(--sx-radius) - 1px) calc(var(--sx-radius) - 1px) 0;
 }
 
 .sx-media-options-dialog {
@@ -670,35 +687,61 @@
 
 .sx-media-choices {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
   gap: var(--sx-2);
 }
 
+/* Icon on the left, the name and a one-line hint beside it. */
 .sx-media-choice {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: var(--sx-2);
-  padding: var(--sx-3) var(--sx-2);
+  gap: var(--sx-3);
+  min-height: 60px;
+  padding: var(--sx-2) var(--sx-3);
   border: 1px solid var(--sx-rule-strong);
+  border-radius: var(--sx-radius);
   background: var(--sx-surface);
   color: var(--sx-ink-2);
+  text-align: left;
   cursor: pointer;
 }
 
+.sx-media-choice:hover:not(.sx-selected) {
+  border-color: var(--sx-ink-3);
+  background: var(--sx-surface-hover);
+  color: var(--sx-ink);
+}
+
 .sx-media-choice svg {
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
+}
+
+.sx-media-choice-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
 .sx-media-choice-name {
   font: 600 0.95rem/1.2 var(--sx-font-sans);
 }
 
+.sx-media-choice-hint {
+  font: 400 0.8rem/1.3 var(--sx-font-sans);
+  color: var(--sx-ink-3);
+}
+
 .sx-media-choice.sx-selected {
   border-color: var(--sx-ink);
   background: var(--sx-ink);
   color: var(--sx-bg);
+}
+
+.sx-media-choice.sx-selected .sx-media-choice-hint {
+  color: inherit;
+  opacity: 0.75;
 }
 
 /* Two model cards a row, so a model id is not broken over three lines. */

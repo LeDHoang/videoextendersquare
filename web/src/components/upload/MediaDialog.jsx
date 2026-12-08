@@ -218,7 +218,11 @@ export default function MediaDialog({
                 </VrViewPicker>
               </Step>
             ) : null}
-            {modeChoice ? <ModeChoice value={shownMode} onChange={pickMode} isVideo={cover.kind === 'video'} originalOnly={isSpherical(cover) || !!stereo} extendPlus={extendPlusOn && cover.kind === 'video' && !isSpherical(cover) && !stereo} /> : null}
+            {modeChoice ? (
+              <Step title="Output">
+                <ModeChoice value={shownMode} onChange={pickMode} isVideo={cover.kind === 'video'} originalOnly={isSpherical(cover) || !!stereo} extendPlus={extendPlusOn && cover.kind === 'video' && !isSpherical(cover) && !stereo} />
+              </Step>
+            ) : null}
             {asIsChoice && !makeMode ? (
               <Step title="Quality">
                 <QualityChoice engines={cfg.engines} value="" onChange={(engine) => onPick(shownMode, engine)} />

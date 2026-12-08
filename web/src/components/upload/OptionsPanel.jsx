@@ -1,9 +1,10 @@
+import { useId } from 'react';
 import { GatedReason } from '../ui/primitives.jsx';
 import { ToggleRow } from '../ui/controls.jsx';
 import CustomModelPanel from '../ui/CustomModelPanel.jsx';
 import { onRovingKeyDown, tabStop } from '../ui/roving.js';
 import CloudFundingPanel from '../billing/CloudFundingPanel.jsx';
-import { CheckIcon, CloudIcon, NoneIcon, SquareIcon } from '../icons/index.jsx';
+import { CheckIcon, CloudIcon, DomeIcon, NoneIcon, SquareIcon } from '../icons/index.jsx';
 import { EXTEND_PLUS, MODES, MAX_LORAS } from './useExtendConfig.js';
 import { LTX25_ANCHORS } from '../../utils/modelOptions.js';
 import { TARGET_ASPECTS } from '../../utils/aspect.js';
@@ -15,9 +16,9 @@ import { TARGET_ASPECTS } from '../../utils/aspect.js';
 // Original first: the file as it came, then Extend (Fill with AI) to a shape.
 const MODE_ORDER = [MODES[1], MODES[0]];
 const MODE_CARDS = {
-  [MODES[0]]: { name: 'Extend', hint: 'New picture is painted out to 1:1, 16:9 or 9:16', Icon: SquareIcon },
-  [MODES[1]]: { name: 'Original', hint: 'Nothing is added; the file keeps its shape', Icon: CheckIcon },
-  [EXTEND_PLUS]: { name: EXTEND_PLUS, hint: 'A 4K 180° picture made around the clip on our own GPU', Icon: CloudIcon },
+  [MODES[0]]: { name: 'Extend', hint: 'AI fills it out to 1:1, 16:9 or 9:16', Icon: SquareIcon },
+  [MODES[1]]: { name: 'Original', hint: 'Posted as it is', Icon: CheckIcon },
+  [EXTEND_PLUS]: { name: 'Extend+ 4K 180°', hint: 'AI builds a 4K 180° VR video', Icon: DomeIcon },
 };
 // A plain frame in the shape, centred in the 24×24 icon box.
 const shapeIcon = (width, height) => function ShapeIcon() {
@@ -56,8 +57,10 @@ function Label({ children, htmlFor, value }) {
   );
 }
 
-// Large picture choices (a radiogroup). `cards` maps each option to its name, hint and icon.
+// Picture choices (a radiogroup). `cards` maps each option to its name, hint and icon;
+// the hint shows under the name and describes the radio.
 function ChoiceCards({ options, cards, value, onChange, ariaLabel }) {
+  const id = useId();
   const stop = tabStop(options.map((option) => option === value));
   return (
     <div className="sx-media-choices" role="radiogroup" aria-label={ariaLabel} onKeyDown={onRovingKeyDown}>
@@ -71,13 +74,17 @@ function ChoiceCards({ options, cards, value, onChange, ariaLabel }) {
             aria-checked={option === value}
             tabIndex={index === stop ? 0 : -1}
             className={`sx-media-choice ${option === value ? 'sx-selected' : ''}`}
-            title={hint}
+            aria-labelledby={`${id}-${index}-name`}
+            aria-describedby={`${id}-${index}-hint`}
             onClick={() => {
               if (option !== value) onChange(option);
             }}
           >
             <Icon />
-            <span className="sx-media-choice-name">{name}</span>
+            <span className="sx-media-choice-text">
+              <span className="sx-media-choice-name" id={`${id}-${index}-name`}>{name}</span>
+              <span className="sx-media-choice-hint" id={`${id}-${index}-hint`}>{hint}</span>
+            </span>
           </button>
         );
       })}

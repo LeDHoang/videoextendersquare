@@ -551,7 +551,7 @@ describe('UploadPage — image extender parity', () => {
     await pick(['wide.png']);
     expect(await pickCloud('1500×1200 ➔ 2048×2048')).toBeInTheDocument();
     expect(screen.queryByText('PAD: 150px [T/B]')).toBeNull();
-    const engines = within(screen.getByRole('radiogroup', { name: 'Upscale Engine' })).getAllByRole('radio').map((node) => node.textContent.trim());
+    const engines = within(screen.getByRole('radiogroup', { name: 'Upscale Engine' })).getAllByRole('radio').map((node) => node.querySelector('.sx-media-choice-name').textContent);
     expect(engines).toEqual(['No upscale', 'Cloud AI']);
     fireEvent.click(radio('Upscale Engine', 'Cloud AI'));
     fireEvent.click(radio('FAL Model', /CCSR/));
