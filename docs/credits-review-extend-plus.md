@@ -135,7 +135,7 @@ The first fal run passed 19 of 24. After the fixes below (`extend-plus` `a98aa48
 3. Stripe live: run `scripts/stripe_setup.py --live --webhook-url https://echomultiverse.com/api/billing/webhooks/stripe`, set the printed env on the VPS (`docs/stripe-setup.md` step 7).
 4. Env on the VPS: `SX_CREDITS_ENABLED=1`, `SX_STRIPE_ENABLED=1`, `SX_EXTEND_PLUS_ENABLED=1`, `SX_EXTEND_PLUS_BACKEND`, `SX_EXTEND_PLUS_GPU_USD_PER_H` (real endpoint price), `SX_EXTEND_PLUS_DAILY_USD` (e.g. 10), `SX_EXTEND_PLUS_WARM` unset, Extend+ access `admin`.
 5. RunPod: endpoint with 0 min workers, low-balance alert on.
-6. fal bugs F1 to F4 are fixed on `extend-plus`. One gap is left open: the reaper also releases a job whose stages are all `reserved` after 30 min (`SX_BILLING_RESERVED_TTL_MIN`) without checking that the job still runs. A job queued longer than that would then run on fal with nothing to charge. Keep the queue short, or add the same running-job check there.
+6. fal bugs F1 to F4 are fixed on `extend-plus`. The reaper no longer releases a job that is still queued or running in this process, however old its reservation is.
 
 ## Live test plan (whole pipeline)
 
