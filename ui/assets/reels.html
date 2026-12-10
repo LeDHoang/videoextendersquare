@@ -3974,11 +3974,14 @@
     // decodes straight to that size when its header gives the frame size, so
     // a 16k file is never held whole. Without a size, or if the browser
     // refuses the resize, it decodes whole and fitStillBitmap scales it.
+    // Both scale with resizeQuality 'low': on Quest 3S an 11904x5952 photo
+    // takes about 0.75 s that way against 2.2 s at 'high' or 'medium', with
+    // no difference a wearer could see (2026-12-09 headset A/B).
     function decodeStill(blob) {
       return imageHeaderSize(blob).then((frame) => {
         const size = frame && stillSizeFor(frame[0], frame[1]);
         if (!size || (size[0] >= frame[0] && size[1] >= frame[1])) return createImageBitmap(blob);
-        return createImageBitmap(blob, { resizeWidth: size[0], resizeHeight: size[1], resizeQuality: 'high' })
+        return createImageBitmap(blob, { resizeWidth: size[0], resizeHeight: size[1], resizeQuality: 'low' })
           .catch(() => createImageBitmap(blob));
       }, () => createImageBitmap(blob));
     }
@@ -4036,7 +4039,7 @@
     function fitStillBitmap(bitmap) {
       const size = stillSizeFor(bitmap.width, bitmap.height);
       if (!size || (size[0] >= bitmap.width && size[1] >= bitmap.height)) return bitmap;
-      return createImageBitmap(bitmap, { resizeWidth: size[0], resizeHeight: size[1], resizeQuality: 'high' })
+      return createImageBitmap(bitmap, { resizeWidth: size[0], resizeHeight: size[1], resizeQuality: 'low' })
         .then((scaled) => { bitmap.close(); return scaled; }, () => bitmap);
     }
     function vrImageRelease(entry) {
