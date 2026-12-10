@@ -645,6 +645,187 @@
   padding: var(--sx-4);
 }
 
+/* After posting: a receipt of what went live, then where to go with it. */
+.sx-posted {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sx-3);
+  flex: 1;
+}
+
+.sx-posted-kicker {
+  display: flex;
+  align-items: center;
+  gap: var(--sx-3);
+}
+
+.sx-posted-live {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sx-2);
+  color: var(--sx-success);
+  font: 700 var(--sx-t-eyebrow)/1.4 var(--sx-font-mono);
+  letter-spacing: 0.14em;
+}
+
+.sx-posted-live::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--sx-success);
+  box-shadow: 0 0 0 4px var(--sx-success-dim);
+}
+
+.sx-posted-live.sx-getting-ready {
+  color: var(--sx-warn);
+}
+
+.sx-posted-live.sx-getting-ready::before {
+  background: var(--sx-warn);
+  box-shadow: 0 0 0 4px var(--sx-warn-dim);
+}
+
+.sx-posted-badge {
+  padding: 4px 7px;
+  border: 1px solid var(--sx-spot);
+  border-radius: var(--sx-radius);
+  background: var(--sx-spot);
+  color: var(--sx-on-spot);
+  font: 700 0.7rem/1 var(--sx-font-mono);
+  letter-spacing: 0.12em;
+}
+
+.sx-posted-badge.sx-private {
+  border-color: var(--sx-rule-strong);
+  background: transparent;
+  color: var(--sx-ink);
+}
+
+.sx-posted-headline {
+  margin: 0;
+  font: 400 clamp(2.6rem, 4vw, 3.5rem)/1 var(--sx-font-display);
+  letter-spacing: -0.03em;
+  color: var(--sx-ink);
+}
+
+.sx-posted-headline span {
+  color: var(--sx-accent);
+}
+
+.sx-posted-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--sx-3);
+  padding: var(--sx-3);
+  border: 1px solid var(--sx-rule);
+  border-radius: var(--sx-radius);
+  background: var(--sx-surface-2);
+}
+
+.sx-posted-thumb {
+  position: relative;
+  width: 96px;
+  height: 96px;
+  overflow: hidden;
+  border: 1px solid var(--sx-rule);
+  border-radius: var(--sx-radius);
+  background: var(--sx-carbon);
+}
+
+.sx-posted-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.sx-posted-thumb span {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  padding: 3px 5px;
+  border-radius: var(--sx-radius);
+  background: var(--sx-media-scrim);
+  color: var(--sx-on-media);
+  font: 700 0.65rem/1 var(--sx-font-mono);
+  letter-spacing: 0.1em;
+}
+
+.sx-posted-card:not(:has(.sx-posted-thumb)) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.sx-posted-info {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sx-2);
+  min-width: 0;
+}
+
+.sx-posted-info h3 {
+  margin: 0;
+  font: 600 1.2rem/1.2 var(--sx-font-display);
+  color: var(--sx-ink);
+  overflow-wrap: anywhere;
+}
+
+.sx-posted-info p {
+  margin: 0;
+  color: var(--sx-ink-2);
+  font-size: 0.9rem;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.sx-posted-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sx-posted-tags li {
+  padding: 4px 7px;
+  border: 1px solid var(--sx-rule);
+  border-radius: var(--sx-radius);
+  color: var(--sx-ink-2);
+  font: 400 0.75rem/1 var(--sx-font-mono);
+}
+
+.sx-posted-format {
+  color: var(--sx-ink-3);
+  font: 400 0.75rem/1.4 var(--sx-font-mono);
+  letter-spacing: 0.06em;
+  overflow-wrap: anywhere;
+}
+
+.sx-posted-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--sx-2);
+}
+
+.sx-posted-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sx-2);
+  margin-top: auto;
+  padding-top: var(--sx-3);
+  border-top: 3px double var(--sx-rule);
+}
+
+.sx-btn.sx-posted-link {
+  border-color: transparent;
+  padding-inline: var(--sx-2);
+  color: var(--sx-ink-2);
+}
+
 .sx-media-actions {
   display: flex;
   gap: var(--sx-2);

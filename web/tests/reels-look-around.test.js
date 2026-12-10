@@ -73,8 +73,13 @@ function fakeElement() {
     getAttribute(name) { return this.attributes[name] ?? null; },
     addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },
     fire(type, event = {}) {
-      const record = { stopped: false };
-      (listeners[type] || []).forEach((fn) => fn({ stopPropagation() { record.stopped = true; }, preventDefault() {}, ...event }));
+      const record = { stopped: false, prevented: false, stoppedNow: false };
+      (listeners[type] || []).forEach((fn) => fn({
+        stopPropagation() { record.stopped = true; },
+        stopImmediatePropagation() { record.stoppedNow = true; },
+        preventDefault() { record.prevented = true; },
+        ...event,
+      }));
       return record;
     },
     getContext: () => ({}),
@@ -111,7 +116,13 @@ function loadLook(items) {
   const button = fakeElement();
   const canvases = [];
   const calls = { cleared: 0, armed: 0 };
+  // The video area: listens like an element and takes the look canvas.
+  const wrap = Object.assign(fakeElement(), { appendChild() {} });
+  // Timers run only when a test advances the clock.
+  const clock = { now: 0, timers: [] };
   const context = {
+    setTimeout(fn, ms) { const timer = { fn, at: clock.now + ms }; clock.timers.push(timer); return timer; },
+    clearTimeout(timer) { clock.timers = clock.timers.filter((t) => t !== timer); },
     console,
     THREE: fakeThree(),
     WebXRVR: { presenting: false, isPresenting() { return this.presenting; } },
@@ -123,7 +134,7 @@ function loadLook(items) {
     requestAnimationFrame: () => 1,
     cancelAnimationFrame: () => {},
     Image: class { set src(value) { this.url = value; } },
-    videoWrap: { appendChild() {} },
+    videoWrap: wrap,
     video: {},
     reelsImage: { currentSrc: '/media/uploads/pano.jpg' },
     videoData: items,
@@ -143,7 +154,13 @@ function loadLook(items) {
     function syncStereoSource() { sourceSwaps.push([lookSourceKey, look.on]); }
     ${block('reels-eye-window')}\n${block('reels-look-around')}
     this.api = { look, syncLookAround, startLookAround, stopLookAround, clampLook, sourceSwaps, lookSource: () => lookSourceKey };`, context);
-  return { ...context.api, context, button, canvases, calls, lens: context.VRLens };
+  const advance = (ms) => {
+    clock.now += ms;
+    const due = clock.timers.filter((t) => t.at <= clock.now);
+    clock.timers = clock.timers.filter((t) => t.at > clock.now);
+    due.forEach((t) => t.fn());
+  };
+  return { ...context.api, context, button, canvases, calls, wrap, advance, lens: context.VRLens };
 }
 
 const pano360 = { post_id: 'a', media_type: 'video', projection: 'equirect360', url: '/a.mp4' };
@@ -395,4 +412,75 @@ test('a new post or VR ends the sharper source', () => {
   syncLookAround({ url: pano360.url }, pano360);
   assert.equal(look.on, false);
   assert.equal(lookSource(), '');
+});
+
+// Hold to look around: the right mouse button on a laptop, a long touch on
+// a phone, the trigger on a Quest (a primary press) all enter look mode.
+const media = { tagName: 'VIDEO', id: '' };
+const control = { tagName: 'BUTTON', id: 'lookAroundBtn' };
+const press = (extra = {}) => ({ pointerId: 1, button: 0, pointerType: 'mouse', clientX: 100, clientY: 100, target: media, ...extra });
+
+test('holding on a 180° or 360° post enters LOOK AROUND, like its button', () => {
+  for (const extra of [{ button: 2 }, { pointerType: 'touch' }, { button: 0 }]) {
+    const { syncLookAround, look, wrap, advance, sourceSwaps } = loadLook([pano360]);
+    syncLookAround({ url: pano360.url }, pano360);
+    wrap.fire('pointerdown', press(extra));
+    advance(300);
+    assert.equal(look.on, false, 'not before the hold time');
+    advance(200);
+    assert.equal(look.on, true, JSON.stringify(extra));
+    assert.deepEqual(Array.from(sourceSwaps, String), ['a,false'], 'asks for the sharper source, as the button does');
+  }
+});
+
+test('a short press, a drag or a flat post does not look around', () => {
+  const short = loadLook([pano360]);
+  short.syncLookAround({ url: pano360.url }, pano360);
+  short.wrap.fire('pointerdown', press());
+  short.advance(200);
+  short.wrap.fire('pointerup', press());
+  short.advance(1000);
+  assert.equal(short.look.on, false, 'a tap still only toggles playback');
+
+  const drag = loadLook([pano360]);
+  drag.syncLookAround({ url: pano360.url }, pano360);
+  drag.wrap.fire('pointerdown', press());
+  drag.wrap.fire('pointermove', press({ clientY: 160 }));
+  drag.advance(1000);
+  assert.equal(drag.look.on, false, 'a swipe to the next reel is not a hold');
+
+  const plain = loadLook([flat]);
+  plain.syncLookAround({ url: flat.url }, flat);
+  plain.wrap.fire('pointerdown', press({ button: 2 }));
+  plain.advance(1000);
+  assert.equal(plain.look.on, false);
+  assert.equal(plain.wrap.fire('contextmenu').prevented, false, 'a flat post keeps the browser menu');
+});
+
+test('the hold opens neither the browser menu nor a play toggle', () => {
+  const { syncLookAround, wrap, advance } = loadLook([pano360]);
+  syncLookAround({ url: pano360.url }, pano360);
+  assert.equal(wrap.fire('contextmenu').prevented, true, 'no menu over a 180° or 360° post');
+  wrap.fire('pointerdown', press());
+  advance(500);
+  wrap.fire('pointerup', press());
+  assert.equal(wrap.fire('click', { target: media }).stoppedNow, true, 'the release after a hold is not a tap');
+  wrap.fire('pointerdown', press());
+  wrap.fire('pointerup', press());
+  assert.equal(wrap.fire('click', { target: media }).stoppedNow, false, 'the next tap toggles playback again');
+});
+
+test('a hold leaves the controls over the video alone', () => {
+  const { syncLookAround, look, wrap, advance } = loadLook([pano360]);
+  syncLookAround({ url: pano360.url }, pano360);
+  wrap.fire('pointerdown', press({ button: 2 }));
+  advance(500);
+  assert.equal(look.on, true);
+  assert.equal(wrap.fire('click', { target: control }).stoppedNow, false, 'LOOK AROUND can still be turned off');
+
+  const onButton = loadLook([pano360]);
+  onButton.syncLookAround({ url: pano360.url }, pano360);
+  onButton.wrap.fire('pointerdown', press({ target: control }));
+  onButton.advance(1000);
+  assert.equal(onButton.look.on, false, 'holding a button is not a hold on the video');
 });
