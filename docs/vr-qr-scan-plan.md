@@ -4,11 +4,12 @@ Goal: in VR, the viewer points the headset at the SHARE REEL QR code on
 another screen (phone, laptop) and that reel starts playing in the headset,
 without leaving the immersive session.
 
-Status (2026-12-12): built on `feat/share-posted-qr-scan`, not yet run on a
-headset. Decisions: `camera=(self)` for the whole site; a QR tile in the
-shell panel header, left of the close tile; reel and pack codes both in v1.
-Still open: vendoring `ui/assets/jsqr.min.js` (needed where the browser has
-no `BarcodeDetector`), and the step 0 probe on a Quest 3/3S.
+Status (2026-12-12): built on `feat/share-posted-qr-scan` and run on a
+Quest 3S (Quest Browser 157, `immersive-vr`): a SHARE REEL code on a laptop
+played that reel without leaving VR, and a SHARE REEL PACK code opened the
+pack page in the VR panel. Decisions: `camera=(self)` for the whole site; a
+QR tile in the shell panel header, left of the close tile; reel and pack codes
+both in v1.
 
 Other headsets: the code uses only web standards (`getUserMedia` with
 `facingMode: environment`, then `BarcodeDetector` or jsQR), so any headset
@@ -70,22 +71,23 @@ tests); in desktop Chromium, a generated SHARE REEL code fed through a
 `captureStream()` camera decoded to the right reel id in 2.2 s and the
 track stopped after.
 
+## Found on the headset (Quest 3S, 2026-12-12)
+
+- The first camera grant prompts inside VR; no 2D grant step is needed.
+  Later scans start the camera with no prompt.
+- The back camera opens at 1280×960, 30 fps.
+- Quest Browser 157 has `BarcodeDetector` but `getSupportedFormats()` is
+  empty, so jsQR does the decoding: 35–90 ms a decode on the main thread, 5
+  times a second.
+- A code is matched against the page origin, and share links use
+  `SX_PUBLIC_URL`. Where that is not the host people browse (a local
+  backend pointed at another port, or sit vs another host), every code reads
+  as "NOT AN ECHO REEL OR PACK CODE".
+
 ## Still to do
 
-1. Vendor `ui/assets/jsqr.min.js` (jsqr 1.4.0, Apache-2.0, keep its
-   licence). Without it a browser with no `BarcodeDetector` shows "THE QR
-   READER COULD NOT LOAD". Rerun the pipeline check with `BarcodeDetector`
-   removed.
-2. Probe on a Quest 3/3S, in an `immersive-vr` session:
-   - Serve over `adb reverse` so the headset and the code's link share the
-     `localhost` origin. On sit, confirm `SX_PUBLIC_URL` is the host people
-     browse, or codes will not match.
-   - Log the raw `getUserMedia` error in the console.
-   - Watch whether the first camera grant prompts inside VR. If it hangs on
-     "STARTING THE CAMERA…", add a 2D grant step (a SCAN item in the 2D
-     player) before entering VR.
-   - Scan a real SHARE REEL and SHARE PACK code from the laptop; capture a
-     headset screenshot.
+- Other headsets: untested.
+- If the decode cost shows as dropped frames, move jsQR to a worker.
 
 ## Decisions (2026-12-12)
 
