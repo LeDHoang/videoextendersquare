@@ -274,7 +274,7 @@ def test_content_search_remove_and_restore(app, staff, tmp_path, monkeypatch):
 
     posts = mod_client.get("/api/admin/content", params={"type": "post", "q": "100%"}).json()["items"]
     assert [row["id"] for row in posts] == [post_id] and posts[0]["owner"] == "target_user"
-    assert posts[0]["link"] == f"/reels?post={post_id}"
+    assert posts[0]["link"] == f"/reels/{post_id}"
     comments = mod_client.get("/api/admin/content", params={"type": "comment", "owner": "@target_user"}).json()["items"]
     assert [row["id"] for row in comments] == [comment_id]
     assert mod_client.get("/api/admin/content", params={"type": "message"}).status_code == 422
@@ -464,7 +464,7 @@ def test_reports_carry_a_preview_of_their_target(app, staff):
     }).json()["report"]
     assert reported["details"] == "Insults me under my reel"
     comment = reported["target"]
-    assert comment["author"] == "target_user" and comment["link"] == f"/reels?post={post_id}"
+    assert comment["author"] == "target_user" and comment["link"] == f"/reels/{post_id}"
     assert comment["post"]["title"] == "Lake" and comment["post"]["poster_url"]
     post_report = mutate(other_client, "POST", "/api/reports", {"target_type": "post", "target_id": post_id, "reason": "spam"})
     post = post_report.json()["report"]["target"]
@@ -475,7 +475,7 @@ def test_reports_carry_a_preview_of_their_target(app, staff):
     post = removed.json()["report"]["target"]
     # Removed media are unpublished: no URL to load.
     assert post["removed"] is True and "preview_url" not in post
-    assert post["link"] == f"/reels?post={post_id}"
+    assert post["link"] == f"/reels/{post_id}"
     user_report = file_report(other_client, target["id"])
     listed = {row["id"]: row for row in mod_client.get("/api/moderation/reports", params={"status": "all"}).json()["reports"]}
     assert listed[user_report]["target"]["link"] == "/profile/target_user"
@@ -495,7 +495,7 @@ def test_pack_reports_preview_the_cover_and_first_reels(app, staff):
     pack = reported.json()["report"]["target"]
     assert pack["owner"] == "target_user" and pack["item_count"] == 6
     assert [item["title"] for item in pack["items"]] == ["Stop 3", "Stop 0", "Stop 1", "Stop 2"]
-    assert all(item["preview_url"] and item["link"] == f"/reels?post={item['id']}" for item in pack["items"])
+    assert all(item["preview_url"] and item["link"] == f"/reels/{item['id']}" for item in pack["items"])
 
 
 def test_pack_report_reply_leaves_out_private_members(app, staff):

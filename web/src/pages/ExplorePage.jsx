@@ -25,6 +25,7 @@ import { useConfigContext } from '../hooks/ConfigContext.jsx';
 import { FORMAT_FILTER_LABELS } from '../utils/mediaFormat.js';
 import useMasonry from '../hooks/useMasonry.js';
 import { tileAspect } from '../utils/aspect.js';
+import { reelPath } from '../utils/profileLinks.js';
 
 const CODEC_DEFAULT = 'HEVC 2K (Raw Master)';
 const CODEC_OPTS = [
@@ -242,11 +243,11 @@ export default function ExplorePage() {
     // storage path; Reels already defaults folder, codec and sort. A file with
     // no post (admin library) still opens by its path.
     if (video.post_id) {
-      const query = new URLSearchParams({ post: video.post_id });
+      const query = new URLSearchParams();
       if (folder !== 'ALL FOLDERS') query.set('folder', folder);
       if (codecParam !== 'hevc') query.set('codec', codecParam);
       if (debouncedSearch) query.set('search', debouncedSearch);
-      navigate('/reels?' + query.toString());
+      navigate(reelPath(video.post_id, query));
       return;
     }
     const query = new URLSearchParams({

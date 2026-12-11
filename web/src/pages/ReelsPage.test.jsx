@@ -1,5 +1,5 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ReelsPage from './ReelsPage.jsx';
 
@@ -23,10 +23,47 @@ function renderAt(url) {
     <MemoryRouter initialEntries={[url]}>
       <Routes>
         <Route path="/reels" element={<ReelsPage />} />
+        <Route path="/reels/:postId" element={<ReelsPage />} />
       </Routes>
+      <Where />
     </MemoryRouter>,
   );
 }
+
+function Where() {
+  const location = useLocation();
+  return <div data-testid="where">{location.pathname + location.search}</div>;
+}
+
+describe('ReelsPage /reels/<post id>', () => {
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+    mocks.playerProps = null;
+  });
+
+  it('opens the post named in the path, in its creator feed newest first in every codec', async () => {
+    mocks.api.get.mockResolvedValue({ total: 1, count: 1, folders: [], videos: [{ path: 'u/a.mp4', post_id: 'p1' }] });
+    renderAt('/reels/p1?author=alice');
+
+    await waitFor(() => expect(mocks.playerProps?.params).toMatchObject({ post: 'p1', author: 'alice', sort: 'newest', codec: 'all' }));
+    expect(mocks.api.get).toHaveBeenCalledWith('/api/reels', expect.objectContaining({ post: 'p1', author: 'alice' }));
+  });
+
+  it('keeps a link that names its own sort and codec, and the old ?post= form', async () => {
+    mocks.api.get.mockResolvedValue({ total: 1, count: 1, folders: [], videos: [{ path: 'u/a.mp4', post_id: 'p1' }] });
+    renderAt('/reels?post=p1&author=alice&sort=likes&codec=h264');
+    await waitFor(() => expect(mocks.playerProps?.params).toMatchObject({ post: 'p1', sort: 'likes', codec: 'h264' }));
+  });
+
+  it('leaves the post address for /reels when the feed is cleared', async () => {
+    mocks.api.get.mockResolvedValue({ total: 1, count: 1, folders: [], videos: [{ path: 'u/a.mp4', post_id: 'p1' }] });
+    renderAt('/reels/p1?author=alice');
+    await waitFor(() => expect(screen.getByText('CLEAR ×')).toBeTruthy());
+    screen.getByText('CLEAR ×').click();
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/reels'));
+  });
+});
 
 describe('ReelsPage ?play= deep link', () => {
   afterEach(() => {

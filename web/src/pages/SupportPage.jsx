@@ -138,7 +138,7 @@ export default function SupportPage() {
               onChange={set('email')}
             />
           </FormField>
-          <FormField label={isReport ? 'LINK TO THE CONTENT' : 'LINK (OPTIONAL)'} id="support-link" meta={isReport ? '/reels?post=… · /packs/… · /profile/…' : null} error={fieldError.link}>
+          <FormField label={isReport ? 'LINK TO THE CONTENT' : 'LINK (OPTIONAL)'} id="support-link" meta={isReport ? '/reels/… · /packs/… · /profile/…' : null} error={fieldError.link}>
             <input
               className="sx-ps-input"
               type="text"

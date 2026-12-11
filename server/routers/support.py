@@ -67,13 +67,13 @@ class SupportUpdateRequest(BaseModel):
 def parse_target_link(db: Session, link: str) -> tuple[str, str] | None:
     """Map a canonical ECHO link to an existing ``(target_type, target_id)``.
 
-    Accepts ``/reels?post=<id>``, ``/packs/<id>`` and ``/profile/<username>``,
+    Accepts ``/reels/<id>`` (or ``/reels?post=<id>``), ``/packs/<id>`` and ``/profile/<username>``,
     as a path or a full URL. Returns None for anything else or a missing target.
     """
     parts = urlsplit((link or "").strip())
     segments = [segment for segment in parts.path.split("/") if segment]
-    if segments == ["reels"]:
-        post_id = (parse_qs(parts.query).get("post") or [""])[0].strip()
+    if segments and segments[0] == "reels" and len(segments) <= 2:
+        post_id = segments[1] if len(segments) == 2 else (parse_qs(parts.query).get("post") or [""])[0].strip()
         post = db.get(Post, post_id) if post_id else None
         if post and post.deleted_at is None and post.status != "deleted":
             return "post", post.id

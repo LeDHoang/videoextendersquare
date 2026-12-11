@@ -227,14 +227,17 @@ def test_signed_in_report_content_creates_a_report(app):
         assert report_id
         profile = mutate(client, "POST", "/api/support", {"category": "report_content", "link": "/profile/post_owner"})
         assert profile.status_code == 202, profile.text
+        reel = mutate(client, "POST", "/api/support", {"category": "report_content", "link": f"https://echo.example/reels/{post_id}"})
+        assert reel.status_code == 202, reel.text
     with app.state.Session() as db:
+        assert db.get(Report, reel.json()["report_id"]).target_id == post_id, "a reel's own address names the post"
         report = db.get(Report, report_id)
         assert (report.target_type, report.target_id, report.reporter_id) == ("post", post_id, reporter["id"])
         assert db.get(SupportRequest, response.json()["id"]).report_id == report_id
         assert db.get(Report, profile.json()["report_id"]).target_type == "user"
 
 
-@pytest.mark.parametrize("link", ["", "https://example.com/elsewhere", "/reels?post=missing", "/packs/nope", "/profile/ghost"])
+@pytest.mark.parametrize("link", ["", "https://example.com/elsewhere", "/reels?post=missing", "/reels/missing", "/reels/a/b", "/packs/nope", "/profile/ghost"])
 def test_bad_report_link_returns_422(app, link):
     with TestClient(app) as client:
         register(client, "linker")

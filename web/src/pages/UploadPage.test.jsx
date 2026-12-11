@@ -694,7 +694,7 @@ describe('UploadPage — posting', () => {
     expect(within(card).getByText('#vr180')).toBeInTheDocument();
     expect(within(card).getByText('@maker · PHOTO')).toBeInTheDocument();
     fireEvent.click(button('COPY LINK'));
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/reels?post=p42`));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/reels/p42`));
   });
 
   it('needs a title to post', async () => {

@@ -394,7 +394,7 @@ def test_anyone_opens_a_private_post_by_link(world):
         # What the SPA requests for /reels?post=<id> (ReelsPlayer.jsx) and what the DM card links to.
         assert priv.media_path in client.get(f"/api/reels/player-inline?post={priv.id}").text
         share = client.get(f"/api/posts/{priv.id}/share").json()
-        assert share["canonical_url"].endswith(f"/reels?post={priv.id}")
+        assert share["canonical_url"].endswith(f"/reels/{priv.id}")
 
 
 def test_interactions_stay_available_on_a_private_post(world):

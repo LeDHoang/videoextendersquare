@@ -237,11 +237,12 @@ describe('ExplorePage beta controls', () => {
         <Routes>
           <Route path="/explore" element={<ExplorePage />} />
           <Route path="/reels" element={<Where />} />
+          <Route path="/reels/:postId" element={<Where />} />
         </Routes>
       </MemoryRouter>,
     );
     fireEvent.click(await screen.findByText('Reel A'));
-    expect(screen.getByTestId('where').textContent).toBe('/reels?post=p1');
+    expect(screen.getByTestId('where').textContent).toBe('/reels/p1');
     cleanup();
 
     render(

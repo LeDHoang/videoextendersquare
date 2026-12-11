@@ -1,12 +1,10 @@
+// A reel's own address: /reels/<post id>, with any feed scope as the query.
+export function reelPath(postId, params) {
+  const query = new URLSearchParams(params || {}).toString();
+  return '/reels/' + encodeURIComponent(postId) + (query ? '?' + query : '');
+}
+
+// The creator feed opens at the post; Reels defaults it to newest first, all codecs.
 export function profilePostUrl(post, profileUsername, tab) {
-  const params = new URLSearchParams({
-    folder: 'ALL FOLDERS',
-    codec: 'all',
-    sort: 'newest',
-  });
-  // A play= link opens a private post only for its creator; post=<id> opens it for anyone with the link.
-  if (post.visibility === 'private') params.set('post', post.id);
-  else params.set('play', post.path);
-  if (tab !== 'saved') params.set('author', profileUsername);
-  return '/reels?' + params.toString();
+  return reelPath(post.id, tab !== 'saved' ? { author: profileUsername } : null);
 }

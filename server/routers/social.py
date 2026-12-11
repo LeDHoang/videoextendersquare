@@ -1204,7 +1204,7 @@ def get_post_share(
     post = get_visible_post(db, post_id, viewer_id)
     configured = os.environ.get("SX_PUBLIC_URL", "").strip().rstrip("/")
     public_root = configured or str(request.base_url).rstrip("/")
-    canonical_url = f"{public_root}/reels?post={post.id}"
+    canonical_url = f"{public_root}/reels/{post.id}"
     title = post.title.strip() or "Watch this reel on ECHO"
     return {
         "post_id": post.id,

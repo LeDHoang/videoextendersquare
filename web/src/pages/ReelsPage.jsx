@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client.js';
 import { Hero, EmptyState, SpecRow, GatedReason, Mono, AccentBlock } from '../components/ui/primitives.jsx';
 import { Pills, Button, Dropdown, Field } from '../components/ui/controls.jsx';
@@ -28,9 +28,25 @@ const CODEC_OPTS = [
   { label: FORMAT_FILTER_LABELS.h264, value: 'H264 (Browser/VR)' },
   { label: FORMAT_FILTER_LABELS.all, value: 'ALL CODECS' },
 ];
+// A creator feed (?author=) lists the creator's posts newest first in every codec,
+// as their profile does, unless the link names its own codec or sort.
+function codecFrom(params) {
+  const value = (params.get('codec') || '').toLowerCase();
+  if (value === 'h264') return 'H264 (Browser/VR)';
+  if (value === 'all' || (!value && params.get('author'))) return 'ALL CODECS';
+  return CODEC_DEFAULT;
+}
+function sortFrom(params) {
+  const value = params.get('sort');
+  if (VALID_SORTS.includes(value)) return value;
+  return params.get('author') ? 'newest' : 'for_you';
+}
 
 export default function ReelsPage() {
   const navigate = useNavigate();
+  const routeLocation = useLocation();
+  // /reels/<post id> is a reel's own address; ?post=<id> still works.
+  const { postId } = useParams();
   const { user, loading: authLoading, setUser } = useAuth();
   // Beta: regular users get search plus the feed switch; the library filters,
   // utilities and immersive preview stay with admins.
@@ -40,20 +56,14 @@ export default function ReelsPage() {
   // player at that exact reel. `deepPlay` is consumed (cleared) as soon as
   // the user touches any filter so later refetches start at index 0.
   const [searchParams, setSearchParams] = useSearchParams();
-  const paramSort = searchParams.get('sort');
-  const paramCodec = (searchParams.get('codec') || '').toLowerCase();
-  const deepPost = searchParams.get('post');
+  const deepPost = postId || searchParams.get('post');
   const [data, setData] = useState(null);
   const [folder, setFolder] = useState(searchParams.get('folder') || 'ALL FOLDERS');
-  const [codec, setCodec] = useState(
-    paramCodec === 'h264' ? 'H264 (Browser/VR)' : paramCodec === 'all' ? 'ALL CODECS' : CODEC_DEFAULT,
-  );
+  const [codec, setCodec] = useState(() => codecFrom(searchParams));
   const [search, setSearch] = useState(searchParams.get('search') || '');
   const [activeTag, setActiveTag] = useState(searchParams.get('tag') || '');
   const [activeLocation, setActiveLocation] = useState(searchParams.get('location') || '');
-  const [sort, setSort] = useState(
-    VALID_SORTS.includes(paramSort) ? paramSort : 'for_you',
-  );
+  const [sort, setSort] = useState(() => sortFrom(searchParams));
   const [deepPlay, setDeepPlay] = useState(() => searchParams.get('play'));
   const [feedScope, setFeedScope] = useState(searchParams.get('feed') === 'following' ? 'following' : 'discover');
   const activeAuthor = searchParams.get('author') || '';
@@ -64,21 +74,19 @@ export default function ReelsPage() {
   // route, new query string — state initializers above don't re-run).
   useEffect(() => {
     const play = searchParams.get('play');
-    if (play || searchParams.get('post')) {
+    if (play || deepPost) {
       const f = searchParams.get('folder');
       if (f) setFolder(f);
-      const c = (searchParams.get('codec') || '').toLowerCase();
-      setCodec(c === 'h264' ? 'H264 (Browser/VR)' : c === 'all' ? 'ALL CODECS' : CODEC_DEFAULT);
+      setCodec(codecFrom(searchParams));
       setSearch(searchParams.get('search') || '');
       setActiveTag(searchParams.get('tag') || '');
       setActiveLocation(searchParams.get('location') || '');
       setFeedScope(searchParams.get('feed') === 'following' ? 'following' : 'discover');
       setOnly3d(searchParams.get('media') === 'stereo');
-      const s = searchParams.get('sort');
-      if (VALID_SORTS.includes(s)) setSort(s);
+      setSort(sortFrom(searchParams));
       setDeepPlay(play);
     }
-  }, [searchParams]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [searchParams, postId]); // eslint-disable-line react-hooks/exhaustive-deps
   const [tunnel, setTunnel] = useState('');
   const [showTunnel, setShowTunnel] = useState(false);
   const [spatJob, setSpatJob] = useState(null);
@@ -102,7 +110,7 @@ export default function ReelsPage() {
   useEffect(() => {
     if (followingAuthLoading) return;
     if (feedScope === 'following' && !viewerId) {
-      const next = '/reels?' + searchParams.toString();
+      const next = routeLocation.pathname + '?' + searchParams.toString();
       navigate('/login?next=' + encodeURIComponent(next), { replace: true });
       return;
     }
@@ -131,7 +139,7 @@ export default function ReelsPage() {
       .catch((error) => {
         if (error?.status === 401 && feedScope === 'following') {
           setUser(null);
-          const next = '/reels?' + searchParams.toString();
+          const next = routeLocation.pathname + '?' + searchParams.toString();
           navigate('/login?next=' + encodeURIComponent(next), { replace: true });
           return;
         }
@@ -139,13 +147,19 @@ export default function ReelsPage() {
       });
   }, [folder, codecParam, debouncedSearch, activeTag, activeLocation, feedScope, activeAuthor, deepPost, only3d, sort, refreshKey, followingAuthLoading, viewerId, navigate, searchParams, setUser]);
 
+  // Every filter change drops the deep link: a /reels/<id> address goes back to /reels.
+  const replaceParams = (nextParams) => {
+    if (postId) navigate({ pathname: '/reels', search: '?' + nextParams.toString() }, { replace: true });
+    else setSearchParams(nextParams, { replace: true });
+  };
+
   const clearDeepLink = () => {
     setDeepPlay(null);
-    if (searchParams.get('play') || searchParams.get('post')) {
+    if (postId || searchParams.get('play') || searchParams.get('post')) {
       const nextParams = new URLSearchParams(searchParams);
       nextParams.delete('play');
       nextParams.delete('post');
-      setSearchParams(nextParams, { replace: true });
+      replaceParams(nextParams);
     }
   };
 
@@ -158,7 +172,7 @@ export default function ReelsPage() {
     clearDeepLink();
     setActiveTag('');
     setActiveLocation('');
-    setSearchParams(nextParams, { replace: true });
+    replaceParams(nextParams);
   };
 
   const toggle3d = () => {
@@ -170,7 +184,7 @@ export default function ReelsPage() {
     nextParams.delete('post');
     setDeepPlay(null);
     setOnly3d(next);
-    setSearchParams(nextParams, { replace: true });
+    replaceParams(nextParams);
   };
 
   const changeFeed = (value) => {
@@ -186,7 +200,7 @@ export default function ReelsPage() {
     else nextParams.delete('feed');
     nextParams.delete('play');
     nextParams.delete('post');
-    setSearchParams(nextParams, { replace: true });
+    replaceParams(nextParams);
   };
 
   const videos = data?.videos || [];
@@ -271,7 +285,7 @@ export default function ReelsPage() {
               nextParams.delete('play');
               nextParams.delete('post');
               setDeepPlay(null);
-              setSearchParams(nextParams, { replace: true });
+              replaceParams(nextParams);
             }}
           >
             CLEAR ×

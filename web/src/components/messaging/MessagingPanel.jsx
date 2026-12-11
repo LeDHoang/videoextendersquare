@@ -15,6 +15,7 @@ import {
 import PackCover from '../packs/PackCover.jsx';
 import { Button, Tabs } from '../ui/controls.jsx';
 import { useToast } from '../ui/Toast.jsx';
+import { reelPath } from '../../utils/profileLinks.js';
 
 const TEXT_LIMIT = 2000;
 const COUNTER_FROM = 1600;
@@ -47,7 +48,7 @@ function MessageContent({ message }) {
     const post = message.post;
     const isImage = post.media_type === 'image';
     const src = post.preview_url || post.url;
-    const link = `/reels?post=${encodeURIComponent(post.id)}`;
+    const link = reelPath(post.id);
     const fileStem = (post.path || '').split('/').pop()?.replace(/\.[^.]+$/, '') || '';
     const reelName = post.title || fileStem || 'Shared reel';
     return (

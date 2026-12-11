@@ -181,7 +181,7 @@ PACK_PREVIEW_ITEMS = 4
 def post_preview(post: Post) -> dict:
     """What staff need to see a reported post: its media while live, and where it plays."""
     removed = post.deleted_at is not None
-    preview = {"media_type": post.media_type, "link": f"/reels?post={post.id}", "removed": removed}
+    preview = {"media_type": post.media_type, "link": f"/reels/{post.id}", "removed": removed}
     if not removed:
         # A removed post is hidden, so staff get no player for it. Its objects
         # stay in the bucket until an admin purges them.
@@ -263,7 +263,7 @@ def serialize_report(db: Session, report: Report, *, reporter_copy: bool = False
                 "author": author.username if author else None,
                 "deleted": comment.deleted_at is not None,
                 "removed": comment.deleted_at is not None,
-                "link": f"/reels?post={comment.post_id}",
+                "link": f"/reels/{comment.post_id}",
                 # The post the comment sits under, for context.
                 "post": {"title": post.title, **post_preview(post)} if post else None,
             }

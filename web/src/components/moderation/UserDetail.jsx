@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api/client.js';
 import { Button } from '../ui/controls.jsx';
 import { Mono, Section, SpecRow } from '../ui/primitives.jsx';
+import { reelPath } from '../../utils/profileLinks.js';
 import { SectionSkeleton } from '../ui/Skeleton.jsx';
 import StaffActionDialog from './StaffActionDialog.jsx';
 import { when } from './usePagedList.js';
@@ -119,7 +120,7 @@ export default function UserDetail({ userId, viewer, onBack }) {
       <Section num={3} title="POSTS" active note={String(detail.posts.length)}>
         <Rows items={detail.posts} empty="No posts." render={(post) => (
           <Mono>
-            {when(post.created_at)} · {post.removed ? 'REMOVED' : <a href={'/reels?post=' + encodeURIComponent(post.id)} target="_blank" rel="noreferrer">{post.title || post.id}</a>} · {post.status.toUpperCase()}
+            {when(post.created_at)} · {post.removed ? 'REMOVED' : <a href={reelPath(post.id)} target="_blank" rel="noreferrer">{post.title || post.id}</a>} · {post.status.toUpperCase()}
           </Mono>
         )} />
       </Section>

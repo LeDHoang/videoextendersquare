@@ -567,7 +567,7 @@ def serialize_content(db: Session, content_type: str, row) -> dict:
         "created_at": iso(row.created_at),
     }
     if content_type == "post":
-        item.update(text=row.title or row.caption[:120], status=row.status, link=f"/reels?post={row.id}")
+        item.update(text=row.title or row.caption[:120], status=row.status, link=f"/reels/{row.id}")
         # A purge cannot be undone, so one purge row means the media is gone.
         item["purged"] = row.deleted_at is not None and db.query(StaffAction.id).filter(
             StaffAction.action == PURGE_ACTION, StaffAction.target_type == "post", StaffAction.target_id == row.id,
@@ -575,7 +575,7 @@ def serialize_content(db: Session, content_type: str, row) -> dict:
     elif content_type == "pack":
         item.update(text=row.title, status=row.status, link=f"/packs/{row.id}")
     else:
-        item.update(text=row.text, status="removed" if row.deleted_at else "live", link=f"/reels?post={row.post_id}")
+        item.update(text=row.text, status="removed" if row.deleted_at else "live", link=f"/reels/{row.post_id}")
     return item
 
 

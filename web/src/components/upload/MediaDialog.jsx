@@ -10,6 +10,7 @@ import { STEREO_LABELS, fisheyeFrameOk } from '../../utils/mediaFormat.js';
 import { matchesTarget } from '../../utils/cloudBilling.js';
 import { CloseIcon, CubeIcon, DownloadIcon, IndustrialProfileIcon, IndustrialReelsIcon, RedoIcon, SendIcon, ShareIcon, SquareIcon } from '../icons/index.jsx';
 import { useToast } from '../ui/Toast.jsx';
+import { reelPath } from '../../utils/profileLinks.js';
 import StudioStage from './StudioStage.jsx';
 import { ModeChoice, QualityChoice, Step } from './OptionsPanel.jsx';
 import { MODES } from './useExtendConfig.js';
@@ -58,11 +59,11 @@ function PostedReceipt({ posted, draft, cover, count, user, onClose, onStep }) {
     layout ? `3D ${layout}` : wrap,
   ].filter(Boolean).join(' · ');
   const reelsPath = processing ? null : posted.post_id
-    ? `/reels?post=${encodeURIComponent(posted.post_id)}&codec=all`
+    ? reelPath(posted.post_id)
     : posted.rel_path ? `/reels?folder=uploads&codec=all&sort=newest&play=${encodeURIComponent(posted.rel_path)}` : null;
   const profile = () => navigate('/profile/' + encodeURIComponent(username));
   const copyLink = async () => {
-    const url = `${window.location.origin}/reels?post=${encodeURIComponent(posted.post_id)}`;
+    const url = window.location.origin + reelPath(posted.post_id);
     try {
       await navigator.clipboard.writeText(url);
       toast('Link copied.');

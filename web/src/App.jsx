@@ -41,6 +41,7 @@ export default function App() {
           <Route path="/image" element={<RequireAuth adminOnly><ImagePage /></RequireAuth>} />
           <Route path="/video" element={<RequireAuth adminOnly><VideoPage /></RequireAuth>} />
           <Route path="/reels" element={<ReelsPage />} />
+          <Route path="/reels/:postId" element={<ReelsPage />} />
           <Route path="/reels/immersive-preview" element={<RequireAuth adminOnly><ImmersivePreviewPage /></RequireAuth>} />
           <Route path="/explore" element={<ExplorePage />} />
           <Route path="/explore/tag/:tag" element={<TagExplorePage />} />
