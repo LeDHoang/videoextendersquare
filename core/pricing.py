@@ -375,14 +375,23 @@ def quote_video(
     )
 
 
+def extend_plus_frames(trim_duration: float) -> int:
+    """Frames an Extend+ worker renders for a trim, at 24 fps: 8k+1, at most 361 (15 s)."""
+    return min(361, 8 * ((math.floor(trim_duration * 24) - 1) // 8) + 1)
+
+
 def quote_extend_plus(*, duration: float, params: dict[str, Any]) -> dict[str, Any]:
-    """Price an Extend+ job: one flat-priced clip of 1-15 s on our rented GPU."""
+    """Price an Extend+ job, a clip of 1-15 s on our rented GPU: the start-up price (the same for
+    any clip) plus the price per started second."""
     entry = models.VIDEO_EXTEND_PLUS[0]
     effective = _effective_duration(duration, params)
     if effective < 1:
         raise PricingError(f"{entry['label']} needs a segment of 1 s or more.")
     check_outpaint_source_seconds(entry, float(effective))
-    stage = _stage("extend_plus", entry, _decimal(entry["price_usd"]), duration_seconds=float(effective))
+    # The seconds the worker renders (it snaps the trim down to its frame grid), per started second.
+    seconds = _ceil_seconds((extend_plus_frames(float(effective)) - 1) / 24)
+    cost = _decimal(entry["startup_usd"]) + seconds * _decimal(entry["per_second_usd"])
+    stage = _stage("extend_plus", entry, cost, duration_seconds=float(effective), billed_seconds=int(seconds))
     return _quote_payload("extend_plus", [replace(stage, provider="gpu")], effective_duration=float(effective))
 
 

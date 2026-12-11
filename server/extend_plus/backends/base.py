@@ -20,6 +20,7 @@ class RemoteStatus:
     output: dict | None = None  # the worker's JSON report when SUCCEEDED / FAILED
     error: str | None = None  # provider-level error text
     progress: float | None = None
+    stage: str | None = None  # what a RUNNING worker is doing: download, render, encode, upload
 
 
 class BackendError(Exception):

@@ -106,7 +106,7 @@ def test_extend_plus_is_listed_at_its_quote_once_open_to_everyone(client, monkey
         "label": models.VIDEO_EXTEND_PLUS[0]["label"], "option": "",
         "credits": quote["credits"], "usd": f"{quote['credits'] / 100:.2f}",
     }]
-    assert extend_plus[0]["credits"] == 100
+    assert extend_plus[0]["credits"] == 70  # the 10 s reference clip
 
 
 @pytest.mark.parametrize(("enabled", "access"), [("0", "all"), ("1", "admin"), ("1", "allowlist")])

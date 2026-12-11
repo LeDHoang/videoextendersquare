@@ -26,6 +26,10 @@ from server.social.database import Base
 from server.social.models import AppSetting, CloudGenerationBilling, CloudGenerationStage, ExtendPlusJob, User, utcnow
 
 
+# The credits of a default (15 s) Extend+ job.
+PRICE = quote_extend_plus(duration=15, params=extend_plus_parameters({}))["credits"]
+
+
 @pytest.fixture
 def sessions():
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
@@ -35,11 +39,11 @@ def sessions():
 
 
 def _held_job(db, job_id: str, username: str) -> tuple[User, CloudGenerationBilling]:
-    """A credit-funded Extend+ billing of 100 credits, its stage still reserved."""
+    """A credit-funded Extend+ billing of PRICE credits, its stage still reserved."""
     user = User(username=username, username_norm=username, display_name=username)
     db.add(user)
     db.commit()
-    grant_credits(db, user.id, 100, source="purchase", idempotency_key=f"purchase:{job_id}")
+    grant_credits(db, user.id, PRICE, source="purchase", idempotency_key=f"purchase:{job_id}")
     db.commit()
     params = extend_plus_parameters({})
     quote = create_quote(
@@ -53,13 +57,22 @@ def _held_job(db, job_id: str, username: str) -> tuple[User, CloudGenerationBill
     return user, billing
 
 
-def test_quote_extend_plus_is_100_credits():
+def test_quote_extend_plus_is_start_up_plus_per_second():
     quote = quote_extend_plus(duration=15, params=extend_plus_parameters({}))
-    assert quote["credits"] == 100
+    assert quote["credits"] == 91  # ($0.2058 + 15 × $0.0310) × 1.35, rounded up
     assert len(quote["stages"]) == 1
     assert quote["stages"][0]["stage"] == "extend_plus"
     assert quote["stages"][0]["model"] == models.EXTEND_PLUS_MODEL
     assert quote["stages"][0]["provider"] == "gpu"
+
+
+@pytest.mark.parametrize(("trim", "credits", "billed"), [(1, 32, 1), (5, 49, 5), (5.1, 49, 5), (10, 70, 10)])
+def test_quote_extend_plus_follows_the_clip_length(trim, credits, billed):
+    """A shorter clip costs less; the seconds billed are the ones the worker renders (frames_for)."""
+    params = {"trim_enabled": True, "trim_start": 0, "trim_duration": trim}
+    quote = quote_extend_plus(duration=60, params=params)
+    assert quote["credits"] == credits
+    assert quote["stages"][0]["details"]["billed_seconds"] == billed
 
 
 def test_quote_extend_plus_refuses_over_15s():
@@ -77,7 +90,7 @@ def test_billing_stage_gets_gpu_provider(sessions):
         stage = db.query(CloudGenerationStage).filter_by(billing_id=billing.id).one()
         assert stage.stage_name == "extend_plus"
         assert stage.provider == "gpu"
-        assert stage.reserved_credits == 100
+        assert stage.reserved_credits == PRICE
 
 
 def test_reconcile_skips_gpu_stage(sessions, monkeypatch):
@@ -115,7 +128,7 @@ def test_reaper_keeps_gpu_billing_with_live_job(sessions, monkeypatch, job_statu
         stage = db.query(CloudGenerationStage).filter_by(billing_id=billing.id).one()
         assert billing.status == ("submitted" if submitted else "reserved")
         assert stage.status == ("submitted" if submitted else "reserved")
-        assert get_wallet(db, user.id)["reserved_credits"] == 100
+        assert get_wallet(db, user.id)["reserved_credits"] == PRICE
 
 
 def test_reaper_releases_gpu_billing_without_job_row(sessions, monkeypatch):
@@ -137,7 +150,7 @@ def test_reaper_releases_gpu_billing_without_job_row(sessions, monkeypatch):
         assert billing.status == "failed"
         wallet = get_wallet(db, user.id)
         assert wallet["reserved_credits"] == 0
-        assert wallet["available_credits"] == 100
+        assert wallet["available_credits"] == PRICE
 
 
 @pytest.fixture
@@ -209,7 +222,7 @@ def test_quote_route_prices_extend_plus(client, tmp_path, monkeypatch):
     _stage_video(client, tmp_path, monkeypatch, "ep-route", FLAT_MONO)
     quoted = _quote(client, "ep-route")
     assert quoted.status_code == 200, quoted.text
-    assert quoted.json()["credits"] == 100
+    assert quoted.json()["credits"] == quote_extend_plus(duration=20, params=extend_plus_parameters({}))["credits"]
     assert quoted.json()["stages"][0]["provider"] == "gpu"
     assert quoted.json()["details"]["effective_duration"] == 15.0
 

@@ -19,7 +19,7 @@ RUN = Path(os.environ.get("VROP_RUN", "/opt/vrop/run"))
 MODELS_DIR = Path(os.environ.get("VROP_MODELS_DIR", RUN / "comfy" / "models"))
 WORK = Path(tempfile.gettempdir()) / "vrop-work"
 URL = "http://127.0.0.1:8189"
-PROMPTS = ("h1536s2_15s_2k", "h1536s2_15s")  # the 2176² output, then the 3840² master from the same latents
+PROMPTS = ("h1536s2_15s_both",)  # one decode saved twice: the 2176² output, then the 3840² master
 MAX_TRIM_S = 15.0
 RETRYABLE = {"SOURCE_UNREADABLE": False, "SOURCE_TOO_LONG": False, "MODEL_LOAD": True, "OOM": True,
              "UPLOAD_FAILED": True, "RENDER_FAILED": False, "ENCODE_FAILED": False, "DEADLINE": False}
@@ -75,6 +75,7 @@ def _boot():
     env = {**COMFY_ENV, **os.environ}
     env.setdefault("VROP_TE_CACHE", str(MODELS_DIR / "te_cache"))
     (RUN / "logs").mkdir(exist_ok=True)
+    Path("/tmp/comfy-worker-user").mkdir(parents=True, exist_ok=True)  # ComfyUI refuses a --user-directory not there
     log = open(RUN / "logs" / "worker.comfy.log", "a")
     _comfy = subprocess.Popen([str(RUN / "venv/bin/python"), "main.py", "--listen", "127.0.0.1", "--port", "8189",
                                *env["VROP_ATTN"].split(), "--input-directory", str(RUN / "input"),
@@ -133,9 +134,9 @@ def render(video: str, frames: int, timeout: float) -> tuple[Path, Path]:
                 raise RenderError(f"{name}: " + "; ".join(f"{e.get('exception_type')}: {e.get('exception_message')}"
                                                            for e in errs)[:2000])
             files = [g["fullpath"] for o in h.get("outputs", {}).values() for g in o.get("gifs", [])]
-            if len(files) != 1:
-                raise RenderError(f"{name}: {len(files)} output files")
-            out.append(Path(files[0]))
+            out += map(Path, files)
+        if len(out) != 2:
+            raise RenderError(f"{len(out)} output files, not 2")
     except BaseException:  # a failed job leaves no output behind
         for p in out:
             p.unlink(missing_ok=True)

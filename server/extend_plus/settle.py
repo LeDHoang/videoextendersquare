@@ -4,6 +4,8 @@ Idempotent: every step can run again after a crash, and a terminal job is left a
 """
 from __future__ import annotations
 
+import json
+import shutil
 from contextlib import suppress
 from typing import Literal
 
@@ -49,17 +51,27 @@ def settle(db: Session, job: ExtendPlusJob, outcome: Literal["success", "failure
 
 def _deliver(db: Session, job: ExtendPlusJob) -> None:
     src, dst = job.result_prefix, output._r2_prefix(job.id)
-    for name in FILES:
-        media_store.copy_to_public(media_store.gpu_bucket(), src + name, dst + name)
     master = ((job.result or {}).get("files") or {}).get("master") or {}
-    media_store.put_json(dst + "job.json", {  # last: the job is restorable only once its files are stored
+    kept = {
         "kind": "video",
         "owner_id": job.user_id,
         "elapsed": round((utcnow() - aware(job.started_at or job.created_at)).total_seconds(), 1),
         "files": {"path": "master.mp4", "preview": "preview.mp4"},
         "result": {"kind": "video", "projection": "equirect180", "width": 3840, "height": 3840,
                    "bytes": master.get("bytes")},
-    })
+    }
+    if media_store.enabled():
+        for name in FILES:
+            media_store.copy_to_public(media_store.gpu_bucket(), src + name, dst + name)
+        media_store.put_json(dst + "job.json", kept)  # last: the job is restorable only once its files are stored
+    else:
+        # Local media (development): output/ stands in for the public bucket. The /media/ mount
+        # serves the files there, and output.restore / fetch read job.json and the files back.
+        local = output.local_kept_dir(job.id)
+        local.mkdir(parents=True, exist_ok=True)
+        for name in FILES:
+            media_store.client().download_file(media_store.gpu_bucket(), src + name, str(local / name))
+        (local / "job.json").write_text(json.dumps(kept))
     now = utcnow()
     row = db.get(UserRender, job.id)
     if row is not None:
@@ -81,7 +93,10 @@ def _release(db: Session, job: ExtendPlusJob, outcome: str, error_code: str | No
         billing.fail_stage(db, job.id, STAGE, definitive=True)
     billing.finalize_job_failure(db, job.id, error_code or outcome)
     # A delivery that stopped after the public copy left a restorable result: nothing is kept for free.
-    media_store.delete_prefix(media_store._bucket(), output._r2_prefix(job.id))
+    if media_store.enabled():
+        media_store.delete_prefix(media_store._bucket(), output._r2_prefix(job.id))
+    else:  # local media: a delivery keeps its files under output/ (_deliver)
+        shutil.rmtree(output.local_kept_dir(job.id), ignore_errors=True)
     media_store.delete_prefix(media_store.gpu_bucket(), f"extend-plus/{job.id}/")
     if job.source_rel:
         local = media_store.OUTPUT_ROOT / job.source_rel

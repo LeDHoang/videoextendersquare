@@ -14,6 +14,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from verified_signup import register_verified
+from core.pricing import quote_extend_plus
 from server import output
 from server.billing.service import get_wallet, grant_credits
 from server.routers import admin, billing, config, image, social, uploads, video
@@ -31,6 +32,10 @@ from server.social.models import (
 
 FLAT_MONO = {"projection": "flat", "fisheye": False, "stereo": False}
 PASSWORD = "correct-horse-battery-99"
+
+
+# The credits of the 10 s trim quote() asks for.
+PRICE = quote_extend_plus(duration=20, params={"trim_enabled": True, "trim_start": 1, "trim_duration": 10})["credits"]
 
 
 @pytest.fixture
@@ -96,7 +101,8 @@ def stage(monkeypatch, tmp_path, user, stage_id, source=FLAT_MONO):
     return path
 
 
-def fund(app, user, credits=100):
+def fund(app, user, credits=None):
+    credits = PRICE if credits is None else credits
     with app.state.Session() as db:
         grant_credits(db, user["id"], credits, source="purchase", idempotency_key=f"purchase:{user['id']}")
         db.commit()
@@ -210,9 +216,9 @@ def test_submit_creates_job_and_holds_credits(app, tmp_path, monkeypatch):
         assert billing_row.status == "reserved"
         assert billing_row.kind == "extend_plus"
         assert billing_row.payment_source == "credits"
-        assert billing_row.reserved_credits == 100
+        assert billing_row.reserved_credits == PRICE
         wallet = get_wallet(db, user["id"])
-        assert wallet["reserved_credits"] == 100
+        assert wallet["reserved_credits"] == PRICE
         assert wallet["available_credits"] == 0
         job = db.get(ExtendPlusJob, job_id)
         assert job.status == "queued"
@@ -333,7 +339,7 @@ def test_failure_after_reserve_releases(app, tmp_path, monkeypatch):
         assert billing_row.error_code == "enqueue_failed"
         wallet = get_wallet(db, user["id"])
         assert wallet["reserved_credits"] == 0
-        assert wallet["available_credits"] == 100
+        assert wallet["available_credits"] == PRICE
         assert db.query(ExtendPlusJob).count() == 0
     assert not (Path("output") / "extend_plus" / billing_row.job_id).exists()
 

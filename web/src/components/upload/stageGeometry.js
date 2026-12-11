@@ -129,3 +129,34 @@ export function pipelineSummary({ kind, path = 'extend', upscaleOnly, outpaintLa
   }
   return parts.join(' · ');
 }
+
+// Extend+ (a 180° VR video): a square stage with the clip in its middle, its long side half the
+// square, and the AI's 180° scene as a band on all four sides. A sketch, not to scale: the true
+// size of the clip in the 180° view depends on the camera angle the worker finds.
+export function vr180Layout(meta) {
+  const width = Number(meta?.width) || 0;
+  const height = Number(meta?.height) || 0;
+  if (!width || !height) return null;
+  const side = 2 * Math.max(width, height);
+  const left = (side - width) / 2;
+  const top = (side - height) / 2;
+  const p = (value) => pct(value, side);
+  const tag = 'AI 180° SCENE';
+  return {
+    width,
+    height,
+    side,
+    stageWidth: side,
+    stageHeight: side,
+    padding: { top, bottom: top, left, right: left },
+    axis: null,
+    square: false,
+    source: { left: `${p(left)}%`, top: `${p(top)}%`, width: `${p(width)}%`, height: `${p(height)}%` },
+    zones: [
+      { side: 'top', tag, style: { left: '0%', top: '0%', width: '100%', height: `${p(top)}%` } },
+      { side: 'bottom', tag, style: { left: '0%', bottom: '0%', width: '100%', height: `${p(top)}%` } },
+      { side: 'left', tag: '', style: { left: '0%', top: `${p(top)}%`, width: `${p(left)}%`, height: `${p(height)}%` } },
+      { side: 'right', tag: '', style: { right: '0%', top: `${p(top)}%`, width: `${p(left)}%`, height: `${p(height)}%` } },
+    ],
+  };
+}

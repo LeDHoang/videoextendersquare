@@ -19,7 +19,6 @@ database. Presigned URLs are never logged or stored.
 from __future__ import annotations
 
 import logging
-import math
 import os
 import re
 import signal
@@ -31,6 +30,7 @@ from typing import Callable
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from core import pricing
 from server import media as SM
 from server import media_store
 from server.billing import service as billing
@@ -54,6 +54,14 @@ _last_warm: datetime | None = None
 _warm_n: int | None = None  # the min workers last set on the provider; None until the first set
 
 
+# A running worker's stage (RemoteStatus.stage) as the job's phase.
+STAGES = {"starting": "starting", "download": "downloading", "normalise": "downloading", "render": "generating",
+          "encode": "encoding", "upload": "uploading"}
+
+# A worker idles this long after its job before it scales down, and is billed for it.
+IDLE_S = 60.0
+
+
 def _float_env(name: str) -> float | None:
     try:
         return float(os.environ[name])
@@ -62,7 +70,7 @@ def _float_env(name: str) -> float | None:
 
 
 def frames_for(trim_duration: float) -> int:
-    return min(361, 8 * ((math.floor(trim_duration * 24) - 1) // 8) + 1)
+    return pricing.extend_plus_frames(trim_duration)  # the quote bills the same frames
 
 
 # Pause and spend
@@ -103,16 +111,30 @@ def _dispatch_blocked(db: Session, now: datetime) -> bool:
     return False
 
 
+def _num(value) -> float | None:
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
 def _record_cost(job: ExtendPlusJob, report: dict | None, now: datetime) -> None:
-    """Add the attempt's GPU seconds and their cost: the worker's ``timings.total``, else the
-    wall clock since the attempt's submit (a crash, a preemption, a timeout or a cancel)."""
-    seconds = ((report or {}).get("timings") or {}).get("total")
-    if not isinstance(seconds, (int, float)):
+    """Add the attempt's billed seconds and their cost. The provider bills the container, not the job:
+    the job's time (the worker's ``container.job_s``, else ``timings.total``), plus a cold start's boot
+    (``container.boot_s``), plus the idle tail before the container scales down (SX_EXTEND_PLUS_IDLE_S,
+    default 60, Modal's scaledown_window). With no report (a crash, a preemption, a timeout or a cancel),
+    the wall clock since the attempt's submit, which holds the boot, plus the idle tail."""
+    box = (report or {}).get("container") or {}
+    seconds = _num(box.get("job_s"))
+    if seconds is None:
+        seconds = _num(((report or {}).get("timings") or {}).get("total"))
+    if seconds is not None:
+        seconds += _num(box.get("boot_s")) or 0.0
+    else:
         if job.run_deadline_at is None:
             return
         # _submit sets run_deadline_at to the submit time + RUN_DEADLINE, once per attempt.
         seconds = max(0.0, (now - (aware(job.run_deadline_at) - config.RUN_DEADLINE)).total_seconds())
-    job.gpu_seconds = (job.gpu_seconds or 0) + float(seconds)
+    idle = _float_env("SX_EXTEND_PLUS_IDLE_S")
+    seconds += IDLE_S if idle is None else max(0.0, idle)
+    job.gpu_seconds = (job.gpu_seconds or 0) + seconds
     rate = _float_env("SX_EXTEND_PLUS_GPU_USD_PER_H")
     if rate is not None:
         job.provider_cost_microusd = int(round(job.gpu_seconds * rate / 3600 * 1_000_000))
@@ -323,9 +345,11 @@ def _poll_one(db: Session, job: ExtendPlusJob, now: datetime, backend_for) -> No
         return
     job.last_polled_at = now
     if status.progress is not None:
-        job.progress = status.progress
+        job.progress = max(job.progress or 0.0, status.progress)  # never back within an attempt (_submit resets it)
     if status.state == RemoteState.RUNNING and job.status == "submitted":
         jobs.transition(db, job, "running", phase="generating")
+    if status.state == RemoteState.RUNNING and job.status == "running" and status.stage in STAGES:
+        job.phase = STAGES[status.stage]
     elif status.state == RemoteState.QUEUED:
         job.phase = "waiting_gpu"
     if status.state not in (RemoteState.SUCCEEDED, RemoteState.FAILED, RemoteState.CANCELLED):

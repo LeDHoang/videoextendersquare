@@ -14,13 +14,14 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from core import pricing
 from server import media_store, output
 from server.billing import runtime
 from server.billing import service as billing
 from server.billing.parameters import extend_plus_parameters
 from server.extend_plus import config, dispatcher, jobs, validate
 from server.extend_plus.backends import fake as fake_mod
-from server.extend_plus.backends.base import RemoteState
+from server.extend_plus.backends.base import RemoteState, RemoteStatus
 from server.extend_plus.backends.fake import FakeBackend
 from server.social import database
 from server.social.database import Base
@@ -35,6 +36,9 @@ from server.social.models import (
     UserRender,
     utcnow,
 )
+
+# The credits _make_job's job holds: its default 1 s trim.
+PRICE = pricing.quote_extend_plus(duration=15, params=extend_plus_parameters({"trim_start": 0, "trim_duration": 1.0}))["credits"]
 
 REAL_PROBE = validate._probe
 FRAMES = 17  # trim 1.0 s: min(361, 8 * ((24 - 1) // 8) + 1)
@@ -109,6 +113,9 @@ class FakeS3:
     def upload_file(self, filename, Bucket, Key, ExtraArgs=None):
         self.objects[(Bucket, Key)] = Path(filename).read_bytes()
 
+    def download_file(self, Bucket, Key, Filename):
+        Path(Filename).write_bytes(self.objects[(Bucket, Key)])
+
     def copy_object(self, Bucket, Key, CopySource, **kwargs):
         self.copies.append(CopySource["Key"])
         self.objects[(Bucket, Key)] = self.objects[(CopySource["Bucket"], CopySource["Key"])]
@@ -178,14 +185,14 @@ _seq = iter(range(1, 10_000))
 
 
 def _make_job(env, job_id: str | None = None, *, trim: float = 1.0, at: datetime | None = None) -> str:
-    """A queued Extend+ job holding 100 credits, its UserRender row and its local source file."""
+    """A queued Extend+ job holding PRICE credits, its UserRender row and its local source file."""
     job_id = job_id or f"{next(_seq):012x}"
     at = at or env.now
     with env.Session() as db:
         user = User(username=f"u{job_id}", username_norm=f"u{job_id}", display_name="u")
         db.add(user)
         db.commit()
-        billing.grant_credits(db, user.id, 100, source="purchase", idempotency_key=f"purchase:{job_id}")
+        billing.grant_credits(db, user.id, PRICE, source="purchase", idempotency_key=f"purchase:{job_id}")
         db.commit()
         params = extend_plus_parameters({"trim_start": 0, "trim_duration": trim})
         quote = billing.create_quote(db, user_id=user.id, kind="extend_plus", stage_id=f"{job_id}-st",
@@ -240,7 +247,7 @@ def _assert_released(env, job_id):
     money = _money(env, job_id)
     assert money.billing == "failed"
     assert money.stage in {"released", "failed"}
-    assert (money.available, money.reserved, money.captures) == (100, 0, 0)
+    assert (money.available, money.reserved, money.captures) == (PRICE, 0, 0)
     assert env.s3.keys("gpu", f"extend-plus/{job_id}/") == []
     assert not (Path("output") / f"extend_plus/{job_id}").exists()  # no empty folder left behind
 
@@ -256,7 +263,7 @@ def test_happy_path_captures_once(env):
     assert job.status == "complete" and job.attempts == 1
     money = _money(env, job_id)
     assert money.billing == "complete" and money.stage == "captured"
-    assert (money.available, money.reserved, money.spent, money.captures) == (0, 0, 100, 1)
+    assert (money.available, money.reserved, money.spent, money.captures) == (0, 0, PRICE, 1)
     row = _render(env, job_id)
     assert row.status == "ready" and row.kept
     assert (row.file_name, row.preview_name, row.thumb_name) == ("master.mp4", "preview.mp4", "poster.jpg")
@@ -273,6 +280,52 @@ def test_happy_path_captures_once(env):
     assert not (Path("output") / f"extend_plus/{job_id}").exists()
     _tick(env, now + timedelta(minutes=30))  # settled jobs stay settled
     assert _money(env, job_id).captures == 1
+
+
+def test_local_media_delivers_under_output(env, monkeypatch, tmp_path):
+    """Without public R2 (development), output/ stands in for the bucket: the /media/ URL of the
+    render serves the result, and the job restores and fetches from there."""
+    monkeypatch.delenv("SX_MEDIA_BASE_URL")
+    monkeypatch.setattr(media_store, "OUTPUT_ROOT", tmp_path / "output")
+    monkeypatch.setattr(output, "jobs_root", lambda: tmp_path / "jobs")
+    job_id = _make_job(env)
+    job, _ = _run(env, job_id)
+    assert job.status == "complete" and _money(env, job_id).captures == 1
+    assert env.s3.keys("public") == []
+    kept = tmp_path / "output" / output._r2_prefix(job_id)
+    assert sorted(p.name for p in kept.iterdir()) == ["job.json", "master.mp4", "poster.jpg", "preview.mp4"]
+    url = media_store.public_url(output._r2_prefix(job_id) + "preview.mp4")
+    assert url.startswith("/media/") and (tmp_path / "output" / url.removeprefix("/media/")).is_file()
+    record = output.restore(job_id)
+    assert record.kind == "video" and record.result["path"] == str(tmp_path / "jobs" / job_id / "master.mp4")
+    assert output.fetch(job_id, record.result["preview"]) and Path(record.result["preview"]).is_file()
+
+
+def test_local_media_release_touches_no_public_bucket(env, monkeypatch, tmp_path):
+    monkeypatch.delenv("SX_MEDIA_BASE_URL")
+    monkeypatch.delenv("R2_PUBLIC_BUCKET")
+    monkeypatch.setattr(media_store, "OUTPUT_ROOT", tmp_path / "output")
+    monkeypatch.setattr(media_store, "delete_prefix", lambda bucket, prefix: (bucket or pytest.fail("no bucket")) and 0)
+    job_id = _make_job(env)
+    env.fake.script[job_id] = "fatal"
+    job, _ = _run(env, job_id)
+    assert job.status == "failed" and _money(env, job_id).available == PRICE
+    assert not (tmp_path / "output" / output._r2_prefix(job_id)).exists()
+
+
+def test_running_job_takes_the_workers_stage_and_progress(env, monkeypatch):
+    job_id = _make_job(env)
+    FakeBackend.script[job_id] = "hang"
+    _, now = _run(env, job_id, until=lambda job: job.status == "running")
+    seen = []
+    for i, (stage, progress) in enumerate((("download", 0.02), ("render", 0.5), ("render", 0.4), ("upload", 0.98))):
+        monkeypatch.setattr(env.fake, "status", lambda remote_id, s=stage, p=progress:
+                            RemoteStatus(RemoteState.RUNNING, progress=p, stage=s))
+        _tick(env, now + timedelta(minutes=i + 1))
+        job = _job(env, job_id)
+        seen.append((job.phase, job.progress))
+    # Progress never goes back within an attempt.
+    assert seen == [("downloading", 0.02), ("generating", 0.5), ("generating", 0.5), ("uploading", 0.98)]
 
 
 def test_retryable_then_success(env):
@@ -478,11 +531,11 @@ def test_crash_at_each_step_settles(env, monkeypatch, owner, name, after, script
     assert money.billing in {"complete", "failed"}
     assert money.reserved == 0 and money.captures <= 1
     if job.status == "complete":
-        assert (money.stage, money.captures, money.available, money.spent) == ("captured", 1, 0, 100)
+        assert (money.stage, money.captures, money.available, money.spent) == ("captured", 1, 0, PRICE)
         assert _render(env, job_id).status == "ready"
     else:
         assert money.stage in {"released", "failed"}
-        assert (money.available, money.captures) == (100, 0)
+        assert (money.available, money.captures) == (PRICE, 0)
 
 
 def test_finalize_stale_with_captured_stage_finishes_as_success(env, monkeypatch):
@@ -566,10 +619,23 @@ def test_provider_cost_from_report_total(env, monkeypatch):
     job = ExtendPlusJob(id="x", gpu_seconds=None, provider_cost_microusd=None,
                         run_deadline_at=submitted + config.RUN_DEADLINE)
     dispatcher._record_cost(job, {"timings": {"total": 100.0, "model_source": "r2"}}, submitted + timedelta(hours=1))
-    assert (job.gpu_seconds, job.provider_cost_microusd) == (100.0, 100_000)
-    # No total (a crash, a preemption): the wall clock since the attempt's submit.
+    assert (job.gpu_seconds, job.provider_cost_microusd) == (160.0, 160_000)  # + the 60 s idle tail
+    # No total (a crash, a preemption): the wall clock since the attempt's submit, + the idle tail.
     dispatcher._record_cost(job, {"ok": False, "error_code": "OOM"}, submitted + timedelta(seconds=50))
-    assert (job.gpu_seconds, job.provider_cost_microusd) == (150.0, 150_000)
+    assert (job.gpu_seconds, job.provider_cost_microusd) == (270.0, 270_000)
+
+
+def test_provider_cost_counts_the_containers_boot_and_idle(env, monkeypatch):
+    """The provider bills the container: a cold start's boot, the job, and the idle tail."""
+    monkeypatch.setenv("SX_EXTEND_PLUS_GPU_USD_PER_H", "3.6")
+    job = ExtendPlusJob(id="x", gpu_seconds=None, provider_cost_microusd=None, run_deadline_at=env.now)
+    cold = {"timings": {"total": 139.4}, "container": {"cold": True, "boot_s": 20.0, "job_s": 150.0}}
+    dispatcher._record_cost(job, cold, env.now)
+    assert (job.gpu_seconds, job.provider_cost_microusd) == (230.0, 230_000)  # 20 + 150 + 60
+    monkeypatch.setenv("SX_EXTEND_PLUS_IDLE_S", "0")
+    job = ExtendPlusJob(id="y", gpu_seconds=None, provider_cost_microusd=None, run_deadline_at=env.now)
+    dispatcher._record_cost(job, {"container": {"cold": False, "boot_s": 0.0, "job_s": 150.0}}, env.now)
+    assert job.gpu_seconds == 150.0
 
 
 def test_timeout_counts_toward_the_daily_ceiling(env, monkeypatch):
@@ -581,9 +647,9 @@ def test_timeout_counts_toward_the_daily_ceiling(env, monkeypatch):
     _tick(env, env.now + timedelta(minutes=42))
     job = _job(env, job_id)
     assert job.status == "failed" and job.error_code == "TIMEOUT"
-    assert job.gpu_seconds == 41 * 60 and job.provider_cost_microusd == 2_460_000
+    assert job.gpu_seconds == 41 * 60 + 60 and job.provider_cost_microusd == 2_520_000
     with env.Session() as db:
-        assert dispatcher.daily_spend_microusd(db, env.now) == 2_460_000
+        assert dispatcher.daily_spend_microusd(db, env.now) == 2_520_000
 
 
 def test_cancel_while_running_is_costed_once(env, monkeypatch):
@@ -599,7 +665,7 @@ def test_cancel_while_running_is_costed_once(env, monkeypatch):
     _tick(env, env.now + timedelta(minutes=20))
     job = _job(env, job_id)
     # The next poll saw the remote job CANCELLED: it adds no second cost for the attempt.
-    assert job.status in jobs.TERMINAL and job.gpu_seconds == 10 * 60
+    assert job.status in jobs.TERMINAL and job.gpu_seconds == 10 * 60 + 60
 
 
 def test_failed_attempt_without_timings_is_costed(env, monkeypatch):
@@ -733,7 +799,7 @@ def test_lost_submit_reply_waits_then_releases(env):
     job = _job(env, job_id)
     assert (job.status, job.attempts) == ("submitting", 1)
     assert len(env.fake._jobs) == 1  # one run at the provider, not two
-    assert _money(env, job_id).reserved == 100
+    assert _money(env, job_id).reserved == PRICE
     _tick(env, env.now + timedelta(minutes=31))  # the queued deadline
     job = _job(env, job_id)
     assert (job.status, job.error_code) == ("failed", "SUBMIT_LOST")
@@ -755,7 +821,7 @@ def test_lost_submit_reply_adopts_the_run_once_its_files_land(env, monkeypatch):
     assert len(env.fake._jobs) == 1
     assert job.gpu_seconds and job.provider_cost_microusd  # the wall clock since the submit
     money = _money(env, job_id)
-    assert (money.stage, money.captures, money.spent) == ("captured", 1, 100)
+    assert (money.stage, money.captures, money.spent) == ("captured", 1, PRICE)
 
 
 def test_refused_submit_retries_at_once(env):
@@ -856,7 +922,7 @@ def test_cost_recorded_once_per_attempt(env, monkeypatch):
     job_id = _make_job(env)
     job, _ = _run(env, job_id)
     assert job.status == "complete" and calls["n"] == 2  # polled again after the error
-    assert (job.gpu_seconds, job.provider_cost_microusd) == (100.0, 100_000)
+    assert (job.gpu_seconds, job.provider_cost_microusd) == (160.0, 160_000)
 
 
 def test_main_refuses_without_backend(env, monkeypatch, caplog):

@@ -5,11 +5,20 @@ import { extendPlusFailedMessage } from '../../utils/billingErrors.js';
 
 const EXTEND_PLUS_POLL_MS = 5000;
 
+// A running job's phase, from the worker's stage (server/extend_plus/dispatcher.py STAGES).
+const RUNNING_PHASES = {
+  starting: 'Starting GPU',
+  downloading: 'Getting your clip',
+  generating: 'Generating 180°',
+  encoding: 'Encoding 4K',
+  uploading: 'Saving 4K',
+};
+
 // What an Extend+ job is doing, in words (the server sends no stream for it).
 function extendPlusPhase(job) {
   if (job.status === 'queued') return `In queue · #${job.queue_position} · about ${Math.ceil(Number(job.eta_s) / 60)} min`;
   if (['preparing', 'submitting', 'submitted'].includes(job.status)) return 'Starting GPU';
-  if (job.status === 'running') return 'Generating 180°';
+  if (job.status === 'running') return RUNNING_PHASES[job.phase] || 'Generating 180°';
   if (job.status === 'finalizing') return 'Saving 4K';
   return job.phase;
 }

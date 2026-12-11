@@ -19,4 +19,6 @@ psycopg[binary]>=3.1
 cryptography>=50,<51
 stripe>=11,<13
 boto3>=1.35,<2
+# server/extend_plus/backends/modal.py (SX_EXTEND_PLUS_BACKEND=modal).
+modal>=1.7,<2
 sentry-sdk[fastapi]>=2.0,<3

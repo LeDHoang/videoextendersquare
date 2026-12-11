@@ -22,7 +22,7 @@ EXPIRES = timedelta(minutes=60)
 QUEUED_DEADLINE = timedelta(minutes=30)
 RUN_DEADLINE = timedelta(minutes=40)
 FINALIZE_STALE = timedelta(minutes=10)
-POLL = timedelta(seconds=15)
+POLL = timedelta(seconds=5)  # as often as the UI asks (JobWatcher), so the tile shows fresh progress
 
 
 def enabled() -> bool:

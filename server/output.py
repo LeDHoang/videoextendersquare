@@ -11,6 +11,7 @@ retention sweep does not lose a paid result. An R2 lifecycle rule expires
 that prefix after 30 days (docs/storage-design.md).
 """
 
+import json
 import logging
 import re
 import shutil
@@ -53,6 +54,12 @@ def persist(worker_path: str, kind: str, job_id: str) -> dict:
         "bytes": dest.stat().st_size,
         "preview": None,
     }
+
+
+def local_kept_dir(job_id: str) -> Path:
+    """With local media, where a kept job's files and job.json are: the bucket prefix under
+    output/, which the dev /media/ mount serves at the same URL the bucket would."""
+    return media_store.OUTPUT_ROOT / _r2_prefix(job_id)
 
 
 def _r2_prefix(job_id: str) -> str:
@@ -115,13 +122,17 @@ def keep(record: JobRecord) -> dict | None:
 
 def restore(job_id: str) -> JobRecord | None:
     """Rebuild the record of a kept job, or None. Its files come back when read (:func:`fetch`)."""
-    if not (media_store.enabled() and _JOB_ID.fullmatch(job_id)):
+    if not _JOB_ID.fullmatch(job_id):
         return None
-    try:
-        kept = media_store.get_json(_r2_prefix(job_id) + "job.json")
-    except Exception as ex:
-        logger.warning("Could not read the kept result of job %s: %s", job_id, ex)
-        return None
+    if not media_store.enabled():  # local media: an Extend+ delivery keeps job.json under output/
+        local = local_kept_dir(job_id) / "job.json"
+        kept = json.loads(local.read_text()) if local.is_file() else None
+    else:
+        try:
+            kept = media_store.get_json(_r2_prefix(job_id) + "job.json")
+        except Exception as ex:
+            logger.warning("Could not read the kept result of job %s: %s", job_id, ex)
+            return None
     if not kept:
         return None
     root = jobs_root() / job_id
@@ -143,4 +154,11 @@ def fetch(job_id: str, path: str | Path) -> bool:
     path = Path(path)
     if path.is_file():
         return True
-    return media_store.enabled() and media_store.fetch_file(_r2_prefix(job_id) + path.name, path)
+    if not media_store.enabled():
+        kept = local_kept_dir(job_id) / path.name
+        if not kept.is_file():
+            return False
+        path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(kept, path)
+        return True
+    return media_store.fetch_file(_r2_prefix(job_id) + path.name, path)

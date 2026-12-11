@@ -37,6 +37,8 @@ videos stay on the GPU (~7 GB each at 121 frames) instead of crossing to the CPU
 and being cached there between nodes: the composite runs in place, with the
 source projected per chunk. A video with no room next to a step's working set
 moves to the CPU, the step then streams it through the GPU in chunks (logged).
+also_size > 0: DecodePasteSave also saves the same composite at also_size² (also_prefix): the decode, composite and
+seam gain do not depend on the save size, so the second save is the output of a second DecodePasteSave at that size.
 The decodes and encodes are the stock tiled ones with the VAE's output_device (the
 CPU) switched to the GPU for the call, so the tile blend runs there (the LTX-2.5
 diffusion VAE does not own its tiling). The encode's memory estimate is per tile
@@ -655,14 +657,16 @@ class DecodePasteSave(SourcePasteSave):
         del t["required"]["composited"], t["optional"]["generated"]
         t["required"] = {**_base("VAEDecodeTiled").INPUT_TYPES()["required"], **t["required"],
                          "tone_match": c["tone_match"], "tone_equalize": c["tone_equalize"]}
+        t["optional"].update(also_size=("INT", {"default": 0}), also_prefix=("STRING", {"default": "paste"}))
         return t
 
     def decode_save(self, vae, samples, tile_size, overlap, temporal_size, temporal_overlap, tone_match, tone_equalize,
-                    image, paste_feather_px, filename_prefix, crf, seam_match=True, **kwargs):
+                    image, paste_feather_px, filename_prefix, crf, seam_match=True, also_size=0, also_prefix="paste",
+                    **kwargs):
         dev = mm.get_torch_device()
         gen = _decode(vae, samples, tile_size=tile_size, overlap=overlap, temporal_size=temporal_size,
                       temporal_overlap=temporal_overlap)
-        W, H = int(kwargs["equirect_width"]), int(kwargs["equirect_height"])
+        W, H = max(int(kwargs["equirect_width"]), also_size), max(int(kwargs["equirect_height"]), also_size)
         if not _fits(8 * 1024 ** 3, dev):  # the composite's chunks
             logging.warning("DecodePasteSave: no VRAM next to the %s decode, staging it on the CPU", tuple(gen.shape))
             gen = gen.cpu()
@@ -677,7 +681,12 @@ class DecodePasteSave(SourcePasteSave):
             logging.warning("DecodePasteSave: no VRAM for the paste next to the %s composite, staging it on the CPU",
                             tuple(gen.shape))
             gen = gen.cpu()
-        return self.save(gen, image, paste_feather_px, filename_prefix, crf, seam_match=seam_match, generated=raw, **kwargs)
+        out = self.save(gen, image, paste_feather_px, filename_prefix, crf, seam_match=seam_match, generated=raw, **kwargs)
+        if also_size > 0:  # save() leaves gen and raw unchanged
+            out["ui"]["gifs"] += self.save(gen, image, paste_feather_px, also_prefix, crf, seam_match=seam_match,
+                                           generated=raw, **{**kwargs, "equirect_width": also_size,
+                                                             "equirect_height": also_size})["ui"]["gifs"]
+        return out
 
 
 class LatentCropW:

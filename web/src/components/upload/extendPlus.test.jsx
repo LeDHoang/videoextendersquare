@@ -330,4 +330,15 @@ describe('JobWatcher for Extend+', () => {
       expect(calls.progress.at(-1).phase).toBe(text);
     }
   });
+
+  it('shows_the_running_workers_stage_and_progress', async () => {
+    vi.useFakeTimers();
+    const calls = setup();
+    for (const [phase, text, progress] of [['starting', 'Starting GPU', 0], ['downloading', 'Getting your clip', 0.02], ['generating', 'Generating 180°', 0.43], ['encoding', 'Encoding 4K', 0.95], ['uploading', 'Saving 4K', 0.98]]) {
+      mocks.job = { ...mocks.job, status: 'running', phase, progress };
+      await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+      expect(calls.progress.at(-1).phase).toBe(text);
+      expect(calls.progress.at(-1).progress).toBe(progress);
+    }
+  });
 });

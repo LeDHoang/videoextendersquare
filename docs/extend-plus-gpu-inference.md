@@ -9,7 +9,7 @@ Extend+ is the paid product:
 
 - **In:** a flat mono clip of 1 to 15 s.
 - **Out:** a 3840×3840 HEVC mono 180° video, made on a rented GPU.
-- **Price:** a flat $0.74 per clip, paid in credits only.
+- **Price:** a start-up part plus a part per second of clip, paid in credits only (§7).
 
 ## 1. What is real today
 
@@ -20,10 +20,10 @@ Extend+ is the paid product:
 | Worker code (`scripts/vr-outpaint/worker/`) | Built. Unit-tested without a GPU. **Not yet run on a GPU pod** (plan Phase 2.4) |
 | Worker image | Dockerfile written. **Not built or pushed** |
 | Model bundle in R2 (`vrop-models`) | `publish_bundle.py` written. **No bundle published yet** |
-| Real backend (`runpod.py`, `vast.py` or `dedicated.py`) | **Not built.** `_BACKENDS` holds only `"fake"`. This is Phase 3 |
+| Real backend (`backends/modal.py`, `ModalBackend`) | Built and unit-tested against a fake `modal` module. **Not yet run against the deployed Modal app** |
 
-The platform-neutral core is done. Going live needs four things: a real backend class, a built
-worker image, a published bundle and the Phase 2.4 GPU check.
+The platform-neutral core is done. Going live needs the Modal app deployed (with its image), a
+published bundle and the Phase 2.4 GPU check.
 
 ## 2. The big picture
 
@@ -37,7 +37,7 @@ worker image, a published bundle and the Phase 2.4 GPU check.
                                           ▼
                                  gpu-dispatcher (own container, tick 5 s)
                                    1. enforce  deadlines, cancels, crash leftovers
-                                   2. poll     provider status every 15 s
+                                   2. poll     provider status every 5 s 
                                    3. dispatch claim queued job, upload source
                                                to private SX_GPU_BUCKET, presign
                                                GET + PUTs, backend.submit() ───────▶  worker (handler.run_job)
@@ -120,7 +120,9 @@ queued ─▶ preparing ─▶ submitting ─▶ submitted ─▶ running ─▶
 
 ### 3.4 Poll and finish (`dispatcher._poll_one`, `_check_and_finish`)
 
-- **Polling:** every 15 s the dispatcher asks `backend.status(remote_id)`.
+- **Polling:** every 5 s the dispatcher asks `backend.status(remote_id)`; a running Modal worker also reports its stage and progress. It writes `{stage, progress}` to the
+  Modal Dict `vrop-extend-plus-progress` under its FunctionCall id: the stage from the handler's steps
+  (download, render, encode, upload), the render's share from ComfyUI's `VROP_NODE` log lines.
   - `RUNNING` moves the job to `running`.
   - `QUEUED` shows the phase `waiting_gpu`.
 - **On `SUCCEEDED`:**
@@ -336,14 +338,20 @@ More rules:
 
 ## 7. Money
 
-- **Price:** 100 credits = $0.74 per clip, flat (`core/models.py` `VIDEO_EXTEND_PLUS`).
+- **Price:** $0.2058 start-up + $0.0310 per started second the worker renders, times the usual
+  1.35 markup, rounded up (`core/models.py` `VIDEO_EXTEND_PLUS`, `core/pricing.py`
+  `quote_extend_plus`). 1 s = 32 credits, 5 s = 49, 10 s = 70, 15 s = 91. Fitted on Modal H100 at
+  $5.53/h all-in, 2026-12-11: a 5 s clip held the container 235 s and a 15 s clip 437 s (boot,
+  download, render, encode, upload and the 60 s idle tail), so 134 s + 20.2 s per clip second.
 - **Billing rows:** the stage is `extend_plus` with provider `"gpu"`. The credits are held at
   submit, captured only in `settle` success, and released on any failure or cancel.
 - **Interaction with other billing jobs:**
   - The billing reaper skips gpu billings while the Extend+ job is still open.
   - The fal reconcile skips gpu stages.
 - **Our GPU cost:** `gpu_seconds × SX_EXTEND_PLUS_GPU_USD_PER_H`, stored as
-  `provider_cost_microusd`. It is summed per UTC day for the spend cap. A failed or timed-out run
+  `provider_cost_microusd`. `gpu_seconds` is the container time the provider bills: the job, a
+  cold start's boot (the worker's `container.boot_s`) and the idle tail before scale-down
+  (`SX_EXTEND_PLUS_IDLE_S`). A warm job reused within the tail is counted a little high. It is summed per UTC day for the spend cap. A failed or timed-out run
   is counted too.
 - **New-account cap:** the daily cap for new accounts is 100 credits, so a new account can make
   one Extend+ a day. This is a product decision still open.
@@ -372,9 +380,17 @@ To add a platform:
      error response, a refused connection). A timeout after sending must not set it.
    - `set_min_workers(n)` sets the endpoint's always-on workers; 0 must scale them away.
    - Never echo a URL in an error.
+
+   `backends/modal.py` is the worked example. `submit` spawns `Worker.job` on the deployed app.
+   `status` polls `FunctionCall.get(timeout=0)`. Modal does not tell queued from running, so it
+   never reports QUEUED: the provider queue deadline (`NO_CAPACITY`) never fires, the run deadline
+   still applies. A cancelled call comes back as a bare `RemoteError` and maps to CANCELLED.
+   `set_min_workers` calls `update_autoscaler(min_containers=n)`; a redeploy resets it until the
+   number changes again.
 2. Register it in `_BACKENDS` in `backends/__init__.py`.
 3. Run the same worker image there. Use `runpod_shim.py` for RunPod Serverless or
-   `http_shim.py` for a dedicated box or Vast. Point `VROP_MODEL_SOURCES` at that platform's
+   `http_shim.py` for a dedicated box or Vast. Modal calls `run_job` from its own app
+   (`scripts/vr-outpaint/modal/vrop_modal.py`). Point `VROP_MODEL_SOURCES` at that platform's
    cache, for example `local,copy:/runpod-volume/vrop,r2`.
 4. Set `SX_EXTEND_PLUS_BACKEND=<name>` and restart `gpu-dispatcher`.
 
@@ -388,11 +404,15 @@ On the VPS (`.env`, read by `app` and `gpu-dispatcher`):
 | Variable | Default | Meaning |
 |---|---|---|
 | `SX_EXTEND_PLUS_ENABLED` | off | Feature on (`features.extend_plus` in `/api/config`) |
-| `SX_EXTEND_PLUS_BACKEND` | none | `fake` or a real backend. **The dispatcher exits 1 if it is unset**, so a missing value never falls back to fake and charges for test patterns |
+| `SX_EXTEND_PLUS_BACKEND` | none | `fake` or `modal`. **The dispatcher exits 1 if it is unset**, so a missing value never falls back to fake and charges for test patterns |
+| `SX_MODAL_APP` | `vrop-extend-plus` | Deployed Modal app, for `modal` |
+| `SX_MODAL_CLASS` | `Worker` | Class in that app with the `job` method |
+| `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET` | none | Modal's own token (or `~/.modal.toml`). The backend reads neither itself |
 | `SX_GPU_BUCKET` | none | Private R2 bucket for sources and attempt outputs. Empty means no dispatch |
 | `SX_EXTEND_PLUS_MAX_RUNNING` | 1 | Jobs in flight at once |
 | `SX_EXTEND_PLUS_MAX_QUEUED` | 10 | Open jobs in total before `EXTEND_PLUS_BUSY` |
 | `SX_EXTEND_PLUS_GPU_USD_PER_H` | none | GPU price per hour, for the cost record. Use the endpoint's real price (the flex price for flex workers) |
+| `SX_EXTEND_PLUS_IDLE_S` | 60 | Idle seconds billed after each job before the worker scales down (Modal `scaledown_window`) |
 | `SX_EXTEND_PLUS_DAILY_USD` | none | Daily spend cap that triggers a pause |
 | `SX_EXTEND_PLUS_WARM` | none | Warm workers by time of day, `"HH:MM-HH:MM=N, ..."` in ICT. Checked once a minute; the provider is called only when the number changes |
 
@@ -436,7 +456,7 @@ The UI's ETA uses an 8 min run plus 2 min start per job ahead in the queue.
 2. Publish the first bundle with `publish_bundle.py --gpu-class h100 --bundle <date>`.
 3. Fix the fat Dockerfile (ENV from ARG). Build and push the image.
 4. Phase 3:
-   - Write the real backend (RunPod Serverless first, decision D6).
+   - Deploy the Modal app and run one job through `ModalBackend`.
    - Measure cold start per model source and the warm run time.
    - Set the GPU price and the spend cap.
 5. `deploy.sh` must pass `--profile extend-plus`, or `gpu-dispatcher` never starts.
@@ -454,7 +474,7 @@ The UI's ETA uses an 8 min run plus 2 min start per job ahead in the queue.
 | `server/extend_plus/dispatcher.py` | The `gpu-dispatcher` loop: enforce, poll, dispatch, warm, spend |
 | `server/extend_plus/settle.py` | Deliver and capture, or release and clean up |
 | `server/extend_plus/validate.py` | ffprobe checks on the attempt's outputs |
-| `server/extend_plus/backends/` | `GpuBackend` interface, `FakeBackend`, registry |
+| `server/extend_plus/backends/` | `GpuBackend` interface, `FakeBackend`, `ModalBackend`, registry |
 | `server/routers/extend_plus.py` | Submit, status and cancel API |
 | `compose.yaml` service `gpu-dispatcher` | Profile `extend-plus`, 0.5 CPU, 512 MB, no healthcheck |
 | `scripts/vr-outpaint/worker/handler.py` | Contract v1 `run_job`, ComfyUI render |

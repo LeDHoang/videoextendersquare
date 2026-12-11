@@ -4,8 +4,9 @@ import os
 
 from .base import GpuBackend
 from .fake import FakeBackend
+from .modal import ModalBackend
 
-_BACKENDS = {"fake": FakeBackend}
+_BACKENDS = {"fake": FakeBackend, "modal": ModalBackend}
 _instances: dict[str, GpuBackend] = {}
 
 

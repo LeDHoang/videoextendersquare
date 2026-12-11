@@ -211,8 +211,10 @@ export default function MediaDialog({
   const trim = trimmed ? { ...trimmed, onChange: (start, dur) => cfg.setTrim(cover.meta.stage_id, { start, dur }) } : null;
   // The size the file will come out at with the current options.
   const [masterWidth, masterHeight] = cfg.upscaleOnly ? keptMasterSize(meta.width, meta.height, stereo) : masterSize(meta.width, meta.height, target);
-  const targetLabel = !(makeMode || working) || cfg.extendPlus
+  const targetLabel = !(makeMode || working)
     ? null
+    : cfg.extendPlus
+      ? '3840×3840 · 180°'
     : !cfg.noUpscale
       ? `${masterWidth}×${masterHeight}`
       : cover.meta && matchesTarget(meta, target) ? `${even(meta.width)}×${even(meta.height)}` : null;
@@ -246,6 +248,7 @@ export default function MediaDialog({
             targetLabel={targetLabel}
             target={target}
             outpaintActive={!cfg.upscaleOnly}
+            vr180={making && !!cfg.extendPlus}
             trim={trim}
             onMoveGalleryItem={onMove}
             onRemoveGalleryItem={onRemove}

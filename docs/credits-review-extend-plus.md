@@ -51,6 +51,8 @@ Checked and fine: a result is never delivered without capture (a crash after the
 
 **Decision 2026-12-07:** keep 100 credits for now and move to a cheaper GPU platform to bring the cost down. Re-check this table with that platform's price.
 
+**Update 2026-12-11:** on Modal H100 the price follows the clip length: a start-up part plus a part per second (32 credits for 1 s up to 91 for 15 s). The table below is the old flat price; see `docs/extend-plus-gpu-inference.md` §7.
+
 Net revenue for 100 credits after Stripe's fee is $0.849–$0.910 (worst: $25 pack, international card; best: $5 pack, US card). GPU cost of one 15 s 4K clip (`docs/vr-outpaint-inference-runpod.md`, run times 451 s H100, 667 s PRO 6000):
 
 | Platform | No cold start | With a 2 min cold start |

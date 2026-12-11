@@ -279,7 +279,7 @@ function jobFromRow(row) {
         // The 4K master of an Extend+ result: the headset plays it, a download gives it.
         master_url: row.master_url,
         // Its codec and size, for the player's decoder check (utils/masterPlayable.js).
-        ...(row.role === 'ext180' ? { master_codec: 'hevc', master_width: 3840, master_height: 3840 } : {}),
+        ...(row.role === 'ext180' ? { master_codec: 'hevc', master_width: 3840, master_height: 3840, width: 3840, height: 3840 } : {}),
         ...(row.role === '3d' ? { stereo_layout: 'sbs' } : {}),
         // An upscaled 3D upload keeps its layout.
         ...(row.role === 'square' && row.stereo_layout ? { stereo_layout: row.stereo_layout, upscaled: true } : {}),

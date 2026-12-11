@@ -14,6 +14,7 @@ Usage: build_runai.py [VIDEO [SUFFIX [FRAMES]]]   VIDEO in input/ (default tron1
   h1536s2_15s_2k the 15 s clip (frames 0..360) in one pass through both stages, h1536s2 at the 2176² output, 512 px /
                  64-frame VAE tiles (5 s chunks each invent their own surroundings: hard cuts at every join)
   h1536s2_15s    its 3840² output: run after h1536s2_15s_2k, it reuses its latents
+  h1536s2_15s_both both outputs from one decode (DecodePasteSave also_size): the 2176², then the 3840² master
   h2176s2_15s_2k the same one pass with the quality stage 1
 What each step changes and what it was measured against: docs/vr-outpaint-180-360-next-steps.md, rounds 3-24.
 """
@@ -173,6 +174,8 @@ runs["h1536s2_w"] = warm(hs, "h1536s2_w_comp")
 runs["h1536s2_2k_w"] = out2k(runs["h1536s2_w"], "h1536s2_2k_w_comp")
 runs["h1536s2_15s_2k"] = out2k(one_pass(hs, FRAMES, ""), "h1536s2_15s_2k_comp")
 runs["h1536s2_15s"] = one_pass(hs, FRAMES, "h1536s2_15s_comp")
+runs["h1536s2_15s_both"] = out2k(one_pass(hs, FRAMES, ""), "h1536s2_15s_2k_comp")
+runs["h1536s2_15s_both"]["out_comp2"]["inputs"].update(also_size=3840, also_prefix="h1536s2_15s_comp")
 runs["h2176s2_15s_2k"] = out2k(one_pass(hq, FRAMES, ""), "h2176s2_15s_2k_comp")
 for k, v in runs.items():
     for n in ("load", "loadcal"):

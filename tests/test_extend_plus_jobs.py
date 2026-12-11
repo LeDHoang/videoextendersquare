@@ -55,7 +55,7 @@ def test_config_values(monkeypatch):
     assert config.QUEUED_DEADLINE == timedelta(minutes=30)
     assert config.RUN_DEADLINE == timedelta(minutes=40)
     assert config.FINALIZE_STALE == timedelta(minutes=10)
-    assert config.POLL == timedelta(seconds=15)
+    assert config.POLL == timedelta(seconds=5)
 
 
 def test_every_allowed_transition(db):

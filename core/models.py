@@ -319,22 +319,26 @@ DEFAULT_VIDEO_MODELS = {
 # ---------------------------------------------------------------------------
 # Extend+ (4K 180° outpaint on our rented GPU)
 # ---------------------------------------------------------------------------
-# A flat price per clip of 15 s or less. No fal_unit and not in _CATALOGS:
-# the fal price sync leaves it alone.
+# Priced from what the GPU platform bills for one clip: a fixed start-up part (container boot,
+# model load, download and encode, the idle tail before scale-down) plus a part per second of
+# clip (the render). Fitted on Modal H100 at $5.53/h all-in (H100 + 10 CPU + 96 GiB), 2026-12-11:
+# a 5 s clip held the container 235 s, a 15 s clip 437 s, so 134 s + 20.2 s per clip second.
+# No fal_unit and not in _CATALOGS: the fal price sync leaves it alone.
 EXTEND_PLUS_MODEL = "echo/extend-plus-180-4k"
 
 VIDEO_EXTEND_PLUS = [
     {
         "label": "Extend+ 4K 180°",
         "model": EXTEND_PLUS_MODEL,
-        "pricing_kind": "per_clip",
-        "price_usd": "0.74",
+        "pricing_kind": "startup_plus_per_second",
+        "startup_usd": "0.2058",
+        "per_second_usd": "0.0310",
         "credit_enabled": True,
         "max_source_seconds": 15,
         "pricing_version": PRICING_VERSION,
-        "pricing_verified_at": "2026-12-06",
-        "pricing_source": "docs/vr-outpaint-inference-runpod.md",
-        "rounding_rule": "flat price per clip; final credit charge rounds up",
+        "pricing_verified_at": "2026-12-11",
+        "pricing_source": "docs/extend-plus-gpu-inference.md (Modal H100 container time)",
+        "rounding_rule": "start-up price plus a price per started second; final credit charge rounds up",
         "constraints": {"min_source_seconds": 1, "max_source_seconds": 15},
     },
 ]

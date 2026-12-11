@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aspectLabel, formatClock, pipelineSummary, squarePadding, stageLayout } from './stageGeometry.js';
+import { aspectLabel, formatClock, pipelineSummary, squarePadding, stageLayout, vr180Layout } from './stageGeometry.js';
 
 describe('squarePadding', () => {
   it('matches pipeline/utils.py calculate_square_padding', () => {
@@ -98,5 +98,19 @@ describe('labels', () => {
     expect(pipelineSummary({ kind: 'video', upscaleOnly: true, engine: '' })).toBe('NO UPSCALE');
     expect(pipelineSummary({ kind: 'image', outpaintLabel: 'Image Apps Outpaint', engine: '' }))
       .toBe('OUTPAINT: IMAGE APPS OUTPAINT · NO UPSCALE');
+  });
+});
+
+describe('vr180Layout', () => {
+  it('puts the clip in the middle of a square with the 180° scene on all four sides', () => {
+    const g = vr180Layout({ width: 2400, height: 1440 });
+    expect([g.stageWidth, g.stageHeight]).toEqual([4800, 4800]);
+    expect(g.source).toEqual({ left: '25%', top: '35%', width: '50%', height: '30%' });
+    expect(g.zones.map((zone) => zone.side)).toEqual(['top', 'bottom', 'left', 'right']);
+    expect(g.zones.filter((zone) => zone.tag).map((zone) => zone.tag)).toEqual(['AI 180° SCENE', 'AI 180° SCENE']);
+  });
+
+  it('needs the clip size', () => {
+    expect(vr180Layout({})).toBeNull();
   });
 });

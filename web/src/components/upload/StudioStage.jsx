@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import UploadZone from '../ui/UploadZone.jsx';
 import { onRovingKeyDown } from '../ui/roving.js';
-import { formatClock, stageLayout } from './stageGeometry.js';
+import { formatClock, stageLayout, vr180Layout } from './stageGeometry.js';
 import { masterSize } from '../../utils/aspect.js';
 import { STEREO_LABELS, leftEyeSize, stereoEyeSize } from '../../utils/mediaFormat.js';
 import { resultPlayUrl } from '../../utils/masterPlayable.js';
@@ -311,6 +311,7 @@ export default function StudioStage({
   target = '1:1',
   trim,
   outpaintActive,
+  vr180 = false,
   onMoveGalleryItem,
   onRemoveGalleryItem,
   onRemoveBatchItem,
@@ -322,7 +323,7 @@ export default function StudioStage({
   const [videoEl, setVideoEl] = useState(null);
   const selected = entries.find((entry) => entry.key === selectedKey) || entries[0] || null;
   const result = selected?.result || null;
-  const geometry = selected ? stageLayout(selected.meta, target) : null;
+  const geometry = selected ? (vr180 ? vr180Layout(selected.meta) : stageLayout(selected.meta, target)) : null;
   const isSlideshow = layout === 'slideshow';
   const kind = selected?.kind || null;
 
@@ -472,7 +473,7 @@ export default function StudioStage({
             <div className="sx-studio-zones" aria-hidden="true">
               {geometry.zones.map((zone) => (
                 <div key={zone.side} className={`sx-studio-zone sx-${zone.side}`} style={zone.style}>
-                  <span className="sx-studio-zone-tag">+{zone.px}px {outpaintActive ? 'OUTPAINT' : 'PAD'}</span>
+                  {zone.tag === '' ? null : <span className="sx-studio-zone-tag">{zone.tag || `+${zone.px}px ${outpaintActive ? 'OUTPAINT' : 'PAD'}`}</span>}
                 </div>
               ))}
             </div>
