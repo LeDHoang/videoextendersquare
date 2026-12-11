@@ -1,4 +1,7 @@
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { api } from '../../api/client.js';
+import { useMessaging } from '../../hooks/MessagingContext.jsx';
 import Dialog from '../ui/Dialog.jsx';
 import IconButton from '../ui/IconButton.jsx';
 import Progress from '../ui/Progress.jsx';
@@ -9,7 +12,6 @@ import { keptMasterSize, masterSize } from '../../utils/aspect.js';
 import { STEREO_LABELS, fisheyeFrameOk } from '../../utils/mediaFormat.js';
 import { matchesTarget } from '../../utils/cloudBilling.js';
 import { CloseIcon, CubeIcon, DownloadIcon, IndustrialProfileIcon, IndustrialReelsIcon, RedoIcon, SendIcon, ShareIcon, SquareIcon } from '../icons/index.jsx';
-import { useToast } from '../ui/Toast.jsx';
 import { reelPath } from '../../utils/profileLinks.js';
 import StudioStage from './StudioStage.jsx';
 import { ModeChoice, QualityChoice, Step } from './OptionsPanel.jsx';
@@ -37,13 +39,15 @@ function detectedNote(meta) {
 }
 
 // After posting: what went live (a card with the post as viewers see it), the
-// way to watch it, the link to share it, and the way on to the next file.
+// way to watch it, the way to share it, and the way on to the next file.
 function PostedReceipt({ posted, draft, cover, count, user, onClose, onStep }) {
   const navigate = useNavigate();
-  const toast = useToast();
+  const messaging = useMessaging();
   const meta = posted.meta || {};
-  // A video post stays hidden until the media worker has made its copies.
-  const processing = !!posted.processing;
+  // A video post stays hidden until the media worker has made its copies;
+  // the receipt asks every few seconds and turns LIVE once it is published.
+  const [live, setLive] = useState(!posted.processing);
+  const processing = !live;
   const title = meta.title || draft.title;
   const caption = meta.caption ?? draft.caption;
   const tags = meta.tags || draft.tags || [];
@@ -62,15 +66,23 @@ function PostedReceipt({ posted, draft, cover, count, user, onClose, onStep }) {
     ? reelPath(posted.post_id)
     : posted.rel_path ? `/reels?folder=uploads&codec=all&sort=newest&play=${encodeURIComponent(posted.rel_path)}` : null;
   const profile = () => navigate('/profile/' + encodeURIComponent(username));
-  const copyLink = async () => {
-    const url = window.location.origin + reelPath(posted.post_id);
-    try {
-      await navigator.clipboard.writeText(url);
-      toast('Link copied.');
-    } catch {
-      if (window.prompt('Copy post link', url) !== null) toast('Link copied.');
-    }
-  };
+  const share = () => messaging.openShare({ kind: 'reel', id: posted.post_id, post_id: posted.post_id, title });
+
+  useEffect(() => {
+    if (live || !posted.post_id) return undefined;
+    let alive = true;
+    const timer = setInterval(() => {
+      api.get(`/api/posts/${encodeURIComponent(posted.post_id)}`)
+        .then(({ post }) => {
+          if (!alive) return;
+          // A pending card carries its status; a published post's card has none.
+          if (!post.status || post.status === 'published') setLive(true);
+          else if (post.status === 'failed') clearInterval(timer);
+        })
+        .catch(() => {});
+    }, 5000);
+    return () => { alive = false; clearInterval(timer); };
+  }, [live, posted.post_id]);
 
   return (
     <div className="sx-posted">
@@ -97,7 +109,7 @@ function PostedReceipt({ posted, draft, cover, count, user, onClose, onStep }) {
       {isPrivate ? <p className="sx-studio-note">Only you and anyone with the link can see it.</p> : null}
       {reelsPath ? <Button variant="primary" onClick={() => navigate(reelsPath)}>▶ PLAY IN REELS</Button> : null}
       <div className="sx-posted-row">
-        {posted.post_id && !processing ? <Button onClick={copyLink}><ShareIcon className="sx-btn-icon" aria-hidden="true" /> COPY LINK</Button> : null}
+        {posted.post_id ? <Button onClick={share} disabled={processing} disabledReasons={['YOU CAN SHARE IT ONCE IT IS LIVE']}><ShareIcon className="sx-btn-icon" aria-hidden="true" /> SHARE</Button> : null}
         <Button variant={reelsPath ? 'secondary' : 'primary'} onClick={profile}><IndustrialProfileIcon className="sx-btn-icon" aria-hidden="true" /> VIEW ON PROFILE</Button>
       </div>
       <div className="sx-posted-foot">
@@ -306,7 +318,7 @@ export default function MediaDialog({
             ) : null}
 
             {posted ? (
-              <PostedReceipt posted={posted} draft={draft} cover={cover} count={items.length} user={user} onClose={onClose} onStep={onStep} />
+              <PostedReceipt key={posted.post_id || cover.id} posted={posted} draft={draft} cover={cover} count={items.length} user={user} onClose={onClose} onStep={onStep} />
             ) : makeMode ? (
               <>
                 {onRedoBack && !asIsChoice ? <Button onClick={onRedoBack}>‹ BACK TO POST</Button> : null}

@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   models: {},
   features: {},
   wallet: null,
+  openShare: vi.fn(),
 }));
 
 vi.mock('../api/client.js', () => ({
@@ -28,6 +29,7 @@ vi.mock('../api/client.js', () => ({
     get: (...args) => mocks.get(...args),
   },
 }));
+vi.mock('../hooks/MessagingContext.jsx', () => ({ useMessaging: () => ({ openShare: mocks.openShare }) }));
 vi.mock('../hooks/AuthContext.jsx', () => ({ useAuth: () => ({ user: { id: 'u1', username: 'maker' } }) }));
 vi.mock('../hooks/WalletContext.jsx', () => ({ useWallet: () => mocks.wallet }));
 vi.mock('../hooks/HealthContext.jsx', () => ({ useHealthContext: () => ({ probes: mocks.probes }) }));
@@ -671,13 +673,11 @@ describe('UploadPage — posting', () => {
     expect(button('▶ PLAY IN REELS')).toBeInTheDocument();
     expect(button('VIEW ON PROFILE')).toBeInTheDocument();
     expect(button('+ POST ANOTHER FILE')).toBeInTheDocument();
-    // No post id came back, so there is no link to copy.
-    expect(screen.queryByRole('button', { name: 'COPY LINK' })).not.toBeInTheDocument();
+    // No post id came back, so there is nothing to share.
+    expect(screen.queryByRole('button', { name: 'SHARE' })).not.toBeInTheDocument();
   });
 
-  it('shows a private post with its tags and copies its link', async () => {
-    const writeText = vi.fn().mockResolvedValue();
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+  it('shows a private post with its tags and opens the share dialog for it', async () => {
     mocks.post.mockResolvedValue({
       post_id: 'p42',
       meta: { title: 'square', caption: 'Morning light', tags: ['vr180', 'canon'], visibility: 'private', media_type: 'image', creator: { username: 'maker' } },
@@ -693,8 +693,8 @@ describe('UploadPage — posting', () => {
     expect(within(card).getByText('Morning light')).toBeInTheDocument();
     expect(within(card).getByText('#vr180')).toBeInTheDocument();
     expect(within(card).getByText('@maker · PHOTO')).toBeInTheDocument();
-    fireEvent.click(button('COPY LINK'));
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/reels/p42`));
+    fireEvent.click(button('SHARE'));
+    expect(mocks.openShare).toHaveBeenCalledWith({ kind: 'reel', id: 'p42', post_id: 'p42', title: 'square' });
   });
 
   it('needs a title to post', async () => {

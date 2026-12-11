@@ -117,4 +117,19 @@ describe('Dialog', () => {
     expect(opener).toHaveFocus();
     close.mockRestore();
   });
+
+  it('leaves Escape to the dialog on top when two are stacked', () => {
+    const onCloseBelow = vi.fn();
+    const onCloseTop = vi.fn();
+    render(
+      <>
+        <Dialog aria-label="Below" onClose={onCloseBelow}><button type="button">A</button></Dialog>
+        <Dialog aria-label="Top" onClose={onCloseTop}><button type="button">B</button></Dialog>
+      </>,
+    );
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onCloseTop).toHaveBeenCalledTimes(1);
+    expect(onCloseBelow).not.toHaveBeenCalled();
+  });
 });
+

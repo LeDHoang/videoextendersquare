@@ -1,11 +1,19 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import MediaDialog from './MediaDialog.jsx';
 
+const mocks = vi.hoisted(() => ({ get: vi.fn(), openShare: vi.fn() }));
 vi.mock('./StudioStage.jsx', () => ({ default: () => null }));
+vi.mock('../../api/client.js', () => ({ api: { get: (...args) => mocks.get(...args) } }));
+vi.mock('../../hooks/MessagingContext.jsx', () => ({ useMessaging: () => ({ openShare: mocks.openShare }) }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  mocks.get.mockReset();
+  mocks.openShare.mockReset();
+});
 
 const cfg = { mode: 'original', engine: '', engines: [], upscaleOnly: false, noUpscale: true, shapeFor: () => '1:1', asIsShapeFor: () => '1:1', trimFor: () => null };
 const meta = { width: 640, height: 640, orientation: 'SQUARE' };
@@ -36,7 +44,30 @@ describe('MediaDialog — posted receipt', () => {
     expect(within(card).getByText('@maker · PHOTO · 3D SIDE-BY-SIDE')).toBeInTheDocument();
     expect(within(card).getByText('3D')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '▶ PLAY IN REELS' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'COPY LINK' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'SHARE' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'VIEW ON PROFILE' })).toHaveClass('sx-primary');
+  });
+
+  it('opens the share dialog for a live post', () => {
+    renderPosted({ post_id: 'p1', meta: { title: 'trip', media_type: 'image' } });
+    fireEvent.click(screen.getByRole('button', { name: 'SHARE' }));
+    expect(mocks.openShare).toHaveBeenCalledWith({ kind: 'reel', id: 'p1', post_id: 'p1', title: 'trip' });
+  });
+
+  it('holds SHARE while the video gets ready and turns LIVE once it is published', async () => {
+    vi.useFakeTimers();
+    mocks.get.mockResolvedValueOnce({ post: { status: 'processing', processing: true } })
+      .mockResolvedValueOnce({ post: { id: 'v1' } });
+    renderPosted({ post_id: 'v1', processing: true, meta: { title: 'clip', media_type: 'video' } });
+    const share = screen.getByRole('button', { name: 'SHARE' });
+    expect(share).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByText('GETTING READY')).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(mocks.get).toHaveBeenCalledWith('/api/posts/v1');
+    expect(screen.getByText('GETTING READY')).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(screen.getByText('LIVE')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'SHARE' })).not.toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('button', { name: '▶ PLAY IN REELS' })).toBeInTheDocument();
   });
 });

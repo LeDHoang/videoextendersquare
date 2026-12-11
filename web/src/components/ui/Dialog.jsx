@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 
 const FOCUSABLE = 'a[href], button:not(:disabled), select:not(:disabled), textarea:not(:disabled), input:not(:disabled), [tabindex]:not([tabindex="-1"])';
+// Open dialogs, oldest first: only the last one, on top, takes Escape and Tab.
+const openDialogs = [];
 
 /**
  * Modal dialog on the native <dialog> element, opened with showModal() while mounted, so it
@@ -11,6 +13,7 @@ const FOCUSABLE = 'a[href], button:not(:disabled), select:not(:disabled), textar
  *   ([data-dialog-close]), else to the close button. It returns to the opener on close.
  * - Tab and Shift+Tab wrap inside the dialog.
  * - Escape, other close requests and a press on the backdrop call onClose, unless `busy`.
+ *   With dialogs stacked, only the one on top takes Escape and Tab.
  *   A control inside that handles Escape itself (preventDefault) keeps the dialog open.
  *
  * The <dialog> is the full-screen backdrop and carries `className`; put the visible panel
@@ -24,11 +27,13 @@ export default function Dialog({ onClose, busy = false, className = '', children
     const dialog = ref.current;
     const opener = document.activeElement;
     dialog.showModal();
+    openDialogs.push(dialog);
     const target = dialog.querySelector('[data-autofocus]')
       || [...dialog.querySelectorAll(FOCUSABLE)].find((element) => !element.matches('[data-dialog-close]'))
       || dialog.querySelector('[data-dialog-close]');
     target?.focus();
     return () => {
+      openDialogs.splice(openDialogs.indexOf(dialog), 1);
       if (dialog.open) dialog.close();
       if (opener && typeof opener.focus === 'function' && document.contains(opener)) opener.focus();
     };
@@ -36,6 +41,7 @@ export default function Dialog({ onClose, busy = false, className = '', children
 
   useEffect(() => {
     const onKey = (event) => {
+      if (openDialogs[openDialogs.length - 1] !== ref.current) return;
       if (event.key === 'Escape') {
         if (event.defaultPrevented) return;
         // Handled here instead of by the native cancel, so `busy` can keep the dialog open.
