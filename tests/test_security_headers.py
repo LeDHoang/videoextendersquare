@@ -22,7 +22,7 @@ STATIC_HEADERS = {
     "referrer-policy": "strict-origin-when-cross-origin",
     "x-frame-options": "DENY",
     "cross-origin-opener-policy": "same-origin",
-    "permissions-policy": "camera=(), microphone=(), geolocation=(), xr-spatial-tracking=(self)",
+    "permissions-policy": "camera=(self), microphone=(), geolocation=(), xr-spatial-tracking=(self)",
 }
 
 INDEX_HTML = """<!doctype html>

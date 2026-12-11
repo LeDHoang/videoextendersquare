@@ -4,7 +4,16 @@ Goal: in VR, the viewer points the headset at the SHARE REEL QR code on
 another screen (phone, laptop) and that reel starts playing in the headset,
 without leaving the immersive session.
 
-Status: plan. Nothing here is built yet. Step 0 decides whether it can work.
+Status (2026-12-12): built on `feat/share-posted-qr-scan`, not yet run on a
+headset. Decisions: `camera=(self)` for the whole site; a QR tile in the
+shell panel header, left of the close tile; reel and pack codes both in v1.
+Still open: vendoring `ui/assets/jsqr.min.js` (needed where the browser has
+no `BarcodeDetector`), and the step 0 probe on a Quest 3/3S.
+
+Other headsets: the code uses only web standards (`getUserMedia` with
+`facingMode: environment`, then `BarcodeDetector` or jsQR), so any headset
+browser that gives a page its world-facing camera works without extra code.
+Only Quest 3/3S is documented by Meta; others need a device test.
 
 ## What the platform gives us (checked 2026-12-12)
 

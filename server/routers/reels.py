@@ -85,12 +85,16 @@ PLAYER_SCRIPTS = {
     "__VR_UI_CANVAS_JS__": "vr_ui_canvas.js",
     "__VR_SHELL_CANVAS_JS__": "vr_shell_canvas.js",
     "__VR_SHELL_JS__": "vr_shell.js",
+    "__VR_QR_SCAN_JS__": "vr_qr_scan.js",
     "__VR_LENS_JS__": "vr_lens.js",
     "__WEBXR_VR_JS__": "webxr_vr.js",
 }
 # Loaded by /player-inline after the others have run: the controller photo
 # (about 650 KB) is read only when the VR guide panel is drawn.
 LAZY_PLAYER_SCRIPTS = {"quest_controller_img.js"}
+# Not in the template at all: the in-VR QR scan fetches the jsQR decoder
+# (about 130 KB) only when a scan starts on a browser without BarcodeDetector.
+ON_DEMAND_PLAYER_SCRIPTS = {"jsqr.min.js"}
 _player_script_hashes: dict = {}
 
 # Tiny mtime-checked cache for icon snippets (14 one-KB files; re-read only
@@ -3396,7 +3400,7 @@ def vr_video_path_ab(
 def reels_player_script(name: str, v: str = ""):
     """One vendored player script. A request carrying the file's current hash
     is cached for a year (a changed file gets a new URL); any other revalidates."""
-    if name not in PLAYER_SCRIPTS.values():
+    if name not in PLAYER_SCRIPTS.values() and name not in ON_DEMAND_PLAYER_SCRIPTS:
         raise HTTPException(status_code=404, detail="Not found")
     url = _player_script_url(name)
     if url is None:

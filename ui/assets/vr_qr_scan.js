@@ -1,0 +1,200 @@
+/* In-headset QR scan (window.VRQrScan): the headset's front camera through
+ * getUserMedia, a downscaled frame a few times a second, a QR decoder, and
+ * the check that a code is an ECHO reel or pack link.
+ *
+ * Decoder: the browser's BarcodeDetector when it reads QR codes, else jsQR
+ * (vendored as jsqr.min.js, fetched the first time a scan starts).
+ * Docs: docs/vr-qr-scan-plan.md.
+ */
+(function (root) {
+  'use strict';
+
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const JSQR_URL = '/api/reels/player-script/jsqr.min.js';
+  // Frames decoded per second, and the decoded frame's long side (px).
+  const RATE = 5;
+  const SAMPLE_PX = 640;
+  // The same code seen again within this window is not reported twice.
+  const REPEAT_MS = 3000;
+
+  // text → { kind: 'reel' | 'pack', id } for a link to this site
+  // (/reels?post=<uuid> or /packs/<uuid>), else null. Nothing else is trusted:
+  // the caller only ever acts on the id.
+  function parseLink(text, origin) {
+    let url;
+    try { url = new URL(String(text || '').trim()); } catch (e) { return null; }
+    if (!origin || url.origin !== origin) return null;
+    const path = url.pathname.replace(/\/+$/, '');
+    if (path === '/reels') {
+      const id = url.searchParams.get('post') || '';
+      return UUID.test(id) ? { kind: 'reel', id: id.toLowerCase() } : null;
+    }
+    const m = /^\/packs\/([^/]+)$/.exec(path);
+    return m && UUID.test(m[1]) ? { kind: 'pack', id: m[1].toLowerCase() } : null;
+  }
+
+  // getUserMedia failure → 'denied' | 'no-camera' | 'unsupported' | 'failed'.
+  function errorCode(error) {
+    const name = error && error.name;
+    if (error && error.code === 'unsupported') return 'unsupported';
+    if (name === 'NotAllowedError' || name === 'SecurityError') return 'denied';
+    if (name === 'NotFoundError' || name === 'OverconstrainedError' || name === 'NotReadableError') return 'no-camera';
+    return 'failed';
+  }
+
+  function canScan(env) {
+    const e = env || root;
+    const media = e.navigator && e.navigator.mediaDevices;
+    return !!(media && typeof media.getUserMedia === 'function');
+  }
+
+  let jsqrLoading = null;
+  function loadScript(env, src) {
+    return new Promise((resolve, reject) => {
+      const doc = env.document;
+      const el = doc.createElement('script');
+      el.src = src;
+      el.async = true;
+      el.onload = () => resolve();
+      el.onerror = () => reject(new Error('decoder failed to load'));
+      (doc.head || doc.body || doc.documentElement).appendChild(el);
+    });
+  }
+
+  // → async (canvas, ctx) => text | null.
+  async function loadDecoder(env) {
+    const BD = env.BarcodeDetector;
+    if (BD) {
+      try {
+        const formats = BD.getSupportedFormats ? await BD.getSupportedFormats() : ['qr_code'];
+        if (formats.indexOf('qr_code') >= 0) {
+          const detector = new BD({ formats: ['qr_code'] });
+          return async (canvas) => {
+            const codes = await detector.detect(canvas);
+            return codes && codes.length ? codes[0].rawValue : null;
+          };
+        }
+      } catch (e) { /* fall through to jsQR */ }
+    }
+    if (typeof env.jsQR !== 'function') {
+      if (!jsqrLoading) jsqrLoading = loadScript(env, JSQR_URL).catch((err) => { jsqrLoading = null; throw err; });
+      await jsqrLoading;
+    }
+    const jsQR = env.jsQR;
+    if (typeof jsQR !== 'function') throw new Error('decoder missing');
+    return async (canvas, ctx) => {
+      const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const code = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
+      return code ? code.data : null;
+    };
+  }
+
+  // One camera session. opts:
+  //   origin        page origin a link must match
+  //   onFrame(c)    a new downscaled frame is in canvas c (redraw the viewfinder)
+  //   onLink(link, text)  a code that is an ECHO reel / pack link
+  //   onOther(text) a code that is not one
+  //   env           globals (tests)
+  // start() → Promise<true>, or rejects with { code } (see errorCode).
+  function createScanner(opts) {
+    const o = opts || {};
+    const env = o.env || root;
+    let stream = null;
+    let video = null;
+    let canvas = null;
+    let ctx = null;
+    let decode = null;
+    let timer = 0;
+    let busy = false;
+    let run = 0;
+    let last = { text: '', at: 0 };
+
+    function stopTracks(s) {
+      if (!s || !s.getTracks) return;
+      s.getTracks().forEach((t) => { try { t.stop(); } catch (e) {} });
+    }
+
+    function stop() {
+      run += 1;
+      if (timer) { env.clearInterval(timer); timer = 0; }
+      stopTracks(stream);
+      stream = null;
+      if (video) {
+        try { video.pause(); } catch (e) {}
+        try { video.srcObject = null; } catch (e) {}
+      }
+      video = null;
+      busy = false;
+    }
+
+    async function start() {
+      stop();
+      const mine = run;
+      if (!canScan(env)) throw { code: 'unsupported' };
+      let s;
+      try {
+        s = await env.navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 960 } },
+        });
+      } catch (error) {
+        throw { code: errorCode(error), error };
+      }
+      if (mine !== run) { stopTracks(s); return false; }
+      stream = s;
+      try {
+        decode = decode || await loadDecoder(env);
+        const v = env.document.createElement('video');
+        v.muted = true;
+        v.playsInline = true;
+        v.setAttribute('playsinline', '');
+        v.srcObject = s;
+        video = v;
+        await v.play();
+      } catch (error) {
+        if (mine === run) stop();
+        throw { code: 'failed', error };
+      }
+      if (mine !== run) return false;
+      canvas = canvas || env.document.createElement('canvas');
+      ctx = ctx || canvas.getContext('2d', { willReadFrequently: true });
+      timer = env.setInterval(sample, 1000 / RATE);
+      return true;
+    }
+
+    async function sample() {
+      if (busy || !video || !(video.videoWidth > 0) || video.readyState < 2) return;
+      const mine = run;
+      const k = Math.min(1, SAMPLE_PX / Math.max(video.videoWidth, video.videoHeight));
+      const w = Math.round(video.videoWidth * k);
+      const h = Math.round(video.videoHeight * k);
+      if (canvas.width !== w) canvas.width = w;
+      if (canvas.height !== h) canvas.height = h;
+      ctx.drawImage(video, 0, 0, w, h);
+      if (o.onFrame) { try { o.onFrame(canvas); } catch (e) {} }
+      busy = true;
+      let text = null;
+      try { text = await decode(canvas, ctx); } catch (e) { text = null; }
+      busy = false;
+      if (mine !== run || !text) return;
+      const now = Date.now();
+      if (text === last.text && now - last.at < REPEAT_MS) return;
+      last = { text, at: now };
+      const link = parseLink(text, o.origin);
+      if (link) { if (o.onLink) o.onLink(link, text); } else if (o.onOther) o.onOther(text);
+    }
+
+    return {
+      start,
+      stop,
+      // The last downscaled frame (a canvas), or null before the first.
+      frame() { return canvas && canvas.width ? canvas : null; },
+      // For tests: run one sample now.
+      _sample: sample,
+    };
+  }
+
+  const api = { parseLink, errorCode, canScan, createScanner, loadDecoder, RATE, SAMPLE_PX };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  root.VRQrScan = api;
+})(typeof window !== 'undefined' ? window : globalThis);

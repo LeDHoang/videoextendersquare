@@ -598,3 +598,35 @@ test('reward popup: +1 outlined in success, jackpots filled yellow (+20) and ros
     assert.deepEqual(mega.texts.map((t) => [t.text, t.style]), [['JACKPOT! +50 ECHO CREDITS', T.onAccent]]);
   }
 });
+
+test('the QR tile sits left of close and hits only where the browser can scan', () => {
+  const sc = loadCanvas();
+  const q = sc.QR_BTN;
+  assert.ok(q.x + q.w < sc.CLOSE_BTN.x);
+  assert.equal(q.y, sc.CLOSE_BTN.y);
+  const cx = q.x + q.w / 2;
+  const cy = q.y + q.h / 2;
+  assert.equal(sc.resolveMainHit({ canScan: true, route: { section: 'explore' } }, cx, cy).action, 'scan');
+  assert.notEqual((sc.resolveMainHit({ canScan: false, route: { section: 'explore' } }, cx, cy) || {}).action, 'scan');
+  assert.notEqual((sc.resolveMainHit({ canScan: true, handoff: { path: '/x' } }, cx, cy) || {}).action, 'scan');
+});
+
+test('the scan viewfinder draws the camera frame and says what to do', () => {
+  const sc = loadCanvas();
+  const draws = [];
+  const { ctx, texts } = recordingCtx();
+  ctx.drawImage = (...args) => draws.push(args);
+  const frame = { width: 640, height: 480 };
+  const route = { section: 'scan', path: 'scan:', arg: '', scan: { status: 'scanning', note: 'THIS REEL IS NOT AVAILABLE' } };
+  sc.renderMainPanel(ctx, { route, canScan: true, scanFrame: frame }, '', () => null);
+  assert.ok(texts.includes('SCAN QR'));
+  assert.ok(texts.includes('HOLD A REEL OR PACK QR CODE INSIDE THE SQUARE'));
+  assert.ok(texts.includes('THIS REEL IS NOT AVAILABLE'));
+  assert.equal(draws.length, 1);
+  assert.equal(draws[0][0], frame);
+
+  const failed = recordingCtx();
+  sc.renderMainPanel(failed.ctx, { route: { ...route, scan: { status: 'error', error: 'denied' } }, canScan: true }, '', () => null);
+  assert.ok(failed.texts.includes('CAMERA ACCESS IS OFF — ALLOW IT FOR THIS SITE IN THE BROWSER'));
+  assert.ok(failed.texts.includes('PRESS THE QR BUTTON TO TRY AGAIN'));
+});
