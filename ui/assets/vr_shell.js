@@ -36,6 +36,31 @@
     try { return decodeURIComponent(s); } catch (e) { return s; }
   }
 
+  // One query value ('+' read as a space), or '' when the query lacks it.
+  function queryValue(query, key) {
+    const m = new RegExp('(?:^|&)' + key + '=([^&]*)').exec(query);
+    return m ? decode(m[1].replace(/\+/g, ' ')) : '';
+  }
+
+  // What a /reels/<post id> link plays: that reel, then the creator, tag or place
+  // feed the link names, ranked and filtered as the 2D page does; with none named,
+  // that reel alone.
+  function reelLinkFeed(route) {
+    const qi = route.path.indexOf('?');
+    const query = qi >= 0 ? route.path.slice(qi + 1) : '';
+    const feed = { videoData: [{ post_id: route.arg }], startIndex: 0, label: '' };
+    const key = ['author', 'tag', 'location'].find((name) => queryValue(query, name));
+    if (!key) return feed;
+    const value = queryValue(query, key);
+    const params = { [key]: value, sort: queryValue(query, 'sort') || (key === 'author' ? 'newest' : 'trending') };
+    const codec = queryValue(query, 'codec') || (key === 'author' ? 'all' : '');
+    if (codec) params.codec = codec;
+    feed.params = params;
+    // A place key is "city--country"; the flash shows the city.
+    feed.label = key === 'author' ? '@' + value : key === 'tag' ? '#' + value : value.split('--')[0].replace(/-/g, ' ');
+    return feed;
+  }
+
   // path → { path, section, arg }. section 'reels' means "close the shell";
   // 'handoff' means the route is only usable on the 2D site.
   function parseRoute(path) {
@@ -276,8 +301,8 @@
     function open(path, opts) {
       const route = parseRoute(path);
       if (route.section === 'reels') {
-        // A reel's own address plays that reel; the player loads it by post id.
-        if (route.arg && d.playFeed) d.playFeed({ videoData: [{ post_id: route.arg }], startIndex: 0, label: '' });
+        // A reel's own address plays that reel (and the feed it names); the player loads it by post id.
+        if (route.arg && d.playFeed) d.playFeed(reelLinkFeed(route));
         close();
         return route;
       }

@@ -62,11 +62,29 @@ test('opening /reels/<post id> closes the shell and plays that reel', () => {
   const played = [];
   const s = loadShell().create({ playFeed: (f) => played.push(f) });
   s.open('/profile/bob');
-  s.open('/reels/p1?author=bob');
+  s.open('/reels/p1');
   assert.equal(s.isOpen(), false);
   assert.equal(JSON.stringify(played), JSON.stringify([{ videoData: [{ post_id: 'p1' }], startIndex: 0, label: '' }]));
   s.open('/reels');
   assert.equal(played.length, 1);
+});
+
+test('a /reels/<post id> link keeps the creator, tag or place feed it names', () => {
+  const played = [];
+  const s = loadShell().create({ playFeed: (f) => played.push(f) });
+  const feedFor = (path) => { played.length = 0; s.open(path); return JSON.parse(JSON.stringify(played[0])); };
+  // A creator feed is newest first in every format, as on the profile.
+  assert.deepEqual(feedFor('/reels/p1?author=bob'), {
+    videoData: [{ post_id: 'p1' }], startIndex: 0, label: '@bob', params: { author: 'bob', sort: 'newest', codec: 'all' },
+  });
+  // A tag or place feed ranks by TOP and keeps the player's format.
+  assert.deepEqual(feedFor('/reels/p1?tag=neon').params, { tag: 'neon', sort: 'trending' });
+  assert.equal(feedFor('/reels/p1?tag=neon').label, '#neon');
+  const place = feedFor('/reels/p1?location=' + encodeURIComponent('são-paulo--brazil'));
+  assert.deepEqual(place.params, { location: 'são-paulo--brazil', sort: 'trending' });
+  assert.equal(place.label, 'são paulo');
+  // A rank or format the link names wins.
+  assert.deepEqual(feedFor('/reels/p1?tag=neon&sort=newest&codec=h264').params, { tag: 'neon', sort: 'newest', codec: 'h264' });
 });
 
 test('handoff card: cancel returns to the section, confirm exits to the 2D path', () => {

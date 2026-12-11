@@ -55,6 +55,8 @@ test('shell grids play through playVrShellFeed, which keeps the original feed re
   const play = html.slice(html.indexOf('async function playVrShellFeed(feed) {'), html.indexOf('async function restoreAllLocations()'));
   assert.match(play, /if \(!tapped \|\| !tapped\.post_id\) return replaceFeedForVr\(feed\);/);
   assert.ok(play.indexOf('captureOriginalFeed()') < play.indexOf('videoData = nextState.videoData'));
+  // A /reels/<post id> link's own feed (creator, tag, place) replaces the grid scope.
+  assert.match(play, /const params = feed\.params \? \{[^}]*\.\.\.feed\.params,\s*post: tapped\.post_id,\s*\} : \{[^}]*scope_ids: ids\.join\(','\),/);
   const body = html.slice(html.indexOf('function replaceFeedForVr(feed) {'), html.indexOf('async function restoreAllLocations()'));
   assert.ok(body.indexOf('captureOriginalFeed()') < body.indexOf('videoData = items.slice()'));
   assert.match(body, /feedHasMore = false;/);

@@ -7571,7 +7571,14 @@
         .map((item) => item && item.post_id)
         .filter(Boolean)
         .slice(0, 200);
-      const params = {
+      // A /reels/<post id> link names its own creator, tag or place feed; the
+      // server plays that list from the reel on, so no grid scope is sent.
+      const params = feed.params ? {
+        codec: feedParams.codec,
+        folder: feedParams.folder,
+        ...feed.params,
+        post: tapped.post_id,
+      } : {
         codec: feedParams.codec,
         folder: feedParams.folder,
         post: tapped.post_id,
