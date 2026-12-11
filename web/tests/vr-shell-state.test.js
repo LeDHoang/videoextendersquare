@@ -58,6 +58,17 @@ test('opening /reels closes the shell', () => {
   assert.equal(s.isOpen(), false);
 });
 
+test('opening /reels/<post id> closes the shell and plays that reel', () => {
+  const played = [];
+  const s = loadShell().create({ playFeed: (f) => played.push(f) });
+  s.open('/profile/bob');
+  s.open('/reels/p1?author=bob');
+  assert.equal(s.isOpen(), false);
+  assert.equal(JSON.stringify(played), JSON.stringify([{ videoData: [{ post_id: 'p1' }], startIndex: 0, label: '' }]));
+  s.open('/reels');
+  assert.equal(played.length, 1);
+});
+
 test('handoff card: cancel returns to the section, confirm exits to the 2D path', () => {
   const exits = [];
   const s = loadShell().create({ exitAndNavigate: (p) => exits.push(p) });

@@ -275,7 +275,12 @@
 
     function open(path, opts) {
       const route = parseRoute(path);
-      if (route.section === 'reels') { close(); return route; }
+      if (route.section === 'reels') {
+        // A reel's own address plays that reel; the player loads it by post id.
+        if (route.arg && d.playFeed) d.playFeed({ videoData: [{ post_id: route.arg }], startIndex: 0, label: '' });
+        close();
+        return route;
+      }
       if (route.section === 'handoff') {
         const o = opts || {};
         showHandoff(route.path, o.title, o.message);
