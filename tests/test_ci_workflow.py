@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -130,6 +131,22 @@ def test_deploy_script_runs_to_the_end_when_a_command_reads_stdin(tmp_path):
     assert "docker compose build" in ran
     assert "docker compose --profile tunnel up -d" in ran
     assert result.returncode == 0 and "deployed" in result.stdout
+
+
+@pytest.mark.parametrize("dotenv, started", [
+    (None, False),
+    ("SX_EXTEND_PLUS_BACKEND=\n", False),
+    ('SX_EXTEND_PLUS_BACKEND=""\n', False),
+    ("SX_EXTEND_PLUS_BACKEND=modal\n", True),
+    ("SX_EXTEND_PLUS_BACKEND=modal\nSX_EXTEND_PLUS_BACKEND=\n", False),  # last one wins
+])
+def test_deploy_starts_the_gpu_dispatcher_only_with_a_backend(tmp_path, dotenv, started):
+    # Without a backend the dispatcher exits, and restart: unless-stopped loops it.
+    result, ran = _run_deploy(tmp_path, dotenv=dotenv)
+    assert result.returncode == 0
+    want = "docker compose --profile tunnel --profile extend-plus up -d"
+    assert (want in ran) is started
+    assert started or "docker compose --profile tunnel up -d" in ran
 
 
 def test_deploy_defaults_to_main_and_port_8000(tmp_path):

@@ -61,7 +61,13 @@ if [[ "$branch" != main ]]; then
     docker image prune -f
     docker builder prune -f --filter until=72h
 fi
-docker compose --profile tunnel up -d
+# gpu-dispatcher (profile extend-plus) only once .env names an Extend+ backend:
+# without one it exits, and its restart policy would loop it forever.
+profiles=(--profile tunnel)
+if [[ -f .env ]] && [[ -n "$(sed -n 's/^SX_EXTEND_PLUS_BACKEND=//p' .env | tail -n 1 | tr -d "\"'[:space:]")" ]]; then
+    profiles+=(--profile extend-plus)
+fi
+docker compose "${profiles[@]}" up -d
 
 # The app listens on 127.0.0.1:${SX_APP_PORT:-8000} only (compose.yaml).
 port=""

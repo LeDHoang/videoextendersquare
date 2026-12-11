@@ -26,6 +26,10 @@ services:
     oom_score_adj: 1000
     mem_limit: 1792m
 
+  # Profile extend-plus; compose.yaml caps it at 512m.
+  gpu-dispatcher:
+    oom_score_adj: 500
+
   proxy:
     oom_score_adj: 500
     mem_limit: 128m

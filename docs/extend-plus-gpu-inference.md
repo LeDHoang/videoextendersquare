@@ -17,13 +17,11 @@ Extend+ is the paid product:
 |---|---|
 | Job table, queue, dispatcher, settle, validation, billing, API, web UI | Built and tested (`make test` green on ec669c74) |
 | `FakeBackend` (no GPU) | Built. Makes real 3840² HEVC and 2048² H.264 test-pattern files, so the whole path runs on a laptop |
-| Worker code (`scripts/vr-outpaint/worker/`) | Built. Unit-tested without a GPU. **Not yet run on a GPU pod** (plan Phase 2.4) |
-| Worker image | Dockerfile written. **Not built or pushed** |
-| Model bundle in R2 (`vrop-models`) | `publish_bundle.py` written. **No bundle published yet** |
-| Real backend (`backends/modal.py`, `ModalBackend`) | Built and unit-tested against a fake `modal` module. **Not yet run against the deployed Modal app** |
+| Worker on Modal (`scripts/vr-outpaint/modal/vrop_modal.py`) | Deployed as `vrop-extend-plus` (H100). Weights come from Hugging Face into the `vrop-weights` volume |
+| Real backend (`backends/modal.py`, `ModalBackend`) | Run end to end against the deployed app from a laptop: live progress, delivery, cost record |
+| RunPod worker image and R2 model bundle | Not used by the Modal path. Dockerfile and `publish_bundle.py` stay for a RunPod backend |
 
-The platform-neutral core is done. Going live needs the Modal app deployed (with its image), a
-published bundle and the Phase 2.4 GPU check.
+Going live needs the SIT checks in section 10.
 
 ## 2. The big picture
 
@@ -459,20 +457,14 @@ The UI's ETA uses an 8 min run plus 2 min start per job ahead in the queue.
 
 ## 10. Before SIT or production
 
-1. Phase 2.4: run the worker on one H100 pod with real R2 presigned URLs. Use 5, 10 and 15 s
-   clips: portrait, landscape and one with no audio. Check that the outputs pass `validate.py`
-   and the master plays. Record the timings. Terminate the pod afterwards.
-2. Publish the first bundle with `publish_bundle.py --gpu-class h100 --bundle <date>`.
-3. Fix the fat Dockerfile (ENV from ARG). Build and push the image.
-4. Phase 3:
-   - Deploy the Modal app and run one job through `ModalBackend`.
-   - Measure cold start per model source and the warm run time.
-   - Set the GPU price and the spend cap.
-5. `deploy.sh` must pass `--profile extend-plus`, or `gpu-dispatcher` never starts.
-6. SIT checks:
-   - `SKIP LOCKED` on Postgres.
-   - A dispatcher restart while a job is running.
-   - HEVC master playback on Quest.
+Done: the Modal app is deployed and has run jobs through `ModalBackend`; cold start and run time
+are measured; the GPU price is set (5.53 USD/h). Setup steps: `docs/deploy-runbook.md` §Extend+.
+
+Still to check on SIT:
+
+- `SKIP LOCKED` on Postgres.
+- A dispatcher restart while a job is running.
+- HEVC master playback on Quest.
 
 ## 11. File map
 

@@ -46,8 +46,11 @@ Complete each item once per environment. Tick it in your own copy of this list.
   - Add a lifecycle rule that deletes objects with the prefix `jobs/` after **30 days**. Completed job results live there (`docs/storage-design.md` §Job results).
 - [x] **R2 private backup bucket.** Create it with location hint `apac`, and leave it with no public access and no custom domain.
   - Add a lifecycle rule that deletes objects after **30 days**.
+- [ ] **R2 private GPU bucket (Extend+).** Create it with location hint `apac`. Leave it with no public access, no custom domain and no CORS: the GPU worker reaches it only through presigned URLs, server to server.
+  - Add a lifecycle rule that deletes objects with the prefix `extend-plus/` after **2 days**. The dispatcher deletes a job's `extend-plus/<id>/` itself once the job ends; this rule catches a failed delete.
+  - Set `SX_GPU_BUCKET` to its name, and add the bucket to the app token below.
 - [x] **R2 API tokens.** Create two tokens:
-  - The app token: Object Read & Write, scoped to the **public bucket only**. It goes into `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`.
+  - The app token: Object Read & Write, scoped to the **public bucket only** (plus the GPU bucket once Extend+ is on). It goes into `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`.
   - The backup token: Object Read & Write, scoped to the **backup bucket only**. It goes into the host's rclone config only, never into `.env`.
 - [x] **Public bucket CORS policy:**
   ```json
@@ -177,11 +180,27 @@ cd /opt/echo && git pull
 git diff --stat HEAD@{1} HEAD -- migrations/      # non-empty: take a pre-deploy dump first
 docker compose build --build-arg GIT_SHA="$(git rev-parse HEAD)"
 docker tag echo-app:latest "echo-app:$(git rev-parse --short=12 HEAD)"   # kept for rollback
-docker compose --profile tunnel up -d
+docker compose --profile tunnel up -d             # add --profile extend-plus when Extend+ is on
 docker compose ps                                  # app should turn "healthy"
 ```
 
 Rollback, the pre-deploy dump and migrations: `docs/incident-response.md`.
+
+### Extend+ (GPU dispatcher)
+
+The `gpu-dispatcher` service runs Extend+ jobs on Modal (`docs/extend-plus-gpu-inference.md`). It is in the compose profile `extend-plus`. `deploy/deploy.sh` adds that profile only when `.env` sets `SX_EXTEND_PLUS_BACKEND`: without a backend the dispatcher exits, and its restart policy would loop it.
+
+To turn it on:
+
+1. Create the private GPU bucket and add it to the app token (§1 Cloudflare).
+2. Use a Modal service-user token, not a personal one. The Modal app `vrop-extend-plus` must already be deployed in that workspace (`modal deploy modal/vrop_modal.py::app` from `scripts/vr-outpaint`), with the `vrop-hf` secret and the filled `vrop-weights` volume.
+3. Set these in `.env` (`deploy/env.example` explains each): `SX_EXTEND_PLUS_BACKEND=modal`, `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET`, `SX_GPU_BUCKET`, `SX_EXTEND_PLUS_GPU_USD_PER_H=5.53`, `SX_EXTEND_PLUS_DAILY_USD`, and `SX_EXTEND_PLUS_ENABLED=1`. Leave either price value empty and spend is neither counted nor capped.
+4. Run `docker compose --profile tunnel --profile extend-plus up -d`. Later deploys keep it running.
+5. Check `docker compose ps gpu-dispatcher` shows it up and not restarting, and its log shows no error.
+
+Access starts at admins only. An admin widens it with `PUT /api/admin/extend-plus` (`access`: admin, allowlist or all; `allowlist`: user ids). There is no UI for it yet.
+
+To turn it off, set `SX_EXTEND_PLUS_ENABLED=0` (no new jobs), let open jobs finish, then empty `SX_EXTEND_PLUS_BACKEND` and run `docker compose stop gpu-dispatcher`.
 
 ### Automatic deploy from CI
 
