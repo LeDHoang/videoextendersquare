@@ -276,6 +276,29 @@ describe('HeaderBar beta navigation', () => {
     expect(await searchFor('compare')).toBe('/explore?search=compare');
   });
 
+  it('opens a reel from the search at its own address', async () => {
+    const get = vi.spyOn(api, 'get').mockImplementation(async (_path, params) => ({
+      users: [],
+      tags: [],
+      locations: [],
+      posts: params.q ? [{ id: 'p9', title: 'Harbour run', path: 'uploads/harbour.mp4', creator: { username: 'ana' } }] : [],
+    }));
+    try {
+      const user = userEvent.setup();
+      render(
+        <MemoryRouter initialEntries={['/explore']}>
+          <HeaderBar onToggleSidebar={vi.fn()} />
+          <Where />
+        </MemoryRouter>
+      );
+      await user.type(screen.getByRole('combobox', { name: 'Search people, tags, and reels' }), 'harbour');
+      await user.click(await screen.findByRole('option', { name: /Harbour run/ }));
+      expect(screen.getByTestId('where').textContent).toBe('/reels/p9');
+    } finally {
+      get.mockRestore();
+    }
+  });
+
   it('lists matching places and opens the location page on Enter', async () => {
     const saoPaulo = { name: 'São Paulo, Brazil', slug: 'são-paulo--brazil', reel_count: 11, views: 1200 };
     const get = vi.spyOn(api, 'get').mockImplementation(async (_path, params) => ({

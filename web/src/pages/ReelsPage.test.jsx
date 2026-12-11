@@ -56,6 +56,12 @@ describe('ReelsPage /reels/<post id>', () => {
     await waitFor(() => expect(mocks.playerProps?.params).toMatchObject({ post: 'p1', sort: 'likes', codec: 'h264' }));
   });
 
+  it('opens a place feed at the post with its accented name, ranked by TOP', async () => {
+    mocks.api.get.mockResolvedValue({ total: 1, count: 1, folders: [], videos: [{ path: 'u/a.mp4', post_id: 'p1' }] });
+    renderAt('/reels/p1?location=' + encodeURIComponent('são-paulo--brazil'));
+    await waitFor(() => expect(mocks.playerProps?.params).toMatchObject({ post: 'p1', location: 'são-paulo--brazil', sort: 'trending', codec: 'hevc' }));
+  });
+
   it('leaves the post address for /reels when the feed is cleared', async () => {
     mocks.api.get.mockResolvedValue({ total: 1, count: 1, folders: [], videos: [{ path: 'u/a.mp4', post_id: 'p1' }] });
     renderAt('/reels/p1?author=alice');

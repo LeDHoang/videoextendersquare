@@ -8,6 +8,7 @@ import { AnimatedEchoLogo } from '../icons/AnimatedEchoLogo.jsx';
 import { IndustrialCreditsIcon, IndustrialLogoutIcon, LocationIcon } from '../icons/index.jsx';
 import IconButton from '../ui/IconButton.jsx';
 import { HEADER_NAV, NAV, accountNav } from './nav.js';
+import { reelPath } from '../../utils/profileLinks.js';
 
 function compactCount(value) {
   const count = Number(value) || 0;
@@ -194,6 +195,8 @@ export default function HeaderBar({ onToggleSidebar, sidebarOpen = false, hidden
       closeSearchAndNavigate('/explore/tag/' + encodeURIComponent(result.item.slug));
     } else if (result.type === 'place') {
       closeSearchAndNavigate('/explore/location/' + encodeURIComponent(result.item.slug));
+    } else if (result.item.id) {
+      closeSearchAndNavigate(reelPath(result.item.id));
     } else {
       const params = new URLSearchParams({
         folder: 'ALL FOLDERS',

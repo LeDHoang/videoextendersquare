@@ -29,7 +29,8 @@ const CODEC_OPTS = [
   { label: FORMAT_FILTER_LABELS.all, value: 'ALL CODECS' },
 ];
 // A creator feed (?author=) lists the creator's posts newest first in every codec,
-// as their profile does, unless the link names its own codec or sort.
+// as their profile does; a tag or place feed ranks by TOP, as its Explore page
+// does. A link that names its own codec or sort keeps it.
 function codecFrom(params) {
   const value = (params.get('codec') || '').toLowerCase();
   if (value === 'h264') return 'H264 (Browser/VR)';
@@ -39,7 +40,8 @@ function codecFrom(params) {
 function sortFrom(params) {
   const value = params.get('sort');
   if (VALID_SORTS.includes(value)) return value;
-  return params.get('author') ? 'newest' : 'for_you';
+  if (params.get('author')) return 'newest';
+  return params.get('tag') || params.get('location') ? 'trending' : 'for_you';
 }
 
 export default function ReelsPage() {

@@ -26,6 +26,7 @@ import { useDocumentTitle } from '../hooks/useDocumentTitle.js';
 import { FORMAT_FILTER_LABELS } from '../utils/mediaFormat.js';
 import useMasonry from '../hooks/useMasonry.js';
 import { tileAspect } from '../utils/aspect.js';
+import { reelPath } from '../utils/profileLinks.js';
 
 const SORT_OPTIONS = [
   { label: 'TOP', value: 'trending' },
@@ -145,6 +146,15 @@ export default function LocationExplorePage() {
   };
 
   const openReel = (video) => {
+    // A posted reel opens at /reels/<id> in this location's feed; Reels ranks a location
+    // feed by TOP in HEVC already, so only a changed rank or format is named.
+    if (video.post_id) {
+      const query = new URLSearchParams({ location: locationSlug });
+      if (sort !== 'trending') query.set('sort', sort);
+      if (codec !== 'hevc') query.set('codec', codec);
+      navigate(reelPath(video.post_id, query));
+      return;
+    }
     const query = new URLSearchParams({
       folder: 'ALL FOLDERS',
       codec,

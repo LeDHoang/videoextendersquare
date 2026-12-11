@@ -1,5 +1,5 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import TagExplorePage from './TagExplorePage.jsx';
 import LocationExplorePage from './LocationExplorePage.jsx';
@@ -73,4 +73,62 @@ describe.each(PAGES)('$name explore page beta controls', (page) => {
     expect(await screen.findByRole('radiogroup', { name: 'RANK:' })).toBeInTheDocument();
     expect(screen.getByRole('radiogroup', { name: 'FORMAT:' })).toBeInTheDocument();
   });
+});
+
+function Where() {
+  const location = useLocation();
+  return <div data-testid="where">{location.pathname + location.search}</div>;
+}
+
+function openFeed(path, route, Page, label) {
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path={route} element={<Page />} />
+        <Route path="/reels" element={<Where />} />
+        <Route path="/reels/:postId" element={<Where />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  return screen.findByRole('button', { name: label });
+}
+
+describe('tag and place feeds open a reel at its own address', () => {
+  const posted = { path: 'uploads/a.mp4', post_id: 'p1', title: 'A' };
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', memoryStorage());
+    vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} });
+  });
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('a tag feed opens /reels/<id>?tag=', async () => {
+    mocks.api.get.mockImplementation(async (path) => (
+      path === '/api/packs' ? { total: 0, items: [] } : { tag: { slug: 'neon', name: 'neon' }, videos: [posted], count: 1 }
+    ));
+    const play = await openFeed('/explore/tag/neon', '/explore/tag/:tag', TagExplorePage, /PLAY TAG FEED/);
+    await waitFor(() => expect(play).not.toBeDisabled());
+    fireEvent.click(play);
+    expect(screen.getByTestId('where').textContent).toBe('/reels/p1?tag=neon');
+  });
+
+  // "São Paulo" may arrive composed (ã) or decomposed (a + U+0303, as macOS types it).
+  for (const [label, key] of [['composed', 'são-paulo--brazil'], ['decomposed', 'sa\u0303o-paulo--brazil']]) {
+    it(`a place feed keeps an accented place name intact (${label})`, async () => {
+      mocks.api.get.mockImplementation(async (path) => (
+        path === '/api/packs' ? { total: 0, items: [] } : { location: { slug: 'são-paulo--brazil', name: 'São Paulo, Brazil' }, videos: [posted], count: 1 }
+      ));
+      const play = await openFeed('/explore/location/' + encodeURIComponent(key), '/explore/location/:key', LocationExplorePage, /PLAY LOCATION FEED/);
+      expect(mocks.api.get).toHaveBeenCalledWith('/api/reels/locations/' + encodeURIComponent('são-paulo--brazil'), expect.anything());
+      await waitFor(() => expect(play).not.toBeDisabled());
+      fireEvent.click(play);
+      const where = new URL(screen.getByTestId('where').textContent, 'https://echo.test');
+      expect(where.pathname).toBe('/reels/p1');
+      expect(where.searchParams.get('location')).toBe('são-paulo--brazil');
+      expect([...where.searchParams.keys()]).toEqual(['location']);
+    });
+  }
 });

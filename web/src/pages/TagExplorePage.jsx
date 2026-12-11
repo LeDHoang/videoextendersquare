@@ -25,6 +25,7 @@ import { useConfigContext } from '../hooks/ConfigContext.jsx';
 import { FORMAT_FILTER_LABELS } from '../utils/mediaFormat.js';
 import useMasonry from '../hooks/useMasonry.js';
 import { tileAspect } from '../utils/aspect.js';
+import { reelPath } from '../utils/profileLinks.js';
 
 const SORT_OPTIONS = [
   { label: 'TOP', value: 'trending' },
@@ -145,6 +146,15 @@ export default function TagExplorePage() {
   };
 
   const openReel = (video) => {
+    // A posted reel opens at /reels/<id> in this tag's feed; Reels ranks a tag
+    // feed by TOP in HEVC already, so only a changed rank or format is named.
+    if (video.post_id) {
+      const query = new URLSearchParams({ tag: tagSlug });
+      if (sort !== 'trending') query.set('sort', sort);
+      if (codec !== 'hevc') query.set('codec', codec);
+      navigate(reelPath(video.post_id, query));
+      return;
+    }
     const query = new URLSearchParams({
       folder: 'ALL FOLDERS',
       codec,
