@@ -9426,6 +9426,8 @@ window.WebXRVR = window.WebXRVR || (function () {
       return true;
     },
     close() { if (shell) shell.close(); },
+    // SCAN QR, as the header tile does; false without the shell or a camera API.
+    scan() { return !!(ensureShell() && shell.startScan()); },
     isOpen: isShellOpen,
     section() { return shell ? shell.section() : null; },
     getRenderState() { return shell ? shell.getRenderState() : null; },
