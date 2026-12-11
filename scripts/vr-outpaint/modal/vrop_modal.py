@@ -385,7 +385,7 @@ class _Jobs:
 
 
 @app.cls(image=worker_image, gpu="H100!", cpu=10, memory=98304, volumes={"/out": out}, timeout=1800,
-         scaledown_window=60)
+         scaledown_window=30)  # about one cold boot: idle longer than a reboot costs rarely pays
 class Worker(_Jobs):
     @modal.enter()
     def boot(self):

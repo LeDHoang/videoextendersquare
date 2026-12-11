@@ -338,11 +338,13 @@ More rules:
 
 ## 7. Money
 
-- **Price:** $0.2058 start-up + $0.0310 per started second the worker renders, times the usual
+- **Price:** $0.1597 start-up + $0.0310 per started second the worker renders, times the usual
   1.35 markup, rounded up (`core/models.py` `VIDEO_EXTEND_PLUS`, `core/pricing.py`
-  `quote_extend_plus`). 1 s = 32 credits, 5 s = 49, 10 s = 70, 15 s = 91. Fitted on Modal H100 at
+  `quote_extend_plus`). 1 s = 26 credits, 5 s = 43, 10 s = 64, 15 s = 85. Fitted on Modal H100 at
   $5.53/h all-in, 2026-12-11: a 5 s clip held the container 235 s and a 15 s clip 437 s (boot,
-  download, render, encode, upload and the 60 s idle tail), so 134 s + 20.2 s per clip second.
+  download, render, encode, upload and a 60 s idle tail), so 134 s + 20.2 s per clip second. The
+  idle tail is now 30 s (`scaledown_window=30`, about one cold boot: idling longer than a reboot
+  costs rarely pays at low traffic), so 104 s + 20.2 s, the start-up price $0.2058 − $0.0461.
 - **Billing rows:** the stage is `extend_plus` with provider `"gpu"`. The credits are held at
   submit, captured only in `settle` success, and released on any failure or cancel.
 - **Interaction with other billing jobs:**
@@ -419,7 +421,7 @@ On the VPS (`.env`, read by `app` and `gpu-dispatcher`):
 | `SX_EXTEND_PLUS_MAX_RUNNING` | 3 | Jobs in flight at once (one Modal H100 container each) |
 | `SX_EXTEND_PLUS_MAX_QUEUED` | 10 | Open jobs in total before `EXTEND_PLUS_BUSY` |
 | `SX_EXTEND_PLUS_GPU_USD_PER_H` | none | GPU price per hour, for the cost record. Use the endpoint's real price (the flex price for flex workers) |
-| `SX_EXTEND_PLUS_IDLE_S` | 60 | Idle seconds a worker bills after its last job before it scales down (Modal `scaledown_window`) |
+| `SX_EXTEND_PLUS_IDLE_S` | 30 | Idle seconds a worker bills after its last job before it scales down (Modal `scaledown_window`) |
 | `SX_EXTEND_PLUS_DAILY_USD` | none | Daily spend cap that triggers a pause |
 | `SX_EXTEND_PLUS_WARM` | none | Warm workers by time of day, `"HH:MM-HH:MM=N, ..."` in ICT. Checked once a minute; the provider is called only when the number changes |
 

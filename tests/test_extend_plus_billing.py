@@ -59,14 +59,14 @@ def _held_job(db, job_id: str, username: str) -> tuple[User, CloudGenerationBill
 
 def test_quote_extend_plus_is_start_up_plus_per_second():
     quote = quote_extend_plus(duration=15, params=extend_plus_parameters({}))
-    assert quote["credits"] == 91  # ($0.2058 + 15 × $0.0310) × 1.35, rounded up
+    assert quote["credits"] == 85  # ($0.1597 + 15 × $0.0310) × 1.35, rounded up
     assert len(quote["stages"]) == 1
     assert quote["stages"][0]["stage"] == "extend_plus"
     assert quote["stages"][0]["model"] == models.EXTEND_PLUS_MODEL
     assert quote["stages"][0]["provider"] == "gpu"
 
 
-@pytest.mark.parametrize(("trim", "credits", "billed"), [(1, 32, 1), (5, 49, 5), (5.1, 49, 5), (10, 70, 10)])
+@pytest.mark.parametrize(("trim", "credits", "billed"), [(1, 26, 1), (5, 43, 5), (5.1, 43, 5), (10, 64, 10)])
 def test_quote_extend_plus_follows_the_clip_length(trim, credits, billed):
     """A shorter clip costs less; the seconds billed are the ones the worker renders (frames_for)."""
     params = {"trim_enabled": True, "trim_start": 0, "trim_duration": trim}

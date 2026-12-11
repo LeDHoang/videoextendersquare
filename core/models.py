@@ -331,7 +331,7 @@ VIDEO_EXTEND_PLUS = [
         "label": "Extend+ 4K 180°",
         "model": EXTEND_PLUS_MODEL,
         "pricing_kind": "startup_plus_per_second",
-        "startup_usd": "0.2058",
+        "startup_usd": "0.1597",
         "per_second_usd": "0.0310",
         "credit_enabled": True,
         "max_source_seconds": 15,

@@ -634,10 +634,10 @@ def test_provider_cost_from_report_total(env, monkeypatch):
     job = ExtendPlusJob(id="x", gpu_seconds=None, provider_cost_microusd=None,
                         run_deadline_at=submitted + config.RUN_DEADLINE)
     dispatcher._record_cost(job, {"timings": {"total": 100.0, "model_source": "r2"}}, submitted + timedelta(hours=1))
-    assert (job.gpu_seconds, job.provider_cost_microusd) == (160.0, 160_000)  # + the 60 s idle tail
+    assert (job.gpu_seconds, job.provider_cost_microusd) == (130.0, 130_000)  # + the 30 s idle tail
     # No total (a crash, a preemption): the wall clock since the attempt's submit, + the idle tail.
     dispatcher._record_cost(job, {"ok": False, "error_code": "OOM"}, submitted + timedelta(seconds=50))
-    assert (job.gpu_seconds, job.provider_cost_microusd) == (270.0, 270_000)
+    assert (job.gpu_seconds, job.provider_cost_microusd) == (210.0, 210_000)
 
 
 def test_provider_cost_counts_the_containers_boot_and_idle(env, monkeypatch):
@@ -647,25 +647,25 @@ def test_provider_cost_counts_the_containers_boot_and_idle(env, monkeypatch):
     cold = {"timings": {"total": 139.4}, "container": {"cold": True, "boot_s": 20.0, "idle_before_s": 0.4,
                                                        "job_s": 150.0}}
     dispatcher._record_cost(job, cold, env.now)
-    assert (job.gpu_seconds, job.provider_cost_microusd) == (230.4, 230_400)  # 20 + 0.4 + 150 + 60
+    assert (job.gpu_seconds, job.provider_cost_microusd) == (200.4, 200_400)  # 20 + 0.4 + 150 + 30
 
 
 def test_back_to_back_jobs_on_one_container_add_what_it_bills(env, monkeypatch):
-    """Boot 20, job 150, idle 15, job 100, idle 60 then scaled down: Modal bills 345 s."""
+    """Boot 20, job 150, idle 15, job 100, idle 30 then scaled down: Modal bills 315 s."""
     first = ExtendPlusJob(id="a", gpu_seconds=None, run_deadline_at=env.now)
     second = ExtendPlusJob(id="b", gpu_seconds=None, run_deadline_at=env.now)
     dispatcher._record_cost(first, {"container": {"cold": True, "boot_s": 20.0, "idle_before_s": 0.0,
                                                   "job_s": 150.0}}, env.now)
     dispatcher._record_cost(second, {"container": {"cold": False, "boot_s": 0.0, "idle_before_s": 15.0,
                                                    "job_s": 100.0}}, env.now)
-    assert first.gpu_seconds + second.gpu_seconds == 345.0
+    assert first.gpu_seconds + second.gpu_seconds == 315.0
 
 
 def test_a_warm_pool_gap_adds_at_most_the_tail(env, monkeypatch):
     """A gap longer than the scaledown window is a warm-pool worker, which _accrue_warm counts."""
     job = ExtendPlusJob(id="a", gpu_seconds=None, run_deadline_at=env.now)
     dispatcher._record_cost(job, {"container": {"cold": False, "idle_before_s": 3600.0, "job_s": 100.0}}, env.now)
-    assert job.gpu_seconds == 160.0
+    assert job.gpu_seconds == 130.0
 
 
 def test_warm_workers_count_toward_the_daily_ceiling(env, monkeypatch):
@@ -705,9 +705,9 @@ def test_timeout_counts_toward_the_daily_ceiling(env, monkeypatch):
     _tick(env, env.now + timedelta(minutes=42))
     job = _job(env, job_id)
     assert job.status == "failed" and job.error_code == "TIMEOUT"
-    assert job.gpu_seconds == 41 * 60 + 60 and job.provider_cost_microusd == 2_520_000
+    assert job.gpu_seconds == 41 * 60 + 30 and job.provider_cost_microusd == 2_490_000
     with env.Session() as db:
-        assert dispatcher.daily_spend_microusd(db, env.now) == 2_520_000
+        assert dispatcher.daily_spend_microusd(db, env.now) == 2_490_000
 
 
 def test_cancel_while_running_is_costed_once(env, monkeypatch):
@@ -723,7 +723,7 @@ def test_cancel_while_running_is_costed_once(env, monkeypatch):
     _tick(env, env.now + timedelta(minutes=20))
     job = _job(env, job_id)
     # The next poll saw the remote job CANCELLED: it adds no second cost for the attempt.
-    assert job.status in jobs.TERMINAL and job.gpu_seconds == 10 * 60 + 60
+    assert job.status in jobs.TERMINAL and job.gpu_seconds == 10 * 60 + 30
 
 
 def test_failed_attempt_without_timings_is_costed(env, monkeypatch):
@@ -980,7 +980,7 @@ def test_cost_recorded_once_per_attempt(env, monkeypatch):
     job_id = _make_job(env)
     job, _ = _run(env, job_id)
     assert job.status == "complete" and calls["n"] == 2  # polled again after the error
-    assert (job.gpu_seconds, job.provider_cost_microusd) == (160.0, 160_000)
+    assert (job.gpu_seconds, job.provider_cost_microusd) == (130.0, 130_000)
 
 
 def test_main_refuses_without_backend(env, monkeypatch, caplog):

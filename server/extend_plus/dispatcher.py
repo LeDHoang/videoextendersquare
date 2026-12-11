@@ -60,7 +60,7 @@ STAGES = {"starting": "starting", "download": "downloading", "normalise": "downl
           "encode": "encoding", "upload": "uploading"}
 
 # A worker idles this long after its job before it scales down, and is billed for it.
-IDLE_S = 60.0
+IDLE_S = 30.0
 
 
 def _float_env(name: str) -> float | None:
@@ -147,7 +147,7 @@ def _num(value) -> float | None:
 def _record_cost(job: ExtendPlusJob, report: dict | None, now: datetime) -> None:
     """Add the attempt's billed seconds and their cost. The provider bills the container, not the job:
     its boot, its jobs, the idle gaps between them and the idle tail after the last one before it scales
-    down (SX_EXTEND_PLUS_IDLE_S, default 60, Modal's scaledown_window). Each job adds its time (the worker's
+    down (SX_EXTEND_PLUS_IDLE_S, default 30, Modal's scaledown_window). Each job adds its time (the worker's
     ``container.job_s``, else ``timings.total``) and the idle before it (``container.idle_before_s``, at
     most the tail: a longer gap is a warm-pool worker, counted by _accrue_warm). The container's first job
     (``container.cold``) also adds the boot and the one tail, so a container's jobs together add exactly
