@@ -836,6 +836,7 @@
     'no-camera': 'NO CAMERA FOUND ON THIS HEADSET',
     unsupported: 'THIS BROWSER CANNOT USE THE HEADSET CAMERA',
     failed: 'THE CAMERA COULD NOT START',
+    decoder: 'THE QR READER COULD NOT LOAD',
   };
 
   function renderScan(ctx, state) {

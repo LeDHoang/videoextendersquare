@@ -33,7 +33,8 @@
     return m && UUID.test(m[1]) ? { kind: 'pack', id: m[1].toLowerCase() } : null;
   }
 
-  // getUserMedia failure → 'denied' | 'no-camera' | 'unsupported' | 'failed'.
+  // getUserMedia failure → 'denied' | 'no-camera' | 'unsupported' | 'failed'
+  // (start() also rejects with 'decoder' when no QR decoder loads).
   function errorCode(error) {
     const name = error && error.name;
     if (error && error.code === 'unsupported') return 'unsupported';
@@ -144,6 +145,11 @@
       stream = s;
       try {
         decode = decode || await loadDecoder(env);
+      } catch (error) {
+        if (mine === run) stop();
+        throw { code: 'decoder', error };
+      }
+      try {
         const v = env.document.createElement('video');
         v.muted = true;
         v.playsInline = true;

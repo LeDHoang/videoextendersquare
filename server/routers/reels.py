@@ -93,7 +93,7 @@ PLAYER_SCRIPTS = {
 # (about 650 KB) is read only when the VR guide panel is drawn.
 LAZY_PLAYER_SCRIPTS = {"quest_controller_img.js"}
 # Not in the template at all: the in-VR QR scan fetches the jsQR decoder
-# (about 130 KB) only when a scan starts on a browser without BarcodeDetector.
+# only when a scan starts on a browser without BarcodeDetector.
 ON_DEMAND_PLAYER_SCRIPTS = {"jsqr.min.js"}
 _player_script_hashes: dict = {}
 

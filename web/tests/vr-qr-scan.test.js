@@ -125,3 +125,12 @@ test('stopping while the camera prompt is open releases the stream when it arriv
   assert.equal(await started, false);
   assert.equal(tracks[0].stopped, true);
 });
+
+test('no decoder: the scan rejects with its own code and frees the camera', async () => {
+  const { createScanner } = loadScan();
+  const { env, tracks } = fakeEnv();
+  delete env.jsQR;
+  env.document.head = { appendChild: (el) => setTimeout(() => el.onerror(), 0) };
+  await assert.rejects(createScanner({ env, origin: ORIGIN }).start(), (err) => err.code === 'decoder');
+  assert.equal(tracks[0].stopped, true);
+});
