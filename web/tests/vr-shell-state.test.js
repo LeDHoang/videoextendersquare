@@ -16,6 +16,8 @@ test('parseRoute maps site paths to shell sections', () => {
   const section = (p) => parseRoute(p).section;
   assert.equal(section('/'), 'reels');
   assert.equal(section('/reels/'), 'reels');
+  // A reel's own address is the feed too; its post id rides along.
+  assert.deepEqual({ ...parseRoute('/reels/p1?author=ana') }, { path: '/reels/p1?author=ana', section: 'reels', arg: 'p1' });
   assert.equal(section('/explore'), 'explore');
   assert.deepEqual({ ...parseRoute('/explore?q=new+york%21') }, { path: '/explore?q=new+york%21', section: 'search', arg: 'new york!' });
   assert.equal(parseRoute('/explore/tag/sunset').arg, 'sunset');
@@ -31,7 +33,7 @@ test('parseRoute maps site paths to shell sections', () => {
 test('parseRoute sends forms, auth and unknown paths to the 2D handoff', () => {
   const { parseRoute } = loadShell();
   for (const p of ['/login?next=%2Freels', '/signup', '/upload', '/settings', '/settings/privacy',
-    '/packs/new', '/packs/abc/edit', '/support', '/terms', '/no-such-page', 'https://evil.test/', '//evil.test']) {
+    '/packs/new', '/packs/abc/edit', '/support', '/terms', '/no-such-page', '/reels/immersive-preview', '/reels/p1/x', 'https://evil.test/', '//evil.test']) {
     assert.equal(parseRoute(p).section, 'handoff', p);
   }
 });

@@ -48,6 +48,8 @@
     if (HANDOFF.some((re) => re.test(pathname))) return out('handoff');
     if (pathname === '/' || pathname === '/reels') return out('reels');
     let m;
+    // /reels/<post id> is a reel's own address: the feed, with its post id.
+    if ((m = /^\/reels\/([^/]+)$/.exec(pathname)) && m[1] !== 'immersive-preview') return out('reels', decode(m[1]));
     if (pathname === '/explore') {
       const q = /(?:^|&)q=([^&]*)/.exec(query);
       return q && q[1] ? out('search', decode(q[1].replace(/\+/g, ' '))) : out('explore');
