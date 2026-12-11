@@ -44,6 +44,7 @@ export function routeTitle(pathname) {
   if (depth === 3 && parts[0] === 'packs' && parts[2] === 'edit') return 'Edit reel pack';
   if (depth === 2 && parts[0] === 'packs') return 'Reel pack';
   if (depth === 2 && parts[0] === 'messages') return 'Messages';
+  if (depth === 2 && parts[0] === 'reels') return 'Reels';
   // Every route in App.jsx is named above, so anything else is the catch-all 404 page.
   // NotFoundPage cannot set this itself: App's effect runs after its child's and would overwrite it.
   return path === '/' ? '' : 'Page not found';

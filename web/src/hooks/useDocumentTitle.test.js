@@ -5,6 +5,7 @@ describe('routeTitle', () => {
   it('names known pages', () => {
     expect(routeTitle('/explore')).toBe('Explore');
     expect(routeTitle('/profile/ana')).toBe('@ana');
+    expect(routeTitle('/reels/d5252f6b-5632')).toBe('Reels');
   });
 
   it('keeps the bare brand for the root redirect', () => {
