@@ -1285,7 +1285,7 @@ describe('UploadPage — 3D stereo posts', () => {
     });
     // The post stays hidden until the conversion lands: no reels link yet.
     expect(await screen.findByText('GETTING READY')).toBeInTheDocument();
-    expect(screen.getByText('Getting ready — your profile lists it until it goes live.')).toBeInTheDocument();
+    expect(screen.getByText('Getting ready — your profile lists it until it goes live. You can share it then.')).toBeInTheDocument();
     expect(screen.queryByText('✓ POSTED')).toBeNull();
     expect(screen.queryByRole('button', { name: /PLAY IN REELS/ })).toBeNull();
     // Nobody else can open it yet, so there is no link to copy; the profile lists it.

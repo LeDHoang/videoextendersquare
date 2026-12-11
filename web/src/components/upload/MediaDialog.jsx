@@ -105,11 +105,11 @@ function PostedReceipt({ posted, draft, cover, count, user, onClose, onStep }) {
           <div className="sx-posted-format">{format}</div>
         </div>
       </article>
-      {processing ? <p className="sx-studio-note">Getting ready — your profile lists it until it goes live.</p> : null}
+      {processing ? <p className="sx-studio-note">Getting ready — your profile lists it until it goes live. You can share it then.</p> : null}
       {isPrivate ? <p className="sx-studio-note">Only you and anyone with the link can see it.</p> : null}
       {reelsPath ? <Button variant="primary" onClick={() => navigate(reelsPath)}>▶ PLAY IN REELS</Button> : null}
       <div className="sx-posted-row">
-        {posted.post_id ? <Button onClick={share} disabled={processing} disabledReasons={['YOU CAN SHARE IT ONCE IT IS LIVE']}><ShareIcon className="sx-btn-icon" aria-hidden="true" /> SHARE</Button> : null}
+        {posted.post_id ? <Button onClick={share} disabled={processing}><ShareIcon className="sx-btn-icon" aria-hidden="true" /> SHARE</Button> : null}
         <Button variant={reelsPath ? 'secondary' : 'primary'} onClick={profile}><IndustrialProfileIcon className="sx-btn-icon" aria-hidden="true" /> VIEW ON PROFILE</Button>
       </div>
       <div className="sx-posted-foot">

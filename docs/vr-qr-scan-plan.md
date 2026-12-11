@@ -15,7 +15,10 @@ Status: plan. Nothing here is built yet. Step 0 decides whether it can work.
   sessions". IWSDK is a wrapper; plain `getUserMedia` is the real route, so we
   do not need IWSDK.
 - Camera access is on Quest 3 and Quest 3S only, Horizon OS v74 or later
-  (Passthrough Camera API overview, native/android). Quest 2 and Quest Pro
+  (Passthrough Camera API overview, native/android). That page is about
+  native apps; for Quest Browser it is assumed until the probe.
+- The IWSDK example runs an `ar` world; our player is `immersive-vr`.
+  The probe must test `immersive-vr`. Quest 2 and Quest Pro
   have no RGB passthrough camera for apps: they get a clear "not available"
   message, not a broken button.
 - The camera frame is 1280×960 (1280×1280 from v83) and covers less than
@@ -43,12 +46,14 @@ On a Quest 3/3S over USB, on the local dev server:
 1. Allow `camera=(self)` locally only.
 2. From a page button (2D), call `getUserMedia({ video: { facingMode:
    'environment' } })`, accept the prompt, stop the tracks.
-3. Enter VR. Inside the session, call `getUserMedia` again and draw frames
+3. Enter VR (`immersive-vr`, as the player does). Inside the session, call `getUserMedia` again and draw frames
    to a canvas. Log frame size and frames per second.
 4. Run jsQR (and `BarcodeDetector` if it exists) on a code shown on a
    laptop at about 40 cm.
 
-Go if frames arrive inside the session and a code decodes. If frames only
+Repeat step 3 in an `immersive-ar` session for comparison.
+
+Go if frames arrive inside the `immersive-vr` session and a code decodes. If frames only
 arrive outside the session, the fallback is: SCAN exits VR, scans in 2D,
 then the viewer re-enters VR on the reel (worse, but still useful).
 
@@ -91,12 +96,15 @@ then the viewer re-enters VR on the reel (worse, but still useful).
 
 ### 5. Play the reel in the session
 
-- Reuse the shell feed path: `callbacks.onShellPlayFeed({ videoData:
-  [{ post_id }], startIndex: 0, label: 'SCANNED' })` in `webxr_vr.js`.
-  `playVrShellFeed` in `ui/assets/reels.html` already loads
-  `/reels?post=<id>` into the running player, so the session stays open.
-- A private post or one the viewer cannot see returns no item: show
-  "THIS REEL IS NOT AVAILABLE" and return to the viewfinder.
+- Resolve the post first: `shellRequest('/api/posts/<id>')`. On a 404
+  (deleted, private to someone else, blocked) show "THIS REEL IS NOT
+  AVAILABLE" and return to the viewfinder. Do not skip this:
+  `playVrShellFeed` falls back to `replaceFeedForVr(feed)` on an empty page
+  or an error, which would play the bare stub as-is.
+- Then reuse the shell feed path: `callbacks.onShellPlayFeed({ videoData:
+  [card], startIndex: 0, label: 'SCANNED' })` in `webxr_vr.js`.
+  `playVrShellFeed` in `ui/assets/reels.html` loads `/reels?post=<id>`
+  into the running player, so the session stays open.
 
 ### 6. Tests
 

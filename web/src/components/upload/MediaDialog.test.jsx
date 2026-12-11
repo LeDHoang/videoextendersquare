@@ -60,14 +60,14 @@ describe('MediaDialog — posted receipt', () => {
       .mockResolvedValueOnce({ post: { id: 'v1' } });
     renderPosted({ post_id: 'v1', processing: true, meta: { title: 'clip', media_type: 'video' } });
     const share = screen.getByRole('button', { name: 'SHARE' });
-    expect(share).toHaveAttribute('aria-disabled', 'true');
+    expect(share).toBeDisabled();
     expect(screen.getByText('GETTING READY')).toBeInTheDocument();
     await act(() => vi.advanceTimersByTimeAsync(5000));
     expect(mocks.get).toHaveBeenCalledWith('/api/posts/v1');
     expect(screen.getByText('GETTING READY')).toBeInTheDocument();
     await act(() => vi.advanceTimersByTimeAsync(5000));
     expect(screen.getByText('LIVE')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'SHARE' })).not.toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('button', { name: 'SHARE' })).toBeEnabled();
     expect(screen.getByRole('button', { name: '▶ PLAY IN REELS' })).toBeInTheDocument();
   });
 });
