@@ -18,7 +18,7 @@
   const REPEAT_MS = 3000;
 
   // text → { kind: 'reel' | 'pack', id } for a link to this site
-  // (/reels?post=<uuid> or /packs/<uuid>), else null. Nothing else is trusted:
+  // (/reels/<uuid>, the older /reels?post=<uuid>, or /packs/<uuid>), else null. Nothing else is trusted:
   // the caller only ever acts on the id.
   function parseLink(text, origin) {
     let url;
@@ -29,8 +29,9 @@
       const id = url.searchParams.get('post') || '';
       return UUID.test(id) ? { kind: 'reel', id: id.toLowerCase() } : null;
     }
-    const m = /^\/packs\/([^/]+)$/.exec(path);
-    return m && UUID.test(m[1]) ? { kind: 'pack', id: m[1].toLowerCase() } : null;
+    const m = /^\/(reels|packs)\/([^/]+)$/.exec(path);
+    if (!m || !UUID.test(m[2])) return null;
+    return { kind: m[1] === 'reels' ? 'reel' : 'pack', id: m[2].toLowerCase() };
   }
 
   // getUserMedia failure → 'denied' | 'no-camera' | 'unsupported' | 'failed'

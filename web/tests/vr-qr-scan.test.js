@@ -19,12 +19,15 @@ test('parseLink takes reel and pack links of this site only', () => {
   const { parseLink } = loadScan();
   assert.deepEqual({ ...parseLink(`${ORIGIN}/reels?post=${POST}`, ORIGIN) }, { kind: 'reel', id: POST });
   assert.deepEqual({ ...parseLink(` ${ORIGIN}/reels/?post=${POST.toUpperCase()}&codec=all `, ORIGIN) }, { kind: 'reel', id: POST });
+  assert.deepEqual({ ...parseLink(`${ORIGIN}/reels/${POST}`, ORIGIN) }, { kind: 'reel', id: POST });
   assert.deepEqual({ ...parseLink(`${ORIGIN}/packs/${PACK}`, ORIGIN) }, { kind: 'pack', id: PACK });
   for (const text of [
     `https://evil.test/reels?post=${POST}`,
     `http://sit.echomultiverse.com/reels?post=${POST}`,
     `${ORIGIN}/reels?post=not-a-uuid`,
     `${ORIGIN}/reels`,
+    `${ORIGIN}/reels/not-a-uuid`,
+    `https://evil.test/reels/${POST}`,
     `${ORIGIN}/profile/bob`,
     `${ORIGIN}/packs/${PACK}/edit`,
     `javascript:alert(1)`,

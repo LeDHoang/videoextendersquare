@@ -38,7 +38,8 @@ Only Quest 3/3S is documented by Meta; others need a device test.
 - `server/security_headers.py`: `Permissions-Policy: camera=(self)` (was
   `camera=()`, which blocked the camera on every page).
 - `ui/assets/vr_qr_scan.js` (`window.VRQrScan`):
-  - `parseLink(text, origin)`: only `<origin>/reels?post=<uuid>` and
+  - `parseLink(text, origin)`: only `<origin>/reels/<uuid>` (the share
+    link since c9cb8425), the older `<origin>/reels?post=<uuid>`, and
     `<origin>/packs/<uuid>` count. Nothing scanned is ever navigated to;
     only the id is used.
   - `createScanner()`: `getUserMedia` with `facingMode: environment`, frames
