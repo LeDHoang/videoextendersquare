@@ -31,9 +31,13 @@ WORKDIR /app
 # 1.5.7+dfsg-1+deb13u1).
 # libssl3t64, openssl and openssl-provider-legacy are listed for the same
 # reason (CVE-2026-107494, CVE-2026-124709, fixed in 3.5.10-1~deb13u1).
+# libc6 and libc-bin are listed for the same reason (CVE-2026-136270, fixed in
+# 2.41-12+deb13u6).
 RUN apt-get update && apt-get install -y --no-install-recommends \
     apt \
     ffmpeg \
+    libc-bin \
+    libc6 \
     libssl3t64 \
     libzstd1 \
     openssl \
