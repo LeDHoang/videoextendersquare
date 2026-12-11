@@ -2,7 +2,7 @@
 # Production topology (one VPS, compose.yaml, Cloudflare Tunnel): docs/deploy-runbook.md
 
 # Base images are pinned by digest so a rebuild cannot silently pick up a new
-# OS or runtime. Dependabot's docker ecosystem proposes the bumps.
+# OS or runtime. Bump the digests by hand.
 FROM node:22-slim@sha256:a6385bc33f0f9d6a08482c87f52baee537a9184e2b47dea1ed97caac62f8960c AS web-build
 WORKDIR /src
 COPY web/package.json web/package-lock.json ./
