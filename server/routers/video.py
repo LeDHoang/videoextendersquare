@@ -791,4 +791,5 @@ def download_video(
         raise HTTPException(status_code=400, detail="Invalid result path")
     if not output.fetch(job_id, p):
         raise HTTPException(status_code=404, detail="File not found")
-    return FileResponse(path=str(p), media_type="video/mp4", filename=p.name)
+    name = render_index.download_name(job_id, p, preview=path_key == "preview")
+    return FileResponse(path=str(p), media_type="video/mp4", filename=name)

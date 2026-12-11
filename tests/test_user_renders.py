@@ -236,3 +236,25 @@ def test_an_upscaled_sphere_keeps_its_projection_in_the_list(app):
         rows = {item["job_id"]: item for item in mine(client)["items"]}
     assert (rows[sphere]["projection"], rows[sphere]["stereo_layout"]) == ("equirect360", "tb")
     assert (rows[plain]["projection"], rows[plain]["stereo_layout"]) == ("flat", None)
+
+
+def test_a_download_is_named_after_the_upload_it_was_made_from(app):
+    app.include_router(video_router.router)
+    app.include_router(image_router.router)
+    with TestClient(app) as client:
+        user = register(client, "renders_download")
+        clip = run_job(app, user["id"], kind="video", filename="harbour-run.MOV")
+        photo = run_job(app, user["id"], kind="image", filename="harbour.png")
+        spatial = run_job(app, user["id"], kind="image", role="spatial", source_job_id=photo)
+        unnamed = run_job(app, user["id"], kind="video")
+
+        def name(url):
+            response = client.get(url)
+            assert response.status_code == 200, response.text
+            return response.headers["content-disposition"]
+
+        assert name(f"/api/video/jobs/{clip}/download") == 'attachment; filename="harbour-run_extended.mp4"'
+        assert name(f"/api/video/jobs/{clip}/download?kind=preview") == 'attachment; filename="harbour-run_extended_preview.mp4"'
+        assert name(f"/api/image/jobs/{photo}/download") == 'attachment; filename="harbour_extended.png"'
+        assert name(f"/api/image/jobs/{spatial}/download") == 'attachment; filename="harbour_extended.png"'
+        assert name(f"/api/video/jobs/{unnamed}/download") == 'attachment; filename="result.mp4"', "no upload name: the file's own"

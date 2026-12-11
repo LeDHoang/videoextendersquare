@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
+from pathlib import PurePath
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +61,28 @@ def started(
             db.close()
     except Exception:
         logger.exception("Could not index job %s", job_id)
+
+
+def download_name(job_id: str, path, *, preview: bool = False) -> str:
+    """The name a download of *job_id*'s file *path* gets: the upload's own name
+    with ``_extended`` (``_extended_preview`` for the preview copy) and the file's
+    extension. Without a known upload name it is the file's own name."""
+    from server.social.models import UserRender
+
+    filename = None
+    try:
+        db = _session()
+        try:
+            row = db.get(UserRender, job_id)
+            filename = row.filename if row else None
+        finally:
+            db.close()
+    except Exception:
+        logger.exception("Could not read the upload name of job %s", job_id)
+    stem = PurePath(filename or "").stem
+    if not stem:
+        return path.name
+    return f"{stem}_extended{'_preview' if preview else ''}{path.suffix}"
 
 
 def finished(record, kept: dict | None) -> None:

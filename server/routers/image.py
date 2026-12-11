@@ -447,4 +447,4 @@ def download_image(job_id: str, context: AuthContext | None = Depends(get_option
     if not output.fetch(job_id, p):
         raise HTTPException(status_code=404, detail="File not found")
     media_type = "image/png" if p.suffix.lower() == ".png" else "image/jpeg"
-    return FileResponse(path=str(p), media_type=media_type, filename=p.name)
+    return FileResponse(path=str(p), media_type=media_type, filename=render_index.download_name(job_id, p))
