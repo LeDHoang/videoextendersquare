@@ -194,7 +194,7 @@ To turn it on:
 
 1. Create the private GPU bucket and add it to the app token (§1 Cloudflare).
 2. Use a Modal service-user token, not a personal one. The Modal app `vrop-extend-plus` must already be deployed in that workspace (`modal deploy modal/vrop_modal.py::app` from `scripts/vr-outpaint`), with the `vrop-hf` secret and the filled `vrop-weights` volume.
-3. Set these in `.env` (`deploy/env.example` explains each): `SX_EXTEND_PLUS_BACKEND=modal`, `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET`, `SX_GPU_BUCKET`, `SX_EXTEND_PLUS_GPU_USD_PER_H=5.53`, `SX_EXTEND_PLUS_DAILY_USD`, and `SX_EXTEND_PLUS_ENABLED=1`. Leave either price value empty and spend is neither counted nor capped.
+3. Set these in `.env` (`deploy/env.example` explains each): `SX_EXTEND_PLUS_BACKEND=modal`, `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET`, `SX_GPU_BUCKET`, `SX_EXTEND_PLUS_GPU_USD_PER_H=5.53`, `SX_EXTEND_PLUS_DAILY_USD`, and `SX_EXTEND_PLUS_ENABLED=1`. Leave either price value empty and spend is neither counted nor capped. Extend+ is paid in credits only, so `SX_CREDITS_ENABLED=1` must be on too: with credits off the page shows "CREDITS ARE OFF HERE" and the Make button stays disabled.
 4. Run `docker compose --profile tunnel --profile extend-plus up -d`. Later deploys keep it running.
 5. Check `docker compose ps gpu-dispatcher` shows it up and not restarting, and its log shows no error.
 
