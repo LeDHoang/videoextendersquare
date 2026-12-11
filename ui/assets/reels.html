@@ -3398,6 +3398,15 @@
       return texture;
     }
 
+    // A drag on the look canvas turns the view, and so does the press that
+    // held (the hold below): the canvas takes that pointer from the picture.
+    function beginLookDrag(pointerId, x, y) {
+      if (!look.canvas) return;
+      try { look.canvas.setPointerCapture(pointerId); } catch (e) { /* the pointer has already ended */ }
+      look.drag = { x: x, y: y, lon: look.lon, lat: look.lat };
+      look.canvas.classList.add('dragging');
+    }
+
     function startLookAround(item) {
       if (!lookGlOk() || !videoWrap) return;
       const canvas = document.createElement('canvas');
@@ -3424,9 +3433,7 @@
       // The drag turns the view; nothing under it (the feed) sees it.
       canvas.addEventListener('pointerdown', (event) => {
         event.stopPropagation();
-        canvas.setPointerCapture(event.pointerId);
-        look.drag = { x: event.clientX, y: event.clientY, lon: look.lon, lat: look.lat };
-        canvas.classList.add('dragging');
+        beginLookDrag(event.pointerId, event.clientX, event.clientY);
       });
       canvas.addEventListener('pointermove', (event) => {
         if (!look.drag) return;
@@ -3509,11 +3516,13 @@
     // Holding still on a post that offers LOOK AROUND enters it: the right
     // mouse button on a laptop, a long touch on a phone, the trigger in
     // Quest Browser. It fires before the browser's own long-press menu, and
-    // that menu and the release's click (a play toggle) are swallowed.
+    // that menu and the release's click (a play toggle) are swallowed. The
+    // same press then goes on turning the view until it is let go.
     const LOOK_HOLD_MS = 400;
     const LOOK_HOLD_SLOP = 10;
     let lookHold = null;
     let lookHoldFired = false;
+    let lookHoldTouch = false;
     // Only the picture itself, as for tap-to-play: the buttons over it keep their own presses.
     function onLookMedia(target) {
       return !!target && (target.tagName === 'VIDEO' || target.tagName === 'IMG' || target.id === 'videoWrap');
@@ -3526,16 +3535,22 @@
       videoWrap.addEventListener('pointerdown', (event) => {
         cancelLookHold();
         lookHoldFired = false;
+        lookHoldTouch = false;
         if (lookBtn.hidden || look.on || !onLookMedia(event.target) || (event.button !== 0 && event.button !== 2)) return;
         lookHold = {
           id: event.pointerId,
           x: event.clientX,
           y: event.clientY,
+          touch: event.pointerType === 'touch',
           timer: setTimeout(() => {
+            const held = lookHold;
             lookHold = null;
             if (lookBtn.hidden || look.on) return;
             lookHoldFired = true;
             enterLookAround();
+            if (!look.on) return;
+            beginLookDrag(held.id, held.x, held.y);
+            lookHoldTouch = held.touch;
           }, LOOK_HOLD_MS),
         };
       });
@@ -3547,6 +3562,22 @@
       videoWrap.addEventListener('contextmenu', (event) => {
         if (!lookBtn.hidden || lookHoldFired) event.preventDefault();
       });
+      // The browser's own drag of a photo would cancel the press mid-hold.
+      videoWrap.addEventListener('dragstart', (event) => {
+        if (!lookBtn.hidden) event.preventDefault();
+      });
+      // After a touch hold the finger turns the view: the feed's swipe (on the
+      // frame) and the page scroll see neither its moves nor its release.
+      videoWrap.addEventListener('touchmove', (event) => {
+        if (!lookHoldTouch) return;
+        event.stopPropagation();
+        if (event.cancelable !== false) event.preventDefault();
+      }, { passive: false });
+      ['touchend', 'touchcancel'].forEach((type) => videoWrap.addEventListener(type, (event) => {
+        if (!lookHoldTouch) return;
+        lookHoldTouch = false;
+        event.stopPropagation();
+      }));
       videoWrap.addEventListener('click', (event) => {
         if (!lookHoldFired || !onLookMedia(event.target)) return;
         lookHoldFired = false;

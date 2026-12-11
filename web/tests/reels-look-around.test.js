@@ -470,6 +470,42 @@ test('the hold opens neither the browser menu nor a play toggle', () => {
   assert.equal(wrap.fire('click', { target: media }).stoppedNow, false, 'the next tap toggles playback again');
 });
 
+test('the press that held keeps turning the view until it is let go', () => {
+  for (const extra of [{ button: 2 }, { pointerType: 'touch' }, { button: 0 }]) {
+    const { syncLookAround, look, wrap, advance, canvases } = loadLook([pano360]);
+    syncLookAround({ url: pano360.url }, pano360);
+    wrap.fire('pointerdown', press(extra));
+    advance(500);
+    const canvas = canvases.at(-1);
+    canvas.fire('pointermove', press({ ...extra, clientX: 160 }));
+    assert.notEqual(look.lon, 0, `the same press turns the view: ${JSON.stringify(extra)}`);
+    canvas.fire('pointerup', press(extra));
+    assert.equal(look.drag, null, 'letting go ends the drag');
+    assert.equal(look.on, true, 'and look mode stays on, as after its button');
+  }
+});
+
+test('a held touch turns the view and never swipes to another reel', () => {
+  const { syncLookAround, wrap, advance } = loadLook([pano360]);
+  syncLookAround({ url: pano360.url }, pano360);
+  wrap.fire('pointerdown', press({ pointerType: 'touch' }));
+  assert.equal(wrap.fire('touchmove').stopped, false, 'before the hold the feed still swipes');
+  advance(500);
+  const move = wrap.fire('touchmove');
+  assert.equal(move.stopped && move.prevented, true, 'after the hold the page neither swipes nor scrolls');
+  assert.equal(wrap.fire('touchend').stopped, true, 'the release is not a swipe');
+  assert.equal(wrap.fire('touchmove').stopped, false, 'the next touch swipes again');
+});
+
+test('a photo on a 180° or 360° post cannot be dragged away by the browser', () => {
+  const pano = loadLook([pano180]);
+  pano.syncLookAround({ url: pano180.url }, pano180);
+  assert.equal(pano.wrap.fire('dragstart').prevented, true, 'an image drag would cancel the hold');
+  const plain = loadLook([flat]);
+  plain.syncLookAround({ url: flat.url }, flat);
+  assert.equal(plain.wrap.fire('dragstart').prevented, false);
+});
+
 test('a hold leaves the controls over the video alone', () => {
   const { syncLookAround, look, wrap, advance } = loadLook([pano360]);
   syncLookAround({ url: pano360.url }, pano360);
