@@ -42,10 +42,14 @@ Only Quest 3/3S is documented by Meta; others need a device test.
     link since c9cb8425), the older `<origin>/reels?post=<uuid>`, and
     `<origin>/packs/<uuid>` count. Nothing scanned is ever navigated to;
     only the id is used.
-  - `createScanner()`: `getUserMedia` with `facingMode: environment`, frames
-    downscaled to 640 px and decoded 5 times a second on a timer (off the
-    render loop), with `BarcodeDetector` or jsQR. The same code is not
-    reported twice within 3 s.
+  - `createScanner()`: `getUserMedia` with `facingMode: environment`; 5 times
+    a second (a timer, off the render loop) it draws a 640 px frame for the
+    viewfinder and decodes the centre square under the aim square at camera
+    resolution (up to 800 px), with `BarcodeDetector` or jsQR. The crop reads
+    codes about 20% smaller than decoding the 640 px frame did (simulated
+    1280×960 camera: 130 px code vs 160 px). The same code is not reported
+    twice within 3 s. `WebXRVR.shell.scanStats()` gives decode count and
+    timing for on-device checks.
   - Errors: `denied`, `no-camera`, `unsupported`, `failed`, `decoder`.
 - `ui/assets/vr_shell_canvas.js`: a QR tile in the shell panel header, left
   of the close tile, shown only where `getUserMedia` exists; the `scan`

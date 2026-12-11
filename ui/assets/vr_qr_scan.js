@@ -11,9 +11,15 @@
 
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const JSQR_URL = '/api/reels/player-script/jsqr.min.js';
-  // Frames decoded per second, and the decoded frame's long side (px).
+  // Frames decoded per second; the viewfinder frame's long side (px).
   const RATE = 5;
   const SAMPLE_PX = 640;
+  // Decoded: the centre square under the viewfinder's aim square (AIM of the
+  // frame's short side) at camera resolution, up to DECODE_PX a side. A code
+  // across the room is a few hundred camera pixels; shrunk with the whole
+  // frame it had too few pixels per module to read.
+  const AIM = 0.75;
+  const DECODE_PX = 800;
   // The same code seen again within this window is not reported twice.
   const REPEAT_MS = 3000;
 
@@ -105,7 +111,10 @@
     let video = null;
     let canvas = null;
     let ctx = null;
+    let crop = null;
+    let cropCtx = null;
     let decode = null;
+    const stats = { decodes: 0, lastMs: 0, maxMs: 0, lastText: '' };
     let timer = 0;
     let busy = false;
     let run = 0;
@@ -164,7 +173,9 @@
       }
       if (mine !== run) return false;
       canvas = canvas || env.document.createElement('canvas');
-      ctx = ctx || canvas.getContext('2d', { willReadFrequently: true });
+      ctx = ctx || canvas.getContext('2d');
+      crop = crop || env.document.createElement('canvas');
+      cropCtx = cropCtx || crop.getContext('2d', { willReadFrequently: true });
       timer = env.setInterval(sample, 1000 / RATE);
       return true;
     }
@@ -179,9 +190,18 @@
       if (canvas.height !== h) canvas.height = h;
       ctx.drawImage(video, 0, 0, w, h);
       if (o.onFrame) { try { o.onFrame(canvas); } catch (e) {} }
+      const side = Math.round(Math.min(video.videoWidth, video.videoHeight) * AIM);
+      const out = Math.min(side, DECODE_PX);
+      if (crop.width !== out) { crop.width = out; crop.height = out; }
+      cropCtx.drawImage(video, (video.videoWidth - side) / 2, (video.videoHeight - side) / 2, side, side, 0, 0, out, out);
       busy = true;
       let text = null;
-      try { text = await decode(canvas, ctx); } catch (e) { text = null; }
+      const t0 = Date.now();
+      try { text = await decode(crop, cropCtx); } catch (e) { text = null; }
+      stats.decodes += 1;
+      stats.lastMs = Date.now() - t0;
+      stats.maxMs = Math.max(stats.maxMs, stats.lastMs);
+      if (text) stats.lastText = text;
       busy = false;
       if (mine !== run || !text) return;
       const now = Date.now();
@@ -196,6 +216,8 @@
       stop,
       // The last downscaled frame (a canvas), or null before the first.
       frame() { return canvas && canvas.width ? canvas : null; },
+      // Decode count and timing (ms), and the last code read: for on-device checks.
+      stats() { return Object.assign({}, stats); },
       // For tests: run one sample now.
       _sample: sample,
     };

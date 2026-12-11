@@ -8898,7 +8898,7 @@ window.WebXRVR = window.WebXRVR || (function () {
       send: (method, path, body) => (callbacks.shellSend
         ? callbacks.shellSend(method, path, body) : Promise.reject(new Error('shell requests unavailable'))),
       getScene: () => sceneMode,
-      scanner: createShellScanner(),
+      scanner: (shellScanner = createShellScanner()),
       gridMaxScroll: (route) => getShellCanvas().gridMaxScroll(route),
       earthAvailable: () => !isPackExperience(),
       setTheme: setVRTheme,
@@ -8944,8 +8944,11 @@ window.WebXRVR = window.WebXRVR || (function () {
         current = null;
       },
       frame: () => (current ? current.frame() : null),
+      stats: () => (current ? current.stats() : null),
     };
   }
+
+  let shellScanner = null;
 
   function isShellOpen() { return !!(shell && shell.isOpen()); }
 
@@ -9428,6 +9431,8 @@ window.WebXRVR = window.WebXRVR || (function () {
     close() { if (shell) shell.close(); },
     // SCAN QR, as the header tile does; false without the shell or a camera API.
     scan() { return !!(ensureShell() && shell.startScan()); },
+    // The running scan's decode stats, or null.
+    scanStats() { return shellScanner && shellScanner.stats ? shellScanner.stats() : null; },
     isOpen: isShellOpen,
     section() { return shell ? shell.section() : null; },
     getRenderState() { return shell ? shell.getRenderState() : null; },
