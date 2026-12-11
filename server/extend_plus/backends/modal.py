@@ -85,9 +85,14 @@ class ModalBackend:
             if _remote(ex):
                 return RemoteStatus(RemoteState.FAILED, error=_text(ex))
             # Not done yet. Modal 1.7 raises the builtin TimeoutError here, not modal's own.
-            # Modal does not tell queued from running cheaply, so this is always RUNNING:
-            # the dispatcher's NO_CAPACITY check never fires; the run deadline still applies.
-            return RemoteStatus(RemoteState.RUNNING, **self._progress(modal, remote_id))
+            # Modal does not tell queued from running, but the worker writes its progress entry as
+            # the job starts on a container (vrop_modal.py): none yet means Modal still waits for
+            # a GPU or boots one, so QUEUED, and past the queued deadline the dispatcher cancels
+            # it as NO_CAPACITY. An unreadable entry counts as started: never cancel a live run.
+            progress = self._progress(modal, remote_id)
+            if progress is None:
+                return RemoteStatus(RemoteState.QUEUED)
+            return RemoteStatus(RemoteState.RUNNING, **progress)
         except _auth(exc) as ex:
             raise BackendError(f"modal: {_text(ex)}", auth=True) from None
         except exc.NotFoundError:
@@ -112,13 +117,16 @@ class ModalBackend:
             return RemoteStatus(RemoteState.FAILED, error=f"modal: result is {type(report).__name__}, not a report")
         return RemoteStatus(RemoteState.SUCCEEDED if report.get("ok") else RemoteState.FAILED, output=report)
 
-    def _progress(self, modal, remote_id: str) -> dict:
-        """The worker's last stage and progress for this call (vrop_modal.py writes them to a Dict), or nothing:
-        not started yet, or the read failed. Never raises: progress is a nicety."""
+    def _progress(self, modal, remote_id: str) -> dict | None:
+        """The worker's last stage and progress for this call (vrop_modal.py writes them to a Dict): None when
+        there is no entry (the job has not started on a container), {} when the read failed or the entry is
+        unreadable. Never raises."""
         try:
             entry = modal.Dict.from_name(self.progress_dict).get(remote_id)
         except Exception:
             return {}
+        if entry is None:
+            return None
         if not isinstance(entry, dict):
             return {}
         out = {}

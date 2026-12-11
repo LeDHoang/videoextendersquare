@@ -333,6 +333,7 @@ class _Jobs:
         t = time.time()
         cold = self.jobs == 0
         self.jobs += 1
+        idle_before = t - (getattr(self, "last_end", None) or self.ready)
         key = modal.current_function_call_id()
         track = _Progress(key) if key and getattr(self, "slot", None) is not None else None
         if track:
@@ -344,10 +345,12 @@ class _Jobs:
             if track:
                 self.slot["track"] = None
                 track.close()
-        # What Modal bills for this job, for the app's cost record: a cold container's boot (process
-        # start to this call) and the job itself. The idle tail after it the app adds (scaledown_window).
-        report["container"] = {"cold": cold, "boot_s": round(t - _T0, 1) if cold else 0.0,
-                               "job_s": round(time.time() - t, 1)}
+        # What Modal bills around this job, for the app's cost record: a cold container's boot (process
+        # start to ready), the idle time since the container was ready or its last job ended, and the job
+        # itself. The idle tail after the container's last job the app adds (scaledown_window).
+        self.last_end = time.time()
+        report["container"] = {"cold": cold, "boot_s": round(self.ready - self.t0, 1) if cold else 0.0,
+                               "idle_before_s": round(idle_before, 1), "job_s": round(self.last_end - t, 1)}
         return report
 
     @modal.method()
@@ -399,6 +402,7 @@ class Worker(_Jobs):
             self.prefetch_s = pre.result()
         self.handler, self.boot_s, self.jobs = handler, round(time.time() - t, 1), 0
         self.slot = _hook(handler)
+        self.t0, self.ready = _T0, time.time()
 
 
 @app.cls(image=worker_image, gpu="H100!", cpu=10, memory=98304, volumes={"/out": out}, timeout=1800,
@@ -430,6 +434,8 @@ class SnapWorker(_Jobs):
         self.gap_s = round(time.time() - self.snap_end, 1)
         self.restored = self.gap_s > 5
         self.boot_s = 0.0 if self.restored else self.snap_s
+        # A restored process keeps the snapshot's _T0 (its import ran at snapshot time): its boot starts here.
+        self.t0, self.ready = (time.time() if self.restored else _T0), time.time()
 
     @modal.method()
     def ping(self, render: bool = True) -> dict:

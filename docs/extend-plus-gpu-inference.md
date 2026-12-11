@@ -94,7 +94,7 @@ queued ─▶ preparing ─▶ submitting ─▶ submitted ─▶ running ─▶
 - `transition()` refuses any move not in `ALLOWED`.
 - `claim_next()` takes the oldest `queued` row with `FOR UPDATE SKIP LOCKED`. It skips rows that
   have expired or have a cancel requested.
-- It claims nothing while `SX_EXTEND_PLUS_MAX_RUNNING` (default 1) jobs are in flight. In flight
+- It claims nothing while `SX_EXTEND_PLUS_MAX_RUNNING` (default 3) jobs are in flight. In flight
   means `preparing`, `submitting`, `submitted`, `running` or `finalizing`.
 - A claim is a 5-minute lease. On start, the dispatcher releases leases that a stopped
   dispatcher left behind.
@@ -349,10 +349,16 @@ More rules:
   - The billing reaper skips gpu billings while the Extend+ job is still open.
   - The fal reconcile skips gpu stages.
 - **Our GPU cost:** `gpu_seconds × SX_EXTEND_PLUS_GPU_USD_PER_H`, stored as
-  `provider_cost_microusd`. `gpu_seconds` is the container time the provider bills: the job, a
-  cold start's boot (the worker's `container.boot_s`) and the idle tail before scale-down
-  (`SX_EXTEND_PLUS_IDLE_S`). A warm job reused within the tail is counted a little high. It is summed per UTC day for the spend cap. A failed or timed-out run
-  is counted too.
+  `provider_cost_microusd`. `gpu_seconds` is the container time the provider bills. Each job adds
+  its time and the idle before it on its container (`container.idle_before_s`, at most the tail);
+  a container's first job also adds its boot (`container.boot_s`) and the one idle tail before
+  scale-down (`SX_EXTEND_PLUS_IDLE_S`). So the jobs of one container add up to what it bills. A
+  failed or timed-out run is counted too, with a tail of its own. The daily total for the spend
+  cap also counts the workers kept warm (`SX_EXTEND_PLUS_WARM`): count × hours × rate, stored in
+  the app setting `extend_plus_warm_spend`. Jobs on a warm worker add their time again, so that
+  part errs high.
+- **GPU bucket:** a delivered job's `extend-plus/<id>/` (source and attempt files) is deleted once
+  it is complete; a failed job's at release. A failed delete leaves it to a lifecycle rule.
 - **New-account cap:** the daily cap for new accounts is 100 credits, so a new account can make
   one Extend+ a day. This is a product decision still open.
 
@@ -382,9 +388,10 @@ To add a platform:
    - Never echo a URL in an error.
 
    `backends/modal.py` is the worked example. `submit` spawns `Worker.job` on the deployed app.
-   `status` polls `FunctionCall.get(timeout=0)`. Modal does not tell queued from running, so it
-   never reports QUEUED: the provider queue deadline (`NO_CAPACITY`) never fires, the run deadline
-   still applies. A cancelled call comes back as a bare `RemoteError` and maps to CANCELLED.
+   `status` polls `FunctionCall.get(timeout=0)`. Modal does not tell queued from running, so the
+   worker's progress entry does: none yet (Modal still waits for an H100, or boots one) is QUEUED,
+   which the provider queue deadline cancels as `NO_CAPACITY`; an unreadable entry counts as
+   running, and a running job never goes back to waiting. A cancelled call comes back as a bare `RemoteError` and maps to CANCELLED.
    `set_min_workers` calls `update_autoscaler(min_containers=n)`; a redeploy resets it until the
    number changes again.
 2. Register it in `_BACKENDS` in `backends/__init__.py`.
@@ -409,10 +416,10 @@ On the VPS (`.env`, read by `app` and `gpu-dispatcher`):
 | `SX_MODAL_CLASS` | `Worker` | Class in that app with the `job` method |
 | `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET` | none | Modal's own token (or `~/.modal.toml`). The backend reads neither itself |
 | `SX_GPU_BUCKET` | none | Private R2 bucket for sources and attempt outputs. Empty means no dispatch |
-| `SX_EXTEND_PLUS_MAX_RUNNING` | 1 | Jobs in flight at once |
+| `SX_EXTEND_PLUS_MAX_RUNNING` | 3 | Jobs in flight at once (one Modal H100 container each) |
 | `SX_EXTEND_PLUS_MAX_QUEUED` | 10 | Open jobs in total before `EXTEND_PLUS_BUSY` |
 | `SX_EXTEND_PLUS_GPU_USD_PER_H` | none | GPU price per hour, for the cost record. Use the endpoint's real price (the flex price for flex workers) |
-| `SX_EXTEND_PLUS_IDLE_S` | 60 | Idle seconds billed after each job before the worker scales down (Modal `scaledown_window`) |
+| `SX_EXTEND_PLUS_IDLE_S` | 60 | Idle seconds a worker bills after its last job before it scales down (Modal `scaledown_window`) |
 | `SX_EXTEND_PLUS_DAILY_USD` | none | Daily spend cap that triggers a pause |
 | `SX_EXTEND_PLUS_WARM` | none | Warm workers by time of day, `"HH:MM-HH:MM=N, ..."` in ICT. Checked once a minute; the provider is called only when the number changes |
 

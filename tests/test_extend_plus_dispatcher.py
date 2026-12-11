@@ -175,6 +175,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(validate, "_probe", s3.probe)
     monkeypatch.setattr(dispatcher, "_last_warm", None)
     monkeypatch.setattr(dispatcher, "_warm_n", None)
+    monkeypatch.setattr(dispatcher, "_warm_since", None)
     yield SimpleNamespace(Session=session_factory, s3=s3, fake=backend, backend_for=lambda name: backend,
                           now=utcnow())
     media_store.set_client(None)
@@ -278,8 +279,22 @@ def test_happy_path_captures_once(env):
     assert payload["source"]["trim_duration"] == 1.0
     assert "/a1/master.mp4" in payload["outputs"]["master"]["put_url"]
     assert not (Path("output") / f"extend_plus/{job_id}").exists()
+    assert env.s3.keys("gpu", f"extend-plus/{job_id}/") == []  # source and attempt files are gone
     _tick(env, now + timedelta(minutes=30))  # settled jobs stay settled
     assert _money(env, job_id).captures == 1
+
+
+def test_success_keeps_the_job_when_the_gpu_cleanup_fails(env, monkeypatch):
+    job_id = _make_job(env)
+    real = media_store.delete_prefix
+
+    def flaky(bucket, prefix):
+        if bucket == "gpu":
+            raise RuntimeError("R2 503")
+        return real(bucket, prefix)
+    monkeypatch.setattr(media_store, "delete_prefix", flaky)
+    job, _ = _run(env, job_id)
+    assert job.status == "complete" and _money(env, job_id).captures == 1
 
 
 def test_local_media_delivers_under_output(env, monkeypatch, tmp_path):
@@ -437,8 +452,8 @@ def test_retry_ignores_attempt_one_files(env):
     assert job.status == "complete"
     assert env.s3.copies and all(f"extend-plus/{job_id}/a2/" in key for key in env.s3.copies)
     master = env.s3.objects[("public", output._r2_prefix(job_id) + "master.mp4")]
-    assert master == env.s3.objects[("gpu", f"extend-plus/{job_id}/a2/master.mp4")]
-    assert master not in (bad_master, b"late upload from attempt 1")
+    assert master and master not in (bad_master, b"late upload from attempt 1")
+    assert env.s3.keys("gpu", f"extend-plus/{job_id}/") == []  # both attempts' files go once complete
 
 
 class Crash(BaseException):
@@ -626,16 +641,59 @@ def test_provider_cost_from_report_total(env, monkeypatch):
 
 
 def test_provider_cost_counts_the_containers_boot_and_idle(env, monkeypatch):
-    """The provider bills the container: a cold start's boot, the job, and the idle tail."""
+    """The provider bills the container: its first job adds the boot and the one idle tail."""
     monkeypatch.setenv("SX_EXTEND_PLUS_GPU_USD_PER_H", "3.6")
     job = ExtendPlusJob(id="x", gpu_seconds=None, provider_cost_microusd=None, run_deadline_at=env.now)
-    cold = {"timings": {"total": 139.4}, "container": {"cold": True, "boot_s": 20.0, "job_s": 150.0}}
+    cold = {"timings": {"total": 139.4}, "container": {"cold": True, "boot_s": 20.0, "idle_before_s": 0.4,
+                                                       "job_s": 150.0}}
     dispatcher._record_cost(job, cold, env.now)
-    assert (job.gpu_seconds, job.provider_cost_microusd) == (230.0, 230_000)  # 20 + 150 + 60
-    monkeypatch.setenv("SX_EXTEND_PLUS_IDLE_S", "0")
-    job = ExtendPlusJob(id="y", gpu_seconds=None, provider_cost_microusd=None, run_deadline_at=env.now)
-    dispatcher._record_cost(job, {"container": {"cold": False, "boot_s": 0.0, "job_s": 150.0}}, env.now)
-    assert job.gpu_seconds == 150.0
+    assert (job.gpu_seconds, job.provider_cost_microusd) == (230.4, 230_400)  # 20 + 0.4 + 150 + 60
+
+
+def test_back_to_back_jobs_on_one_container_add_what_it_bills(env, monkeypatch):
+    """Boot 20, job 150, idle 15, job 100, idle 60 then scaled down: Modal bills 345 s."""
+    first = ExtendPlusJob(id="a", gpu_seconds=None, run_deadline_at=env.now)
+    second = ExtendPlusJob(id="b", gpu_seconds=None, run_deadline_at=env.now)
+    dispatcher._record_cost(first, {"container": {"cold": True, "boot_s": 20.0, "idle_before_s": 0.0,
+                                                  "job_s": 150.0}}, env.now)
+    dispatcher._record_cost(second, {"container": {"cold": False, "boot_s": 0.0, "idle_before_s": 15.0,
+                                                   "job_s": 100.0}}, env.now)
+    assert first.gpu_seconds + second.gpu_seconds == 345.0
+
+
+def test_a_warm_pool_gap_adds_at_most_the_tail(env, monkeypatch):
+    """A gap longer than the scaledown window is a warm-pool worker, which _accrue_warm counts."""
+    job = ExtendPlusJob(id="a", gpu_seconds=None, run_deadline_at=env.now)
+    dispatcher._record_cost(job, {"container": {"cold": False, "idle_before_s": 3600.0, "job_s": 100.0}}, env.now)
+    assert job.gpu_seconds == 160.0
+
+
+def test_warm_workers_count_toward_the_daily_ceiling(env, monkeypatch):
+    """Two workers kept warm for an hour at $3.60/h: $7.20 today, with no job."""
+    monkeypatch.setenv("SX_EXTEND_PLUS_GPU_USD_PER_H", "3.6")
+    monkeypatch.setattr(dispatcher, "_warm_n", 2)
+    with env.Session() as db:
+        dispatcher._accrue_warm(db, env.now)  # the first tick only starts the clock
+        assert dispatcher.daily_spend_microusd(db, env.now) == 0
+        dispatcher._accrue_warm(db, env.now + timedelta(minutes=30))
+        dispatcher._accrue_warm(db, env.now + timedelta(hours=1))
+        assert dispatcher.daily_spend_microusd(db, env.now + timedelta(hours=1)) == 7_200_000
+        assert dispatcher.daily_spend_microusd(db, env.now + timedelta(days=1)) == 0  # a new day starts at 0
+    monkeypatch.setattr(dispatcher, "_warm_n", 0)
+    with env.Session() as db:
+        dispatcher._accrue_warm(db, env.now + timedelta(hours=2))
+        assert dispatcher.daily_spend_microusd(db, env.now + timedelta(hours=2)) == 7_200_000
+
+
+def test_a_started_run_never_shows_waiting_again(env, monkeypatch):
+    """Modal reports QUEUED for a moment after the worker clears its progress entry at the job's end."""
+    job_id = _make_job(env)
+    FakeBackend.script[job_id] = "hang"
+    _run(env, job_id, until=lambda job: job.status == "running")
+    monkeypatch.setattr(FakeBackend, "status", lambda self, rid: RemoteStatus(RemoteState.QUEUED))
+    _tick(env, env.now + timedelta(minutes=5))
+    job = _job(env, job_id)
+    assert job.status == "running" and job.phase != "waiting_gpu"
 
 
 def test_timeout_counts_toward_the_daily_ceiling(env, monkeypatch):

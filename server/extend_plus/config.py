@@ -13,6 +13,7 @@ from server.social.models import AppSetting, User
 ACCESS_KEY = "extend_plus_access"
 ALLOWLIST_KEY = "extend_plus_allowlist"
 PAUSED_KEY = "extend_plus_paused"
+WARM_SPEND_KEY = "extend_plus_warm_spend"  # {day, microusd}: what the warm workers cost today (UTC)
 ACCESS_MODES = ("admin", "allowlist", "all")
 
 PER_USER = 3
@@ -37,7 +38,7 @@ def _int_env(name: str, default: int) -> int:
 
 
 def max_running() -> int:
-    return _int_env("SX_EXTEND_PLUS_MAX_RUNNING", 1)
+    return _int_env("SX_EXTEND_PLUS_MAX_RUNNING", 3)
 
 
 def max_queued() -> int:

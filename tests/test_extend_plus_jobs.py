@@ -44,7 +44,7 @@ def test_config_values(monkeypatch):
     monkeypatch.delenv("SX_EXTEND_PLUS_MAX_RUNNING", raising=False)
     monkeypatch.delenv("SX_EXTEND_PLUS_MAX_QUEUED", raising=False)
     assert config.enabled() is False
-    assert (config.max_running(), config.max_queued()) == (1, 10)
+    assert (config.max_running(), config.max_queued()) == (3, 10)
     monkeypatch.setenv("SX_EXTEND_PLUS_ENABLED", "1")
     monkeypatch.setenv("SX_EXTEND_PLUS_MAX_RUNNING", "3")
     monkeypatch.setenv("SX_EXTEND_PLUS_MAX_QUEUED", "5")

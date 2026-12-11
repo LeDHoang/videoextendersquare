@@ -5,6 +5,7 @@ Idempotent: every step can run again after a crash, and a terminal job is left a
 from __future__ import annotations
 
 import json
+import logging
 import shutil
 from contextlib import suppress
 from typing import Literal
@@ -16,6 +17,8 @@ from server.billing import service as billing
 from server.extend_plus import jobs
 from server.social.auth import aware
 from server.social.models import CloudGenerationBilling, CloudGenerationStage, ExtendPlusJob, UserRender, utcnow
+
+logger = logging.getLogger(__name__)
 
 STAGE = "extend_plus"
 FILES = ("master.mp4", "preview.mp4", "poster.jpg")
@@ -84,6 +87,12 @@ def _deliver(db: Session, job: ExtendPlusJob) -> None:
     billing.finalize_job_success(db, job.id)
     jobs.transition(db, job, "complete", phase="complete", progress=1.0)
     db.commit()
+    # The result is kept: the source and every attempt's files in the GPU bucket are no longer read.
+    # A failed delete leaves them to the bucket's lifecycle rule; the job stays complete.
+    try:
+        media_store.delete_prefix(media_store.gpu_bucket(), f"extend-plus/{job.id}/")
+    except Exception:
+        logger.warning("Extend+ job %s: could not delete its GPU bucket files", job.id, exc_info=True)
 
 
 def _release(db: Session, job: ExtendPlusJob, outcome: str, error_code: str | None) -> None:

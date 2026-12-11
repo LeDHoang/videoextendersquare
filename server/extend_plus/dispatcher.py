@@ -52,6 +52,7 @@ OUTPUTS = (("master", "master.mp4", "video/mp4"), ("preview", "preview.mp4", "vi
 _stop = threading.Event()
 _last_warm: datetime | None = None
 _warm_n: int | None = None  # the min workers last set on the provider; None until the first set
+_warm_since: datetime | None = None  # when the warm workers' time was last added to today's spend
 
 
 # A running worker's stage (RemoteStatus.stage) as the job's phase.
@@ -91,14 +92,42 @@ def _pause(db: Session, reason: str, now: datetime) -> None:
 
 
 def daily_spend_microusd(db: Session, now: datetime) -> int:
-    """GPU cost of the jobs started today (UTC)."""
+    """GPU cost today (UTC): the jobs started today, and the workers kept warm (_accrue_warm)."""
     midnight = now.astimezone(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
     total = (
         db.query(func.coalesce(func.sum(ExtendPlusJob.provider_cost_microusd), 0))
         .filter(ExtendPlusJob.started_at >= midnight)
         .scalar()
     )
-    return int(total or 0)
+    return int(total or 0) + _warm_spend(db, now)["microusd"]
+
+
+def _warm_spend(db: Session, now: datetime) -> dict:
+    day = now.astimezone(timezone.utc).date().isoformat()
+    value = config._setting(db, config.WARM_SPEND_KEY)
+    if isinstance(value, dict) and value.get("day") == day and isinstance(value.get("microusd"), int):
+        return value
+    return {"day": day, "microusd": 0}
+
+
+def _accrue_warm(db: Session, now: datetime) -> None:
+    """Add the warm workers' time since the last tick to today's spend: a worker kept warm
+    (SX_EXTEND_PLUS_WARM) bills all window long, with or without jobs. Jobs that land on one add their
+    own time too (_record_cost), so this errs high, never low."""
+    global _warm_since
+    since, _warm_since = _warm_since, now
+    rate = _float_env("SX_EXTEND_PLUS_GPU_USD_PER_H")
+    if not _warm_n or since is None or rate is None or now <= since:
+        return
+    spend = _warm_spend(db, now)
+    added = int(round(_warm_n * (now - since).total_seconds() * rate / 3600 * 1_000_000))
+    value = {"day": spend["day"], "microusd": spend["microusd"] + added}
+    row = db.get(AppSetting, config.WARM_SPEND_KEY)
+    if row:
+        row.value = value
+    else:
+        db.add(AppSetting(key=config.WARM_SPEND_KEY, value=value))
+    db.commit()
 
 
 def _dispatch_blocked(db: Session, now: datetime) -> bool:
@@ -117,23 +146,29 @@ def _num(value) -> float | None:
 
 def _record_cost(job: ExtendPlusJob, report: dict | None, now: datetime) -> None:
     """Add the attempt's billed seconds and their cost. The provider bills the container, not the job:
-    the job's time (the worker's ``container.job_s``, else ``timings.total``), plus a cold start's boot
-    (``container.boot_s``), plus the idle tail before the container scales down (SX_EXTEND_PLUS_IDLE_S,
-    default 60, Modal's scaledown_window). With no report (a crash, a preemption, a timeout or a cancel),
-    the wall clock since the attempt's submit, which holds the boot, plus the idle tail."""
+    its boot, its jobs, the idle gaps between them and the idle tail after the last one before it scales
+    down (SX_EXTEND_PLUS_IDLE_S, default 60, Modal's scaledown_window). Each job adds its time (the worker's
+    ``container.job_s``, else ``timings.total``) and the idle before it (``container.idle_before_s``, at
+    most the tail: a longer gap is a warm-pool worker, counted by _accrue_warm). The container's first job
+    (``container.cold``) also adds the boot and the one tail, so a container's jobs together add exactly
+    what it bills. With no container report, or no report at all (a crash, a preemption, a timeout or a
+    cancel: the wall clock since the attempt's submit, which holds the boot), the job adds a tail of its own."""
+    idle = _float_env("SX_EXTEND_PLUS_IDLE_S")
+    tail = IDLE_S if idle is None else max(0.0, idle)
     box = (report or {}).get("container") or {}
     seconds = _num(box.get("job_s"))
-    if seconds is None:
-        seconds = _num(((report or {}).get("timings") or {}).get("total"))
     if seconds is not None:
-        seconds += _num(box.get("boot_s")) or 0.0
+        seconds += min(_num(box.get("idle_before_s")) or 0.0, tail)
+        if box.get("cold") is not False:
+            seconds += (_num(box.get("boot_s")) or 0.0) + tail
     else:
-        if job.run_deadline_at is None:
-            return
-        # _submit sets run_deadline_at to the submit time + RUN_DEADLINE, once per attempt.
-        seconds = max(0.0, (now - (aware(job.run_deadline_at) - config.RUN_DEADLINE)).total_seconds())
-    idle = _float_env("SX_EXTEND_PLUS_IDLE_S")
-    seconds += IDLE_S if idle is None else max(0.0, idle)
+        seconds = _num(((report or {}).get("timings") or {}).get("total"))
+        if seconds is None:
+            if job.run_deadline_at is None:
+                return
+            # _submit sets run_deadline_at to the submit time + RUN_DEADLINE, once per attempt.
+            seconds = max(0.0, (now - (aware(job.run_deadline_at) - config.RUN_DEADLINE)).total_seconds())
+        seconds += tail
     job.gpu_seconds = (job.gpu_seconds or 0) + seconds
     rate = _float_env("SX_EXTEND_PLUS_GPU_USD_PER_H")
     if rate is not None:
@@ -350,7 +385,7 @@ def _poll_one(db: Session, job: ExtendPlusJob, now: datetime, backend_for) -> No
         jobs.transition(db, job, "running", phase="generating")
     if status.state == RemoteState.RUNNING and job.status == "running" and status.stage in STAGES:
         job.phase = STAGES[status.stage]
-    elif status.state == RemoteState.QUEUED:
+    elif status.state == RemoteState.QUEUED and job.status == "submitted":  # a started run never goes back
         job.phase = "waiting_gpu"
     if status.state not in (RemoteState.SUCCEEDED, RemoteState.FAILED, RemoteState.CANCELLED):
         db.commit()  # QUEUED, RUNNING, UNKNOWN: keep polling until the deadlines
@@ -443,6 +478,11 @@ def tick(now: datetime, backend_for: Callable[[str], GpuBackend] = get_backend) 
             .all()
         )
         _each(db, rows, lambda job: _poll_one(db, job, now, backend_for))
+        try:
+            _accrue_warm(db, now)
+        except Exception:
+            db.rollback()
+            logger.exception("Could not count the Extend+ warm workers' spend")
         try:
             _dispatch(db, now, backend_for)
         except Exception:

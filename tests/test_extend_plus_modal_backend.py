@@ -217,11 +217,18 @@ def test_submit_error_text_has_no_url(fake_modal):
     assert e.value.__cause__ is None and e.value.__suppress_context__
 
 
-def test_status_not_done_is_running(fake_modal):
+def test_status_not_started_is_queued(fake_modal):
     fake_modal.get_error = TimeoutError()  # what modal 1.7 raises for get(timeout=0) before the output
+    st = ModalBackend().status("fc-1")  # no progress entry: no container has taken the job yet
+    assert st.state == RemoteState.QUEUED and st.output is None
+    assert ("get", "fc-1", 0) in fake_modal.calls
+
+
+def test_status_started_is_running(fake_modal):
+    fake_modal.get_error = TimeoutError()
+    fake_modal.progress = {"fc-1": {"stage": "starting", "progress": 0.0, "at": 1.0}}
     st = ModalBackend().status("fc-1")
     assert st.state == RemoteState.RUNNING and st.output is None
-    assert ("get", "fc-1", 0) in fake_modal.calls
 
 
 def test_status_running_carries_the_workers_progress(fake_modal):
@@ -232,7 +239,7 @@ def test_status_running_carries_the_workers_progress(fake_modal):
     assert ("dict", "vrop-extend-plus-progress") in fake_modal.calls
 
 
-@pytest.mark.parametrize("entry", [None, "junk", {"stage": 3, "progress": "x"}])
+@pytest.mark.parametrize("entry", ["junk", {"stage": 3, "progress": "x"}])
 def test_status_running_ignores_missing_or_bad_progress(fake_modal, entry):
     fake_modal.get_error = TimeoutError()
     fake_modal.progress = {"fc-1": entry}
