@@ -3517,7 +3517,9 @@
     // mouse button on a laptop, a long touch on a phone, the trigger in
     // Quest Browser. It fires before the browser's own long-press menu, and
     // that menu and the release's click (a play toggle) are swallowed. The
-    // same press then goes on turning the view until it is let go.
+    // same press then goes on turning the view until it is let go. A mouse or
+    // pen press that drags enters at once (people press and drag without
+    // waiting); a touch that moves stays the feed's swipe.
     const LOOK_HOLD_MS = 400;
     const LOOK_HOLD_SLOP = 10;
     let lookHold = null;
@@ -3531,6 +3533,16 @@
       if (lookHold) clearTimeout(lookHold.timer);
       lookHold = null;
     }
+    function enterLookFromPress() {
+      const held = lookHold;
+      cancelLookHold();
+      if (!held || lookBtn.hidden || look.on) return;
+      lookHoldFired = true;
+      enterLookAround();
+      if (!look.on) return;
+      beginLookDrag(held.id, held.x, held.y);
+      lookHoldTouch = held.touch;
+    }
     if (lookBtn && videoWrap && videoWrap.addEventListener) {
       videoWrap.addEventListener('pointerdown', (event) => {
         cancelLookHold();
@@ -3542,21 +3554,14 @@
           x: event.clientX,
           y: event.clientY,
           touch: event.pointerType === 'touch',
-          timer: setTimeout(() => {
-            const held = lookHold;
-            lookHold = null;
-            if (lookBtn.hidden || look.on) return;
-            lookHoldFired = true;
-            enterLookAround();
-            if (!look.on) return;
-            beginLookDrag(held.id, held.x, held.y);
-            lookHoldTouch = held.touch;
-          }, LOOK_HOLD_MS),
+          timer: setTimeout(enterLookFromPress, LOOK_HOLD_MS),
         };
       });
       videoWrap.addEventListener('pointermove', (event) => {
         if (!lookHold || event.pointerId !== lookHold.id) return;
-        if (Math.hypot(event.clientX - lookHold.x, event.clientY - lookHold.y) > LOOK_HOLD_SLOP) cancelLookHold();
+        if (Math.hypot(event.clientX - lookHold.x, event.clientY - lookHold.y) <= LOOK_HOLD_SLOP) return;
+        if (lookHold.touch) cancelLookHold();
+        else enterLookFromPress();
       });
       ['pointerup', 'pointercancel', 'pointerleave'].forEach((type) => videoWrap.addEventListener(type, cancelLookHold));
       videoWrap.addEventListener('contextmenu', (event) => {

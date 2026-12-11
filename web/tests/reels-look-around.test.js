@@ -444,8 +444,8 @@ test('a short press, a drag or a flat post does not look around', () => {
 
   const drag = loadLook([pano360]);
   drag.syncLookAround({ url: pano360.url }, pano360);
-  drag.wrap.fire('pointerdown', press());
-  drag.wrap.fire('pointermove', press({ clientY: 160 }));
+  drag.wrap.fire('pointerdown', press({ pointerType: 'touch' }));
+  drag.wrap.fire('pointermove', press({ pointerType: 'touch', clientY: 160 }));
   drag.advance(1000);
   assert.equal(drag.look.on, false, 'a swipe to the next reel is not a hold');
 
@@ -482,6 +482,24 @@ test('the press that held keeps turning the view until it is let go', () => {
     canvas.fire('pointerup', press(extra));
     assert.equal(look.drag, null, 'letting go ends the drag');
     assert.equal(look.on, true, 'and look mode stays on, as after its button');
+  }
+});
+
+test('a mouse press that drags on the post turns the view at once', () => {
+  for (const extra of [{ button: 0 }, { button: 2 }, { pointerType: 'pen' }]) {
+    const { syncLookAround, look, wrap, canvases, advance } = loadLook([pano360]);
+    syncLookAround({ url: pano360.url }, pano360);
+    wrap.fire('pointerdown', press(extra));
+    advance(150);
+    wrap.fire('pointermove', press({ ...extra, clientX: 104 }));
+    assert.equal(look.on, false, 'a shake of the hand is still a press');
+    wrap.fire('pointermove', press({ ...extra, clientX: 120 }));
+    assert.equal(look.on, true, `dragging enters LOOK AROUND: ${JSON.stringify(extra)}`);
+    canvases.at(-1).fire('pointermove', press({ ...extra, clientX: 200 }));
+    assert.notEqual(look.lon, 0, 'the same press goes on turning the view');
+    canvases.at(-1).fire('pointerup', press(extra));
+    assert.equal(look.on, true);
+    assert.equal(wrap.fire('click', { target: media }).stoppedNow, true, 'the release is not a play toggle');
   }
 });
 
