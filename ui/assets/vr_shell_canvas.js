@@ -424,7 +424,7 @@
   const SECTION_TITLES = {
     explore: 'EXPLORE', search: 'SEARCH', tag: 'TAG', location: 'LOCATION', profile: 'PROFILE',
     pack: 'PACK', messages: 'MESSAGES', thread: 'CHAT', share: 'SHARE', newchat: 'NEW MESSAGE', wallet: 'CREDITS', rewards: 'REWARDS',
-    scan: 'SCAN QR',
+    scan: 'SCAN ECHO QR',
   };
   // Header icon per section (VRUICanvas dock icons).
   const SECTION_ICONS = {
@@ -828,9 +828,12 @@
     ctx.fillText('✕', CLOSE_BTN.x + CLOSE_BTN.w / 2, CLOSE_BTN.y + CLOSE_BTN.h / 2 + 2);
   }
 
-  // Scan viewfinder: the camera frame with an aim square, a note line and the status.
-  const SCAN_BOX_H = MAIN_H - HEADER_H - 240;
-  const SCAN_BOX = { x: MAIN_W / 2 - (SCAN_BOX_H * 4) / 6, y: HEADER_H + 40, w: (SCAN_BOX_H * 4) / 3, h: SCAN_BOX_H };
+  // Scan screen: the panel body is all camera. SCAN_BOX, the camera's 4:3 at
+  // the body's full height, centred, shows it sharp; the rest of SCAN_BODY
+  // shows the same picture blurred and dimmed. Inset 3 px so the panel's
+  // border stays.
+  const SCAN_BODY = { x: 3, y: HEADER_H, w: MAIN_W - 6, h: MAIN_H - HEADER_H - 3 };
+  const SCAN_BOX = { x: MAIN_W / 2 - (SCAN_BODY.h * 4) / 6, y: SCAN_BODY.y, w: (SCAN_BODY.h * 4) / 3, h: SCAN_BODY.h };
   // The aim square's side, as a share of the box height.
   const SCAN_AIM = 0.84;
   const SCAN_ERRORS = {
@@ -841,32 +844,42 @@
     decoder: 'THE QR READER COULD NOT LOAD',
   };
 
-  // The viewfinder box: camera frame, border, aim square. With state.scanHole
-  // the box is left transparent: VR shows the camera there on its own mesh,
-  // behind the panel, at camera rate.
-  function renderScanBox(ctx, state) {
-    const T = tokens().hex;
-    const scan = (state.route && state.route.scan) || {};
-    const b = SCAN_BOX;
-    if (state.scanHole) ctx.clearRect(b.x, b.y, b.w, b.h);
-    else {
-      ctx.fillStyle = '#000';
-      ctx.fillRect(b.x, b.y, b.w, b.h);
-    }
-    const frame = state.scanHole ? null : state.scanFrame;
+  // Draws frame (a <video> or canvas) to cover rect r, centred.
+  function drawCover(ctx, frame, r) {
     // A <video> (the camera) has videoWidth; a canvas has width.
     const fw = frame ? frame.videoWidth || frame.width : 0;
     const fh = frame ? frame.videoHeight || frame.height : 0;
-    if (fw && fh) {
-      // Cover the box, centred.
-      const k = Math.max(b.w / fw, b.h / fh);
-      const sw = b.w / k;
-      const sh = b.h / k;
-      try { ctx.drawImage(frame, (fw - sw) / 2, (fh - sh) / 2, sw, sh, b.x, b.y, b.w, b.h); } catch (e) {}
+    if (!fw || !fh) return;
+    const k = Math.max(r.w / fw, r.h / fh);
+    const sw = r.w / k;
+    const sh = r.h / k;
+    try { ctx.drawImage(frame, (fw - sw) / 2, (fh - sh) / 2, sw, sh, r.x, r.y, r.w, r.h); } catch (e) {}
+  }
+
+  // The camera body and the aim square. With state.scanHole the body is left
+  // transparent: VR shows the camera there on its own meshes, behind the
+  // panel, at camera rate.
+  function renderScanBox(ctx, state) {
+    const T = tokens().hex;
+    const scan = (state.route && state.route.scan) || {};
+    const body = SCAN_BODY;
+    const b = SCAN_BOX;
+    if (state.scanHole) ctx.clearRect(body.x, body.y, body.w, body.h);
+    else {
+      ctx.fillStyle = '#000';
+      ctx.fillRect(body.x, body.y, body.w, body.h);
+      const frame = state.scanFrame;
+      if (frame) {
+        ctx.filter = 'blur(40px) brightness(0.45)';
+        drawCover(ctx, frame, body);
+        ctx.filter = 'none';
+        drawCover(ctx, frame, b);
+      }
     }
-    ctx.strokeStyle = T.ruleStrong;
-    ctx.lineWidth = 3;
-    ctx.strokeRect(b.x + 1.5, b.y + 1.5, b.w - 3, b.h - 3);
+    // The sharp picture's left and right edges.
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+    ctx.fillRect(b.x - 2, b.y, 2, b.h);
+    ctx.fillRect(b.x + b.w, b.y, 2, b.h);
     // Aim square: accent corner brackets. vr_qr_scan.js decodes a slightly
     // larger square (AIM), so a code at the brackets still reads.
     const side = b.h * SCAN_AIM;
@@ -884,19 +897,40 @@
     ctx.stroke();
   }
 
-  function renderScan(ctx, state) {
+  // A dark chip over the camera, centred at y: an accent square and the text.
+  function scanChip(ctx, text, y, color) {
     const t = tokens();
-    const T = t.hex;
+    const label = String(text).toUpperCase();
+    ctx.font = '600 34px ' + t.font.mono;
+    const w = ctx.measureText(label).width + 104;
+    const x = MAIN_W / 2 - w / 2;
+    ctx.fillStyle = 'rgba(8, 9, 10, 0.86)';
+    ctx.fillRect(x, y - 34, w, 68);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(x + 1.5, y - 32.5, w - 3, 65);
+    ctx.fillStyle = color;
+    ctx.fillRect(x + 32, y - 9, 18, 18);
+    ctx.fillStyle = tokens().hex.onMedia;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, x + 72, y + 2);
+  }
+
+  function renderScan(ctx, state) {
+    const T = tokens().hex;
     const scan = (state.route && state.route.scan) || {};
     const b = SCAN_BOX;
     renderScanBox(ctx, state);
     const status = scan.status === 'error' ? (SCAN_ERRORS[scan.error] || SCAN_ERRORS.failed)
-      : scan.status === 'checking' ? 'OPENING THE REEL…'
+      : scan.status === 'checking' ? 'OPENING…'
         : scan.status === 'starting' ? 'STARTING THE CAMERA…'
-          : 'HOLD A REEL OR PACK QR CODE INSIDE THE SQUARE';
+          : 'LOOKING FOR AN ECHO QR';
     const note = scan.status === 'error' ? 'PRESS THE QR BUTTON TO TRY AGAIN' : scan.note;
-    if (note) centerText(ctx, note, b.y + b.h + 56, '600 34px ' + t.font.mono, T.accent);
-    drawStatus(ctx, status, b.y + b.h + 130);
+    // Under the aim square's bottom brackets; a note sits just above them.
+    const y = b.y + b.h - 42;
+    scanChip(ctx, status, y, T.accent);
+    if (note) scanChip(ctx, note, y - 104, T.accent);
   }
 
   // Centred card around the handoff copy; the buttons sit on its lower edge.
@@ -1999,6 +2033,7 @@
     KB_H,
     renderMainPanel,
     SCAN_BOX,
+    SCAN_BODY,
     QR_BTN,
     CLOSE_BTN,
     resolveMainHit,

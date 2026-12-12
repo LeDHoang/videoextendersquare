@@ -611,19 +611,34 @@ test('the QR tile sits left of close and hits only where the browser can scan', 
   assert.notEqual((sc.resolveMainHit({ canScan: true, handoff: { path: '/x' } }, cx, cy) || {}).action, 'scan');
 });
 
-test('the scan viewfinder draws the camera frame and says what to do', () => {
+test('the scan screen: camera in the middle, the same picture blurred on the sides, a status chip', () => {
   const sc = loadCanvas();
   const draws = [];
   const { ctx, texts } = recordingCtx();
-  ctx.drawImage = (...args) => draws.push(args);
+  const filters = [];
+  ctx.drawImage = (...args) => { draws.push(args); filters.push(ctx.filter || 'none'); };
   const frame = { width: 640, height: 480 };
   const route = { section: 'scan', path: 'scan:', arg: '', scan: { status: 'scanning', note: 'THIS REEL IS NOT AVAILABLE' } };
   sc.renderMainPanel(ctx, { route, canScan: true, scanFrame: frame }, '', () => null);
-  assert.ok(texts.includes('SCAN QR'));
-  assert.ok(texts.includes('HOLD A REEL OR PACK QR CODE INSIDE THE SQUARE'));
+  assert.ok(texts.includes('SCAN ECHO QR'));
+  assert.ok(texts.includes('LOOKING FOR AN ECHO QR'));
   assert.ok(texts.includes('THIS REEL IS NOT AVAILABLE'));
-  assert.equal(draws.length, 1);
-  assert.equal(draws[0][0], frame);
+  assert.ok(!texts.some((t) => /REEL OR PACK|POINT AT|LOOKS LIKE/.test(t)));
+  // Two draws of the camera: blurred over the whole body, then sharp in the 4:3 box.
+  assert.equal(draws.length, 2);
+  const [side, centre] = draws;
+  const body = sc.SCAN_BODY;
+  const box = sc.SCAN_BOX;
+  assert.equal(side[0], frame);
+  assert.match(filters[0], /blur/);
+  assert.deepEqual(side.slice(5), [body.x, body.y, body.w, body.h]);
+  assert.equal(centre[0], frame);
+  assert.equal(filters[1], 'none');
+  assert.deepEqual(centre.slice(5), [box.x, box.y, box.w, box.h]);
+  // The box is the camera's 4:3 at the body's full height, centred.
+  assert.equal(box.h, body.h);
+  assert.equal(box.w, body.h * 4 / 3);
+  assert.equal(box.x + box.w / 2, sc.MAIN_W / 2);
 
   const failed = recordingCtx();
   sc.renderMainPanel(failed.ctx, { route: { ...route, scan: { status: 'error', error: 'denied' } }, canScan: true }, '', () => null);
@@ -631,7 +646,7 @@ test('the scan viewfinder draws the camera frame and says what to do', () => {
   assert.ok(failed.texts.includes('PRESS THE QR BUTTON TO TRY AGAIN'));
 });
 
-test('with scanHole, the viewfinder box is left clear for the camera mesh behind it', () => {
+test('with scanHole, the whole body is left clear for the camera meshes behind it', () => {
   const sc = loadCanvas();
   const draws = [];
   const clears = [];
@@ -641,9 +656,10 @@ test('with scanHole, the viewfinder box is left clear for the camera mesh behind
   const video = { videoWidth: 1280, videoHeight: 960 };
   const route = { section: 'scan', path: 'scan:', arg: '', scan: { status: 'scanning', note: '' } };
   sc.renderMainPanel(ctx, { route, canScan: true, scanFrame: video, scanHole: true }, '', () => null);
-  // The camera is not drawn into the panel; its box is cleared, the text still drawn.
   assert.equal(draws.length, 0);
-  const b = sc.SCAN_BOX;
+  const b = sc.SCAN_BODY;
   assert.ok(clears.some(([x, y, w, h]) => x === b.x && y === b.y && w === b.w && h === b.h));
-  assert.ok(texts.includes('HOLD A REEL OR PACK QR CODE INSIDE THE SQUARE'));
+  // Inset, so the panel's own border stays drawn.
+  assert.ok(b.x > 0 && b.x + b.w < sc.MAIN_W && b.y + b.h < sc.MAIN_H);
+  assert.ok(texts.includes('LOOKING FOR AN ECHO QR'));
 });

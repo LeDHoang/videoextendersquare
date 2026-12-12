@@ -339,7 +339,7 @@
           onLink(link) { if (live()) openScanned(route, link); },
           onOther() {
             if (!live() || route.scan.status === 'checking') return;
-            route.scan.note = 'NOT AN ECHO REEL OR PACK CODE';
+            route.scan.note = 'NOT AN ECHO QR';
             dirty();
           },
         }));

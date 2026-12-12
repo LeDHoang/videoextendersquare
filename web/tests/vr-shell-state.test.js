@@ -893,7 +893,7 @@ test('closing or going back stops the camera; other codes only set a note', asyn
   s.handleHit({ action: 'scan' });
   await tick();
   scanner.handlers.onOther('https://evil.test/');
-  assert.equal(s.getRenderState().route.scan.note, 'NOT AN ECHO REEL OR PACK CODE');
+  assert.equal(s.getRenderState().route.scan.note, 'NOT AN ECHO QR');
   s.back();
   assert.equal(s.section(), 'explore');
   assert.deepEqual(log, ['start', 'stop']);

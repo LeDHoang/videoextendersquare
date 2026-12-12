@@ -8862,6 +8862,11 @@ window.WebXRVR = window.WebXRVR || (function () {
   // Black until the camera's first frame. A map from the start means swapping
   // in the VideoTexture needs no shader recompile.
   let shellScanBlank = null;
+  // The blurred sides: SCAN_BODY behind the sharp box, the same camera
+  // texture sampled from a tiny mip level (the blur happens on the GPU). Any
+  // CPU copy of the camera (2D canvas, ImageBitmap) dropped VR frames on a Quest.
+  const SHELL_SCAN_SIDE_LOD_BIAS = 5.5;
+  let shellScanSide = null, shellScanSideUv = null;
   let shell = null;
   let shellWasOpen = false;
   let shellDirtyContent = -1;
@@ -9399,15 +9404,13 @@ window.WebXRVR = window.WebXRVR || (function () {
     }
   }
 
-  // The viewfinder mesh: the scan box's rect of the main panel, bent like it.
-  function ensureShellScanMesh(sc) {
-    if (shellScanMesh || !shellMainMesh || !THREE || !THREE.VideoTexture || !sc.SCAN_BOX) return shellScanMesh;
-    const b = sc.SCAN_BOX;
+  // A rect of the main panel canvas (px) as geometry bent like the panel.
+  function shellBentRect(sc, r, segments) {
     const W = SHELL_MAIN_SIZE.w;
     const H = SHELL_MAIN_SIZE.h;
-    const cx = ((b.x + b.w / 2) / sc.MAIN_W - 0.5) * W;
-    const cy = (0.5 - (b.y + b.h / 2) / sc.MAIN_H) * H;
-    const geo = new THREE.PlaneGeometry((b.w / sc.MAIN_W) * W, (b.h / sc.MAIN_H) * H, 12, 1);
+    const cx = ((r.x + r.w / 2) / sc.MAIN_W - 0.5) * W;
+    const cy = (0.5 - (r.y + r.h / 2) / sc.MAIN_H) * H;
+    const geo = new THREE.PlaneGeometry((r.w / sc.MAIN_W) * W, (r.h / sc.MAIN_H) * H, segments, 1);
     const pos = geo.attributes.position;
     for (let i = 0; i < pos.count; i++) {
       const a = (pos.getX(i) + cx) / SHELL_MAIN_RADIUS;
@@ -9416,16 +9419,54 @@ window.WebXRVR = window.WebXRVR || (function () {
       pos.setZ(i, SHELL_MAIN_RADIUS * (1 - Math.cos(a)));
     }
     pos.needsUpdate = true;
+    return geo;
+  }
+
+  // The scan meshes: the sharp camera over SCAN_BOX, the blurred, dimmed copy
+  // over SCAN_BODY behind it. Both sit behind the main panel's hole.
+  function ensureShellScanMesh(sc) {
+    if (shellScanMesh || !shellMainMesh || !THREE || !THREE.VideoTexture || !sc.SCAN_BOX || !sc.SCAN_BODY) return shellScanMesh;
     shellScanBlank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
     try { if (THREE.SRGBColorSpace !== undefined) shellScanBlank.colorSpace = THREE.SRGBColorSpace; } catch (e) {}
     shellScanBlank.needsUpdate = true;
     const mat = new THREE.MeshBasicMaterial({ map: shellScanBlank, transparent: true, depthTest: false, side: THREE.DoubleSide });
-    shellScanMesh = new THREE.Mesh(geo, mat);
+    shellScanMesh = new THREE.Mesh(shellBentRect(sc, sc.SCAN_BOX, 12), mat);
     // Drawn just before the main panel (order 6), which shows it through its hole.
     shellScanMesh.renderOrder = 5.9;
     shellScanMesh.visible = false;
     shellMainMesh.add(shellScanMesh);
+
+    const sideMat = new THREE.MeshBasicMaterial({
+      map: shellScanBlank, color: 0x8c8c8c, transparent: true, depthTest: false, side: THREE.DoubleSide,
+    });
+    sideMat.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>',
+        THREE.ShaderChunk.map_fragment.replace('texture2D( map, vMapUv )', 'texture2D( map, vMapUv, ' + SHELL_SCAN_SIDE_LOD_BIAS.toFixed(1) + ' )'));
+    };
+    sideMat.customProgramCacheKey = () => 'echo-scan-side';
+    const sideGeo = shellBentRect(sc, sc.SCAN_BODY, 24);
+    shellScanSideUv = Float32Array.from(sideGeo.attributes.uv.array);
+    shellScanSide = new THREE.Mesh(sideGeo, sideMat);
+    shellScanSide.renderOrder = 5.8;
+    shellScanSide.visible = false;
+    shellMainMesh.add(shellScanSide);
     return shellScanMesh;
+  }
+
+  // Points the side mesh's UVs at the camera picture cropped to cover
+  // SCAN_BODY, through the texture's own repeat/offset (set for the box).
+  function fitShellScanSide(sc, tex, vw, vh) {
+    const body = sc.SCAN_BODY;
+    const k = Math.max(body.w / vw, body.h / vh);
+    const su = body.w / k / vw;
+    const sv = body.h / k / vh;
+    const uv = shellScanSide.geometry.attributes.uv;
+    for (let i = 0; i < uv.count; i++) {
+      const u = (1 - su) / 2 + su * shellScanSideUv[i * 2];
+      const v = (1 - sv) / 2 + sv * shellScanSideUv[i * 2 + 1];
+      uv.setXY(i, (u - tex.offset.x) / tex.repeat.x, (v - tex.offset.y) / tex.repeat.y);
+    }
+    uv.needsUpdate = true;
   }
 
   function dropShellScanTexture() {
@@ -9433,6 +9474,7 @@ window.WebXRVR = window.WebXRVR || (function () {
     shellScanTexture = null;
     shellScanVideo = null;
     if (shellScanMesh) shellScanMesh.material.map = shellScanBlank;
+    if (shellScanSide) shellScanSide.material.map = shellScanBlank;
   }
 
   // Every frame, before the UI tick: while the scan route is on top, show the
@@ -9457,13 +9499,19 @@ window.WebXRVR = window.WebXRVR || (function () {
       const ry = b.h / k / video.videoHeight;
       tex.repeat.set(rx, ry);
       tex.offset.set((1 - rx) / 2, (1 - ry) / 2);
+      // Mipmaps for the blurred sides, which sample a tiny level of it.
+      tex.generateMipmaps = true;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
       shellScanMesh.material.map = tex;
+      fitShellScanSide(sc, tex, video.videoWidth, video.videoHeight);
+      shellScanSide.material.map = tex;
       shellScanTexture = tex;
       shellScanVideo = video;
     }
     if (show === shellScanShown) return;
     shellScanShown = show;
     if (shellScanMesh) shellScanMesh.visible = show;
+    if (shellScanSide) shellScanSide.visible = show;
     if (!show) dropShellScanTexture();
     // Cut or fill the panel's hole on the next UI tick.
     if (shellPainted) shellPainted.mainContent = -1;
@@ -9486,6 +9534,7 @@ window.WebXRVR = window.WebXRVR || (function () {
     dropShellScanTexture();
     if (shellScanBlank) { try { shellScanBlank.dispose(); } catch (e) {} }
     shellScanMesh = shellScanBlank = null;
+    shellScanSide = shellScanSideUv = null;
     shellScanShown = false;
     if (shellKbTexture) { try { shellKbTexture.dispose(); } catch (e) {} }
     if (shellRewardTexture) { try { shellRewardTexture.dispose(); } catch (e) {} }

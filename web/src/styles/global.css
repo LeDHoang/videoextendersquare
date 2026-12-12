@@ -7557,9 +7557,15 @@ body:has(.sx-message-launcher) .sx-shell { padding-bottom: 64px; }
   border: 1px solid var(--sx-rule);
 }
 
+.sx-share-qr strong {
+  align-self: flex-start;
+  font: 800 var(--sx-t-eyebrow)/1 var(--sx-font-mono);
+  letter-spacing: 0.14em;
+}
+
+/* The ECHO QR carries its own paper plate. */
 .sx-share-qr img {
   width: min(100%, 260px);
-  background: #fff;
 }
 
 .sx-share-recipients {
