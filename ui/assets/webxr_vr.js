@@ -9169,6 +9169,7 @@ window.WebXRVR = window.WebXRVR || (function () {
     if (!shellMainMesh) {
       const p = makeShellPanel(SHELL_MAIN_SIZE.w, SHELL_MAIN_SIZE.h, sc.MAIN_W, sc.MAIN_H, 24, 6);
       shellMainCanvas = p.canvas; shellMainCtx = p.ctx; shellMainTexture = p.texture; shellMainMesh = p.mesh;
+      if (shellScanner && shellScanner.available()) prewarmShellScan(sc);
     }
     if (!shellNavMesh) {
       const p = makeShellPanel(SHELL_NAV_SIZE.w, SHELL_NAV_SIZE.h, sc.NAV_W, sc.NAV_H, 1, 6);
@@ -9451,6 +9452,36 @@ window.WebXRVR = window.WebXRVR || (function () {
     shellScanSide.visible = false;
     shellMainMesh.add(shellScanSide);
     return shellScanMesh;
+  }
+
+  // Builds the scan meshes with the shell and compiles their shaders now, so
+  // opening SCAN later does not stall a VR frame on the blurred sides' shader.
+  function prewarmShellScan(sc) {
+    if (!ensureShellScanMesh(sc) || !renderer || !camera || typeof renderer.compile !== 'function') return;
+    // Twice: with the black placeholder (shown on open) and with a video
+    // texture (three builds a separate shader to decode sRGB video).
+    let video = null;
+    try {
+      video = new THREE.VideoTexture(document.createElement('video'));
+      if (THREE.SRGBColorSpace !== undefined) video.colorSpace = THREE.SRGBColorSpace;
+    } catch (e) { video = null; }
+    shellScanMesh.visible = shellScanSide.visible = true;
+    for (const map of [shellScanBlank, video]) {
+      if (!map) continue;
+      shellScanMesh.material.map = shellScanSide.material.map = map;
+      try {
+        // compileAsync (parallel shader compile) where three has it; it walks
+        // the mesh before returning, so it can change again straight after.
+        // Each mesh on its own: the main panel they hang from is still hidden.
+        for (const mesh of [shellScanSide, shellScanMesh]) {
+          if (typeof renderer.compileAsync === 'function') renderer.compileAsync(mesh, camera).catch(() => {});
+          else renderer.compile(mesh, camera);
+        }
+      } catch (e) {}
+    }
+    shellScanMesh.material.map = shellScanSide.material.map = shellScanBlank;
+    shellScanMesh.visible = shellScanSide.visible = false;
+    if (video) { try { video.dispose(); } catch (e) {} }
   }
 
   // Points the side mesh's UVs at the camera picture cropped to cover
