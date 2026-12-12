@@ -847,12 +847,15 @@
     ctx.fillStyle = '#000';
     ctx.fillRect(b.x, b.y, b.w, b.h);
     const frame = state.scanFrame;
-    if (frame && frame.width && frame.height) {
+    // A <video> (the camera) has videoWidth; a canvas has width.
+    const fw = frame ? frame.videoWidth || frame.width : 0;
+    const fh = frame ? frame.videoHeight || frame.height : 0;
+    if (fw && fh) {
       // Cover the box, centred.
-      const k = Math.max(b.w / frame.width, b.h / frame.height);
+      const k = Math.max(b.w / fw, b.h / fh);
       const sw = b.w / k;
       const sh = b.h / k;
-      try { ctx.drawImage(frame, (frame.width - sw) / 2, (frame.height - sh) / 2, sw, sh, b.x, b.y, b.w, b.h); } catch (e) {}
+      try { ctx.drawImage(frame, (fw - sw) / 2, (fh - sh) / 2, sw, sh, b.x, b.y, b.w, b.h); } catch (e) {}
     }
     ctx.strokeStyle = T.ruleStrong;
     ctx.lineWidth = 3;

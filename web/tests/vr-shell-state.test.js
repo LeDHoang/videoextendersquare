@@ -818,7 +818,7 @@ function fakeScanner({ available = true, fail } = {}) {
     available: () => available,
     start(handlers) { log.push('start'); scanner.handlers = handlers; return fail ? Promise.reject({ code: fail }) : Promise.resolve(true); },
     stop() { log.push('stop'); },
-    frame: () => ({ width: 640, height: 480 }),
+    frame: () => ({ videoWidth: 1280, videoHeight: 960 }),
   };
   return { scanner, log };
 }
@@ -840,7 +840,7 @@ test('SCAN QR opens the viewfinder; a reel code is checked, played, and the came
   assert.equal(s.getRenderState().route.scan.status, 'starting');
   await tick();
   assert.equal(s.getRenderState().route.scan.status, 'scanning');
-  assert.equal(s.getRenderState().scanFrame.width, 640);
+  assert.equal(s.getRenderState().scanFrame.videoWidth, 1280);
   scanner.handlers.onLink({ kind: 'reel', id: POST });
   assert.equal(s.getRenderState().route.scan.status, 'checking');
   await tick();

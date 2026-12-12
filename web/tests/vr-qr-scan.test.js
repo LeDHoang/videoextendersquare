@@ -48,6 +48,7 @@ test('errorCode maps getUserMedia failures', () => {
 function fakeEnv({ deny, decoded = [] } = {}) {
   const tracks = [{ stopped: false, stop() { this.stopped = true; } }];
   const intervals = [];
+  const crops = [];
   const env = {
     navigator: {
       mediaDevices: {
@@ -67,7 +68,7 @@ function fakeEnv({ deny, decoded = [] } = {}) {
           width: 0,
           height: 0,
           getContext: () => ({
-            drawImage() {},
+            drawImage: (...args) => crops.push(args.slice(1)),
             getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(4), width: w, height: h }),
           }),
         };
@@ -80,16 +81,15 @@ function fakeEnv({ deny, decoded = [] } = {}) {
     setInterval: (fn) => { intervals.push(fn); return intervals.length; },
     clearInterval: (id) => { intervals[id - 1] = null; },
   };
-  return { env, tracks, intervals };
+  return { env, tracks, intervals, crops };
 }
 
 test('a scan reads the back camera, reports an ECHO link once, and stops its tracks', async () => {
   const { createScanner } = loadScan();
-  const { env, tracks, intervals } = fakeEnv({ decoded: [`${ORIGIN}/reels?post=${POST}`, `${ORIGIN}/reels?post=${POST}`, 'https://evil.test/'] });
+  const { env, tracks, intervals, crops } = fakeEnv({ decoded: [`${ORIGIN}/reels?post=${POST}`, `${ORIGIN}/reels?post=${POST}`, 'https://evil.test/'] });
   const links = [];
   const other = [];
-  const frames = [];
-  const scanner = createScanner({ env, origin: ORIGIN, onLink: (l) => links.push(l), onOther: (t) => other.push(t), onFrame: (c) => frames.push(c) });
+  const scanner = createScanner({ env, origin: ORIGIN, onLink: (l) => links.push(l), onOther: (t) => other.push(t) });
   assert.equal(await scanner.start(), true);
   assert.equal(env.constraints.video.facingMode.ideal, "environment");
   assert.equal(intervals.length, 1);
@@ -98,10 +98,13 @@ test('a scan reads the back camera, reports an ECHO link once, and stops its tra
   await scanner._sample();
   assert.deepEqual(links.map((l) => ({ ...l })), [{ kind: 'reel', id: POST }]);
   assert.deepEqual(other, ['https://evil.test/']);
-  assert.equal(frames.length, 3);
-  assert.equal(scanner.frame().width, 640);
-  assert.equal(scanner.frame().height, 480);
+  // The aim square (3/4 of the 960 px short side), centred, at camera resolution.
+  assert.deepEqual(crops[0], [280, 120, 720, 720, 0, 0, 720, 720]);
+  assert.equal(scanner.stats().mode, 'main');
+  // The viewfinder draws the camera video itself.
+  assert.equal(scanner.frame().videoWidth, 1280);
   scanner.stop();
+  assert.equal(scanner.frame(), null);
   assert.equal(tracks[0].stopped, true);
   assert.equal(intervals[0], null);
 });
@@ -136,4 +139,66 @@ test('no decoder: the scan rejects with its own code and frees the camera', asyn
   env.document.head = { appendChild: (el) => setTimeout(() => el.onerror(), 0) };
   await assert.rejects(createScanner({ env, origin: ORIGIN }).start(), (err) => err.code === 'decoder');
   assert.equal(tracks[0].stopped, true);
+});
+
+// A Worker that loads jsQR (ready) or not, answers decodes with `texts`,
+// and records what it was sent.
+function fakeWorkerEnv({ ready = true, texts = [] } = {}) {
+  const { env, tracks, intervals, crops } = fakeEnv();
+  const sent = [];
+  const bitmaps = [];
+  let terminated = false;
+  env.jsQR = () => { throw new Error('jsQR ran on the main thread'); };
+  env.setTimeout = setTimeout;
+  env.clearTimeout = clearTimeout;
+  env.OffscreenCanvas = function OffscreenCanvas() {};
+  env.createImageBitmap = async (...args) => { const b = { args }; bitmaps.push(b); return b; };
+  env.Worker = function Worker(url) {
+    this.url = url;
+    this.terminate = () => { terminated = true; };
+    this.postMessage = (msg, transfer) => {
+      sent.push({ msg, transfer });
+      setTimeout(() => this.onmessage({ data: { id: msg.id, text: texts.shift() || null } }), 0);
+    };
+    setTimeout(() => this.onmessage({ data: { ready } }), 0);
+  };
+  return { env, tracks, intervals, crops, sent, bitmaps, isTerminated: () => terminated };
+}
+
+test('with a Worker, the aim square is decoded off the main thread', async () => {
+  const { createScanner } = loadScan();
+  const { env, sent, bitmaps, crops } = fakeWorkerEnv({ texts: [null, `${ORIGIN}/packs/${PACK}`] });
+  const links = [];
+  const scanner = createScanner({ env, origin: ORIGIN, onLink: (l) => links.push(l) });
+  assert.equal(await scanner.start(), true);
+  assert.equal(scanner.stats().mode, 'worker');
+  await scanner._sample();
+  await scanner._sample();
+  assert.deepEqual(links.map((l) => ({ ...l })), [{ kind: 'pack', id: PACK }]);
+  // The crop is a bitmap of the aim square, handed over (transferred), not copied.
+  const [video, ...rect] = bitmaps[0].args;
+  assert.equal(video.videoWidth, 1280);
+  assert.deepEqual(rect.slice(0, 4), [280, 120, 720, 720]);
+  assert.equal(rect[4].resizeWidth, 720);
+  assert.equal(sent.length, 2);
+  assert.equal(sent[0].msg.bitmap, bitmaps[0]);
+  assert.equal(sent[0].transfer.length, 1);
+  assert.equal(sent[0].transfer[0], bitmaps[0]);
+  // No main-thread crop or readback.
+  assert.equal(crops.length, 0);
+  scanner.stop();
+});
+
+test('a worker that cannot load jsQR is dropped for the main thread', async () => {
+  const { createScanner } = loadScan();
+  const { env, isTerminated } = fakeWorkerEnv({ ready: false });
+  env.jsQR = () => ({ data: `${ORIGIN}/reels/${POST}` });
+  const links = [];
+  const scanner = createScanner({ env, origin: ORIGIN, onLink: (l) => links.push(l) });
+  assert.equal(await scanner.start(), true);
+  assert.equal(scanner.stats().mode, 'main');
+  assert.equal(isTerminated(), true);
+  await scanner._sample();
+  assert.deepEqual(links.map((l) => ({ ...l })), [{ kind: 'reel', id: POST }]);
+  scanner.stop();
 });

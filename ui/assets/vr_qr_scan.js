@@ -1,9 +1,11 @@
 /* In-headset QR scan (window.VRQrScan): the headset's front camera through
- * getUserMedia, a downscaled frame a few times a second, a QR decoder, and
- * the check that a code is an ECHO reel or pack link.
+ * getUserMedia, the aim square decoded a few times a second, and the check
+ * that a code is an ECHO reel or pack link.
  *
- * Decoder: the browser's BarcodeDetector when it reads QR codes, else jsQR
- * (vendored as jsqr.min.js, fetched the first time a scan starts).
+ * Decoder: the browser's BarcodeDetector when it reads QR codes; else jsQR in
+ * a Worker (vr_qr_worker.js), so a 35-90 ms decode on a Quest never holds up
+ * a VR frame; else jsQR on the main thread (vendored as jsqr.min.js, fetched
+ * the first time a scan starts).
  * Docs: docs/vr-qr-scan-plan.md.
  */
 (function (root) {
@@ -11,9 +13,11 @@
 
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const JSQR_URL = '/api/reels/player-script/jsqr.min.js';
-  // Frames decoded per second; the viewfinder frame's long side (px).
+  const WORKER_URL = '/api/reels/player-script/vr_qr_worker.js';
+  // A worker that has not loaded jsQR by then is dropped for the main thread.
+  const WORKER_READY_MS = 5000;
+  // Frames decoded per second.
   const RATE = 5;
-  const SAMPLE_PX = 640;
   // Decoded: the centre square under the viewfinder's aim square (AIM of the
   // frame's short side) at camera resolution, up to DECODE_PX a side. A code
   // across the room is a few hundred camera pixels; shrunk with the whole
@@ -69,7 +73,67 @@
     });
   }
 
-  // → async (canvas, ctx) => text | null.
+  // A main-thread crop of the aim square: (video, sx, sy, side, out) → canvas.
+  function cropper(env) {
+    let canvas = null;
+    let ctx = null;
+    return (video, sx, sy, side, out) => {
+      if (!canvas) {
+        canvas = env.document.createElement('canvas');
+        ctx = canvas.getContext('2d', { willReadFrequently: true });
+      }
+      if (canvas.width !== out) { canvas.width = out; canvas.height = out; }
+      ctx.drawImage(video, sx, sy, side, side, 0, 0, out, out);
+      return { canvas, ctx };
+    };
+  }
+
+  // jsQR in a Worker: the crop goes over as a transferred ImageBitmap, and
+  // the readback and decode run off the main thread. One per page, kept.
+  let workerLoading = null;
+  function loadWorkerDecoder(env) {
+    if (workerLoading) return workerLoading;
+    workerLoading = new Promise((resolve, reject) => {
+      let worker;
+      try { worker = new env.Worker(WORKER_URL); } catch (e) { reject(e); return; }
+      const fail = (err) => {
+        env.clearTimeout(timer);
+        try { worker.terminate(); } catch (e) {}
+        reject(err);
+      };
+      const timer = env.setTimeout(() => fail(new Error('decoder worker timed out')), WORKER_READY_MS);
+      worker.onerror = () => fail(new Error('decoder worker failed'));
+      worker.onmessage = (event) => {
+        if (!event.data || !event.data.ready) { fail(new Error('decoder worker has no jsQR')); return; }
+        env.clearTimeout(timer);
+        const pending = new Map();
+        let seq = 0;
+        worker.onmessage = (m) => {
+          const done = pending.get(m.data && m.data.id);
+          if (!done) return;
+          pending.delete(m.data.id);
+          done(m.data.text || null);
+        };
+        // A worker that dies later answers nothing: settle what is waiting.
+        worker.onerror = () => { pending.forEach((done) => done(null)); pending.clear(); };
+        const decode = async (video, sx, sy, side, out) => {
+          const bitmap = await env.createImageBitmap(video, sx, sy, side, side, { resizeWidth: out, resizeHeight: out });
+          seq += 1;
+          const id = seq;
+          return new Promise((done) => {
+            pending.set(id, done);
+            worker.postMessage({ id, bitmap }, [bitmap]);
+          });
+        };
+        decode.mode = 'worker';
+        resolve(decode);
+      };
+    }).catch((err) => { workerLoading = null; throw err; });
+    return workerLoading;
+  }
+
+  // → async (video, sx, sy, side, out) => text | null, decoding the square
+  // (sx, sy, side) of the video scaled to out px; .mode names the decoder.
   async function loadDecoder(env) {
     const BD = env.BarcodeDetector;
     if (BD) {
@@ -77,12 +141,18 @@
         const formats = BD.getSupportedFormats ? await BD.getSupportedFormats() : ['qr_code'];
         if (formats.indexOf('qr_code') >= 0) {
           const detector = new BD({ formats: ['qr_code'] });
-          return async (canvas) => {
-            const codes = await detector.detect(canvas);
+          const crop = cropper(env);
+          const decode = async (video, sx, sy, side, out) => {
+            const codes = await detector.detect(crop(video, sx, sy, side, out).canvas);
             return codes && codes.length ? codes[0].rawValue : null;
           };
+          decode.mode = 'barcode';
+          return decode;
         }
       } catch (e) { /* fall through to jsQR */ }
+    }
+    if (env.Worker && env.createImageBitmap && env.OffscreenCanvas) {
+      try { return await loadWorkerDecoder(env); } catch (e) { /* fall through to the main thread */ }
     }
     if (typeof env.jsQR !== 'function') {
       if (!jsqrLoading) jsqrLoading = loadScript(env, JSQR_URL).catch((err) => { jsqrLoading = null; throw err; });
@@ -90,16 +160,19 @@
     }
     const jsQR = env.jsQR;
     if (typeof jsQR !== 'function') throw new Error('decoder missing');
-    return async (canvas, ctx) => {
+    const crop = cropper(env);
+    const decode = async (video, sx, sy, side, out) => {
+      const { canvas, ctx } = crop(video, sx, sy, side, out);
       const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
       const code = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
       return code ? code.data : null;
     };
+    decode.mode = 'main';
+    return decode;
   }
 
   // One camera session. opts:
   //   origin        page origin a link must match
-  //   onFrame(c)    a new downscaled frame is in canvas c (redraw the viewfinder)
   //   onLink(link, text)  a code that is an ECHO reel / pack link
   //   onOther(text) a code that is not one
   //   env           globals (tests)
@@ -109,12 +182,8 @@
     const env = o.env || root;
     let stream = null;
     let video = null;
-    let canvas = null;
-    let ctx = null;
-    let crop = null;
-    let cropCtx = null;
     let decode = null;
-    const stats = { decodes: 0, lastMs: 0, maxMs: 0, lastText: '' };
+    const stats = { mode: '', decodes: 0, lastMs: 0, maxMs: 0, lastText: '' };
     let timer = 0;
     let busy = false;
     let run = 0;
@@ -155,6 +224,7 @@
       stream = s;
       try {
         decode = decode || await loadDecoder(env);
+        stats.mode = decode.mode || '';
       } catch (error) {
         if (mine === run) stop();
         throw { code: 'decoder', error };
@@ -172,10 +242,6 @@
         throw { code: 'failed', error };
       }
       if (mine !== run) return false;
-      canvas = canvas || env.document.createElement('canvas');
-      ctx = ctx || canvas.getContext('2d');
-      crop = crop || env.document.createElement('canvas');
-      cropCtx = cropCtx || crop.getContext('2d', { willReadFrequently: true });
       timer = env.setInterval(sample, 1000 / RATE);
       return true;
     }
@@ -183,21 +249,14 @@
     async function sample() {
       if (busy || !video || !(video.videoWidth > 0) || video.readyState < 2) return;
       const mine = run;
-      const k = Math.min(1, SAMPLE_PX / Math.max(video.videoWidth, video.videoHeight));
-      const w = Math.round(video.videoWidth * k);
-      const h = Math.round(video.videoHeight * k);
-      if (canvas.width !== w) canvas.width = w;
-      if (canvas.height !== h) canvas.height = h;
-      ctx.drawImage(video, 0, 0, w, h);
-      if (o.onFrame) { try { o.onFrame(canvas); } catch (e) {} }
       const side = Math.round(Math.min(video.videoWidth, video.videoHeight) * AIM);
       const out = Math.min(side, DECODE_PX);
-      if (crop.width !== out) { crop.width = out; crop.height = out; }
-      cropCtx.drawImage(video, (video.videoWidth - side) / 2, (video.videoHeight - side) / 2, side, side, 0, 0, out, out);
+      const sx = Math.round((video.videoWidth - side) / 2);
+      const sy = Math.round((video.videoHeight - side) / 2);
       busy = true;
       let text = null;
       const t0 = Date.now();
-      try { text = await decode(crop, cropCtx); } catch (e) { text = null; }
+      try { text = await decode(video, sx, sy, side, out); } catch (e) { text = null; }
       stats.decodes += 1;
       stats.lastMs = Date.now() - t0;
       stats.maxMs = Math.max(stats.maxMs, stats.lastMs);
@@ -214,16 +273,17 @@
     return {
       start,
       stop,
-      // The last downscaled frame (a canvas), or null before the first.
-      frame() { return canvas && canvas.width ? canvas : null; },
-      // Decode count and timing (ms), and the last code read: for on-device checks.
+      // The camera <video> once it shows a frame (the viewfinder draws it), else null.
+      frame() { return video && video.videoWidth > 0 && video.readyState >= 2 ? video : null; },
+      // Decoder, decode count and timing (ms; with a worker, the wait for its
+      // answer), and the last code read: for on-device checks.
       stats() { return Object.assign({}, stats); },
       // For tests: run one sample now.
       _sample: sample,
     };
   }
 
-  const api = { parseLink, errorCode, canScan, createScanner, loadDecoder, RATE, SAMPLE_PX };
+  const api = { parseLink, errorCode, canScan, createScanner, loadDecoder, RATE };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.VRQrScan = api;
 })(typeof window !== 'undefined' ? window : globalThis);

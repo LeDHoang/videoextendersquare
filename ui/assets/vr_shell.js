@@ -227,7 +227,7 @@
   // deps (all optional): exitAndNavigate(path), getUser(), request(path, query) → Promise<json>,
   // send(method, path, body?) → Promise<json>, playFeed({ videoData, startIndex, label }),
   // getScene() → 'reels' | 'earth', setScene(scene, wasOpen), earthAvailable() → bool,
-  // scanner: { available() → bool, start({ onFrame, onLink, onOther }) → Promise, stop(), frame() }
+  // scanner: { available() → bool, start({ onLink, onOther }) → Promise, stop(), frame() → camera video or null }
   // (the headset camera QR scan, VRQrScan).
   function create(deps) {
     const d = deps || {};
@@ -333,8 +333,9 @@
       // Started now, not a tick later: a close in between must find the camera to stop.
       let started;
       try {
+        // No repaint per camera frame here: the panel redraws the viewfinder
+        // on its own clock while scanFrame is set.
         started = Promise.resolve(d.scanner.start({
-          onFrame() { if (live()) dirty(); },
           onLink(link) { if (live()) openScanned(route, link); },
           onOther() {
             if (!live() || route.scan.status === 'checking') return;
@@ -908,7 +909,7 @@
         rewards,
         credits,
         canScan: scanAvailable(),
-        // The scan route's last camera frame (a canvas), for the viewfinder.
+        // The scan route's camera (a <video>, or a canvas in tests), for the viewfinder.
         scanFrame: scanning && top() === scanning && d.scanner.frame ? d.scanner.frame() : null,
         version,
         contentVersion,

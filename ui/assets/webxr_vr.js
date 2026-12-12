@@ -9379,7 +9379,7 @@ window.WebXRVR = window.WebXRVR || (function () {
     if (mainShown &&
         (shellPainted.mainContent !== state.contentVersion || shellPainted.mainHover !== mainHover ||
           (shellPainted.mainVersion !== state.version && vrLastUiUploadT - shellPainted.seenAt >= SHELL_TYPING_IDLE_MS) ||
-          (shellVideos.size && now - shellVideoPaintAt >= SHELL_VIDEO_FRAME_MS))) {
+          ((shellVideos.size || state.scanFrame) && now - shellVideoPaintAt >= SHELL_VIDEO_FRAME_MS))) {
       sc.renderMainPanel(shellMainCtx, state, mainHover, getShellImage);
       sweepShellVideos(false);
       shellVideoPaintAt = now;

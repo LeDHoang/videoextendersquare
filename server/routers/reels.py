@@ -92,9 +92,10 @@ PLAYER_SCRIPTS = {
 # Loaded by /player-inline after the others have run: the controller photo
 # (about 650 KB) is read only when the VR guide panel is drawn.
 LAZY_PLAYER_SCRIPTS = {"quest_controller_img.js"}
-# Not in the template at all: the in-VR QR scan fetches the jsQR decoder
-# only when a scan starts on a browser without BarcodeDetector.
-ON_DEMAND_PLAYER_SCRIPTS = {"jsqr.min.js"}
+# Not in the template at all: the in-VR QR scan fetches the jsQR decoder, and
+# the worker that runs it, only when a scan starts on a browser without a
+# BarcodeDetector that reads QR codes.
+ON_DEMAND_PLAYER_SCRIPTS = {"jsqr.min.js", "vr_qr_worker.js"}
 _player_script_hashes: dict = {}
 
 # Tiny mtime-checked cache for icon snippets (14 one-KB files; re-read only
