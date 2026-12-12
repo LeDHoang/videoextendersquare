@@ -672,17 +672,18 @@ def test_warm_workers_count_toward_the_daily_ceiling(env, monkeypatch):
     """Two workers kept warm for an hour at $3.60/h: $7.20 today, with no job."""
     monkeypatch.setenv("SX_EXTEND_PLUS_GPU_USD_PER_H", "3.6")
     monkeypatch.setattr(dispatcher, "_warm_n", 2)
+    now = env.now.replace(hour=12, minute=0, second=0, microsecond=0)  # +2 h stays in the same UTC day
     with env.Session() as db:
-        dispatcher._accrue_warm(db, env.now)  # the first tick only starts the clock
-        assert dispatcher.daily_spend_microusd(db, env.now) == 0
-        dispatcher._accrue_warm(db, env.now + timedelta(minutes=30))
-        dispatcher._accrue_warm(db, env.now + timedelta(hours=1))
-        assert dispatcher.daily_spend_microusd(db, env.now + timedelta(hours=1)) == 7_200_000
-        assert dispatcher.daily_spend_microusd(db, env.now + timedelta(days=1)) == 0  # a new day starts at 0
+        dispatcher._accrue_warm(db, now)  # the first tick only starts the clock
+        assert dispatcher.daily_spend_microusd(db, now) == 0
+        dispatcher._accrue_warm(db, now + timedelta(minutes=30))
+        dispatcher._accrue_warm(db, now + timedelta(hours=1))
+        assert dispatcher.daily_spend_microusd(db, now + timedelta(hours=1)) == 7_200_000
+        assert dispatcher.daily_spend_microusd(db, now + timedelta(days=1)) == 0  # a new day starts at 0
     monkeypatch.setattr(dispatcher, "_warm_n", 0)
     with env.Session() as db:
-        dispatcher._accrue_warm(db, env.now + timedelta(hours=2))
-        assert dispatcher.daily_spend_microusd(db, env.now + timedelta(hours=2)) == 7_200_000
+        dispatcher._accrue_warm(db, now + timedelta(hours=2))
+        assert dispatcher.daily_spend_microusd(db, now + timedelta(hours=2)) == 7_200_000
 
 
 def test_a_started_run_never_shows_waiting_again(env, monkeypatch):
