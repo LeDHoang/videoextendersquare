@@ -3,13 +3,17 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from server.extend_plus import config
+from server.social.auth import aware
 from server.social.models import ExtendPlusJob, utcnow
 
 TERMINAL = {"complete", "failed", "cancelled"}
 ACTIVE_REMOTE = {"submitting", "submitted", "running"}
+# The jobs that hold a GPU slot (SX_EXTEND_PLUS_MAX_RUNNING). Finalizing is not one: its GPU run is over.
+IN_FLIGHT = {"preparing"} | ACTIVE_REMOTE
 LEASE = timedelta(minutes=5)
 
 ALLOWED = {
@@ -55,33 +59,60 @@ def transition(db: Session, job: ExtendPlusJob, to: str, **fields) -> None:
     db.flush()
 
 
-def _in_flight(db: Session) -> int:
-    states = {"preparing", "finalizing"} | ACTIVE_REMOTE
-    return db.query(ExtendPlusJob).filter(ExtendPlusJob.status.in_(states)).count()
+def in_flight(db: Session) -> int:
+    return db.query(ExtendPlusJob).filter(ExtendPlusJob.status.in_(IN_FLIGHT)).count()
 
 
-def claim_next(db: Session, now: datetime) -> ExtendPlusJob | None:
-    if _in_flight(db) >= config.max_running():
-        return None
-    job = (
+def waiting(db: Session, now: datetime) -> list[ExtendPlusJob]:
+    """The queued jobs in the order the dispatcher takes them: each next one belongs to the user with
+    the fewest jobs in flight (those just taken included), the oldest first among equals. So one user's
+    jobs never hold every GPU slot while another user waits, and a lone user still gets every free slot."""
+    rows = (
         db.query(ExtendPlusJob)
         .filter(
             ExtendPlusJob.status == "queued",
             ExtendPlusJob.expires_at > now,
             # A cancel whose release failed leaves the row queued: enforce settles it, never dispatch.
             ExtendPlusJob.cancel_requested.is_(False),
-            (ExtendPlusJob.claimed_at.is_(None)) | (ExtendPlusJob.claimed_at < now - LEASE),
         )
         .order_by(ExtendPlusJob.created_at, ExtendPlusJob.id)
-        .with_for_update(skip_locked=True)
-        .first()
+        .all()
     )
-    if job is None:
+    load = dict(
+        db.query(ExtendPlusJob.user_id, func.count())
+        .filter(ExtendPlusJob.status.in_(IN_FLIGHT))
+        .group_by(ExtendPlusJob.user_id)
+        .all()
+    )
+    order = []
+    while rows:
+        job = min(rows, key=lambda row: load.get(row.user_id, 0))  # min keeps the first (oldest) of a tie
+        rows.remove(job)
+        order.append(job)
+        load[job.user_id] = load.get(job.user_id, 0) + 1
+    return order
+
+
+def claim_next(db: Session, now: datetime) -> ExtendPlusJob | None:
+    if in_flight(db) >= config.max_running():
         return None
-    job.claimed_at = now
-    job.heartbeat_at = now
-    db.flush()
-    return job
+    for candidate in waiting(db, now):
+        if candidate.claimed_at is not None and aware(candidate.claimed_at) >= now - LEASE:
+            continue
+        job = (
+            db.query(ExtendPlusJob)
+            .filter(ExtendPlusJob.id == candidate.id, ExtendPlusJob.status == "queued")
+            .with_for_update(skip_locked=True)
+            .populate_existing()
+            .first()
+        )
+        if job is None:
+            continue
+        job.claimed_at = now
+        job.heartbeat_at = now
+        db.flush()
+        return job
+    return None
 
 
 def counts(db: Session, user_id: str | None = None) -> dict[str, int]:
@@ -92,15 +123,12 @@ def counts(db: Session, user_id: str | None = None) -> dict[str, int]:
     }
 
 
-def queue_position(db: Session, job: ExtendPlusJob) -> int | None:
+def queue_position(db: Session, job: ExtendPlusJob, now: datetime) -> int | None:
+    """1 for the next job the dispatcher takes; None for a job not waiting (expired or cancelled too)."""
     if job.status != "queued":
         return None
-    ahead = (
-        db.query(ExtendPlusJob)
-        .filter(ExtendPlusJob.status == "queued", ExtendPlusJob.created_at < job.created_at)
-        .count()
-    )
-    return ahead + 1
+    ids = [row.id for row in waiting(db, now)]
+    return ids.index(job.id) + 1 if job.id in ids else None
 
 
 def release_stale_leases(db: Session) -> int:

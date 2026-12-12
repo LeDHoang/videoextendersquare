@@ -122,8 +122,76 @@ def test_queue_position(db):
     _job(db, "a", at=NOW - timedelta(minutes=2))
     b = _job(db, "b", at=NOW - timedelta(minutes=1))
     c = _job(db, "c", status="running")
-    assert jobs.queue_position(db, b) == 2
-    assert jobs.queue_position(db, c) is None
+    assert jobs.queue_position(db, b, NOW) == 2
+    assert jobs.queue_position(db, c, NOW) is None
+
+
+def _user(db, user_id):
+    db.add(User(id=user_id, username=user_id, username_norm=user_id))
+    db.commit()
+
+
+def _take(db, now=NOW):
+    """Claim the next job and move it to preparing, as the dispatcher does."""
+    job = jobs.claim_next(db, now)
+    if job is not None:
+        jobs.transition(db, job, "preparing")
+        db.commit()
+    return job
+
+
+def test_claim_takes_the_user_with_fewer_in_flight(db, monkeypatch):
+    monkeypatch.delenv("SX_EXTEND_PLUS_MAX_RUNNING", raising=False)
+    _user(db, "u2")
+    _job(db, "a-run1", status="running")
+    _job(db, "a-run2", status="submitted")
+    _job(db, "a-q", at=NOW - timedelta(minutes=2))
+    _job(db, "b-q", at=NOW - timedelta(minutes=1), user="u2")
+    assert _take(db).id == "b-q"
+
+
+def test_lone_user_gets_every_slot_in_created_order(db, monkeypatch):
+    monkeypatch.delenv("SX_EXTEND_PLUS_MAX_RUNNING", raising=False)
+    _job(db, "c", at=NOW - timedelta(minutes=1))
+    _job(db, "a", at=NOW - timedelta(minutes=3))
+    _job(db, "b", at=NOW - timedelta(minutes=2))
+    assert [_take(db).id for _ in range(3)] == ["a", "b", "c"]
+    assert _take(db) is None
+
+
+def test_claim_ties_by_created_then_id(db):
+    _user(db, "u2")
+    _job(db, "z", at=NOW - timedelta(minutes=1), user="u2")
+    _job(db, "b", at=NOW - timedelta(minutes=2))
+    _job(db, "a", at=NOW - timedelta(minutes=2), user="u2")
+    assert [row.id for row in jobs.waiting(db, NOW)] == ["a", "b", "z"]
+
+
+def test_waiting_counts_the_picks_already_made(db):
+    _user(db, "u2")
+    for index in range(3):
+        _job(db, f"a{index}", at=NOW - timedelta(minutes=10 - index))
+    _job(db, "b0", at=NOW - timedelta(minutes=1), user="u2")
+    assert [row.id for row in jobs.waiting(db, NOW)] == ["a0", "b0", "a1", "a2"]
+
+
+def test_queue_position_follows_the_fair_order_and_skips_dead_rows(db):
+    _user(db, "u2")
+    old = _job(db, "old", at=NOW - timedelta(minutes=90))  # expired: expires_at is 30 min ago
+    gone = _job(db, "gone", at=NOW - timedelta(minutes=20), cancel_requested=True)
+    a0 = _job(db, "a0", at=NOW - timedelta(minutes=10))
+    a1 = _job(db, "a1", at=NOW - timedelta(minutes=9))
+    b0 = _job(db, "b0", at=NOW - timedelta(minutes=1), user="u2")
+    assert jobs.queue_position(db, old, NOW) is None
+    assert jobs.queue_position(db, gone, NOW) is None
+    assert [jobs.queue_position(db, row, NOW) for row in (a0, b0, a1)] == [1, 2, 3]
+
+
+def test_finalizing_holds_no_gpu_slot(db, monkeypatch):
+    monkeypatch.setenv("SX_EXTEND_PLUS_MAX_RUNNING", "1")
+    _job(db, "fin", status="finalizing")
+    _job(db, "q")
+    assert jobs.claim_next(db, NOW).id == "q"
 
 
 def test_counts_and_is_live(db):
