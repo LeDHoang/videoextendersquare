@@ -19,10 +19,11 @@
   // Frames decoded per second.
   const RATE = 5;
   // Decoded: the centre square under the viewfinder's aim square (AIM of the
-  // frame's short side) at camera resolution, up to DECODE_PX a side. A code
-  // across the room is a few hundred camera pixels; shrunk with the whole
-  // frame it had too few pixels per module to read.
-  const AIM = 0.75;
+  // frame's short side; the brackets drawn are 0.84 of it) at camera
+  // resolution, up to DECODE_PX a side. A code across the room is a few
+  // hundred camera pixels; shrunk with the whole frame it had too few pixels
+  // per module to read.
+  const AIM = 0.9;
   const DECODE_PX = 800;
   // The same code seen again within this window is not reported twice.
   const REPEAT_MS = 3000;

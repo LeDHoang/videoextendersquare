@@ -44,18 +44,20 @@ Only Quest 3/3S is documented by Meta; others need a device test.
     `<origin>/packs/<uuid>` count. Nothing scanned is ever navigated to;
     only the id is used.
   - `createScanner()`: `getUserMedia` with `facingMode: environment`; 5 times
-    a second (a timer, off the render loop) it draws a 640 px frame for the
-    viewfinder and decodes the centre square under the aim square at camera
-    resolution (up to 800 px), with `BarcodeDetector` or jsQR. The crop reads
-    codes about 20% smaller than decoding the 640 px frame did (simulated
-    1280×960 camera: 130 px code vs 160 px). The same code is not reported
-    twice within 3 s. `WebXRVR.shell.scanStats()` gives decode count and
-    timing for on-device checks.
+    a second (a timer, off the render loop) it decodes the centre square
+    (0.9 of the frame's short side, the drawn aim square is 0.84 of the box)
+    at camera resolution, up to 800 px. Decoders: `BarcodeDetector` when it
+    reads QR; else jsQR in a Worker (`vr_qr_worker.js`, the crop sent as a
+    transferred `ImageBitmap`); else jsQR on the main thread. The same code is
+    not reported twice within 3 s. `WebXRVR.shell.scanStats()` gives the
+    decoder, decode count and timing for on-device checks.
   - Errors: `denied`, `no-camera`, `unsupported`, `failed`, `decoder`.
 - `ui/assets/vr_shell_canvas.js`: a QR tile in the shell panel header, left
   of the close tile, shown only where `getUserMedia` exists; the `scan`
-  section draws the camera frame, an aim square, a note line and a status
-  line.
+  section draws the viewfinder box, an aim square, a note line and a status
+  line. In VR the box is left transparent (`scanHole`) and
+  `webxr_vr.js` shows the camera `<video>` as a `VideoTexture` on its own
+  mesh behind it, so the viewfinder runs at camera rate with no panel redraw.
 - `ui/assets/vr_shell.js`: the `scan` route. A reel code is checked with
   `/api/posts/<id>` (a 404 or a post still getting ready shows "THIS REEL
   IS NOT AVAILABLE" and keeps scanning), then played in the session through
@@ -84,10 +86,21 @@ track stopped after.
   backend pointed at another port, or sit vs another host), every code reads
   as "NOT AN ECHO REEL OR PACK CODE".
 
+- Performance (10 s of scanning at 90 Hz, 11.1 ms a frame):
+
+  | | frames | p95 gap | worst gap | dropped | panel uploads/s |
+  |---|---|---|---|---|---|
+  | jsQR on the main thread, panel redrawn per camera frame | 668 | 65 ms | 101 ms | 77 | 8.6 |
+  | jsQR in a worker, panel redrawn per camera frame | 887 | 13.1 ms | 55 ms | 15 | 9.3 |
+  | jsQR in a worker, camera on its own mesh (now) | 895 | 12.4 ms | 44 ms | 4 | 0.5 |
+
+  A run with the panel redraw skipped but the uploads kept dropped 1 frame:
+  the cost was redrawing the 2048x1152 panel, not uploading it. jsQR takes
+  50-135 ms per decode in the worker, off the frame loop.
+
 ## Still to do
 
 - Other headsets: untested.
-- If the decode cost shows as dropped frames, move jsQR to a worker.
 
 ## Decisions (2026-12-12)
 

@@ -831,6 +831,8 @@
   // Scan viewfinder: the camera frame with an aim square, a note line and the status.
   const SCAN_BOX_H = MAIN_H - HEADER_H - 240;
   const SCAN_BOX = { x: MAIN_W / 2 - (SCAN_BOX_H * 4) / 6, y: HEADER_H + 40, w: (SCAN_BOX_H * 4) / 3, h: SCAN_BOX_H };
+  // The aim square's side, as a share of the box height.
+  const SCAN_AIM = 0.84;
   const SCAN_ERRORS = {
     denied: 'CAMERA ACCESS IS OFF — ALLOW IT FOR THIS SITE IN THE BROWSER',
     'no-camera': 'NO CAMERA FOUND ON THIS HEADSET',
@@ -839,14 +841,19 @@
     decoder: 'THE QR READER COULD NOT LOAD',
   };
 
-  function renderScan(ctx, state) {
-    const t = tokens();
-    const T = t.hex;
+  // The viewfinder box: camera frame, border, aim square. With state.scanHole
+  // the box is left transparent: VR shows the camera there on its own mesh,
+  // behind the panel, at camera rate.
+  function renderScanBox(ctx, state) {
+    const T = tokens().hex;
     const scan = (state.route && state.route.scan) || {};
     const b = SCAN_BOX;
-    ctx.fillStyle = '#000';
-    ctx.fillRect(b.x, b.y, b.w, b.h);
-    const frame = state.scanFrame;
+    if (state.scanHole) ctx.clearRect(b.x, b.y, b.w, b.h);
+    else {
+      ctx.fillStyle = '#000';
+      ctx.fillRect(b.x, b.y, b.w, b.h);
+    }
+    const frame = state.scanHole ? null : state.scanFrame;
     // A <video> (the camera) has videoWidth; a canvas has width.
     const fw = frame ? frame.videoWidth || frame.width : 0;
     const fh = frame ? frame.videoHeight || frame.height : 0;
@@ -860,8 +867,9 @@
     ctx.strokeStyle = T.ruleStrong;
     ctx.lineWidth = 3;
     ctx.strokeRect(b.x + 1.5, b.y + 1.5, b.w - 3, b.h - 3);
-    // Aim square: accent corner brackets.
-    const side = b.h * 0.7;
+    // Aim square: accent corner brackets. vr_qr_scan.js decodes a slightly
+    // larger square (AIM), so a code at the brackets still reads.
+    const side = b.h * SCAN_AIM;
     const ax = b.x + (b.w - side) / 2;
     const ay = b.y + (b.h - side) / 2;
     const arm = side * 0.18;
@@ -874,6 +882,14 @@
       ctx.lineTo(x, y + dy * arm);
     });
     ctx.stroke();
+  }
+
+  function renderScan(ctx, state) {
+    const t = tokens();
+    const T = t.hex;
+    const scan = (state.route && state.route.scan) || {};
+    const b = SCAN_BOX;
+    renderScanBox(ctx, state);
     const status = scan.status === 'error' ? (SCAN_ERRORS[scan.error] || SCAN_ERRORS.failed)
       : scan.status === 'checking' ? 'OPENING THE REEL…'
         : scan.status === 'starting' ? 'STARTING THE CAMERA…'
@@ -1982,6 +1998,7 @@
     KB_W,
     KB_H,
     renderMainPanel,
+    SCAN_BOX,
     QR_BTN,
     CLOSE_BTN,
     resolveMainHit,

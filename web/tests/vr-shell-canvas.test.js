@@ -630,3 +630,20 @@ test('the scan viewfinder draws the camera frame and says what to do', () => {
   assert.ok(failed.texts.includes('CAMERA ACCESS IS OFF — ALLOW IT FOR THIS SITE IN THE BROWSER'));
   assert.ok(failed.texts.includes('PRESS THE QR BUTTON TO TRY AGAIN'));
 });
+
+test('with scanHole, the viewfinder box is left clear for the camera mesh behind it', () => {
+  const sc = loadCanvas();
+  const draws = [];
+  const clears = [];
+  const { ctx, texts } = recordingCtx();
+  ctx.drawImage = (...args) => draws.push(args);
+  ctx.clearRect = (...args) => clears.push(args);
+  const video = { videoWidth: 1280, videoHeight: 960 };
+  const route = { section: 'scan', path: 'scan:', arg: '', scan: { status: 'scanning', note: '' } };
+  sc.renderMainPanel(ctx, { route, canScan: true, scanFrame: video, scanHole: true }, '', () => null);
+  // The camera is not drawn into the panel; its box is cleared, the text still drawn.
+  assert.equal(draws.length, 0);
+  const b = sc.SCAN_BOX;
+  assert.ok(clears.some(([x, y, w, h]) => x === b.x && y === b.y && w === b.w && h === b.h));
+  assert.ok(texts.includes('HOLD A REEL OR PACK QR CODE INSIDE THE SQUARE'));
+});

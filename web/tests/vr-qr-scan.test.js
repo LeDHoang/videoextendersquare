@@ -98,8 +98,8 @@ test('a scan reads the back camera, reports an ECHO link once, and stops its tra
   await scanner._sample();
   assert.deepEqual(links.map((l) => ({ ...l })), [{ kind: 'reel', id: POST }]);
   assert.deepEqual(other, ['https://evil.test/']);
-  // The aim square (3/4 of the 960 px short side), centred, at camera resolution.
-  assert.deepEqual(crops[0], [280, 120, 720, 720, 0, 0, 720, 720]);
+  // The aim square (0.9 of the 960 px short side), centred, scaled to at most 800 px.
+  assert.deepEqual(crops[0], [208, 48, 864, 864, 0, 0, 800, 800]);
   assert.equal(scanner.stats().mode, 'main');
   // The viewfinder draws the camera video itself.
   assert.equal(scanner.frame().videoWidth, 1280);
@@ -178,8 +178,8 @@ test('with a Worker, the aim square is decoded off the main thread', async () =>
   // The crop is a bitmap of the aim square, handed over (transferred), not copied.
   const [video, ...rect] = bitmaps[0].args;
   assert.equal(video.videoWidth, 1280);
-  assert.deepEqual(rect.slice(0, 4), [280, 120, 720, 720]);
-  assert.equal(rect[4].resizeWidth, 720);
+  assert.deepEqual(rect.slice(0, 4), [208, 48, 864, 864]);
+  assert.equal(rect[4].resizeWidth, 800);
   assert.equal(sent.length, 2);
   assert.equal(sent[0].msg.bitmap, bitmaps[0]);
   assert.equal(sent[0].transfer.length, 1);

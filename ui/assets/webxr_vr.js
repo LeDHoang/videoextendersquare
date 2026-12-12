@@ -8855,6 +8855,10 @@ window.WebXRVR = window.WebXRVR || (function () {
   const SHELL_TYPING_IDLE_MS = 400;
   // While grid tiles play their preview loops, the main panel repaints at about 12 fps.
   const SHELL_VIDEO_FRAME_MS = 80;
+  // Scan viewfinder: the camera <video> as a VideoTexture on its own mesh
+  // behind a hole in the main panel, so it runs at camera rate with no panel
+  // redraw or upload (a 2048x1152 upload per camera frame dropped VR frames).
+  let shellScanMesh = null, shellScanTexture = null, shellScanVideo = null, shellScanShown = false;
   let shell = null;
   let shellWasOpen = false;
   let shellDirtyContent = -1;
@@ -9379,8 +9383,9 @@ window.WebXRVR = window.WebXRVR || (function () {
     if (mainShown &&
         (shellPainted.mainContent !== state.contentVersion || shellPainted.mainHover !== mainHover ||
           (shellPainted.mainVersion !== state.version && vrLastUiUploadT - shellPainted.seenAt >= SHELL_TYPING_IDLE_MS) ||
-          ((shellVideos.size || state.scanFrame) && now - shellVideoPaintAt >= SHELL_VIDEO_FRAME_MS))) {
-      sc.renderMainPanel(shellMainCtx, state, mainHover, getShellImage);
+          (shellVideos.size && now - shellVideoPaintAt >= SHELL_VIDEO_FRAME_MS))) {
+      sc.renderMainPanel(shellMainCtx, shellScanShown ? Object.assign({}, state, { scanHole: true }) : state,
+        mainHover, getShellImage);
       sweepShellVideos(false);
       shellVideoPaintAt = now;
       shellMainTexture.needsUpdate = true;
@@ -9389,6 +9394,73 @@ window.WebXRVR = window.WebXRVR || (function () {
       shellPainted.mainVersion = state.version;
       shellPainted.mainContent = state.contentVersion;
     }
+  }
+
+  // The viewfinder mesh: the scan box's rect of the main panel, bent like it.
+  function ensureShellScanMesh(sc) {
+    if (shellScanMesh || !shellMainMesh || !THREE || !THREE.VideoTexture || !sc.SCAN_BOX) return shellScanMesh;
+    const b = sc.SCAN_BOX;
+    const W = SHELL_MAIN_SIZE.w;
+    const H = SHELL_MAIN_SIZE.h;
+    const cx = ((b.x + b.w / 2) / sc.MAIN_W - 0.5) * W;
+    const cy = (0.5 - (b.y + b.h / 2) / sc.MAIN_H) * H;
+    const geo = new THREE.PlaneGeometry((b.w / sc.MAIN_W) * W, (b.h / sc.MAIN_H) * H, 12, 1);
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const a = (pos.getX(i) + cx) / SHELL_MAIN_RADIUS;
+      pos.setX(i, SHELL_MAIN_RADIUS * Math.sin(a));
+      pos.setY(i, pos.getY(i) + cy);
+      pos.setZ(i, SHELL_MAIN_RADIUS * (1 - Math.cos(a)));
+    }
+    pos.needsUpdate = true;
+    const mat = new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, side: THREE.DoubleSide });
+    shellScanMesh = new THREE.Mesh(geo, mat);
+    // Drawn just before the main panel (order 6), which shows it through its hole.
+    shellScanMesh.renderOrder = 5.9;
+    shellScanMesh.visible = false;
+    shellMainMesh.add(shellScanMesh);
+    return shellScanMesh;
+  }
+
+  function dropShellScanTexture() {
+    if (shellScanTexture) { try { shellScanTexture.dispose(); } catch (e) {} }
+    shellScanTexture = null;
+    shellScanVideo = null;
+    if (shellScanMesh) shellScanMesh.material.map = null;
+  }
+
+  // Every frame: show the camera on the viewfinder mesh while the scan route
+  // is on top. The VideoTexture uploads each new camera frame on its own.
+  function updateShellScanFrame() {
+    const video = shellScanner ? shellScanner.frame() : null;
+    let show = false;
+    const sc = getShellCanvas();
+    if (video && sc && shell && shellMainMesh && shellMainMesh.visible) {
+      const state = shell.getRenderState();
+      show = state.scanFrame === video && !state.handoff && !!ensureShellScanMesh(sc);
+    }
+    if (show && shellScanVideo !== video) {
+      dropShellScanTexture();
+      const tex = applyLinearSampling(new THREE.VideoTexture(video));
+      try { if (THREE.SRGBColorSpace !== undefined) tex.colorSpace = THREE.SRGBColorSpace; } catch (e) {}
+      // Cover the box, centred (as the canvas viewfinder did).
+      const b = sc.SCAN_BOX;
+      const k = Math.max(b.w / video.videoWidth, b.h / video.videoHeight);
+      const rx = b.w / k / video.videoWidth;
+      const ry = b.h / k / video.videoHeight;
+      tex.repeat.set(rx, ry);
+      tex.offset.set((1 - rx) / 2, (1 - ry) / 2);
+      shellScanMesh.material.map = tex;
+      shellScanMesh.material.needsUpdate = true;
+      shellScanTexture = tex;
+      shellScanVideo = video;
+    }
+    if (show === shellScanShown) return;
+    shellScanShown = show;
+    if (shellScanMesh) shellScanMesh.visible = show;
+    if (!show) dropShellScanTexture();
+    // Cut or fill the panel's hole on the next UI tick.
+    if (shellPainted) shellPainted.mainContent = -1;
   }
 
   // Session end or teardown: drop the shell without replaying a handoff.
@@ -9405,6 +9477,9 @@ window.WebXRVR = window.WebXRVR || (function () {
     if (shellMainTexture) { try { shellMainTexture.dispose(); } catch (e) {} }
     if (shellNavTexture) { try { shellNavTexture.dispose(); } catch (e) {} }
     shellMainCanvas = shellMainCtx = shellMainTexture = shellMainMesh = null;
+    dropShellScanTexture();
+    shellScanMesh = null;
+    shellScanShown = false;
     if (shellKbTexture) { try { shellKbTexture.dispose(); } catch (e) {} }
     if (shellRewardTexture) { try { shellRewardTexture.dispose(); } catch (e) {} }
     shellRewardCanvas = shellRewardCtx = shellRewardTexture = shellRewardMesh = null;
@@ -9585,6 +9660,7 @@ window.WebXRVR = window.WebXRVR || (function () {
       vrLastUiUploadT = time;
       updateUiTextures();
     }
+    updateShellScanFrame();
 
     if (previewCameraMode === 'orbit') {
       if (orbitControls) orbitControls.update();
@@ -12796,6 +12872,7 @@ window.WebXRVR = window.WebXRVR || (function () {
           vrLastUiUploadT = time;
           updateUiTextures();
         }
+        updateShellScanFrame();
         uploadScreenMapsBeforeDraw();
         renderer.render(scene, camera);
         postXRDiag(time);
