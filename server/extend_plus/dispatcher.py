@@ -8,8 +8,11 @@ Every 5 s tick does three passes, in this order:
    ``submitting``.
 2. Poll: provider status of each submitted job every 15 s. A success is validated,
    then delivered and charged by ``settle``; a failure is retried once or released.
-3. Dispatch: claim queued jobs up to the running cap, upload the source to the
-   private GPU bucket, mint presigned URLs and submit.
+3. Dispatch: claim the next queued job when a slot is free (one per tick, so a slow upload
+   never holds back the other jobs' polls for long), upload the source to the private GPU
+   bucket, mint presigned URLs and submit.
+
+Only one dispatcher runs: on Postgres it holds an advisory lock for its life (_singleton).
 
 Each step commits before the next outside call, so a restart resumes from the
 database. Presigned URLs are never logged or stored.
@@ -27,7 +30,8 @@ from contextlib import suppress
 from datetime import datetime, timedelta, timezone
 from typing import Callable
 
-from sqlalchemy import func
+from sqlalchemy import func, text
+from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session
 
 from core import pricing
@@ -44,6 +48,7 @@ from server.social.models import AppSetting, ExtendPlusJob, utcnow
 logger = logging.getLogger("sx.extend_plus")
 
 TICK_S = 5.0
+SINGLETON_LOCK = 0x45585044  # "EXPD": the Postgres advisory lock one dispatcher holds
 DEADLINE_S = 1800
 WARM_EVERY = timedelta(minutes=1)
 ICT = timezone(timedelta(hours=7))
@@ -407,23 +412,21 @@ def _poll_one(db: Session, job: ExtendPlusJob, now: datetime, backend_for) -> No
 
 
 def _dispatch(db: Session, now: datetime, backend_for) -> None:
+    """One job per tick: its upload runs inline, and the next tick's enforce and poll come first."""
     if _dispatch_blocked(db, now):
         return
-    while True:
-        job = jobs.claim_next(db, now)
-        if job is None:
-            return
-        # Committed before the next claim: claim_next counts preparing rows, not claimed queued ones.
-        jobs.transition(db, job, "preparing", phase="preparing", started_at=job.started_at or now)
-        db.commit()
-        try:
-            _prepare(db, job)
-            _submit(db, job, now, backend_for(job.backend))
-        except Exception:
-            db.rollback()
-            logger.exception("Extend+ job %s: dispatch failed", job.id)
-        if config.paused(db):
-            return
+    job = jobs.claim_next(db, now)
+    if job is None:
+        return
+    # Committed before the next claim: claim_next counts preparing rows, not claimed queued ones.
+    jobs.transition(db, job, "preparing", phase="preparing", started_at=job.started_at or now)
+    db.commit()
+    try:
+        _prepare(db, job)
+        _submit(db, job, now, backend_for(job.backend))
+    except Exception:
+        db.rollback()
+        logger.exception("Extend+ job %s: dispatch failed", job.id)
 
 
 def warm_workers(spec: str, now: datetime) -> int:
@@ -492,6 +495,36 @@ def tick(now: datetime, backend_for: Callable[[str], GpuBackend] = get_backend) 
 
 
 # Process
+
+
+def _singleton() -> Connection | None:
+    """Wait for the one-dispatcher lock (Postgres; another engine runs one process by hand) and return the
+    connection that holds it: the lock lasts as long as that connection. None once a stop is asked."""
+    if database.engine.dialect.name != "postgresql":
+        return database.engine.connect()
+    waited = False
+    while not _stop.is_set():
+        conn = database.engine.connect()
+        if conn.execute(text("SELECT pg_try_advisory_lock(:key)"), {"key": SINGLETON_LOCK}).scalar():
+            conn.commit()  # the lock is the session's, not the transaction's
+            return conn
+        conn.close()
+        if not waited:
+            logger.warning("Another GPU dispatcher holds the lock; waiting for it to stop")
+            waited = True
+        _stop.wait(TICK_S)
+    return None
+
+
+def _still_held(conn: Connection) -> bool:
+    """False once the lock's connection is gone: the lock went with it, and another dispatcher may run."""
+    try:
+        conn.execute(text("SELECT 1"))
+        conn.commit()
+        return True
+    except Exception:
+        logger.exception("Lost the GPU dispatcher lock's connection")
+        return False
 
 
 def release_leases_at_start() -> None:
@@ -567,16 +600,27 @@ def main() -> None:
         raise SystemExit(1)
     signal.signal(signal.SIGTERM, request_stop)
     signal.signal(signal.SIGINT, request_stop)
-    release_leases_at_start()
-    logger.info("GPU dispatcher started")
-    while not _stop.is_set():
-        try:
-            tick(utcnow())
-        except Exception:
-            logger.exception("GPU dispatcher loop error")
-        _stop.wait(TICK_S)
-    _set_warm(0, get_backend)  # a stopped dispatcher keeps no worker warm
-    logger.info("GPU dispatcher stopped")
+    lock = _singleton()
+    if lock is None:
+        return
+    try:
+        # Only with the lock held: another dispatcher's claims are live, never stale.
+        release_leases_at_start()
+        logger.info("GPU dispatcher started")
+        while not _stop.is_set():
+            if not _still_held(lock):
+                raise SystemExit(1)  # the container restarts and waits for the lock again
+            try:
+                tick(utcnow())
+            except Exception:
+                logger.exception("GPU dispatcher loop error")
+            _stop.wait(TICK_S)
+        _set_warm(0, get_backend)  # a stopped dispatcher keeps no worker warm
+        logger.info("GPU dispatcher stopped")
+    finally:
+        # Not close(): that hands the connection back to the pool, session and lock still alive.
+        with suppress(Exception):
+            lock.invalidate()
 
 
 if __name__ == "__main__":

@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from datetime import timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 from argon2 import PasswordHasher
 from fastapi import FastAPI
@@ -26,6 +27,7 @@ from server.social.models import (
     BillingQuote,
     CloudGenerationBilling,
     ExtendPlusJob,
+    User,
     UserRender,
     utcnow,
 )
@@ -131,6 +133,7 @@ def ready_user(app, client, monkeypatch, tmp_path, username, stage_id):
 def add_job(app, user_id, job_id, status="queued", **fields):
     with app.state.Session() as db:
         now = utcnow()
+        fields.setdefault("expires_at", now + extend_plus_router.config.EXPIRES)  # as jobs.create sets it
         db.add(ExtendPlusJob(id=job_id, user_id=user_id, status=status, created_at=now, updated_at=now, **fields))
         db.commit()
 
@@ -299,6 +302,127 @@ def test_queue_full_429(app, tmp_path, monkeypatch):
         assert db.query(CloudGenerationBilling).count() == 0
 
 
+def _users(app, *user_ids):
+    with app.state.Session() as db:
+        for user_id in user_ids:
+            db.add(User(id=user_id, username=user_id, username_norm=user_id))
+        db.commit()
+
+
+def test_queue_full_under_the_lock_releases_the_hold(app, tmp_path, monkeypatch):
+    """Another submit fills the queue while this one bills: the locked check refuses and frees everything."""
+    set_setting(app, "extend_plus_access", "all")
+    monkeypatch.setenv("SX_EXTEND_PLUS_MAX_QUEUED", "1")
+    _users(app, "ep_racer")
+    real = extend_plus_router.create_billing_job
+
+    def billing_then_race(db, **kwargs):
+        row = real(db, **kwargs)
+        add_job(app, "ep_racer", "epracer00001", "queued")
+        return row
+
+    monkeypatch.setattr(extend_plus_router, "create_billing_job", billing_then_race)
+    with TestClient(app) as client:
+        user, quote_id = ready_user(app, client, monkeypatch, tmp_path, "ep_race", "ep-race")
+        refused = submit(client, "ep-race", quote_id)
+        assert refused.status_code == 429, refused.text
+        assert error_code(refused) == "EXTEND_PLUS_BUSY"
+
+    with app.state.Session() as db:
+        billing_row = db.query(CloudGenerationBilling).filter_by(user_id=user["id"]).one()
+        assert billing_row.status == "failed"
+        assert billing_row.error_code == "admission_refused"
+        wallet = get_wallet(db, user["id"])
+        assert wallet["reserved_credits"] == 0
+        assert wallet["available_credits"] == PRICE
+        assert [job.id for job in db.query(ExtendPlusJob)] == ["epracer00001"]
+        assert db.get(UserRender, billing_row.job_id) is None
+    assert not (Path("output") / "extend_plus" / billing_row.job_id).exists()
+
+
+def test_admission_lock_only_on_postgres():
+    calls = []
+
+    def fake_db(dialect):
+        bind = SimpleNamespace(dialect=SimpleNamespace(name=dialect))
+        return SimpleNamespace(get_bind=lambda: bind, execute=lambda sql, params: calls.append((str(sql), params)))
+
+    extend_plus_router._lock_admission(fake_db("sqlite"))
+    assert calls == []
+    extend_plus_router._lock_admission(fake_db("postgresql"))
+    assert calls == [("SELECT pg_advisory_xact_lock(:key)", {"key": extend_plus_router.ADMISSION_LOCK})]
+
+
+def test_wait_s_rounds_of_running_slots(monkeypatch):
+    monkeypatch.setenv("SX_EXTEND_PLUS_MAX_RUNNING", "3")
+    # ahead = jobs in flight + jobs queued in front
+    assert [extend_plus_router.wait_s(ahead, 480) for ahead in range(7)] == [600] * 3 + [1080] * 3 + [1560]
+    assert extend_plus_router.wait_s(0, 100.4) == 220
+
+
+def _done(app, user_id, job_id, run_s, status="complete"):
+    finished = utcnow() - timedelta(minutes=1)
+    add_job(app, user_id, job_id, status, started_at=finished - timedelta(seconds=run_s), finished_at=finished)
+
+
+def test_run_s_median_of_completed_jobs(app):
+    _users(app, "ep_runs")
+    for index, seconds in enumerate((100, 1000)):
+        _done(app, "ep_runs", f"eprun{index}", seconds)
+    _done(app, "ep_runs", "eprunfailed", 5000, status="failed")  # only complete jobs count
+    with app.state.Session() as db:
+        assert extend_plus_router.run_s(db) == extend_plus_router.RUN_S  # fewer than 3 complete
+    _done(app, "ep_runs", "eprun2", 300)
+    with app.state.Session() as db:
+        assert extend_plus_router.run_s(db) == 300
+
+
+def test_queue_that_would_expire_refuses(app, tmp_path, monkeypatch):
+    """1300 s runs on 3 slots: a 10th job starts 120 + 3 * 1300 s out, past the 60 min expiry."""
+    set_setting(app, "extend_plus_access", "all")
+    monkeypatch.setenv("SX_EXTEND_PLUS_MAX_QUEUED", "50")
+    monkeypatch.setenv("SX_EXTEND_PLUS_MAX_RUNNING", "3")
+    _users(app, "ep_q1", "ep_q2", "ep_q3")
+    for index in range(3):
+        _done(app, "ep_q1", f"epslow{index}", 1300)
+    for index in range(9):
+        add_job(app, f"ep_q{index // 3 + 1}", f"epwait{index}", "queued")
+    with TestClient(app) as client:
+        user, quote_id = ready_user(app, client, monkeypatch, tmp_path, "ep_expiry", "ep-expiry")
+        refused = submit(client, "ep-expiry", quote_id)
+        assert refused.status_code == 429, refused.text
+        assert error_code(refused) == "EXTEND_PLUS_BUSY"
+        with app.state.Session() as db:
+            assert db.query(CloudGenerationBilling).count() == 0
+            db.get(ExtendPlusJob, "epwait8").status = "cancelled"  # 9th in line starts 120 + 2 * 1300 s out
+            db.commit()
+        accepted = submit(client, "ep-expiry", quote_id)
+        assert accepted.status_code == 202, accepted.text
+
+
+def test_jobs_in_flight_count_toward_the_expiry(app, tmp_path, monkeypatch):
+    """3 running + 6 queued at 1300 s: a new job starts 120 + 3 * 1300 s out, past the 60 min expiry."""
+    set_setting(app, "extend_plus_access", "all")
+    monkeypatch.setenv("SX_EXTEND_PLUS_MAX_QUEUED", "50")
+    monkeypatch.setenv("SX_EXTEND_PLUS_MAX_RUNNING", "3")
+    _users(app, "ep_f1", "ep_f2", "ep_f3")
+    for index in range(3):
+        _done(app, "ep_f1", f"epfslow{index}", 1300)
+        add_job(app, f"ep_f{index + 1}", f"epfrun{index}", "running")
+    for index in range(6):
+        add_job(app, f"ep_f{index // 2 + 1}", f"epfwait{index}", "queued")
+    with TestClient(app) as client:
+        _user, quote_id = ready_user(app, client, monkeypatch, tmp_path, "ep_flight", "ep-flight")
+        refused = submit(client, "ep-flight", quote_id)
+        assert refused.status_code == 429, refused.text
+        assert error_code(refused) == "EXTEND_PLUS_BUSY"
+        with app.state.Session() as db:
+            db.get(ExtendPlusJob, "epfrun0").status = "complete"  # 2 in flight + 6 queued: 120 + 2 * 1300 s
+            db.commit()
+        accepted = submit(client, "ep-flight", quote_id)
+        assert accepted.status_code == 202, accepted.text
+
+
 def test_paused_503(app, tmp_path, monkeypatch):
     set_setting(app, "extend_plus_access", "all")
     set_setting(app, "extend_plus_paused", {"reason": "auth", "at": utcnow().isoformat()})
@@ -385,7 +509,7 @@ def test_status_owner_only(app):
         assert body["job_id"] == "epstatus0002"
         assert body["status"] == "queued"
         assert body["queue_position"] == 2
-        assert body["eta_s"] == 2 * 480 + 120
+        assert body["eta_s"] == 120 + 480  # 1 running + 1 queued ahead: the first round of 3 GPU slots
         assert set(body) == {"job_id", "status", "phase", "progress", "queue_position", "eta_s", "error_code", "message"}
 
         running = client.get("/api/extend-plus/jobs/epstatus0003").json()

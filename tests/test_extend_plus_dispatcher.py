@@ -1093,3 +1093,79 @@ def test_sentry_scrubs_presigned_urls_from_subprocess_records(env):
                                                {"op": "http.client", "description": "GET " + url,
                                                 "data": {"http.query": "X-Amz-Signature=secret"}}]}, {})
     assert "X-Amz-" not in repr(event)
+
+
+def test_one_dispatch_per_tick(env):
+    first = _make_job(env, at=env.now - timedelta(seconds=2))
+    second = _make_job(env, at=env.now - timedelta(seconds=1))
+    _tick(env, env.now)
+    assert list(env.fake._jobs) and len(env.fake._jobs) == 1
+    assert _job(env, first).status != "queued"
+    assert _job(env, second).status == "queued"
+    _tick(env, env.now + timedelta(seconds=5))
+    assert len(env.fake._jobs) == 2
+    assert _job(env, second).status != "queued"
+
+
+def _main_ready(monkeypatch, env):
+    monkeypatch.setattr(dispatcher, "_init_sentry", lambda: None)
+    monkeypatch.setattr(dispatcher.signal, "signal", lambda *args: None)
+    monkeypatch.setattr(dispatcher, "get_backend", lambda name=None: env.fake)
+    monkeypatch.setenv("SX_EXTEND_PLUS_BACKEND", "fake")
+    monkeypatch.setattr(database, "engine", env.Session.kw["bind"])
+    monkeypatch.setattr(dispatcher, "_stop", threading.Event())
+
+
+def test_singleton_on_sqlite_is_a_plain_connection(env, monkeypatch):
+    monkeypatch.setattr(database, "engine", env.Session.kw["bind"])
+    conn = dispatcher._singleton()
+    assert dispatcher._still_held(conn) is True
+    conn.close()
+    assert dispatcher._still_held(conn) is False
+
+
+def test_main_exits_when_the_lock_connection_dies(env, monkeypatch):
+    _main_ready(monkeypatch, env)
+    ticks = []
+    monkeypatch.setattr(dispatcher, "release_leases_at_start", lambda: None)
+    monkeypatch.setattr(dispatcher, "tick", lambda now: (ticks.append(now), dispatcher._stop.set()))  # never loops on
+    monkeypatch.setattr(dispatcher, "_still_held", lambda conn: False)
+    with pytest.raises(SystemExit) as exit_info:
+        dispatcher.main()
+    assert exit_info.value.code == 1 and ticks == []
+
+
+def test_main_without_the_lock_touches_no_lease(env, monkeypatch):
+    _main_ready(monkeypatch, env)
+    started = []
+    monkeypatch.setattr(dispatcher, "release_leases_at_start", lambda: started.append(True))
+    monkeypatch.setattr(dispatcher, "_singleton", lambda: None)  # a stop came while another held it
+    dispatcher.main()
+    assert started == []
+
+
+def test_singleton_on_postgres_waits_for_the_lock(monkeypatch):
+    class Conn:
+        def __init__(self, got):
+            self.got, self.sql, self.closed = got, [], False
+
+        def execute(self, sql, params):
+            self.sql.append((str(sql), params))
+            return SimpleNamespace(scalar=lambda: self.got)
+
+        def commit(self):
+            pass
+
+        def close(self):
+            self.closed = True
+
+    conns = [Conn(False), Conn(True)]
+    engine = SimpleNamespace(dialect=SimpleNamespace(name="postgresql"), connect=lambda: conns.pop(0))
+    monkeypatch.setattr(database, "engine", engine)
+    monkeypatch.setattr(dispatcher, "_stop", SimpleNamespace(is_set=lambda: False, wait=lambda s: None))
+    refused, held = conns
+    assert dispatcher._singleton() is held
+    assert refused.closed and not held.closed
+    assert held.sql == [("SELECT pg_try_advisory_lock(:key)", {"key": dispatcher.SINGLETON_LOCK})]
+    monkeypatch.setattr(dispatcher, "_stop", SimpleNamespace(is_set=lambda: True))
+    assert dispatcher._singleton() is None

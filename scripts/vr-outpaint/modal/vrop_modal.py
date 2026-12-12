@@ -384,8 +384,10 @@ class _Jobs:
         return res
 
 
+# max_containers: the dispatcher's SX_EXTEND_PLUS_MAX_RUNNING (3), a backstop for a run it lost track of (a lost
+# submit reply). Raise both together: a job over the cap waits on Modal and fails as NO_CAPACITY after 30 min.
 @app.cls(image=worker_image, gpu="H100!", cpu=10, memory=98304, volumes={"/out": out}, timeout=1800,
-         scaledown_window=30)  # about one cold boot: idle longer than a reboot costs rarely pays
+         scaledown_window=30, max_containers=3)  # scaledown: about one cold boot; idling longer rarely pays
 class Worker(_Jobs):
     @modal.enter()
     def boot(self):

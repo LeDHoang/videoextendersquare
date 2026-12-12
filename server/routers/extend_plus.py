@@ -8,10 +8,12 @@ the shared output volume and queues the job row.
 from __future__ import annotations
 
 import shutil
+import statistics
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -26,9 +28,12 @@ from server.social.models import ExtendPlusJob, utcnow
 
 router = APIRouter(prefix="/api/extend-plus", tags=["extend-plus"])
 
-# Seconds: one clip's run, and the GPU start before the first clip in line.
+# Seconds: one clip's run (until enough clips have finished to measure it), and the GPU start
+# before the first clip in line.
 RUN_S = 480
 START_S = 120
+# Postgres advisory lock key: one Extend+ admission at a time, so the caps' count and the new row agree.
+ADMISSION_LOCK = 0x45585450  # "EXTP"
 MESSAGES = {
     "failed": "Extend+ could not finish this clip. Your credits were returned.",
     "cancelled": "Cancelled. Your credits were returned.",
@@ -40,6 +45,57 @@ class SubmitRequest(BaseModel):
     quote_id: str = Field(min_length=1, max_length=64)
     trim_start: float
     trim_duration: float
+
+
+def run_s(db: Session) -> float:
+    """A GPU slot's hold per job: the median of the last 10 completed jobs (claim to complete, so a wait
+    for a GPU counts), RUN_S until 3 have completed."""
+    rows = (
+        db.query(ExtendPlusJob.started_at, ExtendPlusJob.finished_at)
+        .filter(ExtendPlusJob.status == "complete", ExtendPlusJob.started_at.isnot(None),
+                ExtendPlusJob.finished_at.isnot(None))
+        .order_by(ExtendPlusJob.finished_at.desc())
+        .limit(10)
+        .all()
+    )
+    if len(rows) < 3:
+        return float(RUN_S)
+    return statistics.median((aware(end) - aware(start)).total_seconds() for start, end in rows)
+
+
+def wait_s(ahead: int, run: float) -> int:
+    """Seconds until a job is done, with *ahead* jobs before it (those in flight and those queued
+    in front): the GPU slots take them in rounds of SX_EXTEND_PLUS_MAX_RUNNING jobs, then this one
+    runs. A job in flight counts as a whole run, so this errs long."""
+    return round(START_S + (ahead // max(1, config.max_running()) + 1) * run)
+
+
+def _refusal(db: Session, user_id: str) -> HTTPException | None:
+    """Why a new job may not join now: the user's cap, the total cap, or a queue so long that the job
+    would expire (config.EXPIRES) before a slot takes it."""
+    counts = jobs.counts(db, user_id)
+    if counts["user_non_terminal"] >= config.PER_USER:
+        return HTTPException(
+            status_code=429,
+            detail={"code": "EXTEND_PLUS_USER_LIMIT", "message": f"You already have {config.PER_USER} Extend+ jobs going."},
+        )
+    busy = HTTPException(
+        status_code=429,
+        detail={"code": "EXTEND_PLUS_BUSY", "message": "Extend+ is busy. Try again in a few minutes."},
+    )
+    if counts["non_terminal"] >= config.max_queued():
+        return busy
+    # Its start: the done estimate less its own run.
+    run = run_s(db)
+    if wait_s(jobs.in_flight(db) + len(jobs.waiting(db, utcnow())), run) - run >= config.EXPIRES.total_seconds():
+        return busy
+    return None
+
+
+def _lock_admission(db: Session) -> None:
+    """Held until the transaction ends: two submits never both pass the caps on the same count."""
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": ADMISSION_LOCK})
 
 
 def _owned(db: Session, job_id: str, context: AuthContext) -> ExtendPlusJob:
@@ -66,17 +122,10 @@ def submit_job(
         )
     # The stage check and the flat mono check of the quote route.
     src_path, width, height, duration, _fps, _frames = _staged_metadata("extend_plus", body.stage_id, request, context)
-    counts = jobs.counts(db, context.user.id)
-    if counts["user_non_terminal"] >= config.PER_USER:
-        raise HTTPException(
-            status_code=429,
-            detail={"code": "EXTEND_PLUS_USER_LIMIT", "message": f"You already have {config.PER_USER} Extend+ jobs going."},
-        )
-    if counts["non_terminal"] >= config.max_queued():
-        raise HTTPException(
-            status_code=429,
-            detail={"code": "EXTEND_PLUS_BUSY", "message": "Extend+ is busy. Try again in a few minutes."},
-        )
+    # A cheap refusal before any credits are held; checked again under the lock below.
+    refused = _refusal(db, context.user.id)
+    if refused:
+        raise refused
 
     owner_id = context.user.id
     job_id = uuid.uuid4().hex[:12]
@@ -111,6 +160,14 @@ def submit_job(
     try:
         job_dir.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src_path, media_store.OUTPUT_ROOT / source_rel)
+        # The billing commits released any lock: the count and the new row share this one.
+        _lock_admission(db)
+        refused = _refusal(db, owner_id)
+        if refused:
+            db.rollback()  # ends the lock
+            finalize_job_failure(db, job_id, error_code="admission_refused")
+            shutil.rmtree(job_dir, ignore_errors=True)
+            raise refused
         from server.routers.video import STAGED_UPLOADS
 
         staged = STAGED_UPLOADS.get(body.stage_id) or ()
@@ -125,6 +182,8 @@ def submit_job(
             job_params["trim_duration"] = min(params["trim_duration"], float(duration) - params["trim_start"])
         jobs.create(db, job_id=job_id, user_id=owner_id, params=job_params, source_rel=source_rel, now=utcnow())
         db.commit()
+    except HTTPException:
+        raise
     except Exception as exc:
         db.rollback()
         finalize_job_failure(db, job_id, error_code="enqueue_failed")
@@ -136,26 +195,26 @@ def submit_job(
     return {"job_id": job_id}
 
 
-def _eta_s(job: ExtendPlusJob, position: int | None) -> int | None:
+def _eta_s(db: Session, job: ExtendPlusJob, position: int | None, run: float) -> int | None:
     if job.status == "queued" and position is not None:
-        return position * RUN_S + START_S
+        return wait_s(jobs.in_flight(db) + position - 1, run)
     if job.status == "running":
         elapsed = (utcnow() - aware(job.started_at)).total_seconds() if job.started_at else 0
-        return max(0, round(RUN_S - elapsed))
+        return max(0, round(run - elapsed))
     return None
 
 
 @router.get("/jobs/{job_id}")
 def job_status(job_id: str, context: AuthContext = Depends(require_auth), db: Session = Depends(get_db)):
     job = _owned(db, job_id, context)
-    position = jobs.queue_position(db, job)
+    position = jobs.queue_position(db, job, utcnow())
     return {
         "job_id": job.id,
         "status": job.status,
         "phase": job.phase,
         "progress": job.progress,
         "queue_position": position,
-        "eta_s": _eta_s(job, position),
+        "eta_s": _eta_s(db, job, position, run_s(db)),
         "error_code": job.error_code,
         "message": MESSAGES.get(job.status),
     }
