@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import '../../../../ui/assets/vr_ui_canvas.js';
 import '../../../../ui/assets/vr_shell_canvas.js';
 import '../../../../ui/assets/vr_shell.js';
+import '../../../../ui/assets/vr_qr_scan.js';
 import '../../../../ui/assets/reels_pack_canvas.js';
 import iconReplay from '../icons/svg/media-redo.svg?raw';
 import iconReels from '../icons/svg/reel-pack.svg?raw';
@@ -27,6 +28,7 @@ const UI = typeof window !== 'undefined' ? window.VRUICanvas : null;
 const SC = typeof window !== 'undefined' ? window.VRShellCanvas : null;
 const VS = typeof window !== 'undefined' ? window.VRShell : null;
 const PC = typeof window !== 'undefined' ? window.ReelsPackCanvas : null;
+const QR = typeof window !== 'undefined' ? window.VRQrScan : null;
 if (typeof window !== 'undefined' && !window.QUEST_CONTROLLER_B64) {
   window.QUEST_CONTROLLER_B64 = controllerPng;
 }
@@ -202,13 +204,34 @@ const SHELL_PAGES = {
   CHAT: '/messages/c1',
   CREDITS: '/wallet',
   SHARE: 'share',
+  'SCAN QR': 'scan',
   HANDOFF: '/upload',
   CLOSED: '',
 };
 const SECTION_PAGE = {
   explore: 'EXPLORE', search: 'SEARCH', tag: 'TAG', location: 'LOCATION', profile: 'PROFILE', pack: 'PACK',
-  messages: 'MESSAGES', thread: 'CHAT', wallet: 'CREDITS', share: 'SHARE', handoff: 'HANDOFF',
+  messages: 'MESSAGES', thread: 'CHAT', wallet: 'CREDITS', share: 'SHARE', scan: 'SCAN QR', handoff: 'HANDOFF',
 };
+
+// SCAN QR with this computer's webcam, through the same scanner the headset
+// runs: a code for this site's reels or packs is reported, others noted.
+function workbenchScanner(onAction) {
+  let current = null;
+  return {
+    available: () => !!QR && QR.canScan(),
+    start(handlers) {
+      if (current) current.stop();
+      current = QR.createScanner({
+        origin: window.location.origin,
+        onLink: (link, text) => { onAction(`SHELL › scanned ${link.kind} ${link.id}`); handlers.onLink(link, text); },
+        onOther: (text) => { onAction(`SHELL › scanned other: ${String(text).slice(0, 60)}`); handlers.onOther(text); },
+      });
+      return current.start();
+    },
+    stop() { if (current) current.stop(); current = null; },
+    frame: () => (current ? current.frame() : null),
+  };
+}
 
 function shellConversations(box) {
   const people = box === 'requests' ? SHELL_PEOPLE.slice(5) : SHELL_PEOPLE;
@@ -557,6 +580,7 @@ export default function VRPanelWorkbench() {
       getScene: () => (live.current.mock.dock === 'EARTH' ? 'earth' : 'reels'),
       setScene: (mode) => setMock((m) => (m.dock === 'PACK' ? m : { ...m, dock: mode === 'earth' ? 'EARTH' : 'REELS' })),
       earthAvailable: () => live.current.mock.dock !== 'PACK',
+      scanner: (interact.current.scanner = workbenchScanner(setLastAction)),
     });
     interact.current.shell.refreshUnread();
     interact.current.shell.refreshCredits();
@@ -611,6 +635,9 @@ export default function VRPanelWorkbench() {
     packTokens.clear();
   }, [theme]);
 
+  // Leaving the workbench with SCAN QR open turns the webcam off.
+  useEffect(() => () => interact.current.scanner?.stop(), []);
+
   useEffect(() => {
     const shell = interact.current.shell;
     if (!shell) return undefined;
@@ -647,6 +674,7 @@ export default function VRPanelWorkbench() {
     const shell = interact.current.shell;
     if (page === 'CLOSED') shell.close();
     else if (page === 'SHARE') shell.share({ kind: 'reel', target_id: 'r1', title: PLAYLIST[0].title });
+    else if (page === 'SCAN QR') shell.startScan();
     else shell.open(SHELL_PAGES[page]);
     setShellPage(page);
   };

@@ -8859,6 +8859,9 @@ window.WebXRVR = window.WebXRVR || (function () {
   // behind a hole in the main panel, so it runs at camera rate with no panel
   // redraw or upload (a 2048x1152 upload per camera frame dropped VR frames).
   let shellScanMesh = null, shellScanTexture = null, shellScanVideo = null, shellScanShown = false;
+  // Black until the camera's first frame. A map from the start means swapping
+  // in the VideoTexture needs no shader recompile.
+  let shellScanBlank = null;
   let shell = null;
   let shellWasOpen = false;
   let shellDirtyContent = -1;
@@ -9413,7 +9416,10 @@ window.WebXRVR = window.WebXRVR || (function () {
       pos.setZ(i, SHELL_MAIN_RADIUS * (1 - Math.cos(a)));
     }
     pos.needsUpdate = true;
-    const mat = new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, side: THREE.DoubleSide });
+    shellScanBlank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+    try { if (THREE.SRGBColorSpace !== undefined) shellScanBlank.colorSpace = THREE.SRGBColorSpace; } catch (e) {}
+    shellScanBlank.needsUpdate = true;
+    const mat = new THREE.MeshBasicMaterial({ map: shellScanBlank, transparent: true, depthTest: false, side: THREE.DoubleSide });
     shellScanMesh = new THREE.Mesh(geo, mat);
     // Drawn just before the main panel (order 6), which shows it through its hole.
     shellScanMesh.renderOrder = 5.9;
@@ -9426,20 +9432,21 @@ window.WebXRVR = window.WebXRVR || (function () {
     if (shellScanTexture) { try { shellScanTexture.dispose(); } catch (e) {} }
     shellScanTexture = null;
     shellScanVideo = null;
-    if (shellScanMesh) shellScanMesh.material.map = null;
+    if (shellScanMesh) shellScanMesh.material.map = shellScanBlank;
   }
 
-  // Every frame: show the camera on the viewfinder mesh while the scan route
-  // is on top. The VideoTexture uploads each new camera frame on its own.
+  // Every frame, before the UI tick: while the scan route is on top, show the
+  // viewfinder mesh (black, then the camera). The panel's hole is cut from the
+  // route's first paint, so opening SCAN costs one panel redraw, not two.
+  // The VideoTexture uploads each new camera frame on its own.
   function updateShellScanFrame() {
-    const video = shellScanner ? shellScanner.frame() : null;
-    let show = false;
     const sc = getShellCanvas();
-    if (video && sc && shell && shellMainMesh && shellMainMesh.visible) {
-      const state = shell.getRenderState();
-      show = state.scanFrame === video && !state.handoff && !!ensureShellScanMesh(sc);
-    }
-    if (show && shellScanVideo !== video) {
+    const show = !!(sc && shell && shellMainMesh && shellMainMesh.visible && shell.section() === 'scan' &&
+      ensureShellScanMesh(sc));
+    const video = show && shellScanner ? shellScanner.frame() : null;
+    // A camera that stopped (an error, a retry) leaves the box black.
+    if (!video && shellScanVideo) dropShellScanTexture();
+    if (video && shellScanVideo !== video) {
       dropShellScanTexture();
       const tex = applyLinearSampling(new THREE.VideoTexture(video));
       try { if (THREE.SRGBColorSpace !== undefined) tex.colorSpace = THREE.SRGBColorSpace; } catch (e) {}
@@ -9451,7 +9458,6 @@ window.WebXRVR = window.WebXRVR || (function () {
       tex.repeat.set(rx, ry);
       tex.offset.set((1 - rx) / 2, (1 - ry) / 2);
       shellScanMesh.material.map = tex;
-      shellScanMesh.material.needsUpdate = true;
       shellScanTexture = tex;
       shellScanVideo = video;
     }
@@ -9478,7 +9484,8 @@ window.WebXRVR = window.WebXRVR || (function () {
     if (shellNavTexture) { try { shellNavTexture.dispose(); } catch (e) {} }
     shellMainCanvas = shellMainCtx = shellMainTexture = shellMainMesh = null;
     dropShellScanTexture();
-    shellScanMesh = null;
+    if (shellScanBlank) { try { shellScanBlank.dispose(); } catch (e) {} }
+    shellScanMesh = shellScanBlank = null;
     shellScanShown = false;
     if (shellKbTexture) { try { shellKbTexture.dispose(); } catch (e) {} }
     if (shellRewardTexture) { try { shellRewardTexture.dispose(); } catch (e) {} }
@@ -9656,11 +9663,11 @@ window.WebXRVR = window.WebXRVR || (function () {
     updateShellDrag();
     // UI canvases redraw at ~10 Hz (old VR_UI_MIN_INTERVAL semantics);
     // every-frame 1024×384 redraws stall software GL.
+    updateShellScanFrame();
     if (vrLastUiUploadT < 0 || (time - vrLastUiUploadT) >= 100) {
       vrLastUiUploadT = time;
       updateUiTextures();
     }
-    updateShellScanFrame();
 
     if (previewCameraMode === 'orbit') {
       if (orbitControls) orbitControls.update();
@@ -12868,11 +12875,11 @@ window.WebXRVR = window.WebXRVR || (function () {
         refreshOverlayTexture(time);
         // Transport controls: 10Hz re-render is smooth in VR and avoids a
         // full canvas re-raster on every XR frame (upstream stride).
+        updateShellScanFrame();
         if (vrLastUiUploadT < 0 || (time - vrLastUiUploadT) >= VR_UI_MIN_INTERVAL) {
           vrLastUiUploadT = time;
           updateUiTextures();
         }
-        updateShellScanFrame();
         uploadScreenMapsBeforeDraw();
         renderer.render(scene, camera);
         postXRDiag(time);

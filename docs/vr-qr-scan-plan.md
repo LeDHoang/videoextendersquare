@@ -98,6 +98,16 @@ track stopped after.
   the cost was redrawing the 2048x1152 panel, not uploading it. jsQR takes
   50-135 ms per decode in the worker, off the frame loop.
 
+- Desktop review: `/reels/immersive-preview` has a SCAN QR button on the 3D
+  scene, and the FLAT PANELS workbench has a SCAN QR shell page; both use
+  this computer's webcam through the same scanner.
+- Open and camera start, Quest 3S: opening SCAN costs one full panel paint
+  (one 22 ms frame), and the camera starting costs one 33-44 ms frame. The
+  panel's hole is cut on that first paint and the viewfinder mesh starts
+  with a black map, so the first camera frame adds no second paint or shader
+  compile. With the camera running, frame times match idle; stopping the
+  camera texture uploads changes nothing measurable.
+
 ## Still to do
 
 - Other headsets: untested.
