@@ -181,6 +181,22 @@ allow today.
 - RunPod Pods start/stop was read only to the extent above: a stopped Pod keeps billing its volume disk and a restart
   can come back with zero GPUs [S16b]. The Pod design here is "always on" only.
 
+## 7. Modal billing (checked 2026-12-13)
+
+- **After the free credit:** Modal does not stop; it charges the card on file. "At the end of each billing cycle, you
+  are auto-charged for the Modal usage incurred during that cycle (less any credits and incremental usage charges)",
+  plus "the first time you exceed certain thresholds" within the cycle (thresholds not published). A payment method
+  is required to use Modal at all [S23].
+- **Plans:** Starter $0 + usage, $30/month credit, 10 GPUs at once, 3 seats. Team "$250 + compute / month": the $250
+  is a subscription fee, not compute credit; it adds a $100/month credit, 50 GPUs at once, unlimited seats,
+  Environment budgets and billing reports. Usage is billed the same per-second rates on both [S9]. Our 3-GPU cap fits
+  Starter: Team would cost about $180/month more ($250 less the extra $70 credit) for nothing we use.
+- **Caps:** a Workspace spend limit (Usage & Billing, https://modal.com/settings/usage) caps out-of-pocket charges:
+  "When the spend limit is reached, Modal stops workloads that would incur additional out-of-pocket charges." A
+  Workspace budget caps total usage before credits [S24]. Set a spend limit: SIT, prod and local tests share one
+  workspace, and each dispatcher's daily ceiling counts only its own jobs.
+- The plan figures come from a summarised part of the pricing page, not verbatim: check [S9] before relying on them.
+
 ## Sources (all read 2026-12-11)
 
 - [S1] Baseten pricing: https://www.baseten.co/pricing/
@@ -194,7 +210,10 @@ allow today.
 - [S6] Baseten async inference: https://docs.baseten.co/inference/async.md
 - [S7] Baseten request lifecycle and timeouts: https://docs.baseten.co/deployment/autoscaling/request-lifecycle.md
 - [S8] Modal preemption: https://modal.com/docs/guide/preemption.md
-- [S8b] Modal GPU guide (H100 → H200 upgrade, `H100!`): https://modal.com/docs/guide/gpu.md
+- [S8b] Modal GPU guide (H100 → H200 upgrade, `H100!`): https://modal.com/docs/guide/gpu.md. Verified 2026-12-13,
+  section "H200 and H100 GPUs": "Modal may automatically upgrade a `gpu="H100"` request to run on an H200." / "This
+  automatic upgrade does *not* change the cost of the GPU." / "you can pass `gpu=H100!` to avoid it." The guide says
+  nothing of per-GPU builds: our fp8 bundle and Triton cache are made on an H100, so an H200 run still needs a check.
 - [S9] Modal pricing (GPU, CPU, memory, egress, plans, billable time FAQ): https://modal.com/pricing
 - [S10] Modal timeouts: https://modal.com/docs/guide/timeouts.md
 - [S11] Modal scaling and cold start (`min_containers`, `buffer_containers`, `scaledown_window`): https://modal.com/docs/guide/scale.md , https://modal.com/docs/guide/cold-start.md
@@ -211,3 +230,5 @@ allow today.
 - [S21] RunPod send requests (`/run`, `/status`, `/cancel`, webhooks, rate limits): https://docs.runpod.io/serverless/endpoints/send-requests.md
 - [S22] RunPod live GPU catalog via the RunPod API (`list-gpu-types`, read 2026-12-11): H100 SXM/PCIe/NVL serverless $5.89/h in pool ADA_80_PRO; RTX PRO 6000 serverless $3.69/h; H200 $6.99/h; B200 $12.19/h
 - Ours: `docs/extend-plus-cold-start-plan.md`, `docs/extend-plus-gpu-platform-research-prompt.md`, `scripts/vr-outpaint/modal/vrop_modal.py`, `scripts/vr-outpaint/worker/`
+- [S23] Modal billing guide (read 2026-12-13): https://modal.com/docs/guide/billing
+- [S24] Modal budgets guide (read 2026-12-13): https://modal.com/docs/guide/budgets
