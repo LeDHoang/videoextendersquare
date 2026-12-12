@@ -22,7 +22,7 @@ STATIC_HEADERS = {
     "referrer-policy": "strict-origin-when-cross-origin",
     "x-frame-options": "DENY",
     "cross-origin-opener-policy": "same-origin",
-    "permissions-policy": "camera=(), microphone=(), geolocation=(), xr-spatial-tracking=(self)",
+    "permissions-policy": "camera=(self), microphone=(), geolocation=(), xr-spatial-tracking=(self)",
 }
 
 INDEX_HTML = """<!doctype html>
@@ -242,6 +242,12 @@ def test_vendored_player_scripts_are_linked_and_long_cached(client):
     stale = client.get(srcs[0].split("?")[0] + "?v=old")
     assert stale.headers["cache-control"] == "no-cache"
     assert client.get("/api/reels/player-script/reels.html").status_code == 404
+    # The QR scan's decoder and its worker are fetched on demand, not linked.
+    for name in ("jsqr.min.js", "vr_qr_worker.js"):
+        response = client.get(f"/api/reels/player-script/{name}")
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("text/javascript")
+        assert f"/api/reels/player-script/{name}" not in page
 
 
 def test_reels_player_style_is_nonced(client, monkeypatch):

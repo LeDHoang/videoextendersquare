@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import QRCode from 'qrcode';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../hooks/AuthContext.jsx';
 import { clientId, useMessaging } from '../../hooks/MessagingContext.jsx';
+import { echoQrPng, echoQrSvg, svgDataUrl } from '../../utils/echoQr.js';
 import Dialog from '../ui/Dialog.jsx';
 import IconButton from '../ui/IconButton.jsx';
 
@@ -23,6 +23,7 @@ export default function ReelShareDialog() {
   const targetId = kind === 'pack' ? (target?.pack_id || target?.id) : (target?.post_id || target?.id);
   const [metadata, setMetadata] = useState(null);
   const [qrUrl, setQrUrl] = useState('');
+  const [qrPng, setQrPng] = useState('');
   const [status, setStatus] = useState('');
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
@@ -38,6 +39,7 @@ export default function ReelShareDialog() {
     openGeneration.current += 1;
     setMetadata(null);
     setQrUrl('');
+    setQrPng('');
     setStatus('');
     setQuery('');
     setResults([]);
@@ -53,7 +55,9 @@ export default function ReelShareDialog() {
       .then(async (value) => {
         if (!alive) return;
         setMetadata(value);
-        setQrUrl(await QRCode.toDataURL(value.canonical_url, { width: 320, margin: 2, errorCorrectionLevel: 'M' }));
+        setQrUrl(svgDataUrl(echoQrSvg(value.canonical_url)));
+        const png = await echoQrPng(value.canonical_url);
+        if (alive) setQrPng(png);
       })
       .catch((error) => alive && setStatus(error.message || 'Could not prepare sharing.'));
     return () => { alive = false; };
@@ -180,8 +184,9 @@ export default function ReelShareDialog() {
 
         <div className="sx-share-grid">
           <div className="sx-share-qr">
-            {qrUrl ? <img src={qrUrl} alt={`QR code for the ${kind === 'pack' ? 'Reel Pack' : 'reel'} link`} /> : <div>GENERATING QR…</div>}
-            {qrUrl ? <a href={qrUrl} download={`echo-${kind}-${targetId}.png`}>DOWNLOAD PNG</a> : null}
+            <strong>ECHO QR</strong>
+            {qrUrl ? <img src={qrUrl} alt={`ECHO QR for this ${kind === 'pack' ? 'Reel Pack' : 'reel'}`} /> : <div>GENERATING QR…</div>}
+            {qrPng ? <a href={qrPng} download={`echo-qr-${kind}-${targetId}.png`}>DOWNLOAD PNG</a> : null}
           </div>
 
           <div className="sx-share-recipients">

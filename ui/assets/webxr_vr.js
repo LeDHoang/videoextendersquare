@@ -8855,6 +8855,18 @@ window.WebXRVR = window.WebXRVR || (function () {
   const SHELL_TYPING_IDLE_MS = 400;
   // While grid tiles play their preview loops, the main panel repaints at about 12 fps.
   const SHELL_VIDEO_FRAME_MS = 80;
+  // Scan viewfinder: the camera <video> as a VideoTexture on its own mesh
+  // behind a hole in the main panel, so it runs at camera rate with no panel
+  // redraw or upload (a 2048x1152 upload per camera frame dropped VR frames).
+  let shellScanMesh = null, shellScanTexture = null, shellScanVideo = null, shellScanShown = false;
+  // Black until the camera's first frame. A map from the start means swapping
+  // in the VideoTexture needs no shader recompile.
+  let shellScanBlank = null;
+  // The blurred sides: SCAN_BODY behind the sharp box, the same camera
+  // texture sampled from a tiny mip level (the blur happens on the GPU). Any
+  // CPU copy of the camera (2D canvas, ImageBitmap) dropped VR frames on a Quest.
+  const SHELL_SCAN_SIDE_LOD_BIAS = 5.5;
+  let shellScanSide = null, shellScanSideUv = null;
   let shell = null;
   let shellWasOpen = false;
   let shellDirtyContent = -1;
@@ -8898,6 +8910,7 @@ window.WebXRVR = window.WebXRVR || (function () {
       send: (method, path, body) => (callbacks.shellSend
         ? callbacks.shellSend(method, path, body) : Promise.reject(new Error('shell requests unavailable'))),
       getScene: () => sceneMode,
+      scanner: (shellScanner = createShellScanner()),
       gridMaxScroll: (route) => getShellCanvas().gridMaxScroll(route),
       earthAvailable: () => !isPackExperience(),
       setTheme: setVRTheme,
@@ -8924,6 +8937,30 @@ window.WebXRVR = window.WebXRVR || (function () {
     shell.onDirty(onShellDirty);
     return shell;
   }
+
+  // The shell's QR scan camera (vr_qr_scan.js): one scanner per scan, links
+  // checked against this page's origin.
+  function createShellScanner() {
+    const qr = typeof window !== 'undefined' && window.VRQrScan;
+    if (!qr) return null;
+    let current = null;
+    return {
+      available: () => qr.canScan(),
+      start(handlers) {
+        if (current) current.stop();
+        current = qr.createScanner(Object.assign({ origin: window.location.origin }, handlers));
+        return current.start();
+      },
+      stop() {
+        if (current) current.stop();
+        current = null;
+      },
+      frame: () => (current ? current.frame() : null),
+      stats: () => (current ? current.stats() : null),
+    };
+  }
+
+  let shellScanner = null;
 
   function isShellOpen() { return !!(shell && shell.isOpen()); }
 
@@ -9132,6 +9169,7 @@ window.WebXRVR = window.WebXRVR || (function () {
     if (!shellMainMesh) {
       const p = makeShellPanel(SHELL_MAIN_SIZE.w, SHELL_MAIN_SIZE.h, sc.MAIN_W, sc.MAIN_H, 24, 6);
       shellMainCanvas = p.canvas; shellMainCtx = p.ctx; shellMainTexture = p.texture; shellMainMesh = p.mesh;
+      if (shellScanner && shellScanner.available()) prewarmShellScan(sc);
     }
     if (!shellNavMesh) {
       const p = makeShellPanel(SHELL_NAV_SIZE.w, SHELL_NAV_SIZE.h, sc.NAV_W, sc.NAV_H, 1, 6);
@@ -9355,7 +9393,8 @@ window.WebXRVR = window.WebXRVR || (function () {
         (shellPainted.mainContent !== state.contentVersion || shellPainted.mainHover !== mainHover ||
           (shellPainted.mainVersion !== state.version && vrLastUiUploadT - shellPainted.seenAt >= SHELL_TYPING_IDLE_MS) ||
           (shellVideos.size && now - shellVideoPaintAt >= SHELL_VIDEO_FRAME_MS))) {
-      sc.renderMainPanel(shellMainCtx, state, mainHover, getShellImage);
+      sc.renderMainPanel(shellMainCtx, shellScanShown ? Object.assign({}, state, { scanHole: true }) : state,
+        mainHover, getShellImage);
       sweepShellVideos(false);
       shellVideoPaintAt = now;
       shellMainTexture.needsUpdate = true;
@@ -9364,6 +9403,149 @@ window.WebXRVR = window.WebXRVR || (function () {
       shellPainted.mainVersion = state.version;
       shellPainted.mainContent = state.contentVersion;
     }
+  }
+
+  // A rect of the main panel canvas (px) as geometry bent like the panel.
+  function shellBentRect(sc, r, segments) {
+    const W = SHELL_MAIN_SIZE.w;
+    const H = SHELL_MAIN_SIZE.h;
+    const cx = ((r.x + r.w / 2) / sc.MAIN_W - 0.5) * W;
+    const cy = (0.5 - (r.y + r.h / 2) / sc.MAIN_H) * H;
+    const geo = new THREE.PlaneGeometry((r.w / sc.MAIN_W) * W, (r.h / sc.MAIN_H) * H, segments, 1);
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const a = (pos.getX(i) + cx) / SHELL_MAIN_RADIUS;
+      pos.setX(i, SHELL_MAIN_RADIUS * Math.sin(a));
+      pos.setY(i, pos.getY(i) + cy);
+      pos.setZ(i, SHELL_MAIN_RADIUS * (1 - Math.cos(a)));
+    }
+    pos.needsUpdate = true;
+    return geo;
+  }
+
+  // The scan meshes: the sharp camera over SCAN_BOX, the blurred, dimmed copy
+  // over SCAN_BODY behind it. Both sit behind the main panel's hole.
+  function ensureShellScanMesh(sc) {
+    if (shellScanMesh || !shellMainMesh || !THREE || !THREE.VideoTexture || !sc.SCAN_BOX || !sc.SCAN_BODY) return shellScanMesh;
+    shellScanBlank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+    try { if (THREE.SRGBColorSpace !== undefined) shellScanBlank.colorSpace = THREE.SRGBColorSpace; } catch (e) {}
+    shellScanBlank.needsUpdate = true;
+    const mat = new THREE.MeshBasicMaterial({ map: shellScanBlank, transparent: true, depthTest: false, side: THREE.DoubleSide });
+    shellScanMesh = new THREE.Mesh(shellBentRect(sc, sc.SCAN_BOX, 12), mat);
+    // Drawn just before the main panel (order 6), which shows it through its hole.
+    shellScanMesh.renderOrder = 5.9;
+    shellScanMesh.visible = false;
+    shellMainMesh.add(shellScanMesh);
+
+    const sideMat = new THREE.MeshBasicMaterial({
+      map: shellScanBlank, color: 0x8c8c8c, transparent: true, depthTest: false, side: THREE.DoubleSide,
+    });
+    sideMat.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>',
+        THREE.ShaderChunk.map_fragment.replace('texture2D( map, vMapUv )', 'texture2D( map, vMapUv, ' + SHELL_SCAN_SIDE_LOD_BIAS.toFixed(1) + ' )'));
+    };
+    sideMat.customProgramCacheKey = () => 'echo-scan-side';
+    const sideGeo = shellBentRect(sc, sc.SCAN_BODY, 24);
+    shellScanSideUv = Float32Array.from(sideGeo.attributes.uv.array);
+    shellScanSide = new THREE.Mesh(sideGeo, sideMat);
+    shellScanSide.renderOrder = 5.8;
+    shellScanSide.visible = false;
+    shellMainMesh.add(shellScanSide);
+    return shellScanMesh;
+  }
+
+  // Builds the scan meshes with the shell and compiles their shaders now, so
+  // opening SCAN later does not stall a VR frame on the blurred sides' shader.
+  function prewarmShellScan(sc) {
+    if (!ensureShellScanMesh(sc) || !renderer || !camera || typeof renderer.compile !== 'function') return;
+    // Twice: with the black placeholder (shown on open) and with a video
+    // texture (three builds a separate shader to decode sRGB video).
+    let video = null;
+    try {
+      video = new THREE.VideoTexture(document.createElement('video'));
+      if (THREE.SRGBColorSpace !== undefined) video.colorSpace = THREE.SRGBColorSpace;
+    } catch (e) { video = null; }
+    shellScanMesh.visible = shellScanSide.visible = true;
+    for (const map of [shellScanBlank, video]) {
+      if (!map) continue;
+      shellScanMesh.material.map = shellScanSide.material.map = map;
+      try {
+        // compileAsync (parallel shader compile) where three has it; it walks
+        // the mesh before returning, so it can change again straight after.
+        // Each mesh on its own: the main panel they hang from is still hidden.
+        for (const mesh of [shellScanSide, shellScanMesh]) {
+          if (typeof renderer.compileAsync === 'function') renderer.compileAsync(mesh, camera).catch(() => {});
+          else renderer.compile(mesh, camera);
+        }
+      } catch (e) {}
+    }
+    shellScanMesh.material.map = shellScanSide.material.map = shellScanBlank;
+    shellScanMesh.visible = shellScanSide.visible = false;
+    if (video) { try { video.dispose(); } catch (e) {} }
+  }
+
+  // Points the side mesh's UVs at the camera picture cropped to cover
+  // SCAN_BODY, through the texture's own repeat/offset (set for the box).
+  function fitShellScanSide(sc, tex, vw, vh) {
+    const body = sc.SCAN_BODY;
+    const k = Math.max(body.w / vw, body.h / vh);
+    const su = body.w / k / vw;
+    const sv = body.h / k / vh;
+    const uv = shellScanSide.geometry.attributes.uv;
+    for (let i = 0; i < uv.count; i++) {
+      const u = (1 - su) / 2 + su * shellScanSideUv[i * 2];
+      const v = (1 - sv) / 2 + sv * shellScanSideUv[i * 2 + 1];
+      uv.setXY(i, (u - tex.offset.x) / tex.repeat.x, (v - tex.offset.y) / tex.repeat.y);
+    }
+    uv.needsUpdate = true;
+  }
+
+  function dropShellScanTexture() {
+    if (shellScanTexture) { try { shellScanTexture.dispose(); } catch (e) {} }
+    shellScanTexture = null;
+    shellScanVideo = null;
+    if (shellScanMesh) shellScanMesh.material.map = shellScanBlank;
+    if (shellScanSide) shellScanSide.material.map = shellScanBlank;
+  }
+
+  // Every frame, before the UI tick: while the scan route is on top, show the
+  // viewfinder mesh (black, then the camera). The panel's hole is cut from the
+  // route's first paint, so opening SCAN costs one panel redraw, not two.
+  // The VideoTexture uploads each new camera frame on its own.
+  function updateShellScanFrame() {
+    const sc = getShellCanvas();
+    const show = !!(sc && shell && shellMainMesh && shellMainMesh.visible && shell.section() === 'scan' &&
+      ensureShellScanMesh(sc));
+    const video = show && shellScanner ? shellScanner.frame() : null;
+    // A camera that stopped (an error, a retry) leaves the box black.
+    if (!video && shellScanVideo) dropShellScanTexture();
+    if (video && shellScanVideo !== video) {
+      dropShellScanTexture();
+      const tex = applyLinearSampling(new THREE.VideoTexture(video));
+      try { if (THREE.SRGBColorSpace !== undefined) tex.colorSpace = THREE.SRGBColorSpace; } catch (e) {}
+      // Cover the box, centred (as the canvas viewfinder did).
+      const b = sc.SCAN_BOX;
+      const k = Math.max(b.w / video.videoWidth, b.h / video.videoHeight);
+      const rx = b.w / k / video.videoWidth;
+      const ry = b.h / k / video.videoHeight;
+      tex.repeat.set(rx, ry);
+      tex.offset.set((1 - rx) / 2, (1 - ry) / 2);
+      // Mipmaps for the blurred sides, which sample a tiny level of it.
+      tex.generateMipmaps = true;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      shellScanMesh.material.map = tex;
+      fitShellScanSide(sc, tex, video.videoWidth, video.videoHeight);
+      shellScanSide.material.map = tex;
+      shellScanTexture = tex;
+      shellScanVideo = video;
+    }
+    if (show === shellScanShown) return;
+    shellScanShown = show;
+    if (shellScanMesh) shellScanMesh.visible = show;
+    if (shellScanSide) shellScanSide.visible = show;
+    if (!show) dropShellScanTexture();
+    // Cut or fill the panel's hole on the next UI tick.
+    if (shellPainted) shellPainted.mainContent = -1;
   }
 
   // Session end or teardown: drop the shell without replaying a handoff.
@@ -9380,6 +9562,11 @@ window.WebXRVR = window.WebXRVR || (function () {
     if (shellMainTexture) { try { shellMainTexture.dispose(); } catch (e) {} }
     if (shellNavTexture) { try { shellNavTexture.dispose(); } catch (e) {} }
     shellMainCanvas = shellMainCtx = shellMainTexture = shellMainMesh = null;
+    dropShellScanTexture();
+    if (shellScanBlank) { try { shellScanBlank.dispose(); } catch (e) {} }
+    shellScanMesh = shellScanBlank = null;
+    shellScanSide = shellScanSideUv = null;
+    shellScanShown = false;
     if (shellKbTexture) { try { shellKbTexture.dispose(); } catch (e) {} }
     if (shellRewardTexture) { try { shellRewardTexture.dispose(); } catch (e) {} }
     shellRewardCanvas = shellRewardCtx = shellRewardTexture = shellRewardMesh = null;
@@ -9404,6 +9591,10 @@ window.WebXRVR = window.WebXRVR || (function () {
       return true;
     },
     close() { if (shell) shell.close(); },
+    // SCAN QR, as the header tile does; false without the shell or a camera API.
+    scan() { return !!(ensureShell() && shell.startScan()); },
+    // The running scan's decode stats, or null.
+    scanStats() { return shellScanner && shellScanner.stats ? shellScanner.stats() : null; },
     isOpen: isShellOpen,
     section() { return shell ? shell.section() : null; },
     getRenderState() { return shell ? shell.getRenderState() : null; },
@@ -9552,6 +9743,7 @@ window.WebXRVR = window.WebXRVR || (function () {
     updateShellDrag();
     // UI canvases redraw at ~10 Hz (old VR_UI_MIN_INTERVAL semantics);
     // every-frame 1024×384 redraws stall software GL.
+    updateShellScanFrame();
     if (vrLastUiUploadT < 0 || (time - vrLastUiUploadT) >= 100) {
       vrLastUiUploadT = time;
       updateUiTextures();
@@ -12763,6 +12955,7 @@ window.WebXRVR = window.WebXRVR || (function () {
         refreshOverlayTexture(time);
         // Transport controls: 10Hz re-render is smooth in VR and avoids a
         // full canvas re-raster on every XR frame (upstream stride).
+        updateShellScanFrame();
         if (vrLastUiUploadT < 0 || (time - vrLastUiUploadT) >= VR_UI_MIN_INTERVAL) {
           vrLastUiUploadT = time;
           updateUiTextures();

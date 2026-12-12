@@ -77,7 +77,7 @@ const SHELL_PAGES = [
 ];
 
 function shellTab(section) {
-  if (!section || section === 'handoff') return '';
+  if (!section || section === 'handoff' || section === 'scan') return '';
   if (section === 'profile') return 'PROFILE';
   if (section === 'messages' || section === 'thread' || section === 'share') return 'MESSAGES';
   if (section === 'wallet' || section === 'rewards') return 'WALLET';
@@ -283,6 +283,8 @@ export default function ImmersivePreviewPage() {
                 </div>
                 <div className="sx-control-group">
                   <Button disabled={!renderer?.shell} onClick={() => { renderer.shell.share(); syncState(); }}>SHARE REEL</Button>
+                  {/* This computer's webcam stands in for the headset camera. */}
+                  <Button disabled={!renderer?.shell} onClick={() => { renderer.shell.scan(); syncState(); }}>SCAN QR</Button>
                   {/* Sample reel-reward reply so the wallet's progress line can be reviewed. */}
                   <Button
                     disabled={!renderer?.shell}

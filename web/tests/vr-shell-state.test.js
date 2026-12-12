@@ -827,3 +827,115 @@ test('credits: the nav balance loads once signed in and follows claims and the w
   assert.equal(out.s.getRenderState().credits, null);
   assert.equal(out.asked.length, 0, 'signed out asks nothing');
 });
+
+// A scanner stand-in: start() hands back the handlers so a test can feed codes.
+function fakeScanner({ available = true, fail } = {}) {
+  const log = [];
+  const scanner = {
+    handlers: null,
+    available: () => available,
+    start(handlers) { log.push('start'); scanner.handlers = handlers; return fail ? Promise.reject({ code: fail }) : Promise.resolve(true); },
+    stop() { log.push('stop'); },
+    frame: () => ({ videoWidth: 1280, videoHeight: 960 }),
+  };
+  return { scanner, log };
+}
+const POST = 'd5252f6b-5632-49e4-a87f-218a2f913797';
+
+test('SCAN QR opens the viewfinder; a reel code is checked, played, and the camera stops', async () => {
+  const { scanner, log } = fakeScanner();
+  const played = [];
+  const asked = [];
+  const s = loadShell().create({
+    scanner,
+    request: (path) => { asked.push(path); return Promise.resolve({ post: { post_id: POST, title: 'sit' } }); },
+    playFeed: (feed) => played.push(feed),
+  });
+  s.open('/explore');
+  assert.equal(s.getRenderState().canScan, true);
+  assert.equal(s.handleHit({ action: 'scan' }), true);
+  assert.equal(s.section(), 'scan');
+  assert.equal(s.getRenderState().route.scan.status, 'starting');
+  await tick();
+  assert.equal(s.getRenderState().route.scan.status, 'scanning');
+  assert.equal(s.getRenderState().scanFrame.videoWidth, 1280);
+  scanner.handlers.onLink({ kind: 'reel', id: POST });
+  assert.equal(s.getRenderState().route.scan.status, 'checking');
+  await tick();
+  assert.deepEqual(asked.filter((p) => p.startsWith('/api/posts/')), [`/api/posts/${POST}`]);
+  assert.equal(played.length, 1);
+  assert.equal(played[0].videoData[0].post_id, POST);
+  assert.equal(played[0].label, 'SCANNED');
+  assert.equal(s.isOpen(), false);
+  assert.deepEqual(log, ['start', 'stop']);
+});
+
+test('a reel the viewer cannot see keeps the viewfinder open with a note', async () => {
+  const { scanner, log } = fakeScanner();
+  const played = [];
+  const s = loadShell().create({ scanner, request: () => Promise.reject(new Error('404')), playFeed: (f) => played.push(f) });
+  s.handleHit({ action: 'scan' });
+  await tick();
+  scanner.handlers.onLink({ kind: 'reel', id: POST });
+  await tick();
+  assert.equal(played.length, 0);
+  assert.equal(s.section(), 'scan');
+  assert.equal(s.getRenderState().route.scan.note, 'THIS REEL IS NOT AVAILABLE');
+  assert.deepEqual(log, ['start']);
+  // A post still getting ready is not played either.
+  const s2 = loadShell().create({ scanner, request: () => Promise.resolve({ post: { status: 'processing' } }), playFeed: (f) => played.push(f) });
+  s2.handleHit({ action: 'scan' });
+  await tick();
+  scanner.handlers.onLink({ kind: 'reel', id: POST });
+  await tick();
+  assert.equal(played.length, 0);
+});
+
+test('a pack code replaces the viewfinder with the pack; back leaves the shell', async () => {
+  const { scanner, log } = fakeScanner();
+  const s = loadShell().create({ scanner, request: () => new Promise(() => {}) });
+  s.handleHit({ action: 'scan' });
+  await tick();
+  scanner.handlers.onLink({ kind: 'pack', id: POST });
+  assert.equal(s.section(), 'pack');
+  assert.equal(s.getRenderState().route.arg, POST);
+  assert.deepEqual(log, ['start', 'stop']);
+  s.back();
+  assert.equal(s.isOpen(), false);
+});
+
+test('closing or going back stops the camera; other codes only set a note', async () => {
+  const { scanner, log } = fakeScanner();
+  const s = loadShell().create({ scanner });
+  s.open('/explore');
+  s.handleHit({ action: 'scan' });
+  await tick();
+  scanner.handlers.onOther('https://evil.test/');
+  assert.equal(s.getRenderState().route.scan.note, 'NOT AN ECHO QR');
+  s.back();
+  assert.equal(s.section(), 'explore');
+  assert.deepEqual(log, ['start', 'stop']);
+  s.handleHit({ action: 'scan' });
+  s.close();
+  assert.deepEqual(log, ['start', 'stop', 'start', 'stop']);
+});
+
+test('a camera that will not start shows the error; QR again retries', async () => {
+  const { scanner, log } = fakeScanner({ fail: 'denied' });
+  const s = loadShell().create({ scanner });
+  s.handleHit({ action: 'scan' });
+  await tick();
+  assert.equal(s.getRenderState().route.scan.status, 'error');
+  assert.equal(s.getRenderState().route.scan.error, 'denied');
+  s.handleHit({ action: 'scan' });
+  assert.equal(s.getRenderState().depth, 1);
+  assert.deepEqual(log, ['start', 'stop', 'start']);
+});
+
+test('no camera API: no SCAN', () => {
+  const { scanner } = fakeScanner({ available: false });
+  const s = loadShell().create({ scanner });
+  assert.equal(s.getRenderState().canScan, false);
+  assert.equal(s.handleHit({ action: 'scan' }), false);
+  assert.equal(loadShell().create({}).getRenderState().canScan, false);
+});

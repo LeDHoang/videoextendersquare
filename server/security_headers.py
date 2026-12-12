@@ -55,8 +55,8 @@ REFERRER_POLICY = "strict-origin-when-cross-origin"
 COOP = "same-origin"
 # No navigator.geolocation use anywhere (locations are typed and resolved via
 # Nominatim), so geolocation is off too. xr-spatial-tracking stays on for the
-# WebXR player.
-PERMISSIONS_POLICY = "camera=(), microphone=(), geolocation=(), xr-spatial-tracking=(self)"
+# WebXR player, and camera for its in-headset QR scan (same origin only).
+PERMISSIONS_POLICY = "camera=(self), microphone=(), geolocation=(), xr-spatial-tracking=(self)"
 
 GOOGLE_FONTS_CSS = "https://fonts.googleapis.com"
 GOOGLE_FONTS_FILES = "https://fonts.gstatic.com"

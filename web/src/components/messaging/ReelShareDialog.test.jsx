@@ -15,7 +15,11 @@ vi.mock('../../hooks/MessagingContext.jsx', () => ({
   useMessaging: () => mocks.messaging,
   clientId: (prefix) => prefix + '-test',
 }));
-vi.mock('qrcode', () => ({ default: { toDataURL: vi.fn().mockResolvedValue('data:image/png;base64,AAAA') } }));
+vi.mock('../../utils/echoQr.js', () => ({
+  echoQrSvg: (text) => `<svg data-link="${text}"></svg>`,
+  echoQrPng: vi.fn().mockResolvedValue('data:image/png;base64,AAAA'),
+  svgDataUrl: (svg) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg),
+}));
 
 const LINK = 'https://echo.test/packs/pack-1';
 
@@ -228,5 +232,23 @@ describe('ReelShareDialog starts clean for each share', () => {
     expect(mocks.api.post).toHaveBeenCalledWith('/api/messages/share-content', expect.objectContaining({ target_id: 'p1', note: 'look at this', usernames: ['alice'] }));
     expectClean();
     expect(screen.queryByText('1 delivered.')).not.toBeInTheDocument();
+  });
+});
+
+describe('ReelShareDialog ECHO QR', () => {
+  afterEach(() => cleanup());
+  beforeEach(() => {
+    mocks.api.get.mockReset();
+    mocks.api.get.mockResolvedValue({ canonical_url: LINK, title: 'Neon Collection' });
+  });
+
+  it('shows the GLASS code for the link and downloads it as a PNG', async () => {
+    await openDialog();
+    const img = await screen.findByAltText('ECHO QR for this Reel Pack');
+    expect(img.getAttribute('src')).toBe('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg data-link="${LINK}"></svg>`));
+    expect(screen.getByText('ECHO QR')).toBeTruthy();
+    const download = await screen.findByText('DOWNLOAD PNG');
+    expect(download.getAttribute('href')).toBe('data:image/png;base64,AAAA');
+    expect(download.getAttribute('download')).toBe('echo-qr-pack-pack-1.png');
   });
 });

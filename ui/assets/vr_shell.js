@@ -251,7 +251,9 @@
 
   // deps (all optional): exitAndNavigate(path), getUser(), request(path, query) → Promise<json>,
   // send(method, path, body?) → Promise<json>, playFeed({ videoData, startIndex, label }),
-  // getScene() → 'reels' | 'earth', setScene(scene, wasOpen), earthAvailable() → bool.
+  // getScene() → 'reels' | 'earth', setScene(scene, wasOpen), earthAvailable() → bool,
+  // scanner: { available() → bool, start({ onLink, onOther }) → Promise, stop(), frame() → camera video or null }
+  // (the headset camera QR scan, VRQrScan).
   function create(deps) {
     const d = deps || {};
     let stack = [];
@@ -271,8 +273,11 @@
     // shift: the main and nav panels repaint on this, not on every keystroke.
     let contentVersion = 0;
     const listeners = [];
+    // The 'scan' route whose camera is on; the camera runs only while it is on top.
+    let scanning = null;
 
     function dirty(fieldOnly) {
+      syncScan();
       version += 1;
       if (!fieldOnly) contentVersion = version;
       listeners.forEach((fn) => { try { fn(version); } catch (e) {} });
@@ -328,6 +333,82 @@
       if (route.section === 'newchat' && top() === route) focusField(true, 'people');
       dirty();
       return route;
+    }
+
+    function scanAvailable() { return !!(d.scanner && d.scanner.available()); }
+
+    function syncScan() {
+      if (!scanning || top() === scanning) return;
+      scanning = null;
+      try { d.scanner.stop(); } catch (e) {}
+    }
+
+    // SCAN QR: a viewfinder route over whatever is open; a reel code plays
+    // the reel, a pack code opens the pack.
+    function startScan() {
+      if (!scanAvailable()) return false;
+      const cur = top();
+      if (cur && cur.section === 'scan') {
+        if (cur.scan.status !== 'error') return true;
+        stack.pop();
+      }
+      const route = push({ path: 'scan:', section: 'scan', arg: '', scan: { status: 'starting', note: '', error: '' } });
+      scanning = route;
+      const live = () => scanning === route;
+      // Started now, not a tick later: a close in between must find the camera to stop.
+      let started;
+      try {
+        // No repaint per camera frame here: the panel redraws the viewfinder
+        // on its own clock while scanFrame is set.
+        started = Promise.resolve(d.scanner.start({
+          onLink(link) { if (live()) openScanned(route, link); },
+          onOther() {
+            if (!live() || route.scan.status === 'checking') return;
+            route.scan.note = 'NOT AN ECHO QR';
+            dirty();
+          },
+        }));
+      } catch (e) {
+        started = Promise.reject(e);
+      }
+      started.then((ok) => {
+        if (!live() || ok === false) return;
+        route.scan.status = 'scanning';
+        dirty();
+      }, (err) => {
+        if (!live()) return;
+        scanning = null;
+        try { d.scanner.stop(); } catch (e) {}
+        route.scan.status = 'error';
+        route.scan.error = (err && err.code) || 'failed';
+        dirty();
+      });
+      return true;
+    }
+
+    function openScanned(route, link) {
+      if (route.scan.status === 'checking') return;
+      if (link.kind === 'pack') {
+        stack.splice(stack.indexOf(route), 1);
+        open('/packs/' + enc(link.id));
+        return;
+      }
+      route.scan.status = 'checking';
+      route.scan.note = '';
+      dirty();
+      // Ask first: the feed path would play a bare id it cannot load as is.
+      Promise.resolve().then(() => d.request('/api/posts/' + enc(link.id), {})).then((r) => {
+        const post = r && r.post;
+        if (!post || (post.status && post.status !== 'published')) throw new Error('unavailable');
+        if (scanning !== route) return;
+        if (d.playFeed) d.playFeed({ videoData: [Object.assign({}, post, { post_id: link.id })], startIndex: 0, label: 'SCANNED' });
+        close();
+      }).catch(() => {
+        if (scanning !== route) return;
+        route.scan.status = 'scanning';
+        route.scan.note = 'THIS REEL IS NOT AVAILABLE';
+        dirty();
+      });
     }
 
     // Share sheet for a reel or pack: { kind: 'reel'|'pack', target_id, title }.
@@ -750,6 +831,8 @@
         case 'close':
           close();
           return true;
+        case 'scan':
+          return startScan();
         case 'play':
           return play(hit.arg | 0);
         case 'follow':
@@ -850,6 +933,9 @@
         unreadBox: { inbox: unread.inbox, requests: unread.requests },
         rewards,
         credits,
+        canScan: scanAvailable(),
+        // The scan route's camera (a <video>, or a canvas in tests), for the viewfinder.
+        scanFrame: scanning && top() === scanning && d.scanner.frame ? d.scanner.frame() : null,
         version,
         contentVersion,
       };
@@ -861,6 +947,7 @@
       close,
       showHandoff,
       share,
+      startScan,
       refreshUnread,
       refreshCredits,
       noteReward,
