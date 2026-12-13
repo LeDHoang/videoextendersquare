@@ -112,7 +112,7 @@ def spa_client(seo_world, tmp_path, monkeypatch):
     static = tmp_path / "static"
     (static / "assets").mkdir(parents=True)
     shutil.copy(REPO / "web" / "index.html", static / "index.html")
-    for name in ("robots.txt", "llms.txt", "logo-echo-glass.png"):
+    for name in ("robots.txt", "llms.txt", "logo-echo-glass.png", "og-card.png"):
         if (REPO / "web" / "public" / name).exists():
             shutil.copy(REPO / "web" / "public" / name, static / name)
     application = FastAPI()

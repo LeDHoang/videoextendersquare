@@ -48,7 +48,7 @@ def test_unknown_reel_is_404(seo_world):
 def test_private_reel_is_generic(seo_world):
     m = page(seo_world, f"/reels/{seo_world.posts.private.id}")
     assert m.status == 200 and m.robots == "noindex,follow" and m.title == "Private reel · ECHO"
-    assert m.json_ld == () and m.video == "" and m.image == f"{ROOT}/logo-echo-glass.png"
+    assert m.json_ld == () and m.video == "" and m.image == f"{ROOT}/og-card.png"
     assert "Secret sunset" not in repr(m) and "alice" not in repr(m).lower() and "secret" not in repr(m).lower()
 
 
@@ -59,7 +59,7 @@ def test_image_post_uses_image_object(seo_world):
 
 def test_reel_without_poster_falls_back_to_logo(seo_world):
     m = page(seo_world, f"/reels/{seo_world.posts.noposter.id}")
-    assert m.image == f"{ROOT}/logo-echo-glass.png"
+    assert m.image == f"{ROOT}/og-card.png"
     assert next(d for d in m.json_ld if d["@type"] in ("VideoObject", "ImageObject"))["thumbnailUrl"] == m.image
 
 
@@ -218,3 +218,10 @@ def test_mixed_case_route_words_resolve(seo_world, path, canonical):
 def test_reel_declares_no_image_size(seo_world):
     m = page(seo_world, f"/reels/{seo_world.posts.video.id}")
     assert m.image_width is None and m.image_height is None
+
+
+def test_home_shares_the_card_and_organization_keeps_the_logo(seo_world):
+    m = page(seo_world, "/")
+    assert m.image == f"{ROOT}/og-card.png"
+    org = next(d for d in m.json_ld if d["@type"] == "Organization")
+    assert org["logo"] == f"{ROOT}/logo-echo-glass.png"

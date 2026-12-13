@@ -66,3 +66,19 @@ def test_describe_never_splits_a_flag_or_joined_emoji():
     out = describe(family * 60)
     body = out[:-1]
     assert body.count("‍") == 2 * body.count("👧") and not body.endswith("‍")
+
+
+def test_share_card_declares_its_size():
+    head = render_head(PageMeta(image="https://x.test/og-card.png"))
+    assert 'property="og:image:width" content="1200"' in head
+    assert 'property="og:image:height" content="630"' in head
+
+
+def test_share_card_file_is_1200_by_630():
+    import struct
+
+    from seo_fixtures import REPO
+
+    data = (REPO / "web" / "public" / "og-card.png").read_bytes()
+    assert data[:8] == b"\x89PNG\r\n\x1a\n"
+    assert struct.unpack(">II", data[16:24]) == (1200, 630)

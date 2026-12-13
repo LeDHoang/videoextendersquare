@@ -12,6 +12,9 @@ DEFAULT_DESCRIPTION = (
     "Turn clips into immersive 3D reels you can view on screen or in VR."
 )
 LOGO_PATH = "/logo-echo-glass.png"
+# The 1200x630 link-preview card (web/public/og-card.png), for pages with no picture of their own.
+CARD_PATH = "/og-card.png"
+CARD_SIZE = (1200, 630)
 
 
 @dataclass(frozen=True)

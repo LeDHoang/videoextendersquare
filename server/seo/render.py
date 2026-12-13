@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from html import escape
 
-from .meta import PageMeta
+from .meta import CARD_PATH, CARD_SIZE, PageMeta
 
 HEAD_START = "<!--seo:head-->"
 HEAD_END = "<!--/seo:head-->"
@@ -40,8 +40,11 @@ def render_head(meta: PageMeta) -> str:
         og.append(("og:url", meta.canonical))
     if meta.image:
         og.append(("og:image", meta.image))
-        if meta.image_width and meta.image_height:
-            og += [("og:image:width", meta.image_width), ("og:image:height", meta.image_height)]
+        size = (meta.image_width, meta.image_height) if meta.image_width and meta.image_height else None
+        if size is None and meta.image.endswith(CARD_PATH):
+            size = CARD_SIZE
+        if size:
+            og += [("og:image:width", size[0]), ("og:image:height", size[1])]
     if meta.video and meta.indexable:
         og.append(("og:video", meta.video))
     lines += [f'<meta property="{key}" content="{_attr(value)}">' for key, value in og]
