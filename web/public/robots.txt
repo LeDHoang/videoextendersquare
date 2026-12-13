@@ -1,2 +1,14 @@
 User-agent: *
+Allow: /
 Disallow: /api/
+Disallow: /messages
+Disallow: /settings/
+Disallow: /wallet
+Disallow: /moderation
+Disallow: /upload
+Disallow: /packs/new
+Disallow: /reels/immersive-preview
+Disallow: /image
+Disallow: /video
+
+Sitemap: https://echomultiverse.com/sitemap.xml

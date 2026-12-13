@@ -247,9 +247,30 @@ def _profile(db: Session, root: str, username: str) -> PageMeta:
     )
 
 
-def _pack(db: Session, root: str, pack_id: str) -> PageMeta:
+def pack_public_posts(pack: ReelPack) -> list[Post]:
+    """The pack's playable public reels, in pack order (what a crawler may see)."""
     from server.routers.packs import playable_items
 
+    return [item.post for item in playable_items(pack) if item.post.visibility == "public"]
+
+
+def public_packs(db: Session) -> list[tuple[ReelPack, list[Post]]]:
+    """Indexable packs (published, public, active owner, at least one public reel) by id."""
+    packs = (
+        db.query(ReelPack)
+        .join(User, User.id == ReelPack.owner_id)
+        .filter(
+            ReelPack.deleted_at.is_(None),
+            ReelPack.status == "published",
+            ReelPack.visibility == "public",
+            User.status == "active",
+        )
+        .order_by(ReelPack.id)
+    )
+    return [(pack, posts) for pack in packs if (posts := pack_public_posts(pack))]
+
+
+def _pack(db: Session, root: str, pack_id: str) -> PageMeta:
     pack = db.get(ReelPack, pack_id)
     if pack is None or pack.deleted_at is not None or pack.status != "published":
         return _not_found(root)
@@ -265,7 +286,7 @@ def _pack(db: Session, root: str, pack_id: str) -> PageMeta:
             image=absolute(root, LOGO_PATH),
             body=(("Reel Pack", None), ("A Reel Pack shared by link on ECHO.", None), ("About ECHO", "/about")),
         )
-    posts = [item.post for item in playable_items(pack) if item.post.visibility == "public"]
+    posts = pack_public_posts(pack)
     if not posts:
         return _not_found(root)
     handle = f"@{owner.username}"
