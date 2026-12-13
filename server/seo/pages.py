@@ -14,12 +14,13 @@ from sqlalchemy.orm import Session
 
 from server.media_store import public_url
 from server.social.geo import location_key
-from server.social.models import Post, PostTag, Tag, User
+from server.social.models import Post, PostTag, ReelPack, Tag, User
 
 from .meta import LOGO_PATH, PageMeta, absolute, describe
 
 SCHEMA = "https://schema.org"
 NOINDEX = "noindex,follow"
+PROFILE_REEL_LINKS = 20
 
 
 def _not_found(root: str) -> PageMeta:
@@ -175,6 +176,107 @@ def _reel(db: Session, root: str, post_id: str) -> PageMeta:
     )
 
 
+def public_posts_query(db: Session):
+    """Published public posts of active owners, newest first."""
+    return (
+        db.query(Post)
+        .join(User, User.id == Post.owner_id)
+        .filter(
+            Post.deleted_at.is_(None),
+            Post.status == "published",
+            Post.visibility == "public",
+            User.status == "active",
+        )
+        .order_by(Post.created_at.desc(), Post.id)
+    )
+
+
+def _reel_links(posts) -> list[tuple[str, str | None]]:
+    return [(reel_name(post) or "A reel", f"/reels/{post.id}") for post in posts]
+
+
+def _profile(db: Session, root: str, username: str) -> PageMeta:
+    user = db.query(User).filter(User.username_norm == username.casefold()).first()
+    if user is None or user.status != "active":
+        return _not_found(root)
+    handle = f"@{user.username}"
+    person = user.display_name.strip() or user.username
+    canonical = f"{root}/profile/{user.username_norm}"
+    image = absolute(root, public_url(user.avatar_path)) if user.avatar_path else absolute(root, LOGO_PATH)
+    posts = public_posts_query(db).filter(Post.owner_id == user.id).limit(PROFILE_REEL_LINKS).all()
+    description = describe(user.bio) or describe(f"{person} ({handle}) on ECHO: spatial video and VR reels.")
+    person_ld = {"@type": "Person", "name": person, "alternateName": handle, "url": canonical}
+    if user.bio.strip():
+        person_ld["description"] = user.bio.strip()
+    if user.avatar_path:
+        person_ld["image"] = image
+    profile_ld = {"@context": SCHEMA, "@type": "ProfilePage", "url": canonical, "mainEntity": person_ld}
+    if user.created_at is not None:
+        profile_ld["dateCreated"] = _iso(user.created_at)
+    body: list[tuple[str, str | None]] = [(f"{person} ({handle})", None)]
+    if user.bio.strip():
+        body.append((user.bio.strip(), None))
+    body += _reel_links(posts)
+    body.append(("About ECHO", "/about"))
+    return PageMeta(
+        title=f"{person} ({handle}) · ECHO",
+        description=description,
+        canonical=canonical,
+        og_type="profile",
+        image=image,
+        json_ld=(profile_ld,),
+        body=tuple(body),
+    )
+
+
+def _pack(db: Session, root: str, pack_id: str) -> PageMeta:
+    from server.routers.packs import playable_items
+
+    pack = db.get(ReelPack, pack_id)
+    if pack is None or pack.deleted_at is not None or pack.status != "published":
+        return _not_found(root)
+    owner = _active_owner(db, pack.owner_id)
+    if owner is None:
+        return _not_found(root)
+    canonical = f"{root}/packs/{pack.id}"
+    if pack.visibility != "public":
+        return PageMeta(
+            title="Reel Pack · ECHO",
+            canonical=canonical,
+            robots=NOINDEX,
+            image=absolute(root, LOGO_PATH),
+            body=(("Reel Pack", None), ("A Reel Pack shared by link on ECHO.", None), ("About ECHO", "/about")),
+        )
+    posts = [item.post for item in playable_items(pack) if item.post.visibility == "public"]
+    if not posts:
+        return _not_found(root)
+    handle = f"@{owner.username}"
+    title = f"{pack.title} · Reel Pack by {handle} · ECHO"
+    description = describe(pack.description) or describe(f"A Reel Pack of {len(posts)} reels by {handle} on ECHO.")
+    cover = next((post for post in posts if post.id == pack.cover_post_id), posts[0])
+    from server.social.services import shared_preview_urls
+
+    image = absolute(root, shared_preview_urls(cover).get("poster_url")) or absolute(root, LOGO_PATH)
+    item_list = {
+        "@context": SCHEMA,
+        "@type": "ItemList",
+        "name": pack.title,
+        "url": canonical,
+        "numberOfItems": len(posts),
+        "itemListElement": [
+            {"@type": "ListItem", "position": index, "url": f"{root}/reels/{post.id}", "name": reel_name(post) or "A reel"}
+            for index, post in enumerate(posts, start=1)
+        ],
+    }
+    body: list[tuple[str, str | None]] = [(pack.title, None)]
+    if pack.description.strip():
+        body.append((pack.description.strip(), None))
+    body.append((f"Reel Pack by {owner.display_name.strip() or owner.username} ({handle})", f"/profile/{owner.username_norm}"))
+    body += _reel_links(posts)
+    body.append(("About ECHO", "/about"))
+    return PageMeta(title=title, description=description, canonical=canonical, image=image, json_ld=(item_list,), body=tuple(body))
+
+
 def resolve(path: str, query: dict[str, str], root: str, db: Session) -> PageMeta:
     """The page a crawler sees at *path* (no trailing slash handling here)."""
     parts = [unquote(part) for part in path.split("/") if part]
@@ -182,4 +284,8 @@ def resolve(path: str, query: dict[str, str], root: str, db: Session) -> PageMet
         return _reel(db, root, query["post"])
     if len(parts) == 2 and parts[0] == "reels" and parts[1] != "immersive-preview":
         return _reel(db, root, parts[1])
+    if len(parts) == 2 and parts[0] == "profile":
+        return _profile(db, root, parts[1])
+    if len(parts) == 2 and parts[0] == "packs" and parts[1] != "new":
+        return _pack(db, root, parts[1])
     return _not_found(root)

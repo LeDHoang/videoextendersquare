@@ -66,3 +66,46 @@ def test_reel_without_poster_falls_back_to_logo(seo_world):
 def test_reel_with_empty_title_and_caption_uses_template(seo_world):
     m = page(seo_world, f"/reels/{seo_world.posts.noposter.id}")
     assert m.title.startswith("A reel by @alice") and m.description
+
+
+def test_profile_page(seo_world):
+    m = page(seo_world, "/profile/alice")
+    assert m.status == 200 and m.title == "Alice Ng (@alice) · ECHO"
+    pp = next(d for d in m.json_ld if d["@type"] == "ProfilePage")
+    assert pp["mainEntity"]["@type"] == "Person" and pp["mainEntity"]["alternateName"] == "@alice"
+    links = [h for _, h in m.body if h]
+    assert f"/reels/{seo_world.posts.video.id}" in links
+    assert f"/reels/{seo_world.posts.private.id}" not in links
+    assert f"/reels/{seo_world.posts.deleted.id}" not in links
+
+
+def test_profile_lookup_is_case_insensitive_and_canonical_lowercase(seo_world):
+    m = page(seo_world, "/profile/Alice")
+    assert m.status == 200 and m.canonical == f"{ROOT}/profile/alice"
+
+
+@pytest.mark.parametrize("path", ["/profile/bob", "/profile/nobody"])
+def test_missing_or_suspended_profile_is_404(seo_world, path):
+    assert page(seo_world, path).status == 404
+
+
+def test_system_account_profile_is_indexed(seo_world):
+    assert page(seo_world, "/profile/echo_archive").robots == "index,follow"
+
+
+def test_public_pack_lists_only_public_items(seo_world):
+    m = page(seo_world, f"/packs/{seo_world.packs.public_pack.id}")
+    assert m.status == 200 and m.title.endswith("· Reel Pack by @alice · ECHO")
+    items = next(d for d in m.json_ld if d["@type"] == "ItemList")["itemListElement"]
+    assert [i["url"] for i in items] == [f"{ROOT}/reels/{seo_world.posts.video.id}"]
+    assert "Secret sunset" not in repr(m) and "Bob clip" not in repr(m)
+
+
+def test_unlisted_pack_is_generic(seo_world):
+    m = page(seo_world, f"/packs/{seo_world.packs.unlisted_pack.id}")
+    assert m.status == 200 and m.robots == "noindex,follow" and m.title == "Reel Pack · ECHO" and m.json_ld == ()
+    assert "Friends only" not in repr(m)
+
+
+def test_draft_pack_is_404(seo_world):
+    assert page(seo_world, f"/packs/{seo_world.packs.draft_pack.id}").status == 404
