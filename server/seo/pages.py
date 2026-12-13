@@ -8,15 +8,18 @@ unlisted packs answer 200 with a generic noindex page that names nothing.
 from __future__ import annotations
 
 from datetime import timezone
+from types import SimpleNamespace
 from urllib.parse import quote, unquote
 
 from sqlalchemy.orm import Session
 
 from server.media_store import public_url
+from server.social.auth import avatar_url
 from server.social.geo import location_key
 from server.social.models import Post, PostTag, ReelPack, Tag, User
 
 from .about_text import ABOUT_FAQ, ABOUT_INTRO, ABOUT_SECTIONS
+from .cache import cached_sitemap
 from .meta import DEFAULT_DESCRIPTION, LOGO_PATH, PageMeta, absolute, describe
 
 SCHEMA = "https://schema.org"
@@ -82,13 +85,23 @@ def _place(post: Post) -> tuple[str, str]:
 
 def _format_label(post: Post) -> str:
     image = post.media_type == "image"
-    if post.projection == "180":
+    if post.projection == "equirect180":
         return "VR180 photo" if image else "VR180 video"
-    if post.projection == "360":
+    if post.projection == "equirect360":
         return "360° photo" if image else "360° video"
     if (post.stereo_layout or "mono") != "mono":
         return "3D photo" if image else "3D video"
     return "Photo" if image else "Video"
+
+
+def preview_video_url(root: str, urls: dict) -> str:
+    """The small web rendition of a video, or '' when only the full original exists.
+
+    shared_preview_urls falls back to the original (possibly 4K/8K VR180);
+    crawlers must not be pointed at that.
+    """
+    preview = urls.get("preview_url") or ""
+    return absolute(root, preview) if preview.endswith("-explore.mp4") else ""
 
 
 def reel_name(post: Post) -> str:
@@ -136,7 +149,7 @@ def _reel(db: Session, root: str, post_id: str) -> PageMeta:
     is_video = post.media_type != "image"
     poster = absolute(root, urls.get("poster_url"))
     image = poster or logo
-    video = absolute(root, urls.get("preview_url")) if is_video else ""
+    video = preview_video_url(root, urls) if is_video else ""
 
     media = {
         "@context": SCHEMA,
@@ -145,7 +158,6 @@ def _reel(db: Session, root: str, post_id: str) -> PageMeta:
         "description": description,
         "thumbnailUrl": image,
         "uploadDate": _iso(post.created_at),
-        "contentUrl": video if is_video else absolute(root, public_url(post.media_path)),
         "url": canonical,
         "author": {"@type": "Person", "name": person, "alternateName": handle, "url": profile},
         "interactionStatistic": [
@@ -153,6 +165,10 @@ def _reel(db: Session, root: str, post_id: str) -> PageMeta:
             {"@type": "InteractionCounter", "interactionType": f"{SCHEMA}/WatchAction", "userInteractionCount": post.view_count or 0},
         ],
     }
+    if not is_video:
+        media["contentUrl"] = absolute(root, public_url(post.media_path))
+    elif video:
+        media["contentUrl"] = video
     if is_video and post.duration_ms:
         media["duration"] = f"PT{post.duration_ms / 1000:.1f}S"
     if post.width and post.height:
@@ -220,7 +236,7 @@ def _profile(db: Session, root: str, username: str) -> PageMeta:
     handle = f"@{user.username}"
     person = user.display_name.strip() or user.username
     canonical = f"{root}/profile/{user.username_norm}"
-    image = absolute(root, public_url(user.avatar_path)) if user.avatar_path else absolute(root, LOGO_PATH)
+    image = absolute(root, avatar_url(user)) if user.avatar_path else absolute(root, LOGO_PATH)
     posts = public_posts_query(db).filter(Post.owner_id == user.id).limit(PROFILE_REEL_LINKS).all()
     description = describe(user.bio) or describe(f"{person} ({handle}) on ECHO: spatial video and VR reels.")
     person_ld = {"@type": "Person", "name": person, "alternateName": handle, "url": canonical}
@@ -407,16 +423,22 @@ def _tag(db: Session, root: str, raw: str) -> PageMeta:
 def public_places(db: Session) -> dict[str, dict]:
     """Places with public reels, by location key: city, country and the posts, newest first.
 
-    Built from the posts' location column (no index exists on it); the
-    resolver and sitemap caches keep this off the hot path.
+    Built from the posts' location column (no index exists on it) in one pass,
+    then shared by every place page and the places sitemap through the
+    sitemap cache, so an unknown place costs no query.
     """
-    places: dict[str, dict] = {}
-    for post in public_posts_query(db):
-        city, country = _place(post)
-        key = location_key(city, country)
-        if key:
-            places.setdefault(key, {"city": city, "country": country, "posts": []})["posts"].append(post)
-    return places
+
+    def build() -> dict[str, dict]:
+        places: dict[str, dict] = {}
+        for post in public_posts_query(db):
+            city, country = _place(post)
+            key = location_key(city, country)
+            if key:
+                light = SimpleNamespace(id=post.id, title=post.title, caption=post.caption, created_at=post.created_at)
+                places.setdefault(key, {"city": city, "country": country, "posts": []})["posts"].append(light)
+        return places
+
+    return cached_sitemap("public-places", build)
 
 
 def _location(db: Session, root: str, raw: str) -> PageMeta:

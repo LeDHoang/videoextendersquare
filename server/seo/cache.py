@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from server.social.models import Post, PostSlide, PostTag, ReelPack, ReelPackItem, ReelPackTag, Tag, User
 
 SEO_CACHE_TTL = 60.0
+MAX_PAGE_ENTRIES = 10_000
 SITEMAP_CACHE_TTL = 3600.0
 
 _WATCHED_MODELS = (Post, PostSlide, User, Tag, PostTag, ReelPack, ReelPackItem, ReelPackTag)
@@ -47,7 +48,18 @@ def _cached(kind: str, ttl: float, key: str, build: Callable[[], T]) -> T:
 
 
 def cached_page(key: str, build: Callable[[], T]) -> T:
-    return _cached("pages", SEO_CACHE_TTL, key, build)
+    """A crawler page; 404s are cheap and their paths come from anyone, so they are never stored."""
+    store = _stores["pages"]
+    hit = store.get(key)
+    now = time.monotonic()
+    if hit is not None and hit[0] > now:
+        return hit[1]
+    value = build()
+    if getattr(value, "status", 200) != 404:
+        if len(store) >= MAX_PAGE_ENTRIES:
+            _stores["pages"] = store = {}
+        store[key] = (now + SEO_CACHE_TTL, value)
+    return value
 
 
 def cached_sitemap(key: str, build: Callable[[], T]) -> T:

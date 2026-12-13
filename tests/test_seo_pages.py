@@ -171,3 +171,28 @@ def test_about_copy_matches_react():
     js = (Path(__file__).resolve().parents[1] / "web/src/pages/aboutText.js").read_text()
     for text in (ABOUT_INTRO, *(part for pair in ABOUT_SECTIONS + ABOUT_FAQ for part in pair)):
         assert json.dumps(text, ensure_ascii=False)[1:-1] in js, text
+
+
+def _set(world, post_or_user, **fields):
+    with world.session_factory() as db:
+        row = db.merge(post_or_user)
+        for key, value in fields.items():
+            setattr(row, key, value)
+        db.commit()
+
+
+def test_profile_avatar_uses_avatars_route(seo_world):
+    _set(seo_world, seo_world.users.alice, avatar_path="alice.webp")
+    m = page(seo_world, "/profile/alice")
+    assert m.image == f"{ROOT}/avatars/alice.webp"
+
+
+def test_vr180_label_from_real_projection_value(seo_world):
+    _set(seo_world, seo_world.posts.noposter, projection="equirect180")
+    assert page(seo_world, f"/reels/{seo_world.posts.noposter.id}").description.startswith("VR180 video by @alice")
+
+
+def test_video_without_preview_copy_has_no_og_video(seo_world):
+    m = page(seo_world, f"/reels/{seo_world.posts.noposter.id}")
+    assert m.video == ""
+    assert "contentUrl" not in next(d for d in m.json_ld if d["@type"] == "VideoObject")

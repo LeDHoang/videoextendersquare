@@ -33,7 +33,7 @@ SM = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
 PAUSE = 0.2
 ROBOTS_RULES = ("User-agent: *", "Allow: /", "Disallow: /api/", "Disallow: /messages", "Disallow: /settings/")
 REQUIRED_LD = {
-    "VideoObject": ("name", "description", "thumbnailUrl", "uploadDate", "contentUrl"),
+    "VideoObject": ("name", "description", "thumbnailUrl", "uploadDate"),
     "ImageObject": ("name", "thumbnailUrl", "uploadDate"),
     "ProfilePage": ("mainEntity",),
     "ItemList": ("itemListElement",),

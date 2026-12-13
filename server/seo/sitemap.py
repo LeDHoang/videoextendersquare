@@ -53,14 +53,14 @@ def _reel_entry(root: str, post: Post) -> dict:
     entry = {"loc": f"{root}/reels/{post.id}", "lastmod": _lastmod(post.updated_at)}
     if post.media_type == "image":
         entry["image"] = thumb
-    else:
+    elif pages.preview_video_url(root, urls):
         city, country = pages._place(post)
         description = describe(post.caption) or describe(f"{name}: " + ", ".join(p for p in (city, country) if p)) or name
         entry["video"] = {
             "thumbnail_loc": thumb,
             "title": name,
             "description": description,
-            "content_loc": absolute(root, urls.get("preview_url")),
+            "content_loc": pages.preview_video_url(root, urls),
         }
     return entry
 
@@ -115,12 +115,16 @@ def _xml(element: ET.Element) -> Response:
     return Response(body, media_type="application/xml", headers=HEADERS)
 
 
+# Characters XML 1.0 forbids; captions are stored as typed and may contain them.
+_XML_ILLEGAL = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
+
+
 def _sub(parent: ET.Element, ns: str, tag: str, text: str | None) -> None:
     if text:
-        ET.SubElement(parent, f"{{{ns}}}{tag}").text = text
+        ET.SubElement(parent, f"{{{ns}}}{tag}").text = _XML_ILLEGAL.sub("", text)
 
 
-@router.get("/sitemap.xml")
+@router.api_route("/sitemap.xml", methods=["GET", "HEAD"])
 def sitemap_index(request: Request) -> Response:
     root = site_root(request)
     index = ET.Element(f"{{{SM_NS}}}sitemapindex")
@@ -132,7 +136,7 @@ def sitemap_index(request: Request) -> Response:
     return _xml(index)
 
 
-@router.get("/sitemaps/{name}")
+@router.api_route("/sitemaps/{name}", methods=["GET", "HEAD"])
 def sitemap_page(name: str, request: Request) -> Response:
     match = _NAME.match(name)
     if not match or match.group(1) not in KINDS:

@@ -64,3 +64,11 @@ def test_robots_allows_all_with_sitemap():
 def test_llms_txt_links_key_pages():
     text = (PUBLIC / "llms.txt").read_text()
     assert text.startswith("# ECHO") and "/about" in text and "/sitemap.xml" in text
+
+
+def test_control_characters_keep_sitemap_valid(sitemap_client, seo_world):
+    with seo_world.session_factory() as db:
+        post = db.merge(seo_world.posts.video)
+        post.caption = "bad\x0bchar\x01 here"
+        db.commit()
+    ET.fromstring(sitemap_client.get("/sitemaps/reels-1.xml").content)

@@ -96,3 +96,25 @@ def test_resolver_error_serves_plain_shell(spa_client, monkeypatch):
 def test_index_html_has_markers():
     html = (REPO / "web" / "index.html").read_text()
     assert html.count("<!--seo:head-->") == 1 and html.count("<!--/seo:head-->") == 1 and "<!--seo:body-->" in html
+
+
+def test_head_on_sitemaps(spa_client):
+    assert spa_client.head("/sitemap.xml").status_code == 200
+    assert spa_client.head("/sitemaps/reels-1.xml").status_code == 200
+
+
+def test_unknown_places_do_not_rescan_posts(spa_client, count_queries):
+    spa_client.get("/explore/location/tokyo--japan")
+    with count_queries() as n:
+        for i in range(5):
+            assert spa_client.get(f"/explore/location/nowhere-{i}--sea").status_code == 404
+    assert n.value == 0
+
+
+def test_404_pages_are_not_cached(spa_client):
+    from server.seo import cache
+
+    before = len(cache._stores["pages"])
+    for i in range(5):
+        spa_client.get(f"/junk-{i}")
+    assert len(cache._stores["pages"]) == before
