@@ -357,3 +357,10 @@ def test_production_gives_docs_paths_no_csp_exemption(client, monkeypatch, path)
     monkeypatch.setenv("SX_ENV", "production")
     monkeypatch.setenv("SX_CSP_MODE", "enforce")
     assert "content-security-policy" in client.get(path).headers
+
+
+def test_static_headers_on_a_404_page(client):
+    response = client.get("/no/such/page")
+    assert response.status_code == 404
+    for name, value in STATIC_HEADERS.items():
+        assert response.headers[name] == value

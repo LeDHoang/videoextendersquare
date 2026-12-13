@@ -9,21 +9,23 @@ from __future__ import annotations
 
 from datetime import timezone
 from types import SimpleNamespace
-from urllib.parse import quote, unquote
+from urllib.parse import quote
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from server.media_store import public_url
 from server.social.auth import avatar_url
 from server.social.geo import location_key
-from server.social.models import Post, PostTag, ReelPack, Tag, User
+from server.social.models import Post, PostTag, ReelPack, ReelPackItem, Tag, User
 
 from .about_text import ABOUT_FAQ, ABOUT_INTRO, ABOUT_SECTIONS
 from .cache import cached_sitemap
-from .meta import DEFAULT_DESCRIPTION, LOGO_PATH, PageMeta, absolute, describe
+from .meta import CARD_PATH, DEFAULT_DESCRIPTION, LOGO_PATH, PageMeta, absolute, describe
 
 SCHEMA = "https://schema.org"
 NOINDEX = "noindex,follow"
+# A pack page reads its items, their posts and the posts' owners in one extra query.
+_PACK_ITEMS = selectinload(ReelPack.items).joinedload(ReelPackItem.post).joinedload(Post.owner)
 # "ECHO" alone is shared by many brands; these tie the name to this site.
 BRAND_ALTERNATE_NAMES = ["ECHO Multiverse", "echomultiverse"]
 PROFILE_REEL_LINKS = 20
@@ -51,7 +53,7 @@ def _not_found(root: str) -> PageMeta:
         status=404,
         title="Page not found · ECHO",
         robots=NOINDEX,
-        image=absolute(root, LOGO_PATH),
+        image=absolute(root, CARD_PATH),
         body=(("Page not found", None), ("Back to ECHO reels", "/reels"), ("About ECHO", "/about")),
     )
 
@@ -119,7 +121,7 @@ def _reel(db: Session, root: str, post_id: str) -> PageMeta:
     if owner is None:
         return _not_found(root)
     canonical = f"{root}/reels/{post.id}"
-    logo = absolute(root, LOGO_PATH)
+    logo = absolute(root, CARD_PATH)
     if post.visibility == "private":
         return PageMeta(
             title="Private reel · ECHO",
@@ -204,8 +206,6 @@ def _reel(db: Session, root: str, post_id: str) -> PageMeta:
         canonical=canonical,
         og_type="video.other" if is_video else "article",
         image=image,
-        image_width=post.width if poster and post.width else None,
-        image_height=post.height if poster and post.height else None,
         video=video,
         json_ld=(media, breadcrumbs),
         body=tuple(body),
@@ -238,7 +238,7 @@ def _profile(db: Session, root: str, username: str) -> PageMeta:
     handle = f"@{user.username}"
     person = user.display_name.strip() or user.username
     canonical = f"{root}/profile/{user.username_norm}"
-    image = absolute(root, avatar_url(user)) if user.avatar_path else absolute(root, LOGO_PATH)
+    image = absolute(root, avatar_url(user)) if user.avatar_path else absolute(root, CARD_PATH)
     posts = public_posts_query(db).filter(Post.owner_id == user.id).limit(PROFILE_REEL_LINKS).all()
     description = describe(user.bio) or describe(f"{person} ({handle}) on ECHO: spatial video and VR reels.")
     person_ld = {"@type": "Person", "name": person, "alternateName": handle, "url": canonical}
@@ -283,13 +283,14 @@ def public_packs(db: Session) -> list[tuple[ReelPack, list[Post]]]:
             ReelPack.visibility == "public",
             User.status == "active",
         )
+        .options(_PACK_ITEMS)
         .order_by(ReelPack.id)
     )
     return [(pack, posts) for pack in packs if (posts := pack_public_posts(pack))]
 
 
 def _pack(db: Session, root: str, pack_id: str) -> PageMeta:
-    pack = db.get(ReelPack, pack_id)
+    pack = db.get(ReelPack, pack_id, options=[_PACK_ITEMS])
     if pack is None or pack.deleted_at is not None or pack.status != "published":
         return _not_found(root)
     owner = _active_owner(db, pack.owner_id)
@@ -301,7 +302,7 @@ def _pack(db: Session, root: str, pack_id: str) -> PageMeta:
             title="Reel Pack · ECHO",
             canonical=canonical,
             robots=NOINDEX,
-            image=absolute(root, LOGO_PATH),
+            image=absolute(root, CARD_PATH),
             body=(("Reel Pack", None), ("A Reel Pack shared by link on ECHO.", None), ("About ECHO", "/about")),
         )
     posts = pack_public_posts(pack)
@@ -313,7 +314,7 @@ def _pack(db: Session, root: str, pack_id: str) -> PageMeta:
     cover = next((post for post in posts if post.id == pack.cover_post_id), posts[0])
     from server.social.services import shared_preview_urls
 
-    image = absolute(root, shared_preview_urls(cover).get("poster_url")) or absolute(root, LOGO_PATH)
+    image = absolute(root, shared_preview_urls(cover).get("poster_url")) or absolute(root, CARD_PATH)
     item_list = {
         "@context": SCHEMA,
         "@type": "ItemList",
@@ -345,7 +346,7 @@ def _home(root: str) -> PageMeta:
     return PageMeta(
         title="ECHO: spatial video and VR reels",
         canonical=f"{root}/",
-        image=absolute(root, LOGO_PATH),
+        image=absolute(root, CARD_PATH),
         json_ld=(website, _organization(root)),
         body=(("ECHO: spatial video and VR reels", None), (ABOUT_INTRO, None), ("Watch reels", "/reels"),
               ("Explore", "/explore"), ("About ECHO", "/about")),
@@ -369,7 +370,7 @@ def _about(root: str) -> PageMeta:
         title="About ECHO",
         description=describe(ABOUT_INTRO),
         canonical=f"{root}/about",
-        image=absolute(root, LOGO_PATH),
+        image=absolute(root, CARD_PATH),
         json_ld=(_organization(root), faq),
         body=tuple(body),
     )
@@ -377,12 +378,12 @@ def _about(root: str) -> PageMeta:
 
 def _fixed(root: str, path: str) -> PageMeta:
     title, description = FIXED_PAGES[path]
-    return PageMeta(title=title, description=description, canonical=root + path, image=absolute(root, LOGO_PATH),
+    return PageMeta(title=title, description=description, canonical=root + path, image=absolute(root, CARD_PATH),
                     body=((title.removesuffix(" · ECHO"), None), (description, None), ("About ECHO", "/about")))
 
 
 def _noindex(root: str, path: str) -> PageMeta:
-    return PageMeta(title="ECHO", canonical=root + path, robots=NOINDEX, image=absolute(root, LOGO_PATH))
+    return PageMeta(title="ECHO", canonical=root + path, robots=NOINDEX, image=absolute(root, CARD_PATH))
 
 
 def _collection(root: str, canonical: str, title: str, description: str, posts) -> PageMeta:
@@ -396,7 +397,7 @@ def _collection(root: str, canonical: str, title: str, description: str, posts) 
                     for post in posts],
     }
     body = [(title.removesuffix(" · ECHO"), None), (description, None), *_reel_links(posts), ("About ECHO", "/about")]
-    return PageMeta(title=title, description=description, canonical=canonical, image=absolute(root, LOGO_PATH),
+    return PageMeta(title=title, description=description, canonical=canonical, image=absolute(root, CARD_PATH),
                     json_ld=(collection,), body=tuple(body))
 
 
@@ -459,7 +460,8 @@ def _location(db: Session, root: str, raw: str) -> PageMeta:
 
 def resolve(path: str, query: dict[str, str], root: str, db: Session) -> PageMeta:
     """The page a crawler sees at *path* (no trailing slash handling here)."""
-    parts = [unquote(part) for part in path.split("/") if part]
+    # The router has already decoded the path once; decoding again would make %25-escaped URLs answer too.
+    parts = [part for part in path.split("/") if part]
     # Route words match in any case, as in the React router; ids and names keep theirs.
     for index in range(min(len(parts), 2 if parts and parts[0].casefold() == "explore" else 1)):
         parts[index] = parts[index].casefold()

@@ -118,3 +118,55 @@ def test_404_pages_are_not_cached(spa_client):
     for i in range(5):
         spa_client.get(f"/junk-{i}")
     assert len(cache._stores["pages"]) == before
+
+
+def test_tag_path_is_decoded_once(spa_client, seo_world):
+    # uvicorn hands the app the path decoded once, so the resolver must not decode it again.
+    # (Starlette's TestClient decodes twice on its own, so this checks the resolver directly.)
+    from server.seo.pages import resolve
+
+    assert spa_client.get("/explore/tag/%74okyo").status_code == 200
+    with seo_world.session_factory() as db:
+        assert resolve("/explore/tag/%74okyo", {}, "http://testserver", db).status == 404
+
+
+def test_pack_page_queries_do_not_grow_with_items(spa_client, seo_world, count_queries):
+    from server.seo.cache import clear_cache
+    from server.social.models import ReelPackItem
+
+    path = f"/packs/{seo_world.packs.public_pack.id}"
+    with count_queries() as small:
+        spa_client.get(path)
+    with seo_world.session_factory() as db:
+        for position, post in enumerate((seo_world.posts.image, seo_world.posts.noposter, seo_world.posts.archived), start=3):
+            db.add(ReelPackItem(pack_id=seo_world.packs.public_pack.id, post_id=post.id, position=position))
+        db.commit()
+    clear_cache()
+    with count_queries() as large:
+        assert "Street" in spa_client.get(path).text
+    assert large.value == small.value
+
+
+def test_caption_edit_keeps_sitemaps_but_takedown_drops_them(spa_client, seo_world, count_queries):
+    spa_client.get("/sitemaps/reels-1.xml")
+    with seo_world.session_factory() as db:
+        db.merge(seo_world.posts.video).caption = "edited caption"
+        db.commit()
+    with count_queries() as n:
+        spa_client.get("/sitemaps/reels-1.xml")
+    assert n.value == 0
+    with seo_world.session_factory() as db:
+        db.merge(seo_world.posts.video).visibility = "private"
+        db.commit()
+    assert seo_world.posts.video.id not in spa_client.get("/sitemaps/reels-1.xml").text
+
+
+def test_bulk_update_drops_the_page_cache(spa_client, seo_world):
+    from server.social.models import Post as PostModel
+
+    path = f"/reels/{seo_world.posts.video.id}"
+    assert spa_client.get(path).status_code == 200
+    with seo_world.session_factory() as db:
+        db.query(PostModel).filter(PostModel.id == seo_world.posts.video.id).update({"deleted_at": utcnow()})
+        db.commit()
+    assert spa_client.get(path).status_code == 404

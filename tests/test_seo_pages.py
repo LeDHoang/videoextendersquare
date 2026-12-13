@@ -48,7 +48,7 @@ def test_unknown_reel_is_404(seo_world):
 def test_private_reel_is_generic(seo_world):
     m = page(seo_world, f"/reels/{seo_world.posts.private.id}")
     assert m.status == 200 and m.robots == "noindex,follow" and m.title == "Private reel · ECHO"
-    assert m.json_ld == () and m.video == "" and m.image == f"{ROOT}/logo-echo-glass.png"
+    assert m.json_ld == () and m.video == "" and m.image == f"{ROOT}/og-card.png"
     assert "Secret sunset" not in repr(m) and "alice" not in repr(m).lower() and "secret" not in repr(m).lower()
 
 
@@ -59,7 +59,7 @@ def test_image_post_uses_image_object(seo_world):
 
 def test_reel_without_poster_falls_back_to_logo(seo_world):
     m = page(seo_world, f"/reels/{seo_world.posts.noposter.id}")
-    assert m.image == f"{ROOT}/logo-echo-glass.png"
+    assert m.image == f"{ROOT}/og-card.png"
     assert next(d for d in m.json_ld if d["@type"] in ("VideoObject", "ImageObject"))["thumbnailUrl"] == m.image
 
 
@@ -120,8 +120,8 @@ def test_tag_page(seo_world):
 
 
 def test_percent_encoded_tag_resolves(seo_world):
-    assert page(seo_world, "/explore/tag/%E6%9D%B1%E4%BA%AC").status == 404
-    assert page(seo_world, "/explore/tag/%74okyo").status == 200
+    # resolve() gets the path already decoded by the router (see test_tag_path_is_decoded_once).
+    assert page(seo_world, "/explore/tag/東京").status == 404
     assert page(seo_world, "/explore/tag/Tokyo").canonical == f"{ROOT}/explore/tag/tokyo"
 
 
@@ -213,3 +213,15 @@ def test_brand_alternate_name_on_home_and_about(seo_world):
 def test_mixed_case_route_words_resolve(seo_world, path, canonical):
     m = page(seo_world, path)
     assert m.status == 200 and m.canonical == ROOT + canonical
+
+
+def test_reel_declares_no_image_size(seo_world):
+    m = page(seo_world, f"/reels/{seo_world.posts.video.id}")
+    assert m.image_width is None and m.image_height is None
+
+
+def test_home_shares_the_card_and_organization_keeps_the_logo(seo_world):
+    m = page(seo_world, "/")
+    assert m.image == f"{ROOT}/og-card.png"
+    org = next(d for d in m.json_ld if d["@type"] == "Organization")
+    assert org["logo"] == f"{ROOT}/logo-echo-glass.png"
