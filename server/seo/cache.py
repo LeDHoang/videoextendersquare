@@ -21,6 +21,9 @@ SITEMAP_CACHE_TTL = 3600.0
 
 _WATCHED_MODELS = (Post, PostSlide, User, Tag, PostTag, ReelPack, ReelPackItem, ReelPackTag)
 # Counters and activity stamps written on every view; a page may show them a minute old.
+# Columns whose change can take an item off the site; only these (or a delete) drop the
+# sitemaps at once. Other edits and new items reach the sitemaps within SITEMAP_CACHE_TTL.
+TAKEDOWN_COLUMNS = frozenset({"status", "visibility", "deleted_at", "blocked_at"})
 QUIET_COLUMNS = frozenset({
     "view_count", "legacy_view_count", "like_count", "comment_count", "save_count",
     "follower_count", "following_count", "post_count", "last_seen_at", "dwell_ms",
@@ -32,8 +35,10 @@ T = TypeVar("T")
 _stores: dict[str, dict] = {"pages": {}, "sitemaps": {}}
 
 
-def clear_cache() -> None:
-    _stores.update({"pages": {}, "sitemaps": {}})
+def clear_cache(sitemaps: bool = True) -> None:
+    _stores["pages"] = {}
+    if sitemaps:
+        _stores["sitemaps"] = {}
 
 
 def _cached(kind: str, ttl: float, key: str, build: Callable[[], T]) -> T:
@@ -66,30 +71,51 @@ def cached_sitemap(key: str, build: Callable[[], T]) -> T:
     return _cached("sitemaps", SITEMAP_CACHE_TTL, key, build)
 
 
-def _changes_pages(session: Session) -> bool:
-    for row in (*session.new, *session.deleted):
+def _changes(session: Session) -> tuple[bool, bool]:
+    """(pages changed, sitemaps changed) by the rows this flush writes."""
+    pages = sitemaps = False
+    for row in session.deleted:
         if isinstance(row, _WATCHED_MODELS):
-            return True
+            return True, True
+    for row in session.new:
+        if isinstance(row, _WATCHED_MODELS):
+            pages = True
     for row in session.dirty:
         if isinstance(row, _WATCHED_MODELS):
             changed = {attr.key for attr in inspect(row).attrs if attr.history.has_changes()}
-            if changed - QUIET_COLUMNS:
-                return True
-    return False
+            pages = pages or bool(changed - QUIET_COLUMNS)
+            sitemaps = sitemaps or bool(changed & TAKEDOWN_COLUMNS)
+    return pages, sitemaps
+
+
+def _mark(session, pages: bool, sitemaps: bool) -> None:
+    if pages:
+        session.info["seo_pages_changed"] = True
+    if sitemaps:
+        session.info["seo_sitemaps_changed"] = True
 
 
 @event.listens_for(Session, "before_flush")
 def _note_page_write(session, flush_context, instances) -> None:
-    if _changes_pages(session):
-        session.info["seo_pages_changed"] = True
+    _mark(session, *_changes(session))
+
+
+@event.listens_for(Session, "do_orm_execute")
+def _note_bulk_write(state) -> None:
+    # query(...).update() / .delete() skip the flush; treat them as takedowns (erase_account uses them).
+    if (state.is_update or state.is_delete) and state.bind_mapper is not None:
+        if issubclass(state.bind_mapper.class_, _WATCHED_MODELS):
+            _mark(state.session, True, True)
 
 
 @event.listens_for(Session, "after_commit")
 def _drop_pages_after_commit(session) -> None:
-    if session.info.pop("seo_pages_changed", False):
-        clear_cache()
+    sitemaps = session.info.pop("seo_sitemaps_changed", False)
+    if session.info.pop("seo_pages_changed", False) or sitemaps:
+        clear_cache(sitemaps=sitemaps)
 
 
 @event.listens_for(Session, "after_rollback")
 def _forget_rolled_back_write(session) -> None:
     session.info.pop("seo_pages_changed", None)
+    session.info.pop("seo_sitemaps_changed", None)

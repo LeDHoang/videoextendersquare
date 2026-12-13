@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import unicodedata
 from dataclasses import dataclass
 
 DEFAULT_DESCRIPTION = (
@@ -48,12 +49,38 @@ def absolute(root: str, url: str | None) -> str:
     return root.rstrip("/") + "/" + url.lstrip("/")
 
 
+_JOINERS = frozenset({"\u200d", "\ufe0e", "\ufe0f"})
+
+
+def _regional(ch: str) -> bool:
+    return 0x1F1E6 <= ord(ch) <= 0x1F1FF
+
+
+def _splits_symbol(text: str, index: int) -> bool:
+    """True when cutting *text* at *index* would break one visible symbol (flag, joined emoji, accent)."""
+    ch, before = text[index], text[index - 1]
+    if ch in _JOINERS or before == "\u200d" or unicodedata.category(ch) in ("Mn", "Me") or 0x1F3FB <= ord(ch) <= 0x1F3FF:
+        return True
+    if _regional(ch) and _regional(before):
+        run = 0
+        while index - run - 1 >= 0 and _regional(text[index - run - 1]):
+            run += 1
+        return run % 2 == 1
+    return False
+
+
 def describe(text: str | None, limit: int = 160) -> str:
-    """Collapse whitespace and cut at a word boundary, ending with an ellipsis."""
+    """Collapse whitespace and cut at a word boundary, ending with an ellipsis.
+
+    Never cuts inside one visible symbol: a flag, a joined emoji or a letter with accents.
+    """
     clean = re.sub(r"\s+", " ", str(text or "")).strip()
     if len(clean) <= limit:
         return clean
-    cut = clean[: limit - 1]
+    end = limit - 1
+    while end > 0 and _splits_symbol(clean, end):
+        end -= 1
+    cut = clean[:end]
     space = cut.rfind(" ")
     if space > limit // 2:
         cut = cut[:space]

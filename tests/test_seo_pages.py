@@ -120,8 +120,8 @@ def test_tag_page(seo_world):
 
 
 def test_percent_encoded_tag_resolves(seo_world):
-    assert page(seo_world, "/explore/tag/%E6%9D%B1%E4%BA%AC").status == 404
-    assert page(seo_world, "/explore/tag/%74okyo").status == 200
+    # resolve() gets the path already decoded by the router (see test_tag_path_is_decoded_once).
+    assert page(seo_world, "/explore/tag/東京").status == 404
     assert page(seo_world, "/explore/tag/Tokyo").canonical == f"{ROOT}/explore/tag/tokyo"
 
 
@@ -213,3 +213,8 @@ def test_brand_alternate_name_on_home_and_about(seo_world):
 def test_mixed_case_route_words_resolve(seo_world, path, canonical):
     m = page(seo_world, path)
     assert m.status == 200 and m.canonical == ROOT + canonical
+
+
+def test_reel_declares_no_image_size(seo_world):
+    m = page(seo_world, f"/reels/{seo_world.posts.video.id}")
+    assert m.image_width is None and m.image_height is None

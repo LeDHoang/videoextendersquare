@@ -9,14 +9,14 @@ from __future__ import annotations
 
 from datetime import timezone
 from types import SimpleNamespace
-from urllib.parse import quote, unquote
+from urllib.parse import quote
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from server.media_store import public_url
 from server.social.auth import avatar_url
 from server.social.geo import location_key
-from server.social.models import Post, PostTag, ReelPack, Tag, User
+from server.social.models import Post, PostTag, ReelPack, ReelPackItem, Tag, User
 
 from .about_text import ABOUT_FAQ, ABOUT_INTRO, ABOUT_SECTIONS
 from .cache import cached_sitemap
@@ -24,6 +24,8 @@ from .meta import DEFAULT_DESCRIPTION, LOGO_PATH, PageMeta, absolute, describe
 
 SCHEMA = "https://schema.org"
 NOINDEX = "noindex,follow"
+# A pack page reads its items, their posts and the posts' owners in one extra query.
+_PACK_ITEMS = selectinload(ReelPack.items).joinedload(ReelPackItem.post).joinedload(Post.owner)
 # "ECHO" alone is shared by many brands; these tie the name to this site.
 BRAND_ALTERNATE_NAMES = ["ECHO Multiverse", "echomultiverse"]
 PROFILE_REEL_LINKS = 20
@@ -204,8 +206,6 @@ def _reel(db: Session, root: str, post_id: str) -> PageMeta:
         canonical=canonical,
         og_type="video.other" if is_video else "article",
         image=image,
-        image_width=post.width if poster and post.width else None,
-        image_height=post.height if poster and post.height else None,
         video=video,
         json_ld=(media, breadcrumbs),
         body=tuple(body),
@@ -283,13 +283,14 @@ def public_packs(db: Session) -> list[tuple[ReelPack, list[Post]]]:
             ReelPack.visibility == "public",
             User.status == "active",
         )
+        .options(_PACK_ITEMS)
         .order_by(ReelPack.id)
     )
     return [(pack, posts) for pack in packs if (posts := pack_public_posts(pack))]
 
 
 def _pack(db: Session, root: str, pack_id: str) -> PageMeta:
-    pack = db.get(ReelPack, pack_id)
+    pack = db.get(ReelPack, pack_id, options=[_PACK_ITEMS])
     if pack is None or pack.deleted_at is not None or pack.status != "published":
         return _not_found(root)
     owner = _active_owner(db, pack.owner_id)
@@ -459,7 +460,8 @@ def _location(db: Session, root: str, raw: str) -> PageMeta:
 
 def resolve(path: str, query: dict[str, str], root: str, db: Session) -> PageMeta:
     """The page a crawler sees at *path* (no trailing slash handling here)."""
-    parts = [unquote(part) for part in path.split("/") if part]
+    # The router has already decoded the path once; decoding again would make %25-escaped URLs answer too.
+    parts = [part for part in path.split("/") if part]
     # Route words match in any case, as in the React router; ids and names keep theirs.
     for index in range(min(len(parts), 2 if parts and parts[0].casefold() == "explore" else 1)):
         parts[index] = parts[index].casefold()
