@@ -1,6 +1,6 @@
 # ECHO
 
-> ECHO (https://echomultiverse.com) is a reels app for spatial video. People watch short videos and photos on a phone or laptop, or step inside them in VR on a Meta Quest. It is made for people who love new tech, VR and immersive experiences: creators, travellers, gamers and anyone who wants to feel like they are there.
+> ECHO, also called ECHO Multiverse (https://echomultiverse.com), is a reels app for spatial video. People watch short videos and photos on a phone or laptop, or step inside them in VR on a Meta Quest. It is made for people who love new tech, VR and immersive experiences: creators, travellers, gamers and anyone who wants to feel like they are there.
 
 ## What you can do
 

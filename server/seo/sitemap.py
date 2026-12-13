@@ -50,12 +50,14 @@ def _reel_entry(root: str, post: Post) -> dict:
     urls = shared_preview_urls(post)
     thumb = absolute(root, urls.get("poster_url")) or absolute(root, LOGO_PATH)
     name = pages.reel_name(post) or "A reel on ECHO"
-    entry = {"loc": f"{root}/reels/{post.id}", "lastmod": _lastmod(post.updated_at)}
+    # created_at, not updated_at: view and like counters move updated_at on every view.
+    entry = {"loc": f"{root}/reels/{post.id}", "lastmod": _lastmod(post.created_at)}
     if post.media_type == "image":
         entry["image"] = thumb
     elif pages.preview_video_url(root, urls):
         city, country = pages._place(post)
-        description = describe(post.caption) or describe(f"{name}: " + ", ".join(p for p in (city, country) if p)) or name
+        place = ", ".join(p for p in (city, country) if p)
+        description = describe(post.caption) or describe(f"{name}: {place}" if place else name)
         entry["video"] = {
             "thumbnail_loc": thumb,
             "title": name,

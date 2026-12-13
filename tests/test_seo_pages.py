@@ -196,3 +196,20 @@ def test_video_without_preview_copy_has_no_og_video(seo_world):
     m = page(seo_world, f"/reels/{seo_world.posts.noposter.id}")
     assert m.video == ""
     assert "contentUrl" not in next(d for d in m.json_ld if d["@type"] == "VideoObject")
+
+
+def test_brand_alternate_name_on_home_and_about(seo_world):
+    for path in ("/", "/about"):
+        org = next(d for d in page(seo_world, path).json_ld if d["@type"] == "Organization")
+        assert "ECHO Multiverse" in org["alternateName"]
+    site = next(d for d in page(seo_world, "/").json_ld if d["@type"] == "WebSite")
+    assert "ECHO Multiverse" in site["alternateName"]
+
+
+@pytest.mark.parametrize("path, canonical", [
+    ("/About", "/about"), ("/Explore", "/explore"), ("/Profile/alice", "/profile/alice"),
+    ("/EXPLORE/TAG/tokyo", "/explore/tag/tokyo"),
+])
+def test_mixed_case_route_words_resolve(seo_world, path, canonical):
+    m = page(seo_world, path)
+    assert m.status == 200 and m.canonical == ROOT + canonical

@@ -24,6 +24,8 @@ from .meta import DEFAULT_DESCRIPTION, LOGO_PATH, PageMeta, absolute, describe
 
 SCHEMA = "https://schema.org"
 NOINDEX = "noindex,follow"
+# "ECHO" alone is shared by many brands; these tie the name to this site.
+BRAND_ALTERNATE_NAMES = ["ECHO Multiverse", "echomultiverse"]
 PROFILE_REEL_LINKS = 20
 LIST_REEL_LINKS = 20
 
@@ -333,11 +335,13 @@ def _pack(db: Session, root: str, pack_id: str) -> PageMeta:
 
 
 def _organization(root: str) -> dict:
-    return {"@context": SCHEMA, "@type": "Organization", "name": "ECHO", "url": f"{root}/", "logo": absolute(root, LOGO_PATH)}
+    return {"@context": SCHEMA, "@type": "Organization", "name": "ECHO", "alternateName": BRAND_ALTERNATE_NAMES,
+            "url": f"{root}/", "logo": absolute(root, LOGO_PATH)}
 
 
 def _home(root: str) -> PageMeta:
-    website = {"@context": SCHEMA, "@type": "WebSite", "name": "ECHO", "url": f"{root}/", "description": DEFAULT_DESCRIPTION}
+    website = {"@context": SCHEMA, "@type": "WebSite", "name": "ECHO", "alternateName": BRAND_ALTERNATE_NAMES,
+               "url": f"{root}/", "description": DEFAULT_DESCRIPTION}
     return PageMeta(
         title="ECHO: spatial video and VR reels",
         canonical=f"{root}/",
@@ -456,6 +460,9 @@ def _location(db: Session, root: str, raw: str) -> PageMeta:
 def resolve(path: str, query: dict[str, str], root: str, db: Session) -> PageMeta:
     """The page a crawler sees at *path* (no trailing slash handling here)."""
     parts = [unquote(part) for part in path.split("/") if part]
+    # Route words match in any case, as in the React router; ids and names keep theirs.
+    for index in range(min(len(parts), 2 if parts and parts[0].casefold() == "explore" else 1)):
+        parts[index] = parts[index].casefold()
     clean = "/" + "/".join(parts)
     if clean == "/":
         return _home(root)

@@ -72,3 +72,24 @@ def test_control_characters_keep_sitemap_valid(sitemap_client, seo_world):
         post.caption = "bad\x0bchar\x01 here"
         db.commit()
     ET.fromstring(sitemap_client.get("/sitemaps/reels-1.xml").content)
+
+
+def test_reel_lastmod_ignores_counter_writes(sitemap_client, seo_world):
+    with seo_world.session_factory() as db:
+        db.merge(seo_world.posts.video).view_count += 5
+        db.commit()
+    xml = sitemap_client.get("/sitemaps/reels-1.xml").content
+    url = next(u for u in ET.fromstring(xml).iter(f"{SM}url") if u.find(f"{SM}loc").text.endswith(seo_world.posts.video.id))
+    assert url.find(f"{SM}lastmod").text == "2026-12-01T12:00:00Z"
+
+
+def test_video_description_has_no_bare_colon(sitemap_client, seo_world):
+    with seo_world.session_factory() as db:
+        post = db.merge(seo_world.posts.video)
+        post.caption, post.location = "", {}
+        db.commit()
+    assert b":</video:description>" not in sitemap_client.get("/sitemaps/reels-1.xml").content
+
+
+def test_llms_txt_names_the_brand():
+    assert "ECHO Multiverse" in (PUBLIC / "llms.txt").read_text()
