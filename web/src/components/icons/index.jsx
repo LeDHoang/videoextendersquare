@@ -17,6 +17,7 @@ export { IndustrialMessageIcon } from './IndustrialMessageIcon.jsx';
 export { IndustrialUploadIcon } from './IndustrialUploadIcon.jsx';
 export { IndustrialCreditsIcon } from './IndustrialCreditsIcon.jsx';
 export { IndustrialSavedIcon } from './IndustrialSavedIcon.jsx';
+export { IndustrialAboutIcon } from './IndustrialAboutIcon.jsx';
 export { IndustrialSettingsIcon } from './IndustrialSettingsIcon.jsx';
 export { IndustrialProfileIcon } from './IndustrialProfileIcon.jsx';
 export { IndustrialStaffIcon } from './IndustrialStaffIcon.jsx';
