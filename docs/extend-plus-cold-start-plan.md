@@ -47,8 +47,8 @@ Modal:
   Snapshots are per GPU type (2–3 each) and are rebuilt on every redeploy.
 - All GPU functions are preemptible and `nonpreemptible` is not supported for GPU functions: a preempted 8-minute
   job restarts from zero on the same input.
-- `gpu="H100"` may run on an H200 at the same price; `"H100!"` pins it. Our fp8 bundle is built per GPU model, so
-  pin it until an H200 run is checked.
+- `gpu="H100"` may run on an H200 at the same price; `"H100!"` pins it. Our fp8 bundle is built on an H100. An H200 run
+  was checked on 2026-12-13 (valid outputs), so the worker uses `"H100"` and allows H200.
 
 ## 3. The design
 

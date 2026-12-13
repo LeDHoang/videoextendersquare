@@ -17,7 +17,7 @@ Extend+ is the paid product:
 |---|---|
 | Job table, queue, dispatcher, settle, validation, billing, API, web UI | Built and tested (`make test` green on ec669c74) |
 | `FakeBackend` (no GPU) | Built. Makes real 3840² HEVC and 2048² H.264 test-pattern files, so the whole path runs on a laptop |
-| Worker on Modal (`scripts/vr-outpaint/modal/vrop_modal.py`) | Deployed as `vrop-extend-plus` (H100). Weights come from Hugging Face into the `vrop-weights` volume |
+| Worker on Modal (`scripts/vr-outpaint/modal/vrop_modal.py`) | Deployed as `vrop-extend-plus` (H100, or an H200 at the H100 price). Weights come from Hugging Face into the `vrop-weights` volume |
 | Real backend (`backends/modal.py`, `ModalBackend`) | Run end to end against the deployed app from a laptop: live progress, delivery, cost record |
 | RunPod worker image and R2 model bundle | Not used by the Modal path. Dockerfile and `publish_bundle.py` stay for a RunPod backend |
 
@@ -389,7 +389,7 @@ To add a platform:
 
    `backends/modal.py` is the worked example. `submit` spawns `Worker.job` on the deployed app.
    `status` polls `FunctionCall.get(timeout=0)`. Modal does not tell queued from running, so the
-   worker's progress entry does: none yet (Modal still waits for an H100, or boots one) is QUEUED,
+   worker's progress entry does: none yet (Modal still waits for a GPU, or boots one) is QUEUED,
    which the provider queue deadline cancels as `NO_CAPACITY`; an unreadable entry counts as
    running, and a running job never goes back to waiting. A cancelled call comes back as a bare `RemoteError` and maps to CANCELLED.
    `set_min_workers` calls `update_autoscaler(min_containers=n)`; a redeploy resets it until the
@@ -416,7 +416,7 @@ On the VPS (`.env`, read by `app` and `gpu-dispatcher`):
 | `SX_MODAL_CLASS` | `Worker` | Class in that app with the `job` method |
 | `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET` | none | Modal's own token (or `~/.modal.toml`). The backend reads neither itself |
 | `SX_GPU_BUCKET` | none | Private R2 bucket for sources and attempt outputs. Empty means no dispatch |
-| `SX_EXTEND_PLUS_MAX_RUNNING` | 3 | Jobs in flight at once (one Modal H100 container each) |
+| `SX_EXTEND_PLUS_MAX_RUNNING` | 3 | Jobs in flight at once (one Modal H100 or H200 container each) |
 | `SX_EXTEND_PLUS_MAX_QUEUED` | 10 | Open jobs in total before `EXTEND_PLUS_BUSY` |
 | `SX_EXTEND_PLUS_GPU_USD_PER_H` | none | GPU price per hour, for the cost record. Use the endpoint's real price (the flex price for flex workers) |
 | `SX_EXTEND_PLUS_IDLE_S` | 30 | Idle seconds a worker bills after its last job before it scales down (Modal `scaledown_window`) |

@@ -6,7 +6,7 @@ as [S1]…[S22]. Numbers marked **(est.)** are my reasoning, not a measurement o
 
 ## Headline
 
-**Modal on a pinned H100 (`gpu="H100!"`, bundle and Triton cache baked into the image) is the lowest cost per clip
+**Modal on an H100 (`gpu="H100"`, which Modal may run on an H200 at the H100 price; bundle and Triton cache baked into the image) is the lowest cost per clip
 that also meets the wait targets, cold and warm.** Measured: $0.64 warm, $0.70 cold (plus the idle tail you choose),
 cold wait +40 s. RunPod Serverless H100 is about 12–14% dearer per clip at today's $5.89/h. Baseten is the dearest
 (H100 $6.50/h, per-minute billing) and has the most migration work.
@@ -41,7 +41,7 @@ Two cautions on speed:
 
 | | Modal | RunPod Serverless | RunPod Pods (Secure Cloud) | Baseten Dedicated Inference |
 |---|---|---|---|---|
-| GPU we would use | H100 SXM, pinned `H100!` | H100 "PRO" pool | H100 SXM (or PCIe) | H100 |
+| GPU we would use | H100 SXM, `H100` (H200 allowed at the H100 price) | H100 "PRO" pool | H100 SXM (or PCIe) | H100 |
 | GPU price | $0.001192/s ($4.29/h) [S9] | $5.89/h [S12], confirmed by the live catalog [S22] | SXM $4.39/h, PCIe $2.89/h, NVL $3.19/h [S12][S22] | $0.10833/min ($6.50/h) [S1][S2] |
 | CPU and RAM | Extra: $0.0000131/core/s, $0.00000222/GiB/s; billed on max(request, use) [S9]. Our 10 cores + 96 GiB adds $1.24/h | Included | Included (SXM: 20 vCPU, 125 GB RAM) [S12] | Included (16 vCPU, 118 GiB) [S2] |
 | Effective $/h, our config | **$5.53** | **$5.89** | **$4.39** (SXM) | **$6.50** |
@@ -57,7 +57,7 @@ Two cautions on speed:
 | Pre-warm API | `autoscaler.update(min_containers=…)`, `buffer_containers` [S11] | Active workers (min) via REST, or send a job [S14] | Start/stop via REST; a restart can get zero GPUs [S16b] | `POST …/wake`, `PATCH …/autoscaling_settings` (`min_replica`) [S4b] |
 | Submit / poll / cancel | `spawn()` → id; `FunctionCall.from_id(id).get(timeout=0)`; `cancel(terminate_containers=True)`; results kept 7 days [S20] | `/run`, `/status`, `/cancel` (queued **or running**), `/retry`; results kept 30 min [S21][S14] | Our `http_shim.py` (`POST /run`, sync) | `/async_predict` → `request_id`; status has no output (kept 1 h); output only via webhook (2 attempts, 10 s timeout); **cancel only while QUEUED**; retries default 3 attempts [S6] |
 | Egress | $0.04/GiB beyond the plan's free 1 TiB/month (Starter), 10 TiB (Team) [S9] | No egress line in Serverless pricing [S13] | "No fees for data ingress or egress" [S16] | Not listed on the pricing page or in the docs; unverified |
-| GPU pool risk | `H100` may run on H200 at the same price; `H100!` pins it [S8b] | The $5.89 "ADA_80_PRO" pool mixes H100 SXM, PCIe and NVL [S22]. Our fp8 bundle is per GPU model and PCIe/NVL are slower: needs a check | Pick the exact model | Single H100 SKU |
+| GPU pool risk | `H100` may run on H200 at the same price; `H100!` pins it [S8b]. We allow it: our bundle runs on H200 (checked 2026-12-13) | The $5.89 "ADA_80_PRO" pool mixes H100 SXM, PCIe and NVL [S22]. Our fp8 bundle is per GPU model and PCIe/NVL are slower: needs a check | Pick the exact model | Single H100 SKU |
 | Plan limits | Starter: 10 GPU concurrency; Team ($250/month): 50 [S9] | $80/h spend limit by default; worker cap by balance tier [S13][S15] | Balance ≥ 1 h of the config [S16] | Default `max_replica` 1 per deployment [S4] |
 | Spend controls | Environment budgets (Team) [S9] | Spend limit [S13] | — | Monthly budget emails; enforcement does **not** stop dedicated deployments [S3] |
 
@@ -89,7 +89,8 @@ Reading the table:
 - H200 and B200 are not measured. To beat Modal H100 per clip they must be faster than H100 by at least: Modal H200
   11%, B200 37%; RunPod Serverless H200 16%, B200 52%; Baseten H200 13%, B200 35%. Diffusion is mostly compute-bound,
   so H200 (same compute, faster memory) is unlikely to clear 11% **(est.)**. On Modal, an unpinned `gpu="H100"` can
-  land on an H200 at the H100 price [S8b], which is free speed once the fp8 bundle is checked on H200.
+  land on an H200 at the H100 price [S8b]. The fp8 bundle was checked on an H200 on 2026-12-13 (a 41-frame job rendered
+  and passed validation), so the worker uses `gpu="H100"` and takes that free speed when Modal offers it.
 - Modal's CPU/RAM is 22% of our Modal bill. RAM peak is 64 GB on the speed preset, so asking 72 GiB instead of 96
   saves about $0.02/clip. The cores drive the encode; leave them.
 - Modal egress: at about 0.5 GB uploaded per clip, the free 1 TiB covers ~2,000 clips/month on Starter. Beyond it,
@@ -118,7 +119,8 @@ At the planned 3 credits per second, a 15 s clip nets $0.38–0.41, below the co
    minute and defaults to a 15-minute scale-down; RunPod is per second too, but its H100 costs more per hour.
 4. **A working prototype exists.** `vrop_modal.py` already runs contract v1 jobs on Modal. The dispatcher adapter is
    new work on any provider, so it does not favour one.
-5. **One GPU model.** `H100!` pins the GPU, so the per-GPU fp8 bundle is always right. RunPod's $5.89 pool mixes
+5. **One GPU family.** `gpu="H100"` runs on an H100, or on an H200 at the same price when Modal upgrades it. The H100
+   fp8 bundle runs on both (H200 checked 2026-12-13). RunPod's $5.89 pool mixes
    SXM, PCIe and NVL.
 
 Risks we accept with Modal:
@@ -149,7 +151,7 @@ holds only the `GpuBackend` protocol and a `FakeBackend`: every provider below n
 - Dispatcher: a Modal backend adapter with `Function.from_name(...)`, `spawn`, `FunctionCall.from_id(...).get(timeout=0)`,
   `cancel(terminate_containers=True)`, and `autoscaler.update(min_containers=…)` for the warm schedule and pre-warm on
   quote. The backend is Python, so the Modal SDK fits.
-- Settings: `gpu="H100!"`, `timeout` ≥ 1800 s, `scaledown_window` set from the cold-start plan's rule (about the
+- Settings: `gpu="H100"` (H200 allowed), `timeout` ≥ 1800 s, `scaledown_window` set from the cold-start plan's rule (about the
   billed cold start, ~40 s), memory request ~72 GiB.
 - Rebuild the image per bundle version; `modal deploy` per release.
 
@@ -176,7 +178,8 @@ allow today.
 - RunPod Serverless cold start with the baked image (cold-start plan step 1–2): unmeasured.
 - Baseten: cold start, image pull time for a 38 GB custom image, whether the BDN "Pulling weights" phase is billed,
   egress fees, and the real H100 speed. None measured or documented.
-- H100 PCIe, H200 and B200 speed with our bundle: unmeasured.
+- H100 PCIe and B200 speed with our bundle: unmeasured. H200: one cold 41-frame job only (render 53.7 s, outputs valid);
+  no 15 s clip measured.
 - Modal preemption rate for 7-minute GPU jobs: undocumented.
 - RunPod Pods start/stop was read only to the extent above: a stopped Pod keeps billing its volume disk and a restart
   can come back with zero GPUs [S16b]. The Pod design here is "always on" only.
@@ -213,7 +216,7 @@ allow today.
 - [S8b] Modal GPU guide (H100 → H200 upgrade, `H100!`): https://modal.com/docs/guide/gpu.md. Verified 2026-12-13,
   section "H200 and H100 GPUs": "Modal may automatically upgrade a `gpu="H100"` request to run on an H200." / "This
   automatic upgrade does *not* change the cost of the GPU." / "you can pass `gpu=H100!` to avoid it." The guide says
-  nothing of per-GPU builds: our fp8 bundle and Triton cache are made on an H100, so an H200 run still needs a check.
+  nothing of per-GPU builds: our fp8 bundle and Triton cache are made on an H100. An H200 run was checked on SIT on 2026-12-13: it works.
 - [S9] Modal pricing (GPU, CPU, memory, egress, plans, billable time FAQ): https://modal.com/pricing
 - [S10] Modal timeouts: https://modal.com/docs/guide/timeouts.md
 - [S11] Modal scaling and cold start (`min_containers`, `buffer_containers`, `scaledown_window`): https://modal.com/docs/guide/scale.md , https://modal.com/docs/guide/cold-start.md
