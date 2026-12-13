@@ -88,6 +88,7 @@ export default function PrivacyPage() {
       <Section id="privacy-share" title="4. Who receives your data">
         <ul>
           <li><strong>Other users:</strong> your public profile, public posts (including location tags), comments, and Reel Packs you share. Messages go only to the people in the conversation.</li>
+          <li><strong>Search engines and AI services:</strong> your public profile, public posts (with city and country, never exact coordinates) and public Reel Packs can be read and shown by search engines and AI services such as Google and ChatGPT. Private posts are not listed.</li>
           <li><strong>fal.ai and the AI models it hosts</strong> (for example Luma Ray): when you choose cloud processing, the photos or videos you upload and your job settings are sent to fal.ai so it can produce the result. The media is uploaded to fal.ai’s storage for the job. Local processing does not send your media to fal.ai.</li>
           <li><strong>Extend+ GPU server:</strong> Extend+ clips are processed on a rented GPU server; the clip and its result are deleted from that service within 7 days.</li>
           <li><strong>Stripe:</strong> checkout and payments. Stripe receives your payment details directly, plus your ECHO account ID and the pack you chose.</li>

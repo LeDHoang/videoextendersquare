@@ -160,3 +160,14 @@ def test_fixed_public_routes(seo_world, path):
 @pytest.mark.parametrize("path", ["/nope", "/reels/a/b", "/profile/alice/extra"])
 def test_unknown_routes_are_404(seo_world, path):
     assert page(seo_world, path).status == 404
+
+
+def test_about_copy_matches_react():
+    import json
+    from pathlib import Path
+
+    from server.seo.about_text import ABOUT_FAQ, ABOUT_INTRO, ABOUT_SECTIONS
+
+    js = (Path(__file__).resolve().parents[1] / "web/src/pages/aboutText.js").read_text()
+    for text in (ABOUT_INTRO, *(part for pair in ABOUT_SECTIONS + ABOUT_FAQ for part in pair)):
+        assert json.dumps(text, ensure_ascii=False)[1:-1] in js, text

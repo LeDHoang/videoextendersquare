@@ -68,6 +68,10 @@ export default function TermsPage() {
           stereo 3D, and VR renditions), and to display and distribute it inside the Service according to the
           visibility you choose. We use this licence only to operate, secure, and improve the Service.
         </p>
+        <p>
+          Public posts, profiles and Reel Packs can be found by search engines and AI services, which may show
+          or quote them with a link back to ECHO. Private posts are not listed.
+        </p>
         <ul>
           <li><strong>Public posts</strong> can be seen by anyone, including people who are not signed in, and can appear in feeds, search, tag, location, and Earth-map views.</li>
           <li><strong>Unlisted Reel Packs</strong> can be opened by anyone who has the link.</li>
