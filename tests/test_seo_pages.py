@@ -1,0 +1,68 @@
+"""Route to PageMeta for crawler pages (server/seo/pages.py)."""
+
+import pytest
+
+from seo_fixtures import seo_world  # noqa: F401  (fixture)
+from server.seo.pages import resolve
+
+ROOT = "https://echo.test"
+
+
+def page(world, path, query=None):
+    with world.session_factory() as db:
+        return resolve(path, query or {}, ROOT, db)
+
+
+def test_public_video_reel(seo_world):
+    m = page(seo_world, f"/reels/{seo_world.posts.video.id}")
+    assert m.status == 200 and m.robots == "index,follow"
+    assert m.title == "Rain in Tokyo by @alice · ECHO"
+    assert m.canonical == f"{ROOT}/reels/{seo_world.posts.video.id}"
+    ld = {d["@type"]: d for d in m.json_ld}
+    v = ld["VideoObject"]
+    assert {"name", "description", "thumbnailUrl", "uploadDate", "contentUrl", "duration", "author", "interactionStatistic"} <= v.keys()
+    assert v["duration"] == "PT5.1S" and v["author"]["url"] == f"{ROOT}/profile/alice"
+    assert "BreadcrumbList" in ld
+    assert m.image.endswith("rain-poster.jpg") and m.video.endswith("rain-explore.mp4")
+    text = " ".join(t for t, _ in m.body)
+    assert "Rain in Tokyo" in text and "@alice" in text and "#tokyo" in text and "Tokyo, Japan" in text
+    assert "35.68" not in repr(m) and "139.76" not in repr(m)
+    assert "#banned" not in text
+
+
+def test_query_form_has_path_canonical(seo_world):
+    pid = seo_world.posts.video.id
+    assert page(seo_world, "/reels", {"post": pid}).canonical == f"{ROOT}/reels/{pid}"
+
+
+@pytest.mark.parametrize("name", ["deleted", "draft", "bobs"])
+def test_hidden_reels_are_404(seo_world, name):
+    m = page(seo_world, f"/reels/{getattr(seo_world.posts, name).id}")
+    assert m.status == 404 and m.robots == "noindex,follow"
+
+
+def test_unknown_reel_is_404(seo_world):
+    assert page(seo_world, "/reels/00000000-0000-0000-0000-000000000000").status == 404
+
+
+def test_private_reel_is_generic(seo_world):
+    m = page(seo_world, f"/reels/{seo_world.posts.private.id}")
+    assert m.status == 200 and m.robots == "noindex,follow" and m.title == "Private reel · ECHO"
+    assert m.json_ld == () and m.video == "" and m.image == f"{ROOT}/logo-echo-glass.png"
+    assert "Secret sunset" not in repr(m) and "alice" not in repr(m).lower() and "secret" not in repr(m).lower()
+
+
+def test_image_post_uses_image_object(seo_world):
+    m = page(seo_world, f"/reels/{seo_world.posts.image.id}")
+    assert "ImageObject" in {d["@type"] for d in m.json_ld} and m.video == ""
+
+
+def test_reel_without_poster_falls_back_to_logo(seo_world):
+    m = page(seo_world, f"/reels/{seo_world.posts.noposter.id}")
+    assert m.image == f"{ROOT}/logo-echo-glass.png"
+    assert next(d for d in m.json_ld if d["@type"] in ("VideoObject", "ImageObject"))["thumbnailUrl"] == m.image
+
+
+def test_reel_with_empty_title_and_caption_uses_template(seo_world):
+    m = page(seo_world, f"/reels/{seo_world.posts.noposter.id}")
+    assert m.title.startswith("A reel by @alice") and m.description
