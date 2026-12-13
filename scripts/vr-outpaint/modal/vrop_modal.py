@@ -384,9 +384,11 @@ class _Jobs:
         return res
 
 
+# gpu "H100", not "H100!": Modal may run it on an H200 at the H100 price, more capacity for the same cost. The
+# H100 bundle and image run there as they are (tested on SIT 2026-12-13: 41 frames, render 53.7 s, outputs valid).
 # max_containers: the dispatcher's SX_EXTEND_PLUS_MAX_RUNNING (3), a backstop for a run it lost track of (a lost
 # submit reply). Raise both together: a job over the cap waits on Modal and fails as NO_CAPACITY after 30 min.
-@app.cls(image=worker_image, gpu="H100!", cpu=10, memory=98304, volumes={"/out": out}, timeout=1800,
+@app.cls(image=worker_image, gpu="H100", cpu=10, memory=98304, volumes={"/out": out}, timeout=1800,
          scaledown_window=30, max_containers=3)  # scaledown: about one cold boot; idling longer rarely pays
 class Worker(_Jobs):
     @modal.enter()
