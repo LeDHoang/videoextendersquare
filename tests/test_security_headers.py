@@ -89,7 +89,7 @@ def _assert_scripts_nonced(html: str, nonce: str) -> int:
     return len(tags)
 
 
-@pytest.mark.parametrize("path", ["/api/healthz", "/", "/some/spa/route", "/api/reels/player"])
+@pytest.mark.parametrize("path", ["/api/healthz", "/", "/explore", "/api/reels/player"])
 def test_static_headers_on_every_response(client, path):
     response = client.get(path)
     assert response.status_code == 200

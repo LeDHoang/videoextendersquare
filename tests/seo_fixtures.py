@@ -89,3 +89,36 @@ def seo_world(tmp_path):
                             posts=posts, packs=packs, tags=tags)
     yield world
     engine.dispose()
+
+
+REPO = __import__("pathlib").Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture
+def spa_client(seo_world, tmp_path, monkeypatch):
+    """The SPA catch-all (with CSP nonces) over the seeded world, rooted at http://testserver."""
+    import shutil
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from server import app as app_module
+    from server.security_headers import SecurityHeadersMiddleware
+    from server.seo.cache import clear_cache
+    from server.social import database
+
+    monkeypatch.delenv("SX_PUBLIC_URL", raising=False)
+    monkeypatch.setattr(database, "SessionLocal", seo_world.session_factory)
+    static = tmp_path / "static"
+    (static / "assets").mkdir(parents=True)
+    shutil.copy(REPO / "web" / "index.html", static / "index.html")
+    for name in ("robots.txt", "llms.txt", "logo-echo-glass.png"):
+        if (REPO / "web" / "public" / name).exists():
+            shutil.copy(REPO / "web" / "public" / name, static / name)
+    application = FastAPI()
+    application.add_middleware(SecurityHeadersMiddleware)
+    app_module.include_seo_routes(application)
+    app_module.mount_spa(application, static)
+    clear_cache()
+    yield TestClient(application)
+    clear_cache()
