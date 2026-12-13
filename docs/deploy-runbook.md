@@ -118,6 +118,13 @@ Complete each item once per environment. Tick it in your own copy of this list.
   - Attribution is a license requirement. Every tile response carries `X-Map-Attribution`, and the VR map shows "© OPENSTREETMAP" (from `/api/reels/map-tiles/attribution`) whenever tiles are visible. Keep it visible if the map UI changes.
   - If OSM blocks or rate-limits the server, the Earth view still works: the globe uses the bundled texture, and city zoom falls back to "MAP OFFLINE — CITY VIEW".
   - **Before the public launch**, switch to a provider with a commercial plan by setting `SX_MAP_TILES_URL` (and `SX_MAP_LABELS_URL` for split label layers, for example keyed CARTO or Esri), and update the attribution and the privacy page.
+- [ ] **Search engines and AI crawlers** (after the crawler-readability branch is in production; decision 2026-12-13: allow all, AI training included).
+  - Security → Bots / AI Crawl Control: allow AI crawlers on `echomultiverse.com` and `media.echomultiverse.com`. Turn off Cloudflare's managed `robots.txt` on the main host, so the app's own `robots.txt` is served. On the media host, either turn the managed file off or set its content signals to `search=yes, ai-input=yes, ai-train=yes`.
+  - Bot Fight Mode must not challenge verified bots (Googlebot, Bingbot).
+  - Google Search Console: add the domain property (DNS TXT record in Cloudflare) and submit `https://echomultiverse.com/sitemap.xml`.
+  - Bing Webmaster Tools: import the site from Search Console (Bing also feeds ChatGPT search).
+  - Check: `python -I scripts/verify_seo.py --base https://echomultiverse.com` exits 0; Google Rich Results Test on one video reel, one profile and `/about` finds the video and breadcrumb items with no errors.
+  - Watch crawl volume in Cloudflare analytics for two weeks. Record the dates in `docs/to-beta.md`.
 - [x] **SSL/TLS:**
   - Set the mode to Full.
   - Turn on **Always Use HTTPS**.
