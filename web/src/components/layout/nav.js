@@ -1,4 +1,5 @@
 import {
+  IndustrialAboutIcon,
   IndustrialCreditsIcon,
   IndustrialExploreIcon,
   IndustrialImageIcon,
@@ -27,6 +28,7 @@ export const NAV = {
   video: { to: '/video', label: 'Video', Icon: IndustrialVideoIcon, adminOnly: true },
   settings: { to: '/settings/profile', label: 'Settings', Icon: IndustrialSettingsIcon },
   staff: { to: '/moderation', label: 'Staff', Icon: IndustrialStaffIcon },
+  about: { to: '/about', label: 'About', Icon: IndustrialAboutIcon },
 };
 
 export const HEADER_NAV = [NAV.reels, NAV.explore];

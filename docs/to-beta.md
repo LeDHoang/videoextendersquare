@@ -58,7 +58,7 @@ Ranked view of what is still open in this file and in the other docs it names; t
 - The Reel Packs release matrix (`docs/reel-packs-implementation-investigation.md`).
 - The two open feedback items in `docs/todolist.md`: the dock scale-down decision and the condensed comment panels.
 
-**6. Later:** MAKE 3D on a GPU worker, search-engine and LLM crawler readability, captions, alt-text on upload, container ffmpeg pin, DMARC `p=quarantine`, Tenor keys if GIF search is turned on, the 180°/360° outpaint decisions (`docs/vr-outpaint-180-360-next-steps.md`), and VR roadmap Phases 1 to 6 (`docs/todolist.md`).
+**6. Later:** MAKE 3D on a GPU worker, search-engine and LLM crawler readability (built 2026-12-13 on `feat/seo-crawler-readability`, not merged; rollout in `docs/todolist.md`), captions, alt-text on upload, container ffmpeg pin, DMARC `p=quarantine`, Tenor keys if GIF search is turned on, the 180°/360° outpaint decisions (`docs/vr-outpaint-180-360-next-steps.md`), and VR roadmap Phases 1 to 6 (`docs/todolist.md`).
 
 **Open boxes in other docs (counted on `dev` 2026-12-13, `docs/archive/` and `docs/perf-probes/` skipped):**
 - Already in the groups above: `docs/vr-reels-playback-investigation.md` (42, the Phase 0 matrix), `docs/manual-beta-checks.md` (21, the two-browser pass), and the `docs/deploy-runbook.md` boxes for the Extend+ GPU bucket, the anonymous Cache Rule, the fal spend limit and the uptime monitor.

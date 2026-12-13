@@ -188,6 +188,7 @@ export default function Sidebar({ health, config, setModels, isOpen, onClose }) 
         {[
           ...SIDEBAR_NAV.filter((item) => !item.adminOnly || user?.role === 'admin'),
           ...(user ? [savedNav(user), NAV.settings] : []),
+          NAV.about,
         ].map(({ to, label, Icon }) => (
           <NavLink
             key={to}

@@ -111,13 +111,14 @@ describe('Sidebar beta navigation', () => {
   it('hides Image and Video from a regular user', () => {
     mockUseAuth.mockReturnValue({ user: { id: 'u1', username: 'alex', role: 'user' } });
     mockUseWallet.mockReturnValue({ wallet: null, falKey: { configured: false, hint: '' } });
-    expect(navLabels()).toEqual(['Reels', 'Explore', 'Messages', 'Upload', 'Saved', 'Settings']);
+    expect(navLabels()).toEqual(['Reels', 'Explore', 'Messages', 'Upload', 'Saved', 'Settings', 'About']);
   });
 
-  it('shows no Saved or Settings to a guest', () => {
+  it('shows a guest no Saved or Settings, and About for everyone', () => {
     mockUseAuth.mockReturnValue({ user: null });
     mockUseWallet.mockReturnValue({ wallet: null, falKey: { configured: false, hint: '' } });
-    expect(navLabels()).toEqual(['Reels', 'Explore', 'Messages', 'Upload']);
+    expect(navLabels()).toEqual(['Reels', 'Explore', 'Messages', 'Upload', 'About']);
+    expect(screen.getByRole('link', { name: 'About' }).getAttribute('href')).toBe('/about');
   });
 
   it.each([
@@ -140,7 +141,7 @@ describe('Sidebar beta navigation', () => {
   it('shows Image and Video to an admin', () => {
     mockUseAuth.mockReturnValue({ user: { id: 'u1', username: 'boss', role: 'admin' } });
     mockUseWallet.mockReturnValue({ wallet: null, falKey: { configured: false, hint: '' } });
-    expect(navLabels()).toEqual(['Reels', 'Explore', 'Messages', 'Upload', 'Image', 'Video', 'Saved', 'Settings']);
+    expect(navLabels()).toEqual(['Reels', 'Explore', 'Messages', 'Upload', 'Image', 'Video', 'Saved', 'Settings', 'About']);
   });
 });
 

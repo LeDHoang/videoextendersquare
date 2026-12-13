@@ -30,3 +30,9 @@ def test_security_txt_is_served_from_well_known():
     fields = dict(line.split(": ", 1) for line in response.text.splitlines() if line)
     assert fields["Contact"].startswith("https://")
     assert fields["Expires"].endswith("Z")
+
+
+def test_llms_txt_is_plain_text():
+    response = _client().get("/llms.txt")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/plain")

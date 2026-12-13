@@ -22,6 +22,7 @@ const STATIC_TITLES = {
   '/privacy': 'Privacy Policy',
   '/support': 'Support',
   '/rules': 'Community rules',
+  '/about': 'About',
   '/pricing': 'Pricing',
   '/verify-email': 'Verify email',
 };

@@ -1,0 +1,28 @@
+# ECHO
+
+> ECHO, also called ECHO Multiverse (https://echomultiverse.com), is a reels app for spatial video. People watch short videos and photos on a phone or laptop, or step inside them in VR on a Meta Quest. It is made for people who love new tech, VR and immersive experiences: creators, travellers, gamers and anyone who wants to feel like they are there.
+
+## What you can do
+
+- Watch reels on screen or in VR. 3D and VR180 reels fill your view in a headset and play as normal reels on a flat screen.
+- Post a clip or photo for free, and follow, like, comment and message other people.
+- Extend and Extend+: AI tools that widen a clip and turn a flat video into a 180° VR video, paid with ECHO Credits.
+- Reel Packs: collections of reels you can share.
+- Explore reels by place on an Earth map, and by tag.
+
+## Watch in VR
+
+Open https://echomultiverse.com in the Quest Browser and choose VR on any reel. No app to install.
+
+## Key pages
+
+- [About ECHO](https://echomultiverse.com/about): what ECHO is, with a short FAQ
+- [Pricing](https://echomultiverse.com/pricing): what is free and what ECHO Credits pay for
+- [Explore](https://echomultiverse.com/explore): reels, Reel Packs, tags and places
+- [Terms of Service](https://echomultiverse.com/terms)
+- [Privacy Policy](https://echomultiverse.com/privacy)
+- [Sitemap](https://echomultiverse.com/sitemap.xml): every public reel, profile, Reel Pack, tag and place
+
+## Using ECHO content
+
+Public posts, profiles and Reel Packs may be quoted or summarised with a link to the post on echomultiverse.com. Private posts are never listed.

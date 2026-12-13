@@ -16,6 +16,8 @@
         document.querySelector('meta[name="theme-color"]').setAttribute('content', theme === 'dark' ? '#0c0b09' : '#f2ede3');
       })();
     </script>
+    <!--seo:head-->
+    <title>ECHO</title>
     <meta
       name="description"
       content="ECHO: watch, extend and create spatial video. Turn clips into immersive 3D reels you can view on screen or in VR."
@@ -31,6 +33,7 @@
     <meta name="twitter:card" content="summary" />
     <meta name="twitter:title" content="ECHO" />
     <meta name="twitter:image" content="/logo-echo-glass.png" />
+    <!--/seo:head-->
     <!-- Reel videos are fetched with crossorigin="anonymous", so the warmed connection must match. -->
     <link rel="preconnect" href="https://media.echomultiverse.com" crossorigin />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -46,10 +49,9 @@
     <link rel="icon" type="image/svg+xml" href="/favicon-echo-glass.svg" />
     <link rel="alternate icon" type="image/png" href="/logo-echo-glass.png" />
     <link rel="apple-touch-icon" href="/logo-echo-glass.png" />
-    <title>ECHO</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><!--seo:body--></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

@@ -378,17 +378,46 @@ def mount_spa(app: FastAPI, static_dir: Path) -> None:
     from fastapi.responses import HTMLResponse
 
     from server.security_headers import nonce_request_html
+    from server.seo import cache as seo_cache
+    from server.seo import meta as seo_meta
+    from server.seo import pages as seo_pages
+    from server.seo import render as seo_render
 
     app.mount("/assets", HashedAssetFiles(directory=static_dir / "assets"), name="web-assets")
     html_cache: dict[Path, str] = {}
 
-    def html_document(request: Request, file: Path) -> HTMLResponse:
+    def html_document(request: Request, file: Path, page=None) -> HTMLResponse:
         if file not in html_cache:
             html_cache[file] = file.read_text(encoding="utf-8")
+        html = html_cache[file] if page is None else seo_render.render_into(html_cache[file], page)
         # Per-request nonce: never let a shared cache replay a stale one.
-        return HTMLResponse(nonce_request_html(request, html_cache[file]), headers={"Cache-Control": "no-cache"})
+        return HTMLResponse(
+            nonce_request_html(request, html),
+            status_code=200 if page is None else page.status,
+            headers={"Cache-Control": "no-cache"},
+        )
 
-    @app.get("/{full_path:path}", include_in_schema=False)
+    def crawler_page(full_path: str, request: Request):
+        """The crawler view of an app route (server/seo), or None when it cannot be built."""
+        path = "/" + full_path.strip("/")
+        query = {"post": request.query_params["post"]} if request.query_params.get("post") else {}
+        key = path + ("?post=" + query["post"] if query else "")
+        root = seo_meta.site_root(request)
+
+        def build():
+            from server.social import database
+
+            with database.SessionLocal() as db:
+                return seo_pages.resolve(path, query, root, db)
+
+        try:
+            return seo_cache.cached_page(root + key, build)
+        except Exception:
+            # A broken resolver must never take the site down: serve the plain shell.
+            logger.exception("crawler page failed for %s", path)
+            return None
+
+    @app.api_route("/{full_path:path}", methods=["GET", "HEAD"], include_in_schema=False)
     def spa(full_path: str, request: Request):
         # Unknown API or media paths are real 404s, not the SPA shell
         # (in production /media is unmounted and must not look like 200).
@@ -399,7 +428,16 @@ def mount_spa(app: FastAPI, static_dir: Path) -> None:
             if file.suffix.casefold() == ".html":
                 return html_document(request, file)
             return FileResponse(str(file))
-        return html_document(request, static_dir / "index.html")
+        return html_document(request, static_dir / "index.html", crawler_page(full_path, request))
+
+
+def include_seo_routes(app: FastAPI) -> None:
+    """Crawler routes that must be registered before the SPA catch-all."""
+    from server.seo.indexnow import router as indexnow_router
+    from server.seo.sitemap import router as sitemap_router
+
+    app.include_router(sitemap_router)
+    app.include_router(indexnow_router)
 
 
 def create_app() -> FastAPI:
@@ -461,6 +499,7 @@ def create_app() -> FastAPI:
     app.mount("/avatars", StaticFiles(directory=avatar_dir), name="avatars")
 
     # Built React app (production). Mounted last so /api and /media win.
+    include_seo_routes(app)
     mount_spa(app, Path(__file__).resolve().parent / "static")
 
     return app
