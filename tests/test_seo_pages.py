@@ -109,3 +109,54 @@ def test_unlisted_pack_is_generic(seo_world):
 
 def test_draft_pack_is_404(seo_world):
     assert page(seo_world, f"/packs/{seo_world.packs.draft_pack.id}").status == 404
+
+
+def test_tag_page(seo_world):
+    m = page(seo_world, "/explore/tag/tokyo")
+    assert m.status == 200 and m.title == "#tokyo spatial video and VR reels · ECHO"
+    assert m.canonical == f"{ROOT}/explore/tag/tokyo"
+    links = [h for _, h in m.body if h]
+    assert f"/reels/{seo_world.posts.video.id}" in links and f"/reels/{seo_world.posts.private.id}" not in links
+
+
+def test_percent_encoded_tag_resolves(seo_world):
+    assert page(seo_world, "/explore/tag/%E6%9D%B1%E4%BA%AC").status == 404
+    assert page(seo_world, "/explore/tag/%74okyo").status == 200
+    assert page(seo_world, "/explore/tag/Tokyo").canonical == f"{ROOT}/explore/tag/tokyo"
+
+
+@pytest.mark.parametrize("tag", ["banned", "nosuchtag"])
+def test_blocked_or_unknown_tag_is_404(seo_world, tag):
+    assert page(seo_world, f"/explore/tag/{tag}").status == 404
+
+
+def test_place_page_and_unknown_place(seo_world):
+    m = page(seo_world, "/explore/location/tokyo--japan")
+    assert m.status == 200 and m.title == "Tokyo, Japan reels · ECHO" and "35.68" not in repr(m)
+    assert f"/reels/{seo_world.posts.image.id}" in [h for _, h in m.body]
+    assert page(seo_world, "/explore/location/atlantis--sea").status == 404
+
+
+def test_about_and_home(seo_world):
+    about = page(seo_world, "/about")
+    assert about.title == "About ECHO" and {"Organization", "FAQPage"} <= {d["@type"] for d in about.json_ld}
+    home = page(seo_world, "/")
+    assert {"WebSite", "Organization"} <= {d["@type"] for d in home.json_ld}
+    assert any(h == "/about" for _, h in home.body)
+
+
+@pytest.mark.parametrize("path", ["/login", "/signup", "/upload", "/messages/abc", "/settings/profile", "/wallet", "/packs/new"])
+def test_account_routes_are_noindex(seo_world, path):
+    m = page(seo_world, path)
+    assert m.status == 200 and m.robots == "noindex,follow"
+
+
+@pytest.mark.parametrize("path", ["/explore", "/reels", "/pricing", "/terms", "/privacy", "/rules", "/support"])
+def test_fixed_public_routes(seo_world, path):
+    m = page(seo_world, path)
+    assert m.status == 200 and m.robots == "index,follow" and m.canonical == ROOT + path
+
+
+@pytest.mark.parametrize("path", ["/nope", "/reels/a/b", "/profile/alice/extra"])
+def test_unknown_routes_are_404(seo_world, path):
+    assert page(seo_world, path).status == 404
