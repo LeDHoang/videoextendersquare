@@ -304,6 +304,7 @@ def test_only_known_routes_are_left_out_of_the_schema(production_app):
         if method != "HEAD" and (method, context.path) not in operations
     )
     assert unlisted == [
+        ("APIRoute", "GET", "/indexnow.txt"),  # IndexNow key file, 404 unless SX_INDEXNOW_KEY is set
         ("APIRoute", "GET", "/sitemap.xml"),  # crawler sitemaps: public items only (server/seo)
         ("APIRoute", "GET", "/sitemaps/{name}"),
         ("APIRoute", "GET", "/{full_path:path}"),  # SPA shell

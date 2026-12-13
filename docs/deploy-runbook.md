@@ -123,6 +123,7 @@ Complete each item once per environment. Tick it in your own copy of this list.
   - Bot Fight Mode must not challenge verified bots (Googlebot, Bingbot).
   - Google Search Console: add the domain property (DNS TXT record in Cloudflare) and submit `https://echomultiverse.com/sitemap.xml`.
   - Bing Webmaster Tools: import the site from Search Console (Bing also feeds ChatGPT search).
+  - IndexNow: set `SX_INDEXNOW_KEY` in the production `.env` (`openssl rand -hex 16`; never on SIT) and restart. Check that `https://echomultiverse.com/indexnow.txt` returns the key, then publish a public reel and look for "IndexNow accepted" in the app log; Bing Webmaster Tools shows the submissions under IndexNow.
   - Check: `python -I scripts/verify_seo.py --base https://echomultiverse.com` exits 0; Google Rich Results Test on one video reel, one profile and `/about` finds the video and breadcrumb items with no errors.
   - Watch crawl volume in Cloudflare analytics for two weeks. Record the dates in `docs/to-beta.md`.
 - [x] **SSL/TLS:**
