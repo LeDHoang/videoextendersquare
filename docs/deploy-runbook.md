@@ -126,6 +126,7 @@ Complete each item once per environment. Tick it in your own copy of this list.
   - IndexNow: set `SX_INDEXNOW_KEY` in the production `.env` (`openssl rand -hex 16`; never on SIT) and restart. Check that `https://echomultiverse.com/indexnow.txt` returns the key, then publish a public reel and look for "IndexNow accepted" in the app log; Bing Webmaster Tools shows the submissions under IndexNow.
   - Check: `python -I scripts/verify_seo.py --base https://echomultiverse.com` exits 0; Google Rich Results Test on one video reel, one profile and `/about` finds the video and breadcrumb items with no errors.
   - Watch crawl volume in Cloudflare analytics for two weeks. Record the dates in `docs/to-beta.md`.
+  - Then the off-site steps (social profiles and `sameAs`, listings, communities): `docs/seo-presence.md`.
 - [x] **SSL/TLS:**
   - Set the mode to Full.
   - Turn on **Always Use HTTPS**.
