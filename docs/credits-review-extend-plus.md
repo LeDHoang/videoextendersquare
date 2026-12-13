@@ -126,7 +126,7 @@ The first fal run passed 19 of 24. After the fixes below (`extend-plus` `a98aa48
 ## Gaps from the merge
 
 - **`/pricing` lists Extend+** (fixed): a "Make a 180° VR video" row at its real quote, 100 credits ($1.00). It shows only while `SX_EXTEND_PLUS_ENABLED` is on and Extend+ access is `all`.
-- **No real GPU backend.** `server/extend_plus/backends` has only `fake`. The worker image has not been built and no model bundle is published. The live GPU test below needs those first.
+- **No real GPU backend.** `server/extend_plus/backends` has only `fake`. The worker image has not been built and no model bundle is published. The live GPU test below needs those first. **Superseded 2026-12-11:** `ModalBackend` (`backends/modal.py`) and the Modal worker `vrop-extend-plus` exist and ran end to end from a laptop; the RunPod image and R2 bundle are not used on that path (`docs/extend-plus-gpu-inference.md` §1).
 - **Sign-up from `/pricing` lands on `/reels`** after email verification, not `/wallet#add-credits`. Kept as is by decision.
 - **Wallet history** shows refunds under Usage and disputes under Payments (already on `dev`).
 
