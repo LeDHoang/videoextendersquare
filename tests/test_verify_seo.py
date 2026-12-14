@@ -42,3 +42,10 @@ def test_same_html_ignores_nonce():
     a = '<head>\n<meta property="csp-nonce" nonce="abc"><script nonce="abc">x</script>'
     b = '<head>\n<meta property="csp-nonce" nonce="xyz"><script nonce="xyz">x</script>'
     assert verify_seo.strip_nonce(a) == verify_seo.strip_nonce(b)
+
+
+def test_unescaped_image_url_is_reported(spa_client, seo_world):
+    url, html, status = _reel(spa_client, seo_world)
+    bad = re.sub(r'(property="og:image" content=")[^"]*"', r'\1http://testserver/a b-poster.jpg"', html, count=1)
+    assert bad != html
+    assert "og:image is not a valid URL (unescaped space or control character)" in verify_seo.check_page(url, bad, status)

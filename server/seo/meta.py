@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 import unicodedata
+from urllib.parse import quote
 from dataclasses import dataclass
 
 DEFAULT_DESCRIPTION = (
@@ -44,12 +45,19 @@ def site_root(request) -> str:
     return configured or str(request.base_url).rstrip("/")
 
 
+# Characters a URL may carry as they are; everything else (spaces, non-ASCII) is
+# percent-encoded. "%" stays, so a URL that is already escaped is left alone.
+_URL_SAFE = "/:@!$&'()*+,;=-._~%?#[]"
+
+
 def absolute(root: str, url: str | None) -> str:
+    """*url* made absolute on *root*, with spaces and other unsafe characters escaped
+    (legacy media file names contain spaces, which crawlers reject)."""
     if not url:
         return ""
-    if url.startswith(("http://", "https://")):
-        return url
-    return root.rstrip("/") + "/" + url.lstrip("/")
+    if not url.startswith(("http://", "https://")):
+        url = root.rstrip("/") + "/" + url.lstrip("/")
+    return quote(url, safe=_URL_SAFE)
 
 
 _JOINERS = frozenset({"\u200d", "\ufe0e", "\ufe0f"})

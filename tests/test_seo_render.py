@@ -82,3 +82,13 @@ def test_share_card_file_is_1200_by_630():
     data = (REPO / "web" / "public" / "og-card.png").read_bytes()
     assert data[:8] == b"\x89PNG\r\n\x1a\n"
     assert struct.unpack(">II", data[16:24]) == (1200, 630)
+
+
+def test_absolute_escapes_spaces_and_keeps_existing_escapes():
+    from server.seo.meta import absolute
+
+    name = "/testpipeline/square_King Von - Back (Lyric Video) & Dre-poster.jpg"
+    assert absolute("https://x.test", name) == "https://x.test/testpipeline/square_King%20Von%20-%20Back%20(Lyric%20Video)%20&%20Dre-poster.jpg"
+    assert absolute("https://x.test", "/a%20b.jpg") == "https://x.test/a%20b.jpg"
+    assert absolute("https://x.test", "https://m.test/u/a b.mp4?v=1 2") == "https://m.test/u/a%20b.mp4?v=1%202"
+    assert absolute("https://x.test", "/tag/東京") == "https://x.test/tag/%E6%9D%B1%E4%BA%AC"

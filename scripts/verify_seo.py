@@ -116,6 +116,8 @@ def check_page(url: str, html: str, status: int) -> list[str]:
         problems.append(f"canonical {page.canonical!r} is not the URL")
     if not page.meta.get("og:image"):
         problems.append("missing og:image")
+    elif re.search(r"[\x00-\x20\x7f]", page.meta["og:image"]):
+        problems.append("og:image is not a valid URL (unescaped space or control character)")
     if "noindex" in page.meta.get("robots", ""):
         problems.append("noindex on indexable page")
     if not "".join(page.body_text):
@@ -225,7 +227,7 @@ def main(argv: list[str] | None = None) -> int:
             problems.append("HTML differs between Googlebot, GPTBot and a plain client")
         page = parse(html)
         image = page.meta.get("og:image", "")
-        if image and image not in images_checked:
+        if image and image not in images_checked and not re.search(r"[\x00-\x20\x7f]", image):
             images_checked.add(image)
             image_status, image_type, _ = client.get(client.local(image) if image.startswith(client_root(url)) else image)
             if image_status != 200 or not image_type.startswith("image/"):
