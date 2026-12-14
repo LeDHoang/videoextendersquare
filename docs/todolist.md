@@ -107,7 +107,7 @@ Ordered by estimated time, shortest first. The estimates exclude on-Quest checks
   - Not done (by design): a per-creator opt-out of search engines; crawler HTML is served by the writer process only (move to the read service if Cloudflare analytics shows crawl load).
 - [ ] Search follow-ups after the 2026-12-14 release:
   - Purge `https://echomultiverse.com/robots.txt` in Cloudflare (the edge keeps it 4 h), then in Search Console re-run the live test on `/explore` and `/reels` and request indexing for `/`, `/explore` and `/reels`.
-  - Set `SX_INDEXNOW_KEY` in the production `.env` and recreate the app (IndexNow is off until then).
+  - [x] `SX_INDEXNOW_KEY` set in the production `.env` 2026-12-14 (22:21 ICT) and `app` recreated; `https://echomultiverse.com/indexnow.txt` serves the key. Still to see: "IndexNow accepted" in the app log after the next public reel, and the submissions in Bing Webmaster Tools.
   - Rich Results Test on a video reel, a profile and `/about`; link previews in Zalo, Messenger and Discord.
   - After 2 to 4 weeks: Search Console coverage, the site name Google shows (expect "ECHO", not the domain), and the AI answer check in `docs/seo-presence.md`.
 - [ ] List ECHO on the Meta Horizon Store as a 2D web app (decided 2026-12-14). Site side on production in `04f0daf`: web app manifest (`/manifest.webmanifest`, start `/reels`), icons 192, 512 and maskable 512, and `/.well-known/assetlinks.json` (404 until `SX_ANDROID_PACKAGE_ID` and `SX_ANDROID_CERT_SHA256` are set). Owner steps in `docs/horizon-store.md`: Meta developer account and app, Bubblewrap build, signing key, the two env values on production, upload, store art, review. Not yet opened on a Quest.
