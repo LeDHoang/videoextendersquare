@@ -15,7 +15,7 @@ Spec: `docs/deploy-runbook.md`, Cloudflare section, "Cache Rule for anonymous li
 
 ## The rule as applied
 
-The owner read this from the dashboard (Caching > Cache Rules) through the Claude extension in Brave, at about 23:15, changing nothing. There are 3 rules, all on, in this order:
+The owner read this from the dashboard (Caching > Cache Rules) through the Claude extension in Brave, between 23:02 and 23:19, changing nothing. There are 3 rules, all on, in this order:
 
 1. **api bypass**: Bypass cache.
    ```
@@ -57,7 +57,7 @@ What an anonymous response of each route contains:
 - **`/api/reels`**: `viewer_id` is `None`, so `_hidden_paths`, `_grid_ranks`, `_pack_slots` and `_build_payload` get no viewer. The handler reads no headers.
 - **Tags and locations**: depend only on `q` and `limit`.
 - **`/api/config`**: the only viewer-dependent field is `features.extend_plus`, which is the same for every anonymous visitor.
-- **`echo_anon`**: this anonymous-actor cookie is read and set only by `/api/reels/feed` and the social routes, not by these four.
+- **`echo_anon`**: this anonymous-actor cookie is read and set only by `/api/reels/feed`, the upload-staging helper and the social routes. It is not used by these four routes or by their dependencies (`HEAVY_READ`, `get_optional_auth`). If one ever set it, the middleware would send `private, no-store`, because it checks the response for `Set-Cookie`.
 
 Auth is the `echo_session` cookie only; there is no bearer-token auth.
 
@@ -67,7 +67,12 @@ The runbook rule is correct for this code; no change was needed.
 
 ## Checks
 
-Run from a Mac in Vietnam (colo SIN) with curl, 22:52 to 23:21 ICT.
+Run from a Mac in Vietnam (colo SIN) with curl, 22:52 to 23:24 ICT. Raw output:
+- `raw/cache-rule-checks.txt`: 22:54, checks 2, 4, 5 and 7, plus the mixed cookies;
+- `raw/cache-rule-checks-2.txt`: 23:23, a re-run of checks 1, 3 and 5 and the `/feed` line, with cookie values masked;
+- `raw/cache-rule-sit-ttl.txt`: check 6 and SIT.
+
+The first observation at 22:52 was not saved.
 
 | # | Check | Result | Evidence |
 |---|---|---|---|
@@ -75,7 +80,7 @@ Run from a Mac in Vietnam (colo SIN) with curl, 22:52 to 23:21 ICT.
 | 2 | `HEAD` behaves the same | pass | `EXPIRED` then `HIT` |
 | 3 | With the session cookie, never served from the edge | pass | `Cookie: echo_session=x` → `DYNAMIC`, `private, no-store`. Also with the cookie among others: `echo_anon=a; echo_session=x` on `/api/reels/locations`, sent right after a warm `HIT` of that URL, and `other=1; echo_session=x; z=2` on `/api/config`: both `DYNAMIC`. A cookie without `echo_session` (`echo_anon=a`) still gets the anonymous `HIT`, as intended. |
 | 4 | Similar and private routes are never cached (each sent twice) | pass | `DYNAMIC` both times: `/api/reels/tags/gta6`, `/api/reels/locations/miami--usa`, `/api/reels/locations/activity`, `/api/config/models` (404), `/api/reels/feed` (also `no-store` + `Set-Cookie: echo_anon`), `/api/feed`, `/api/auth/me`, `/api/messages/conversations` (401). |
-| 5 | Errors and forced refresh are not stored | pass | `/api/reels?post=doesnotexist` 404, `/api/reels?feed=following` 401, `/api/reels/tags?refresh=true`: all `private, no-store`, `BYPASS` both times |
+| 5 | Errors and forced refresh are not stored | pass | `/api/reels?post=doesnotexist` 404, `/api/reels?feed=following` 401, `/api/reels/tags?refresh=true`, `/api/reels?refresh=true&limit=1`: all `private, no-store`, `BYPASS` on both requests |
 | 6 | TTL is 30 s | pass | `/api/reels/locations` every 2 s for 70 s: highest `age` 28, `EXPIRED` (refetch) at 23:19:49, 23:20:21 and 23:20:53, 32 `HIT`s between them |
 | 7 | No CORS header in a cached copy | pass | a request with `Origin: http://localhost:5173` got no `Access-Control-Allow-Origin`. Production allows no cross origin, so a cached copy cannot carry one. |
 | 8 | Signed-in browser still shows own likes, saves and follows after reload; none after sign-out | not run here | left to the owner or the two-browser session. Check 3 and the server's `private, no-store` cover it at the HTTP level. |
@@ -100,8 +105,8 @@ Warm connection (one TLS connection per batch, like the 2026-11-11 probe), 20 ru
 A new connection per request (TLS included), 15 runs each, 22:56 ICT (`raw/cache-rule-timings-cold.txt`): origin p50 913 to 1017 ms, edge p50 250 to 471 ms.
 
 Notes:
-- The edge p90s are network spikes on single runs.
-- The origin figures are higher than the 2026-11-11 probe from Taiwan (TPE): there, warm p50 was 411 ms for `/api/reels` and 373 ms for tags. The load session may have been running against production at the same time.
+- The edge p90 is 277 to 596 ms because about 3 of 20 runs per route were slow. All of them were still `HIT`; the cause was not checked.
+- The origin figures are higher than the 2026-11-11 probe from Taiwan (TPE): there, warm p50 was 411 ms for `/api/reels` and 373 ms for tags. The load session's probe was not running: it is scheduled for 04:45 to 05:50 ICT on 2026-12-15. The cause of the gap was not checked.
 - The saving per request is the round trip to Oregon (about 270 ms from SIN) plus the server time, larger than the 200 ms the runbook estimated. It applies to anonymous visitors only, and only within 30 s of an earlier request to the same URL at the same colo.
 
 ## Rollback

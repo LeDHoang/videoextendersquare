@@ -1,0 +1,23 @@
+# 2026-12-14T16:23:36Z rerun of checks 1, 3, 5 and the /feed cookie line (times UTC)
+16:23:36 https://echomultiverse.com/api/reels?codec=hevc&search=&sort=for_you&refresh=false&limit=24&packs=trueHTTP/2 200  cache-control: public, max-age=0, s-maxage=30 vary: Origin, Cookie cf-cache-status: EXPIRED 
+16:23:37 https://echomultiverse.com/api/reels?codec=hevc&search=&sort=for_you&refresh=false&limit=24&packs=trueHTTP/2 200  cache-control: public, max-age=0, s-maxage=30 vary: Origin, Cookie age: 0 cf-cache-status: HIT 
+16:23:38 -H Cookie: echo_session=x https://echomultiverse.com/api/reels?codec=hevc&search=&sort=for_you&refresh=false&limit=24&packs=trueHTTP/2 200  cache-control: private, no-store vary: Origin, Cookie cf-cache-status: DYNAMIC 
+16:23:38 -H Cookie: echo_session=x https://echomultiverse.com/api/reels?codec=hevc&search=&sort=for_you&refresh=false&limit=24&packs=trueHTTP/2 200  cache-control: private, no-store vary: Origin, Cookie cf-cache-status: DYNAMIC 
+16:23:39 https://echomultiverse.com/api/reels/tags                   HTTP/2 200  cache-control: public, max-age=0, s-maxage=30 vary: Origin, Cookie cf-cache-status: EXPIRED 
+16:23:41 https://echomultiverse.com/api/reels/tags                   HTTP/2 200  cache-control: public, max-age=0, s-maxage=30 vary: Origin, Cookie age: 0 cf-cache-status: HIT 
+16:23:41 -H Cookie: echo_session=x https://echomultiverse.com/api/reels/tagsHTTP/2 200  cache-control: private, no-store vary: Origin, Cookie cf-cache-status: DYNAMIC 
+16:23:42 -H Cookie: echo_session=x https://echomultiverse.com/api/reels/tagsHTTP/2 200  cache-control: private, no-store vary: Origin, Cookie cf-cache-status: DYNAMIC 
+16:23:43 https://echomultiverse.com/api/reels/locations              HTTP/2 200  cache-control: public, max-age=0, s-maxage=30 vary: Origin, Cookie cf-cache-status: EXPIRED 
+16:23:44 https://echomultiverse.com/api/reels/locations              HTTP/2 200  cache-control: public, max-age=0, s-maxage=30 vary: Origin, Cookie age: 0 cf-cache-status: HIT 
+16:23:45 -H Cookie: echo_session=x https://echomultiverse.com/api/reels/locationsHTTP/2 200  cache-control: private, no-store vary: Origin, Cookie cf-cache-status: DYNAMIC 
+16:23:45 -H Cookie: echo_session=x https://echomultiverse.com/api/reels/locationsHTTP/2 200  cache-control: private, no-store vary: Origin, Cookie cf-cache-status: DYNAMIC 
+16:23:46 https://echomultiverse.com/api/config                       HTTP/2 200  cache-control: public, max-age=0, s-maxage=30 vary: Origin, Cookie cf-cache-status: EXPIRED 
+16:23:47 https://echomultiverse.com/api/config                       HTTP/2 200  cache-control: public, max-age=0, s-maxage=30 vary: Origin, Cookie age: 0 cf-cache-status: HIT 
+16:23:48 -H Cookie: echo_session=x https://echomultiverse.com/api/configHTTP/2 200  cache-control: private, no-store vary: Origin, Cookie cf-cache-status: DYNAMIC 
+16:23:49 -H Cookie: echo_session=x https://echomultiverse.com/api/configHTTP/2 200  cache-control: private, no-store vary: Origin, Cookie cf-cache-status: DYNAMIC 
+16:23:49 https://echomultiverse.com/api/reels/tags?refresh=true      HTTP/2 200  cache-control: private, no-store vary: Origin, Cookie cf-cache-status: BYPASS 
+16:23:50 https://echomultiverse.com/api/reels/tags?refresh=true      HTTP/2 200  cache-control: private, no-store vary: Origin, Cookie cf-cache-status: BYPASS 
+16:23:51 https://echomultiverse.com/api/reels?refresh=true&limit=1   HTTP/2 200  cache-control: private, no-store vary: Origin, Cookie cf-cache-status: BYPASS 
+16:23:51 https://echomultiverse.com/api/reels?refresh=true&limit=1   HTTP/2 200  cache-control: private, no-store vary: Origin, Cookie cf-cache-status: BYPASS 
+16:23:52 https://echomultiverse.com/api/reels/feed                   HTTP/2 200  cache-control: no-store, no-cache, must-revalidate, max-age=0 set-cookie: echo_anon=<masked>; HttpOnly; Max-Age=31536000; Path=/; SameSite=lax; Secure vary: Origin cf-cache-status: DYNAMIC 
+16:23:53 https://echomultiverse.com/api/reels/feed                   HTTP/2 200  cache-control: no-store, no-cache, must-revalidate, max-age=0 set-cookie: echo_anon=<masked>; HttpOnly; Max-Age=31536000; Path=/; SameSite=lax; Secure vary: Origin cf-cache-status: DYNAMIC 
