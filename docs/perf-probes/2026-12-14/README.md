@@ -17,7 +17,7 @@ All times are ICT (UTC+7). The run started just after midnight on 2026-12-15, IC
 - **`app-read` and the recent changes did not raise the ceiling.**
   - `app-read` (2 workers, `cpus: 2`) was already serving these routes on 11-22 and 11-24, so this run is no before/after for it.
   - Against r4, every route is 4 to 12% slower, on both the writer and the proxy.
-  - Cold opens peak at about 600 per minute, against 730. Part of that is a heavier open: 20 requests, against 18 before, because two player scripts were added. Counted per request, the drop is about 9%.
+  - Cold opens peak at about 600 per minute, against 730. Part of that is a heavier open: 20 requests, against 18 before, because two player scripts were added. Counted per request, the drop is 5 to 8%: 4.8% peak to peak (627 × 20 against 731 × 18 requests per minute), and 7.7% at 10 players.
   - Against 11-22, the feed and player routes are still faster: the pipeline-context fix holds. The 1.5 s point stays at about 10 players in all three runs.
 - **No errors.** Every probe request returned 200: 0 non-200 out of 152,311. No container restarted.
 - **The geo run is much better than on 11-22.** The changes are listed below. Not all of the gain is the app: the 11-22 VPN legs were noisy.
@@ -27,24 +27,32 @@ All times are ICT (UTC+7). The run started just after midnight on 2026-12-15, IC
 
 **Proposed beta concurrency target**, at the origin p95 of 1.5 s or less:
 
-- **New arrivals:** plan for at most about **300 cold `/reels` opens per minute**. That is half the measured ceiling of about 600, and equal to about **5 new visitors per second**. A burst of about **10 visitors opening in the same second** still meets the 1.5 s open p95.
+- **New arrivals:** plan for at most about **300 cold `/reels` opens per minute**. This figure is derived, not measured: it is half the closed-loop ceiling of about 600, and equal to about **5 new visitors per second**. A burst of about **10 visitors opening in the same second** still meets the 1.5 s open p95.
 - **Online viewers:** **800**, which is the current `SX_CAPACITY_ONLINE` (unset on the VPS, so the code default of 800 applies). The 11-12 rule (writer feed ceiling × 50, with the same headroom) gives 20.6 × 50 ≈ 1030, so about 885 with headroom. 800 sits under that, so it needs no change. Viewers who are watching cost much less than new arrivals: they open once, then watch for tens of seconds.
 - **Sizing:** beta traffic over the last 14 days was a few hundred engagement events per busy hour (see "Method"). The target is far above it.
 
-## Causes of the missed 50-user target
+## Causes
 
-The top three, with evidence. Nothing on production was changed.
+There are two limits, with different causes, so they are listed apart. Nothing on production was changed.
 
-1. **A cold open is mostly the 12 player scripts, and the edge never caches them.**
-   - At 10 players, the per-path p50s sum to about 910 ms (the open p50 is 954 ms). The 12 `/api/reels/player-script/*.js` requests take about 590 ms of that (62%). `three.min.js`, `quest_controller_img.js` and `webxr_vr.js` are the largest: 100, 113 and 82 ms p50 at 10 players. `player-inline` takes 167 ms, and the other API calls about 150 ms together.
-   - The scripts carry `cache-control: public, max-age=31536000, immutable`. Cloudflare still answers `cf-cache-status: DYNAMIC` on two requests in a row (checked 01:40 ICT). The zone's "Bypass cache for `/api/*`" rule (`docs/deploy-runbook.md`, Cloudflare section) excludes only `/api/reels/map-tiles/`.
-   - So every first-time visitor fetches all 12 scripts from Oregon, through the writer (`app`), because they are not in `READ_PATHS`. A repeat visitor has them in the browser cache.
-   - The probe has no browser cache, so it overstates this cost for repeat visitors, but not for first-time ones.
-   - Fix, owner's call: exempt `/api/reels/player-script/` from the `/api/*` bypass, as is done for map tiles. Another way is to serve the scripts under `/assets/`. The effect is not measured.
-2. **`app-read` is at its 2-CPU cap whenever the proxy is loaded.**
-   - The CPU figures are in the table below. `player_inline` goes flat at about 21 to 22 rps from 2 players up, so more players only queue.
+1. **Cold `/reels` opens (the ~10-player limit) are held by the writer, `app`, which runs `uvicorn --workers 1`.**
+   - Of the 20 requests in an open, 18 go to `app`: the shell, 5 boot calls and the 12 player scripts. Only `player-inline` and `/api/reels` go to `app-read`.
+   - During the `player_open` minutes (00:40–00:44 ICT, `raw/cpu.log`), `app` averaged 96% CPU, with a p95 of 178% and a max of 193%. `app-read` averaged 80%, with a p95 of 142%: below its 200% cap.
+   - At about 600 opens per minute, `app-read` serves only about 10 `player-inline` requests per second, half of its 21 to 22 rps ceiling. In the open mix, `player-inline` has a p95 of 357 ms at 10 players, against 643 ms when it runs alone.
+   - **Most of that writer work is the 12 player scripts, which the edge never caches.**
+     - At 10 players, the per-path p50s add up to about 910 ms (the open p50 is 954 ms). The 12 `/api/reels/player-script/*.js` requests take about 590 ms of that, 62%.
+     - The largest are `quest_controller_img.js`, `three.min.js` and `webxr_vr.js`: 113, 100 and 82 ms p50 at 10 players. `player-inline` takes 167 ms, and the other API calls about 150 ms together.
+   - **The scripts reach the origin on every first visit.**
+     - They carry `cache-control: public, max-age=31536000, immutable`, but Cloudflare answers `cf-cache-status: DYNAMIC` on two requests in a row (checked about 02:00 ICT, with no VPN).
+     - The zone's "Bypass cache for `/api/*`" rule (`docs/deploy-runbook.md`, Cloudflare section) exempts only `/api/reels/map-tiles/`. So every first-time visitor fetches all 12 scripts from Oregon, through the single writer process.
+     - A repeat visitor has them in the browser cache. The probe has no browser cache, so it overstates the cost for repeat visitors, but not for first-time ones.
+   - Fix, the owner's call: exempt `/api/reels/player-script/` from the `/api/*` bypass, as is done for map tiles. Another option is to serve the scripts under `/assets/`. Either takes them off the writer. The effect is not measured.
+2. **Many concurrent sessions (the missed 50-user p95) are held by `app-read`, at its 2-CPU cap.**
+   - `session_spa` and `player_inline` fetch no scripts, so cause 1 does not explain them.
+   - During the `player_inline` steps, `app-read` averaged 149%, with a p95 of 189%. Over the proxy loopback phase it averaged 120%, with a p95 of 198% (see "CPU").
+   - `player_inline` goes flat at about 21 to 22 rps from 2 players up, so more connections only queue.
    - Postgres averaged 10 to 16%, with a max of 57%, so the database is not the limit. This matches 11-22 and 11-24.
-   - The VPS has 4 vCPUs. `app` (cap 3), `app-read` (2), `media-worker` (2) and Postgres (1.5) already add up to more than that, so more read workers on this box would compete with them.
+   - The VPS has 4 vCPUs. The caps of `app` (3), `app-read` (2), `media-worker` (2) and Postgres (1.5) already add up to more than that. More read workers on this box would compete with them.
 3. **A small, uniform slowdown since r4: 4 to 12% on every route, on both paths.**
    - It hits routes with no pipeline code too: `/api/reels` −4 to −6%, tags −4 to −9%, search −9 to −11%. So it is not one route's code.
    - Candidates: the catalog grew to 279 posts (207 on 11-22), and 170 commits went in since `20bfb10`.
@@ -70,7 +78,7 @@ The top three, with evidence. Nothing on production was changed.
 - The 11-22 and r4 opens were 18 requests. The 12-14 opens are 20.
 - Steps 8, 12 and 14 are new, to find the 1.5 s point.
 - The run stopped at 50 players, the owner's cap. On 11-22, 75 to 150 players only added wait.
-- Opens peak at 5 players and stay flat after that.
+- Opens peak at 8 players (627 per minute) and stay flat from 5 players on.
 
 The p50 and p95 for each path at each step are in `raw/player-proxy.log` (`per_path`), and are printed by `compare.py`.
 
@@ -198,7 +206,8 @@ On the writer alone, `session_spa` at 50 has a per-request p95 of 3804 ms.
 
 - **Release:** `04f0daf` on `main`, read from `/opt/echo`. The compose project is `echo` on the 4-vCPU, 7.7 GB OVH VPS. `app-read` runs 2 workers under `cpus: 2`; `app` is capped at 3 CPUs, `media-worker` at 2 and Postgres at 1.5.
 - **Timing:** the owner approved a window and caps. The run was first set for 04:45 ICT, then started early on the owner's go, once the sibling sessions (two-browser, Quest, SSE/4K, Cache Rule) were idle.
-- **Quiet hour:** engagement events over the last 14 days were heaviest at 14:00–16:00 and 01:00–03:00 ICT, and near zero at 17:00–22:00 and 06:00–13:00 ICT.
+- **Quiet hour:** engagement events over the last 14 days were heaviest at 14:00–17:00 and 01:00–04:00 ICT, and near zero at 17:00–22:00 and 06:00–13:00 ICT.
+- **Overlap with a busy hour:** the run's last 38 minutes (01:00–01:38 ICT) fell inside the 01:00–04:00 bump. `engagement_events` stood at 50,216 rows in both the before and after snapshots, so no real viewer logged an engagement event during the run.
 - **Start gate:** `run-probe.sh` waits for load1 < 0.5, then snapshots the database and containers before and after. Load1 was 0.24 at the start.
 - **Run order, on the VPS** (`run-probe.sh`), from 00:37:23 to 01:38:01 ICT:
   1. `player_probe.py` through the proxy (00:37–00:44).
