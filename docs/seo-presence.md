@@ -29,12 +29,12 @@ Keep these in step with `web/public/llms.txt` and the About page
 
 ## 2. Social profiles, then `sameAs`
 
-No ECHO social account exists yet (none is linked anywhere in the repo). Pick a
-handle that is free on every network, ideally `echomultiverse`, and create:
+Live (2026-12-14): X, https://x.com/EchoMultiHQ (in `BRAND_PROFILES`, `server/seo/pages.py`,
+and in `web/public/llms.txt`). Use the same handle, `EchoMultiHQ`, wherever it is free, and create:
 
 - YouTube (VR180 uploads are indexed by Google Video; link each video back to its reel)
 - Instagram and TikTok (the audience the product is named after)
-- X and Threads
+- Threads
 - Reddit account for the team, used openly as "ECHO team" (see section 4)
 - LinkedIn company page (Google uses it for the company knowledge panel)
 
@@ -42,9 +42,9 @@ Use the section 1 text as the bio and `https://echomultiverse.com` as the only l
 Profile picture: `web/public/logo-echo-glass.png`. Banner or link preview:
 `web/public/og-card.png` (1200x630).
 
-Then add the profile URLs as `sameAs` on the `Organization` item in
-`server/seo/pages.py`, next to `BRAND_ALTERNATE_NAMES`, with a test in
-`tests/test_seo_pages.py`. Only list profiles that exist and are live: a `sameAs`
+Then add each profile URL to `BRAND_PROFILES` in `server/seo/pages.py` (the
+`Organization` item's `sameAs`) and to `test_organization_links_its_social_profiles`
+in `tests/test_seo_pages.py`, and list it in `web/public/llms.txt`. Only list profiles that exist and are live: a `sameAs`
 to a dead or empty profile weakens the match.
 
 ## 3. Listings that engines and LLMs read
@@ -54,8 +54,10 @@ In this order; each is a link from a site the engines already trust.
 1. **Meta Horizon Store (as a web app).** The Quest audience browses the store, not
    the web. ECHO can be listed as a PWA without a native app (see the
    `hz-store-pwa` skill). Biggest single channel for VR viewers; also a strong
-   backlink. Needs a decision: store review, a privacy policy URL (exists) and
-   store art.
+   backlink. **Decided 2026-12-14: list ECHO as a web app.** Needs the web app
+   manifest and icons (the site has none yet), a Meta developer account and app,
+   the Android package built with Bubblewrap, a signing key and Digital Asset
+   Links file, store art, and store review. The privacy policy URL exists.
 2. **Product Hunt** launch, once beta sign-up is open to the public. Use the long
    description and a 30-60 s screen recording (phone to headset).
 3. **AlternativeTo**: list ECHO as an alternative to the VR video apps people
