@@ -8,7 +8,7 @@ Status: **Open beta since 2026-11-15, with release blockers still open.** Regist
 
 Ranked view of what is still open in this file and in the other docs it names; the items themselves, with details, stay in their sections below. Re-ranked 2026-12-13: the deploy and backfill check and the red `main` CI come first, because every change waiting on `dev` depends on them; the paid-launch group is corrected for the merged branches and the Modal backend. Earlier rankings: 2026-12-09 (paid-launch gates got their own group), 2026-11-16 (open registration made the items that used to gate it live exposure) and 2026-11-07 (domain and edge first).
 
-**Deploy state (checked 2026-12-14 on the VPS and in GitHub Actions):** `main` was fast-forwarded to `dev` on 2026-12-14 (`59f84bd` to `c0150bd`, 170 commits, glibc fix included), then to `149a534` (URL escaping and `.webp` type hotfixes). CI deployed both; production runs `149a534` at schema `20261207_0034`, app and app-read healthy, no errors in the app log. The production backfill for `20261206_0033` had finished before the promotion: 103 live videos `ready`, 0 `pending`, 0 `failed`.
+**Deploy state (checked 2026-12-14 on the VPS and in GitHub Actions):** `main` was fast-forwarded to `dev` on 2026-12-14 (`59f84bd` to `c0150bd`, 170 commits, glibc fix included), then to `149a534` (URL escaping and `.webp` type hotfixes), `9e716bb` and `04f0daf` (search rendering, page titles, Horizon Store web app manifest). CI deployed each; production runs `04f0daf` at schema `20261207_0034`, app and app-read healthy, no errors in the app log. The production backfill for `20261206_0033` had finished before the promotion: 103 live videos `ready`, 0 `pending`, 0 `failed`.
 
 **1. Exposed now on the public site, or blocking every deploy:**
 - [x] Confirm the production backfill for `20261206_0033` finished (done 2026-12-14: 103 `ready`, 0 `pending`, 0 `failed`) (`docs/sit-runbook.md`, "Backfill after promotion") before promoting `dev`, because `084e752` drops the legacy readers.
@@ -58,7 +58,7 @@ Ranked view of what is still open in this file and in the other docs it names; t
 - The Reel Packs release matrix (`docs/reel-packs-implementation-investigation.md`).
 - The two open feedback items in `docs/todolist.md`: the dock scale-down decision and the condensed comment panels.
 
-**6. Later:** MAKE 3D on a GPU worker, search-engine and LLM crawler readability (on `dev` and SIT since 2026-12-14, not on production; rollout in `docs/todolist.md`), captions, alt-text on upload, container ffmpeg pin, DMARC `p=quarantine`, Tenor keys if GIF search is turned on, the 180°/360° outpaint decisions (`docs/vr-outpaint-180-360-next-steps.md`), and VR roadmap Phases 1 to 6 (`docs/todolist.md`).
+**6. Later:** MAKE 3D on a GPU worker, search-engine follow-ups (crawler readability is on production since 2026-12-14; follow-ups and the Horizon Store listing in `docs/todolist.md`), captions, alt-text on upload, container ffmpeg pin, DMARC `p=quarantine`, Tenor keys if GIF search is turned on, the 180°/360° outpaint decisions (`docs/vr-outpaint-180-360-next-steps.md`), and VR roadmap Phases 1 to 6 (`docs/todolist.md`).
 
 **Open boxes in other docs (counted on `dev` 2026-12-13, `docs/archive/` and `docs/perf-probes/` skipped):**
 - Already in the groups above: `docs/vr-reels-playback-investigation.md` (42, the Phase 0 matrix), `docs/manual-beta-checks.md` (21, the two-browser pass), and the `docs/deploy-runbook.md` boxes for the Extend+ GPU bucket, the anonymous Cache Rule, the fal spend limit and the uptime monitor.
