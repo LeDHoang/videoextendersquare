@@ -1,5 +1,4 @@
 User-agent: *
-Allow: /
 # The public read API, so search engines can render Explore, Reels and Reel Packs
 # (the pages fetch their lists with JavaScript). API responses carry X-Robots-Tag: noindex.
 Allow: /api/reels
@@ -16,5 +15,7 @@ Disallow: /packs/new
 Disallow: /reels/immersive-preview
 Disallow: /image
 Disallow: /video
+# Last, so crawlers that take the first matching rule read it the same way as Google (longest match).
+Allow: /
 
 Sitemap: https://echomultiverse.com/sitemap.xml

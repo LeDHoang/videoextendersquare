@@ -56,7 +56,7 @@ def test_paging(sitemap_client, monkeypatch):
 
 def test_robots_allows_all_with_sitemap():
     text = (PUBLIC / "robots.txt").read_text()
-    assert "User-agent: *\nAllow: /\n" in text and "Sitemap: https://echomultiverse.com/sitemap.xml" in text
+    assert text.startswith("User-agent: *\n") and "\nAllow: /\n" in text and "Sitemap: https://echomultiverse.com/sitemap.xml" in text
     for path in ("/api/", "/messages", "/settings/", "/wallet", "/moderation", "/upload", "/packs/new"):
         assert f"Disallow: {path}" in text
 
