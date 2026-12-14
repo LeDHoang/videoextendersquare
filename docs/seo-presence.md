@@ -13,6 +13,9 @@ other: the same name, the same one-line description and the same URL everywhere.
 ## 1. Name and description (use these exact words everywhere)
 
 - Name: **ECHO** (alternate name: **ECHO Multiverse**). URL: `https://echomultiverse.com`
+- Home page title (decided 2026-12-14): **ECHO: immersive VR social media and spatial video reels**.
+  The site name Google shows above the URL stays the brand, "ECHO" (alternate "ECHO Multiverse"):
+  Google ignores taglines as site names and falls back to the domain.
 - One line (under 60 characters): **Spatial video and VR reels.**
 - Short (under 160 characters, fits a bio or meta description):
   **ECHO is a reels app for spatial video. Watch on your phone or laptop, or step inside in VR on a Meta Quest. No app to install.**

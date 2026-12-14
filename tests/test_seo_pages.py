@@ -247,3 +247,12 @@ def test_hub_pages_link_reels_tags_places_and_packs(seo_world, path):
     assert f"/packs/{seo_world.packs.unlisted_pack.id}" not in hrefs
     collection = next(d for d in m.json_ld if d["@type"] == "CollectionPage")
     assert f"{ROOT}/reels/{seo_world.posts.video.id}" in {part["url"] for part in collection["hasPart"]}
+
+
+def test_home_title_carries_the_tagline_and_the_site_name_stays_echo(seo_world):
+    # Site name = the brand (Google ignores taglines there); the tagline goes in the title. Decided 2026-12-14.
+    m = page(seo_world, "/")
+    assert m.title == "ECHO: immersive VR social media and spatial video reels"
+    assert m.body[0][0] == m.title
+    site = next(d for d in m.json_ld if d["@type"] == "WebSite")
+    assert site["name"] == "ECHO" and "ECHO Multiverse" in site["alternateName"]

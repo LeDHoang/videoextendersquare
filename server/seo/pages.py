@@ -353,11 +353,11 @@ def _home(root: str) -> PageMeta:
     website = {"@context": SCHEMA, "@type": "WebSite", "name": "ECHO", "alternateName": BRAND_ALTERNATE_NAMES,
                "url": f"{root}/", "description": DEFAULT_DESCRIPTION}
     return PageMeta(
-        title="ECHO: spatial video and VR reels",
+        title="ECHO: immersive VR social media and spatial video reels",
         canonical=f"{root}/",
         image=absolute(root, CARD_PATH),
         json_ld=(website, _organization(root)),
-        body=(("ECHO: spatial video and VR reels", None), (ABOUT_INTRO, None), ("Watch reels", "/reels"),
+        body=(("ECHO: immersive VR social media and spatial video reels", None), (ABOUT_INTRO, None), ("Watch reels", "/reels"),
               ("Explore", "/explore"), ("About ECHO", "/about")),
     )
 
