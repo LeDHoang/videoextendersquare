@@ -364,3 +364,8 @@ def test_static_headers_on_a_404_page(client):
     assert response.status_code == 404
     for name, value in STATIC_HEADERS.items():
         assert response.headers[name] == value
+
+
+def test_api_responses_are_never_indexed(client):
+    assert client.get("/api/healthz").headers["x-robots-tag"] == "noindex"
+    assert "x-robots-tag" not in client.get("/explore").headers

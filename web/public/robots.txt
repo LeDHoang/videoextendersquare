@@ -1,5 +1,11 @@
 User-agent: *
 Allow: /
+# The public read API, so search engines can render Explore, Reels and Reel Packs
+# (the pages fetch their lists with JavaScript). API responses carry X-Robots-Tag: noindex.
+Allow: /api/reels
+Allow: /api/packs
+Allow: /api/recommendations/creators
+Allow: /api/config
 Disallow: /api/
 Disallow: /messages
 Disallow: /settings/

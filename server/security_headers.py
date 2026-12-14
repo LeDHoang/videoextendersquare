@@ -182,6 +182,9 @@ class SecurityHeadersMiddleware:
                 headers.setdefault("X-Frame-Options", "DENY")
                 headers.setdefault("Cross-Origin-Opener-Policy", COOP)
                 headers.setdefault("Permissions-Policy", PERMISSIONS_POLICY)
+                if path.startswith("/api/"):
+                    # robots.txt lets crawlers read the public API to render pages; the JSON itself stays out of search.
+                    headers.setdefault("X-Robots-Tag", "noindex")
                 if policy:
                     name = "Content-Security-Policy" if mode == "enforce" else "Content-Security-Policy-Report-Only"
                     headers[name] = policy
