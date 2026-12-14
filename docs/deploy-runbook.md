@@ -76,7 +76,8 @@ Complete each item once per environment. Tick it in your own copy of this list.
   1. When the hostname is `<domain>`, the URI path starts with `/api/` and does **not** start with `/api/reels/map-tiles/`: **Bypass cache**. Without this rule, authenticated JSON and SSE could be cached at the edge.
   2. When the hostname is `media.<domain>`: **Eligible for cache** ("Cache Everything"), with edge TTL respecting origin or 1 day.
   - Map tiles (`/api/reels/map-tiles/*`) stay cacheable. They are public, and the app sends cache headers for them.
-- [ ] **Cache Rule for anonymous list responses (not applied yet).** It lets the edge answer anonymous visitors from the nearest colo instead of Oregon, about 200 ms per request from Asia (`docs/perf-probes/2026-11-11/bottlenecks.md`, fix 5).
+- [x] **Cache Rule for anonymous list responses.** It lets the edge answer anonymous visitors from the nearest colo instead of Oregon, about 200 ms per request from Asia (`docs/perf-probes/2026-11-11/bottlenecks.md`, fix 5).
+  - **Verified on production 2026-12-14** (`docs/verify-2026-12-14/cache-rule.md`). The rule was found already applied, and its date is unknown. The dashboard read-out matches the steps below. Curl checks pass: `HIT` within 30 s for anonymous requests, `DYNAMIC` with the session cookie, other routes never cached. Warm TTFB from Vietnam fell from about 650 ms to about 70 ms. The takedown and signed-in browser checks were not run live.
   - What the app sends (`server/edge_cache.py`), for `GET` and `HEAD` of exactly `/api/reels`, `/api/reels/tags`, `/api/reels/locations` and `/api/config`:
     - no `echo_session` cookie, status 200, no `refresh` parameter or `refresh=false` (the SPA sends it on every grid load): `Cache-Control: public, max-age=0, s-maxage=30`;
     - anything else (a session cookie, valid or not; an error; `refresh=true`): `Cache-Control: private, no-store`;

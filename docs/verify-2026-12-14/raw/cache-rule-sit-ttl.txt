@@ -1,0 +1,41 @@
+# 2026-12-14T16:19:46Z SIT, anonymous, twice each
+/api/reels/tags HTTP/2 302  cache-control: private, max-age=0, no-store, no-cache, must-revalidate, post-check=0, pre-check=0 
+/api/reels/tags HTTP/2 302  cache-control: private, max-age=0, no-store, no-cache, must-revalidate, post-check=0, pre-check=0 
+/api/config HTTP/2 302  cache-control: private, max-age=0, no-store, no-cache, must-revalidate, post-check=0, pre-check=0 
+/api/config HTTP/2 302  cache-control: private, max-age=0, no-store, no-cache, must-revalidate, post-check=0, pre-check=0 
+# 2026-12-14T16:19:49Z TTL bound: /api/reels/locations every 2 s for 70 s
+16:19:49 cf-cache-status: EXPIRED 
+16:19:52 age: 2 cf-cache-status: HIT 
+16:19:55 age: 4 cf-cache-status: HIT 
+16:19:57 age: 7 cf-cache-status: HIT 
+16:19:59 age: 9 cf-cache-status: HIT 
+16:20:02 age: 11 cf-cache-status: HIT 
+16:20:04 age: 14 cf-cache-status: HIT 
+16:20:07 age: 16 cf-cache-status: HIT 
+16:20:09 age: 19 cf-cache-status: HIT 
+16:20:12 age: 21 cf-cache-status: HIT 
+16:20:14 age: 24 cf-cache-status: HIT 
+16:20:17 age: 26 cf-cache-status: HIT 
+16:20:19 age: 28 cf-cache-status: HIT 
+16:20:21 cf-cache-status: EXPIRED 
+16:20:24 age: 2 cf-cache-status: HIT 
+16:20:27 age: 4 cf-cache-status: HIT 
+16:20:29 age: 7 cf-cache-status: HIT 
+16:20:31 age: 9 cf-cache-status: HIT 
+16:20:34 age: 11 cf-cache-status: HIT 
+16:20:36 age: 14 cf-cache-status: HIT 
+16:20:38 age: 16 cf-cache-status: HIT 
+16:20:40 age: 18 cf-cache-status: HIT 
+16:20:43 age: 21 cf-cache-status: HIT 
+16:20:45 age: 23 cf-cache-status: HIT 
+16:20:48 age: 26 cf-cache-status: HIT 
+16:20:50 age: 28 cf-cache-status: HIT 
+16:20:53 cf-cache-status: EXPIRED 
+16:20:55 age: 2 cf-cache-status: HIT 
+16:20:58 age: 4 cf-cache-status: HIT 
+16:21:00 age: 7 cf-cache-status: HIT 
+16:21:03 age: 9 cf-cache-status: HIT 
+16:21:05 age: 11 cf-cache-status: HIT 
+16:21:07 age: 14 cf-cache-status: HIT 
+16:21:10 age: 16 cf-cache-status: HIT 
+16:21:12 age: 19 cf-cache-status: HIT 
