@@ -11,7 +11,7 @@ Spec: `docs/deploy-runbook.md`, Cloudflare section, "Cache Rule for anonymous li
   - no other `/api/*` route is cached;
   - errors are not stored.
 - Gain from colo SIN (Vietnam), warm connection, median TTFB: **about 620 to 700 ms from the origin, about 60 to 100 ms from the edge.**
-- The takedown check was not run live; see check 9.
+- Takedown: the owner deleted a post at about 23:29. The edge stopped serving it 7 s after the origin did (check 9).
 
 ## The rule as applied
 
@@ -84,7 +84,7 @@ The first observation at 22:52 was not saved.
 | 6 | TTL is 30 s | pass | `/api/reels/locations` every 2 s for 70 s: highest `age` 28, `EXPIRED` (refetch) at 23:19:49, 23:20:21 and 23:20:53, 32 `HIT`s between them |
 | 7 | No CORS header in a cached copy | pass | a request with `Origin: http://localhost:5173` got no `Access-Control-Allow-Origin`. Production allows no cross origin, so a cached copy cannot carry one. |
 | 8 | Signed-in browser still shows own likes, saves and follows after reload; none after sign-out | not run here | left to the owner or the two-browser session. Check 3 and the server's `private, no-store` cover it at the HTTP level. |
-| 9 | A removed post disappears within the TTL | not run live | No throwaway post was removed during the check. The delay is bounded by check 6: a cached anonymous copy is at most 30 s old. The app filters hidden posts on every request (`_hidden_paths`), so the next fetch after a removal leaves the post out. Counts can lag 10 s more, from the reel-record cache. Expected worst case per colo: 30 s. |
+| 9 | A removed post disappears within the TTL | pass | The owner deleted post `359923bf-d76b-4ee6-a144-11049f20626a` while `raw/cache-rule-takedown-poll.sh` polled `/api/reels?post=<id>&limit=1` anonymously about every 3 s. It polled the cached URL and the same URL with a junk parameter (origin). The origin first answered 404 at 23:29:10. The cached URL served the 200 copy (`HIT`, age 23 and 26) until 23:29:17, then 404 `BYPASS` from then on. The edge lagged 7 s; the limit is 30 s. The 404 carries `private, no-store`, so it is not cached. Raw: `raw/cache-rule-takedown.txt`. |
 
 No check showed anything unsafe; the rule stays on.
 
