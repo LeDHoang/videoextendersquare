@@ -46,6 +46,9 @@ def _pack(db, owner, title, posts, **fields) -> ReelPack:
 
 @pytest.fixture
 def seo_world(tmp_path):
+    from server.seo.cache import clear_cache
+
+    clear_cache()  # the place index and sitemaps are cached per process; start each world clean
     engine = create_engine("sqlite:///" + str(tmp_path / "seo.db"), connect_args={"check_same_thread": False})
     Base.metadata.create_all(engine)
     factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
@@ -88,6 +91,7 @@ def seo_world(tmp_path):
     world = SimpleNamespace(session_factory=factory, engine=engine, users=SimpleNamespace(alice=alice, bob=bob, archive=archive),
                             posts=posts, packs=packs, tags=tags)
     yield world
+    clear_cache()
     engine.dispose()
 
 
