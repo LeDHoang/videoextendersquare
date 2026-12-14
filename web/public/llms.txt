@@ -22,6 +22,7 @@ Open https://echomultiverse.com in the Quest Browser and choose VR on any reel. 
 - [Terms of Service](https://echomultiverse.com/terms)
 - [Privacy Policy](https://echomultiverse.com/privacy)
 - [Sitemap](https://echomultiverse.com/sitemap.xml): every public reel, profile, Reel Pack, tag and place
+- [ECHO on X](https://x.com/EchoMultiHQ): news and featured reels
 
 ## Using ECHO content
 

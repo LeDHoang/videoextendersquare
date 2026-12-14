@@ -206,6 +206,11 @@ def test_brand_alternate_name_on_home_and_about(seo_world):
     assert "ECHO Multiverse" in site["alternateName"]
 
 
+def test_organization_links_its_social_profiles(seo_world):
+    org = next(d for d in page(seo_world, "/").json_ld if d["@type"] == "Organization")
+    assert org["sameAs"] == ["https://x.com/EchoMultiHQ"]
+
+
 @pytest.mark.parametrize("path, canonical", [
     ("/About", "/about"), ("/Explore", "/explore"), ("/Profile/alice", "/profile/alice"),
     ("/EXPLORE/TAG/tokyo", "/explore/tag/tokyo"),

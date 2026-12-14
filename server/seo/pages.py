@@ -28,6 +28,8 @@ NOINDEX = "noindex,follow"
 _PACK_ITEMS = selectinload(ReelPack.items).joinedload(ReelPackItem.post).joinedload(Post.owner)
 # "ECHO" alone is shared by many brands; these tie the name to this site.
 BRAND_ALTERNATE_NAMES = ["ECHO Multiverse", "echomultiverse"]
+# ECHO's own social profiles. List only live ones (docs/seo-presence.md).
+BRAND_PROFILES = ["https://x.com/EchoMultiHQ"]
 PROFILE_REEL_LINKS = 20
 LIST_REEL_LINKS = 20
 
@@ -337,7 +339,7 @@ def _pack(db: Session, root: str, pack_id: str) -> PageMeta:
 
 def _organization(root: str) -> dict:
     return {"@context": SCHEMA, "@type": "Organization", "name": "ECHO", "alternateName": BRAND_ALTERNATE_NAMES,
-            "url": f"{root}/", "logo": absolute(root, LOGO_PATH)}
+            "url": f"{root}/", "logo": absolute(root, LOGO_PATH), "sameAs": BRAND_PROFILES}
 
 
 def _home(root: str) -> PageMeta:
