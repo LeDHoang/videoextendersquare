@@ -11,6 +11,7 @@ Serves:
 import asyncio
 import gc
 import logging
+import mimetypes
 import os
 import re
 from contextlib import asynccontextmanager
@@ -366,6 +367,12 @@ class HashedAssetFiles(StaticFiles):
         return response
 
 
+def register_media_types() -> None:
+    """Content types Python 3.12 (the production image) lacks: .webp avatars would go out as
+    application/octet-stream, which link-preview crawlers reject."""
+    mimetypes.add_type("image/webp", ".webp")
+
+
 def mount_spa(app: FastAPI, static_dir: Path) -> None:
     """Serve the built React app from *static_dir*, if it exists.
 
@@ -494,6 +501,7 @@ def create_app() -> FastAPI:
         # served from R2 (SX_MEDIA_BASE_URL) there.
         app.mount("/media", CachedStaticFiles(directory=output_dir), name="media")
 
+    register_media_types()
     avatar_dir = Path("data/avatars").resolve()
     avatar_dir.mkdir(parents=True, exist_ok=True)
     app.mount("/avatars", StaticFiles(directory=avatar_dir), name="avatars")

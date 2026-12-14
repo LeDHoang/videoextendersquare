@@ -36,3 +36,15 @@ def test_llms_txt_is_plain_text():
     response = _client().get("/llms.txt")
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/plain")
+
+
+def test_webp_has_an_image_type_on_every_python(monkeypatch):
+    # Python 3.12 (the production image) does not know .webp; avatars are .webp.
+    import mimetypes
+
+    from server import app as app_module
+
+    for table in mimetypes.types_map, mimetypes._db.types_map[True] if mimetypes._db else {}:
+        monkeypatch.delitem(table, ".webp", raising=False)
+    app_module.register_media_types()
+    assert mimetypes.guess_type("a.webp")[0] == "image/webp"
