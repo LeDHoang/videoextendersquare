@@ -432,12 +432,14 @@ def mount_spa(app: FastAPI, static_dir: Path) -> None:
 
 
 def include_seo_routes(app: FastAPI) -> None:
-    """Crawler routes that must be registered before the SPA catch-all."""
+    """Crawler and well-known routes that must be registered before the SPA catch-all."""
+    from server.asset_links import router as asset_links_router
     from server.seo.indexnow import router as indexnow_router
     from server.seo.sitemap import router as sitemap_router
 
     app.include_router(sitemap_router)
     app.include_router(indexnow_router)
+    app.include_router(asset_links_router)
 
 
 def create_app() -> FastAPI:
