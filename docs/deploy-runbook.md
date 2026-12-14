@@ -140,13 +140,13 @@ Complete each item once per environment. Tick it in your own copy of this list.
 ### Alerts
 
 - [ ] **fal.ai.** On the dashboard, set a spend limit and an alert for the platform `FAL_KEY`.
-- [ ] **UptimeRobot.** Add an HTTPS monitor on `https://<domain>/api/readyz`. It returns 200 when the DB is reachable and 503 when it is not. Alert by email or push.
+- [x] **Uptime monitor.** An HTTPS monitor on `https://<domain>/api/readyz`. It returns 200 when the DB is reachable and 503 when it is not. **Done 2026-12-14 in Sentry** (see the Sentry item below); UptimeRobot is not needed.
 - [x] **Sentry.** Create a project and set `SENTRY_DSN`. Releases are tagged with `GIT_SHA`, which is passed as a build arg.
   The in-app watchdog (`SX_ALERT_*`) and the low-disk check log errors, and Sentry turns those into events.
   In Sentry, add an alert rule that notifies you on every new issue whose message starts with `ALERT ` or `Low disk space`.
   The same DSN also sends traces (`SENTRY_TRACES_SAMPLE_RATE`, default 0.2; health checks are skipped), INFO+ logs, and the watchdog counters as metrics. All of these fit in the free Developer plan. Profiling is not included in that plan, so it stays off.
   After the domain is live, add a Sentry uptime monitor on `https://<domain>/api/readyz` (the free plan includes one). It can replace UptimeRobot.
-  **Done:** production reports to Sentry with traces, logs and metrics (2026-10-27), and the watchdog rule emails on every event (checked on production 2026-11-19). Whether an uptime monitor exists (here or in UptimeRobot) is not recorded (2026-12-09).
+  **Done:** production reports to Sentry with traces, logs and metrics (2026-10-27), and the watchdog rule emails on every event (checked on production 2026-11-19). Uptime monitor (2026-12-14): Sentry "ECHO production readyz" (id `10901817`, project `videoextendersquare-server`), `GET https://echomultiverse.com/api/readyz` every 60 s from three US regions, timeout 10 s, down after 3 failed checks in a row (about 3 minutes), up after 1, environment `production` so the rule "Send a notification for high priority issues" (production only) emails on it. It was Sentry's own monitor on the home page, which answers 200 even when the database is down; it now checks readyz. First checks 200, seen in the app log. An outage alert email has not been seen yet.
 - [x] **Backups.** Set `BACKUP_SENTRY_CRON_URL` for `deploy/backup.sh`, which creates a Sentry cron monitor on the first run. A healthchecks.io check (`BACKUP_PING_URL`) also works. **Done 2026-11-01:** the Sentry `echo-backup` check-in is ok.
 
 ### Secret escrow

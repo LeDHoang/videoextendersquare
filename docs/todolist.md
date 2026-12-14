@@ -55,7 +55,7 @@ Ranked by priority (2026-12-13). Registration has been open to everyone since 20
 **High priority:**
 
 - Deploy state: production runs `04f0daf` (schema `20261207_0034`), deployed by CI 2026-12-14 after `main` was fast-forwarded to `dev` (earlier the same day: `149a534`, `9e716bb`). The production backfill had finished (103 `ready`, 0 `pending`, 0 `failed`); `main` CI is green again (`docs/to-beta.md`).
-- An external uptime monitor on `/api/readyz` (`docs/to-beta.md` group 1).
+- [x] An external uptime monitor on `/api/readyz`: Sentry "ECHO production readyz", set up 2026-12-14 (`docs/to-beta.md` group 1).
 - Exposed now on the public site, tracked in `docs/to-beta.md` → "Open items by priority" group 1: age gate, legal placeholders and the support address (`SX_SUPPORT_EMAIL`). The takedown path was run on production 2026-11-17, and the staff role lists are deferred by the owner (2026-11-18).
 - The log bucket keeps an erased user's upload and trace (`docs/to-beta.md` group 1).
 - Paid launch, tracked in `docs/to-beta.md` group 3: the Extend+ licence for the ComfyUI node packs and the IC-LoRA (hard blocker, not recorded as obtained), a Modal workspace spend limit and the fal spend limit, the Extend+ SIT checks, production GPU bucket and presigned-URL redaction, the free-credit and new-account-cap decisions, the Stripe items below, the refund policy and the rewards go/no-go. The branches are on production since 2026-12-14 (`04f0daf`), switched off by their flags; Extend+ runs on Modal and is priced by clip length.
