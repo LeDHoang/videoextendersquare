@@ -1,0 +1,70 @@
+reels_feed {"conc": 1, "n": 386, "statuses": {"200": 386}, "good_rps": 19.28, "p50": 50, "p95": 63, "p99": 75, "max": 142}
+reels_feed {"conc": 2, "n": 722, "statuses": {"200": 722}, "good_rps": 36.05, "p50": 53, "p95": 72, "p99": 82, "max": 172}
+reels_feed {"conc": 5, "n": 745, "statuses": {"200": 745}, "good_rps": 36.74, "p50": 172, "p95": 239, "p99": 293, "max": 357}
+reels_feed {"conc": 10, "n": 705, "statuses": {"200": 705}, "good_rps": 34.59, "p50": 288, "p95": 407, "p99": 459, "max": 513}
+reels_feed {"conc": 15, "n": 726, "statuses": {"200": 726}, "good_rps": 35.64, "p50": 417, "p95": 528, "p99": 589, "max": 636}
+reels_feed {"conc": 25, "n": 754, "statuses": {"200": 754}, "good_rps": 36.3, "p50": 683, "p95": 859, "p99": 948, "max": 989}
+reels_feed {"conc": 50, "n": 756, "statuses": {"200": 756}, "good_rps": 35.52, "p50": 1381, "p95": 1625, "p99": 1715, "max": 1809}
+creators {"conc": 1, "n": 367, "statuses": {"200": 367}, "good_rps": 18.32, "p50": 53, "p95": 69, "p99": 76, "max": 92}
+creators {"conc": 2, "n": 683, "statuses": {"200": 683}, "good_rps": 34.07, "p50": 57, "p95": 76, "p99": 92, "max": 101}
+creators {"conc": 5, "n": 653, "statuses": {"200": 653}, "good_rps": 32.54, "p50": 148, "p95": 220, "p99": 282, "max": 388}
+creators {"conc": 10, "n": 665, "statuses": {"200": 665}, "good_rps": 32.89, "p50": 301, "p95": 397, "p99": 448, "max": 521}
+creators {"conc": 15, "n": 654, "statuses": {"200": 654}, "good_rps": 32.12, "p50": 448, "p95": 675, "p99": 726, "max": 776}
+creators {"conc": 25, "n": 597, "statuses": {"200": 597}, "good_rps": 28.76, "p50": 848, "p95": 1179, "p99": 1373, "max": 1498}
+creators {"conc": 50, "n": 616, "statuses": {"200": 616}, "good_rps": 28.65, "p50": 1613, "p95": 2485, "p99": 3576, "max": 5089}
+reels {"conc": 1, "n": 1346, "statuses": {"200": 1346}, "good_rps": 67.26, "p50": 14, "p95": 18, "p99": 21, "max": 293}
+reels {"conc": 2, "n": 2317, "statuses": {"200": 2317}, "good_rps": 115.77, "p50": 16, "p95": 22, "p99": 27, "max": 351}
+reels {"conc": 5, "n": 2339, "statuses": {"200": 2339}, "good_rps": 115.17, "p50": 38, "p95": 65, "p99": 82, "max": 885}
+reels {"conc": 10, "n": 2382, "statuses": {"200": 2382}, "good_rps": 117.25, "p50": 77, "p95": 112, "p99": 152, "max": 1188}
+reels {"conc": 15, "n": 2299, "statuses": {"200": 2299}, "good_rps": 114.4, "p50": 119, "p95": 150, "p99": 760, "max": 1580}
+reels {"conc": 25, "n": 2235, "statuses": {"200": 2235}, "good_rps": 110.84, "p50": 201, "p95": 280, "p99": 1146, "max": 1425}
+reels {"conc": 50, "n": 2262, "statuses": {"200": 2262}, "good_rps": 110.97, "p50": 425, "p95": 760, "p99": 1437, "max": 1701}
+player {"conc": 1, "n": 247, "statuses": {"200": 247}, "good_rps": 12.33, "p50": 79, "p95": 99, "p99": 117, "max": 158}
+player {"conc": 2, "n": 460, "statuses": {"200": 460}, "good_rps": 22.91, "p50": 84, "p95": 110, "p99": 130, "max": 264}
+player {"conc": 5, "n": 489, "statuses": {"200": 489}, "good_rps": 24.23, "p50": 190, "p95": 315, "p99": 390, "max": 424}
+player {"conc": 10, "n": 472, "statuses": {"200": 472}, "good_rps": 23.19, "p50": 423, "p95": 529, "p99": 612, "max": 660}
+player {"conc": 15, "n": 491, "statuses": {"200": 491}, "good_rps": 23.9, "p50": 624, "p95": 718, "p99": 777, "max": 790}
+player {"conc": 25, "n": 499, "statuses": {"200": 499}, "good_rps": 23.52, "p50": 1041, "p95": 1201, "p99": 1283, "max": 1321}
+player {"conc": 50, "n": 527, "statuses": {"200": 527}, "good_rps": 23.88, "p50": 2031, "p95": 2365, "p99": 2473, "max": 2522}
+player_inline {"conc": 1, "n": 244, "statuses": {"200": 244}, "good_rps": 12.19, "p50": 80, "p95": 96, "p99": 113, "max": 127}
+player_inline {"conc": 2, "n": 457, "statuses": {"200": 457}, "good_rps": 22.8, "p50": 85, "p95": 107, "p99": 127, "max": 184}
+player_inline {"conc": 5, "n": 457, "statuses": {"200": 457}, "good_rps": 22.7, "p50": 201, "p95": 326, "p99": 370, "max": 414}
+player_inline {"conc": 10, "n": 466, "statuses": {"200": 466}, "good_rps": 22.69, "p50": 432, "p95": 536, "p99": 638, "max": 686}
+player_inline {"conc": 15, "n": 443, "statuses": {"200": 443}, "good_rps": 21.49, "p50": 690, "p95": 845, "p99": 929, "max": 982}
+player_inline {"conc": 25, "n": 481, "statuses": {"200": 481}, "good_rps": 22.97, "p50": 1069, "p95": 1232, "p99": 1368, "max": 1395}
+player_inline {"conc": 50, "n": 512, "statuses": {"200": 512}, "good_rps": 22.84, "p50": 1952, "p95": 2629, "p99": 2728, "max": 2796}
+tags {"conc": 1, "n": 1001, "statuses": {"200": 1001}, "good_rps": 50.02, "p50": 19, "p95": 27, "p99": 34, "max": 151}
+tags {"conc": 2, "n": 1925, "statuses": {"200": 1925}, "good_rps": 96.14, "p50": 19, "p95": 27, "p99": 35, "max": 160}
+tags {"conc": 5, "n": 1943, "statuses": {"200": 1943}, "good_rps": 96.82, "p50": 48, "p95": 80, "p99": 97, "max": 324}
+tags {"conc": 10, "n": 1830, "statuses": {"200": 1830}, "good_rps": 90.37, "p50": 105, "p95": 144, "p99": 285, "max": 462}
+tags {"conc": 15, "n": 1983, "statuses": {"200": 1983}, "good_rps": 98.54, "p50": 148, "p95": 186, "p99": 370, "max": 428}
+tags {"conc": 25, "n": 1828, "statuses": {"200": 1828}, "good_rps": 90.3, "p50": 265, "p95": 360, "p99": 539, "max": 579}
+tags {"conc": 50, "n": 1806, "statuses": {"200": 1806}, "good_rps": 87.78, "p50": 558, "p95": 737, "p99": 923, "max": 999}
+locations_activity {"conc": 1, "n": 310, "statuses": {"200": 310}, "good_rps": 15.49, "p50": 61, "p95": 83, "p99": 104, "max": 308}
+locations_activity {"conc": 2, "n": 354, "statuses": {"200": 354}, "good_rps": 17.67, "p50": 109, "p95": 138, "p99": 318, "max": 322}
+locations_activity {"conc": 5, "n": 355, "statuses": {"200": 355}, "good_rps": 17.27, "p50": 291, "p95": 377, "p99": 553, "max": 649}
+locations_activity {"conc": 10, "n": 334, "statuses": {"200": 334}, "good_rps": 16.29, "p50": 600, "p95": 801, "p99": 890, "max": 914}
+locations_activity {"conc": 15, "n": 337, "statuses": {"200": 337}, "good_rps": 16.07, "p50": 893, "p95": 1163, "p99": 1258, "max": 1266}
+locations_activity {"conc": 25, "n": 363, "statuses": {"200": 363}, "good_rps": 17.07, "p50": 1416, "p95": 1730, "p99": 1931, "max": 1972}
+locations_activity {"conc": 50, "n": 402, "statuses": {"200": 402}, "good_rps": 17.59, "p50": 2774, "p95": 3051, "p99": 3164, "max": 3275}
+search_suggest {"conc": 1, "n": 451, "statuses": {"200": 451}, "good_rps": 22.52, "p50": 43, "p95": 55, "p99": 71, "max": 172}
+search_suggest {"conc": 2, "n": 495, "statuses": {"200": 495}, "good_rps": 24.71, "p50": 77, "p95": 104, "p99": 140, "max": 318}
+search_suggest {"conc": 5, "n": 476, "statuses": {"200": 476}, "good_rps": 23.62, "p50": 204, "p95": 280, "p99": 407, "max": 484}
+search_suggest {"conc": 10, "n": 500, "statuses": {"200": 500}, "good_rps": 24.57, "p50": 396, "p95": 472, "p99": 666, "max": 678}
+search_suggest {"conc": 15, "n": 511, "statuses": {"200": 511}, "good_rps": 24.64, "p50": 586, "p95": 795, "p99": 853, "max": 997}
+search_suggest {"conc": 25, "n": 515, "statuses": {"200": 515}, "good_rps": 24.61, "p50": 992, "p95": 1205, "p99": 1335, "max": 1357}
+search_suggest {"conc": 50, "n": 535, "statuses": {"200": 535}, "good_rps": 24.48, "p50": 1984, "p95": 2318, "p99": 2343, "max": 2398}
+session {"conc": 1, "n": 684, "statuses": {"200": 684}, "good_rps": 33.91, "p50": 13, "p95": 86, "p99": 103, "max": 287, "session": {"good_per_min": 339.1, "p50": 170, "p95": 200, "p99": 414}}
+session {"conc": 2, "n": 1218, "statuses": {"200": 1218}, "good_rps": 60.75, "p50": 14, "p95": 95, "p99": 114, "max": 336, "session": {"good_per_min": 607.5, "p50": 187, "p95": 228, "p99": 472}}
+session {"conc": 5, "n": 1368, "statuses": {"200": 1368}, "good_rps": 67.47, "p50": 21, "p95": 226, "p99": 330, "max": 843, "session": {"good_per_min": 674.7, "p50": 400, "p95": 670, "p99": 1189}}
+session {"conc": 10, "n": 1410, "statuses": {"200": 1410}, "good_rps": 68.66, "p50": 67, "p95": 389, "p99": 624, "max": 1114, "session": {"good_per_min": 686.6, "p50": 800, "p95": 1303, "p99": 1562}}
+session {"conc": 15, "n": 1428, "statuses": {"200": 1428}, "good_rps": 68.77, "p50": 102, "p95": 587, "p99": 768, "max": 1264, "session": {"good_per_min": 687.7, "p50": 1235, "p95": 1796, "p99": 2123}}
+session {"conc": 25, "n": 1446, "statuses": {"200": 1446}, "good_rps": 67.44, "p50": 200, "p95": 1094, "p99": 1325, "max": 1698, "session": {"good_per_min": 674.4, "p50": 2247, "p95": 3169, "p99": 3700}}
+session {"conc": 50, "n": 1554, "statuses": {"200": 1554}, "good_rps": 68.26, "p50": 404, "p95": 2192, "p99": 2632, "max": 2984, "session": {"good_per_min": 682.6, "p50": 4035, "p95": 5868, "p99": 5986}}
+session_spa {"conc": 1, "n": 672, "statuses": {"200": 672}, "good_rps": 33.59, "p50": 13, "p95": 87, "p99": 122, "max": 237, "session": {"good_per_min": 335.9, "p50": 169, "p95": 209, "p99": 383}}
+session_spa {"conc": 2, "n": 1236, "statuses": {"200": 1236}, "good_rps": 61.48, "p50": 14, "p95": 94, "p99": 123, "max": 367, "session": {"good_per_min": 614.8, "p50": 183, "p95": 240, "p99": 469}}
+session_spa {"conc": 5, "n": 1338, "statuses": {"200": 1338}, "good_rps": 64.98, "p50": 16, "p95": 288, "p99": 363, "max": 919, "session": {"good_per_min": 649.8, "p50": 545, "p95": 776, "p99": 1107}}
+session_spa {"conc": 10, "n": 1356, "statuses": {"200": 1356}, "good_rps": 65.04, "p50": 62, "p95": 450, "p99": 675, "max": 1297, "session": {"good_per_min": 650.4, "p50": 886, "p95": 1473, "p99": 2019}}
+session_spa {"conc": 15, "n": 1284, "statuses": {"200": 1284}, "good_rps": 60.86, "p50": 130, "p95": 735, "p99": 1041, "max": 1486, "session": {"good_per_min": 608.6, "p50": 1409, "p95": 2275, "p99": 2448}}
+session_spa {"conc": 25, "n": 1446, "statuses": {"200": 1446}, "good_rps": 66.23, "p50": 191, "p95": 1166, "p99": 1554, "max": 1972, "session": {"good_per_min": 662.3, "p50": 2352, "p95": 3471, "p99": 3585}}
+session_spa {"conc": 50, "n": 1494, "statuses": {"200": 1494}, "good_rps": 64.21, "p50": 377, "p95": 2029, "p99": 2406, "max": 2576, "session": {"good_per_min": 642.1, "p50": 4414, "p95": 5985, "p99": 6534}}
