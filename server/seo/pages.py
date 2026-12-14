@@ -11,6 +11,7 @@ from datetime import timezone
 from types import SimpleNamespace
 from urllib.parse import quote
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from server.media_store import public_url
@@ -32,6 +33,12 @@ BRAND_ALTERNATE_NAMES = ["ECHO Multiverse", "echomultiverse"]
 BRAND_PROFILES = ["https://x.com/EchoMultiHQ"]
 PROFILE_REEL_LINKS = 20
 LIST_REEL_LINKS = 20
+HUB_TAG_LINKS = 30
+HUB_PLACE_LINKS = 20
+HUB_PACK_LINKS = 20
+# Hub pages: their crawler copy lists the newest reels, tags, places and packs, so it is
+# not an empty shell (Google rejected a bare /explore as a soft 404 on 2026-12-14).
+HUB_PATHS = frozenset({"/explore", "/reels"})
 
 # Fixed public pages: path -> (title, description).
 FIXED_PAGES = {
@@ -384,6 +391,46 @@ def _fixed(root: str, path: str) -> PageMeta:
                     body=((title.removesuffix(" · ECHO"), None), (description, None), ("About ECHO", "/about")))
 
 
+def _hub(db: Session, root: str, path: str) -> PageMeta:
+    title, description = FIXED_PAGES[path]
+    posts = public_posts_query(db).limit(LIST_REEL_LINKS).all()
+    tags = (
+        public_posts_query(db).order_by(None)
+        .join(PostTag, PostTag.post_id == Post.id)
+        .join(Tag, Tag.id == PostTag.tag_id)
+        .filter(Tag.blocked_at.is_(None), Tag.slug != "")
+        .with_entities(Tag.slug, func.count(Post.id).label("reels"))
+        .group_by(Tag.slug)
+        .order_by(func.count(Post.id).desc(), Tag.slug)
+        .limit(HUB_TAG_LINKS)
+        .all()
+    )
+    places = sorted(public_places(db).items(), key=lambda item: (-len(item[1]["posts"]), item[0]))[:HUB_PLACE_LINKS]
+    packs = public_packs(db)[:HUB_PACK_LINKS]
+    body: list[tuple[str, str | None]] = [(title.removesuffix(" · ECHO"), None), (description, None)]
+    if posts:
+        body += [("Latest reels", None), *_reel_links(posts)]
+    if tags:
+        body += [("Popular tags", None), *[(f"#{slug}", f"/explore/tag/{quote(slug)}") for slug, _ in tags]]
+    if places:
+        body += [("Places", None), *[(", ".join(p for p in (place["city"], place["country"]) if p),
+                                      f"/explore/location/{quote(key)}") for key, place in places]]
+    if packs:
+        body += [("Reel Packs", None), *[(pack.title or "A Reel Pack", f"/packs/{pack.id}") for pack, _ in packs]]
+    body.append(("About ECHO", "/about"))
+    collection = {
+        "@context": SCHEMA,
+        "@type": "CollectionPage",
+        "name": title.removesuffix(" · ECHO"),
+        "url": root + path,
+        "description": description,
+        "hasPart": [{"@type": "CreativeWork", "url": f"{root}/reels/{post.id}", "name": reel_name(post) or "A reel"}
+                    for post in posts],
+    }
+    return PageMeta(title=title, description=description, canonical=root + path, image=absolute(root, CARD_PATH),
+                    json_ld=(collection,), body=tuple(body))
+
+
 def _noindex(root: str, path: str) -> PageMeta:
     return PageMeta(title="ECHO", canonical=root + path, robots=NOINDEX, image=absolute(root, CARD_PATH))
 
@@ -472,7 +519,9 @@ def resolve(path: str, query: dict[str, str], root: str, db: Session) -> PageMet
         return _home(root)
     if clean == "/about":
         return _about(root)
-    if clean in FIXED_PAGES and not (clean == "/reels" and query.get("post")):
+    if clean in HUB_PATHS and not (clean == "/reels" and query.get("post")):
+        return _hub(db, root, clean)
+    if clean in FIXED_PAGES and clean not in HUB_PATHS:
         return _fixed(root, clean)
     if clean in NOINDEX_PATHS:
         return _noindex(root, clean)

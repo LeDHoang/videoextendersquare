@@ -230,3 +230,20 @@ def test_home_shares_the_card_and_organization_keeps_the_logo(seo_world):
     assert m.image == f"{ROOT}/og-card.png"
     org = next(d for d in m.json_ld if d["@type"] == "Organization")
     assert org["logo"] == f"{ROOT}/logo-echo-glass.png"
+
+
+@pytest.mark.parametrize("path", ["/explore", "/reels"])
+def test_hub_pages_link_reels_tags_places_and_packs(seo_world, path):
+    # A hub with only a heading reads as a soft 404 to Google (seen on /explore, 2026-12-14).
+    from server.social.geo import location_key
+
+    m = page(seo_world, path)
+    hrefs = {href for _, href in m.body if href}
+    assert f"/reels/{seo_world.posts.video.id}" in hrefs and f"/reels/{seo_world.posts.image.id}" in hrefs
+    assert f"/reels/{seo_world.posts.private.id}" not in hrefs and f"/reels/{seo_world.posts.draft.id}" not in hrefs
+    assert "/explore/tag/tokyo" in hrefs and "/explore/tag/banned" not in hrefs
+    assert f"/explore/location/{location_key('Tokyo', 'Japan')}" in hrefs
+    assert f"/packs/{seo_world.packs.public_pack.id}" in hrefs
+    assert f"/packs/{seo_world.packs.unlisted_pack.id}" not in hrefs
+    collection = next(d for d in m.json_ld if d["@type"] == "CollectionPage")
+    assert f"{ROOT}/reels/{seo_world.posts.video.id}" in {part["url"] for part in collection["hasPart"]}
