@@ -1,9 +1,9 @@
-import { Suspense, lazy } from 'react';
-import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { Suspense, lazy, useEffect } from 'react';
+import { Routes, Route, Navigate, useLocation, useNavigationType } from 'react-router-dom';
 import AppShell from './components/layout/AppShell.jsx';
 import { SectionSkeleton } from './components/ui/Skeleton.jsx';
 import RequireAuth from './components/auth/RequireAuth.jsx';
-import { useDocumentTitle, routeTitle } from './hooks/useDocumentTitle.js';
+import { useDocumentTitle, routeTitle, leaveServerTitle } from './hooks/useDocumentTitle.js';
 
 const ImagePage = lazy(() => import('./pages/ImagePage.jsx'));
 const VideoPage = lazy(() => import('./pages/VideoPage.jsx'));
@@ -33,7 +33,12 @@ const SupportPage = lazy(() => import('./pages/SupportPage.jsx'));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage.jsx'));
 export default function App() {
   const { pathname } = useLocation();
-  useDocumentTitle(routeTitle(pathname));
+  const navigationType = useNavigationType();
+  // A link click (PUSH) leaves the page the server titled; the "/" -> "/reels" redirect is a REPLACE and does not.
+  useEffect(() => {
+    if (navigationType === 'PUSH') leaveServerTitle();
+  }, [navigationType, pathname]);
+  useDocumentTitle(routeTitle(pathname), { keepServerTitle: true });
   return (
     <Suspense fallback={<SectionSkeleton label="Loading page" />}>
       <Routes>

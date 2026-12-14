@@ -51,9 +51,28 @@ export function routeTitle(pathname) {
   return path === '/' ? '' : 'Page not found';
 }
 
+// The page's own title as the server wrote it (server/seo adds a canonical link with it),
+// read once on the first call; '' when there is none or the visitor has navigated.
+let serverTitle = null;
+
+function readServerTitle() {
+  if (serverTitle === null) {
+    serverTitle = document.querySelector('link[rel="canonical"]') ? document.title : '';
+  }
+  return serverTitle;
+}
+
+// The visitor moved to another page: route titles from now on.
+export function leaveServerTitle() {
+  serverTitle = '';
+}
+
 // Sets "<title> · ECHO" while mounted; an empty title keeps the bare brand.
-export function useDocumentTitle(title) {
+// keepServerTitle: on the first load keep the server's title (search engines run the app,
+// and "Rain in Tokyo by @alice" beats the route name "Reels").
+export function useDocumentTitle(title, { keepServerTitle = false } = {}) {
   useEffect(() => {
-    document.title = title ? `${title} · ${BASE}` : BASE;
-  }, [title]);
+    const kept = keepServerTitle ? readServerTitle() : '';
+    document.title = kept || (title ? `${title} · ${BASE}` : BASE);
+  }, [title, keepServerTitle]);
 }

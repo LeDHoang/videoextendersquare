@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { cleanup, renderHook } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { routeTitle } from './useDocumentTitle.js';
 
 describe('routeTitle', () => {
@@ -24,5 +25,38 @@ describe('routeTitle', () => {
     expect(routeTitle('/messages/c1')).toBe('Messages');
     expect(routeTitle('/explore/location/k')).toBe('Location');
     expect(routeTitle('/explore/tag/a')).toBe('#a');
+  });
+});
+
+describe('useDocumentTitle and the server title', () => {
+  // The server writes each public page's real title (server/seo). Search engines run the
+  // app, so on the first load the app keeps that title instead of a generic route name.
+  const load = async ({ canonical }) => {
+    vi.resetModules();
+    document.head.innerHTML = canonical ? '<link rel="canonical" href="https://echo.test/reels/p1">' : '';
+    document.title = 'Rain in Tokyo by @alice · ECHO';
+    return import('./useDocumentTitle.js');
+  };
+
+  afterEach(() => { cleanup(); document.head.innerHTML = ''; });
+
+  it('keeps the server title on the first load', async () => {
+    const { useDocumentTitle } = await load({ canonical: true });
+    renderHook(() => useDocumentTitle('Reels', { keepServerTitle: true }));
+    expect(document.title).toBe('Rain in Tokyo by @alice · ECHO');
+  });
+
+  it('uses the route title once the visitor has navigated', async () => {
+    const { useDocumentTitle, leaveServerTitle } = await load({ canonical: true });
+    const { rerender } = renderHook(({ t }) => useDocumentTitle(t, { keepServerTitle: true }), { initialProps: { t: 'Reels' } });
+    leaveServerTitle();
+    rerender({ t: 'Explore' });
+    expect(document.title).toBe('Explore · ECHO');
+  });
+
+  it('uses the route title when the server sent no page head', async () => {
+    const { useDocumentTitle } = await load({ canonical: false });
+    renderHook(() => useDocumentTitle('Reels', { keepServerTitle: true }));
+    expect(document.title).toBe('Reels · ECHO');
   });
 });
