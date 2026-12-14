@@ -1,0 +1,15 @@
+23:27:42 ICT {"p":true,"open":false,"sec":null,"route":null,"stats":null,"src":"dojacatdancetest-20261109-065726-4e6fb0.mp4","cspw":0}
+23:29:36 ICT {"p":true,"open":true,"sec":"explore","route":{"section":"explore"},"stats":null,"src":"dojacatdancetest-20261109-065726-4e6fb0.mp4","cspw":0}
+23:29:39 ICT {"p":false,"open":false,"sec":null,"route":null,"stats":null,"src":"acatdancetest-20261109-065726-4e6fb0-mono.mp4","cspw":0}
+23:29:45 ICT {"p":true,"open":false,"sec":null,"route":null,"stats":null,"src":"dojacatdancetest-20261109-065726-4e6fb0.mp4","cspw":0}
+23:29:55 ICT {"p":true,"open":true,"sec":"explore","route":{"section":"explore"},"stats":null,"src":"dojacatdancetest-20261109-065726-4e6fb0.mp4","cspw":0}
+23:29:57 ICT {"p":true,"open":true,"sec":"scan","route":{"section":"scan","scan":{"status":"starting","note":"","error":""}},"stats":{"mode":"","decodes":0,"lastMs":0,"maxMs":0,"lastText":""},"src":"dojacatdancetest-20261109-065726-4e6fb0.mp4","cspw":0}
+23:29:58 ICT {"p":true,"open":true,"sec":"scan","route":{"section":"scan","scan":{"status":"scanning","note":"","error":""}},"stats":{"mode":"worker","decodes":2,"lastMs":101,"maxMs":175,"lastText":""},"src":"dojacatdancetest-20261109-065726-4e6fb0.mp4","cspw":0}
+23:29:59 ICT {"p":true,"open":true,"sec":"scan","route":{"section":"scan","scan":{"status":"scanning","note":"","error":""}},"stats":{"mode":"worker","decodes":5,"lastMs":84,"maxMs":175,"lastText":""},"src":"dojacatdancetest-20261109-065726-4e6fb0.mp4","cspw":0}
+23:29:59 ICT {"p":true,"open":true,"sec":"scan","route":{"section":"scan","scan":{"status":"scanning","note":"","error":""}},"stats":{"mode":"worker","decodes":9,"lastMs":85,"maxMs":175,"lastText":""},"src":"dojacatdancetest-20261109-065726-4e6fb0.mp4","cspw":0}
+23:30:00 ICT {"p":true,"open":true,"sec":"scan","route":{"section":"scan","scan":{"status":"scanning","note":"","error":""}},"stats":{"mode":"worker","decodes":12,"lastMs":80,"maxMs":175,"lastText":""},"src":"dojacatdancetest-20261109-065726-4e6fb0.mp4","cspw":0}
+23:30:01 ICT {"p":true,"open":true,"sec":"scan","route":{"section":"scan","scan":{"status":"scanning","note":"","error":""}},"stats":{"mode":"worker","decodes":16,"lastMs":91,"maxMs":175,"lastText":""},"src":"dojacatdancetest-20261109-065726-4e6fb0.mp4","cspw":0}
+23:30:01 ICT {"p":true,"open":true,"sec":"scan","route":{"section":"scan","scan":{"status":"scanning","note":"","error":""}},"stats":{"mode":"worker","decodes":19,"lastMs":86,"maxMs":175,"lastText":""},"src":"dojacatdancetest-20261109-065726-4e6fb0.mp4","cspw":0}
+23:30:02 ICT {"p":true,"open":true,"sec":"scan","route":{"section":"scan","scan":{"status":"checking","note":"","error":""}},"stats":{"mode":"worker","decodes":23,"lastMs":93,"maxMs":175,"lastText":"https://echomultiverse.com/reels/f839a1cc-a02f-4b86-996e-7786fcf0ddb1"},"src":"dojacatdancetest-20261109-065726-4e6fb0.mp4","cspw":0}
+23:30:03 ICT {"p":true,"open":false,"sec":null,"route":null,"stats":null,"src":"dojacatdancetest-20261109-065726-4e6fb0.mp4","cspw":0}
+23:30:04 ICT {"p":true,"open":false,"sec":null,"route":null,"stats":null,"src":"005_DfnFSzaOLO_.mp4","cspw":0}
