@@ -29,8 +29,14 @@
   ];
 
   // Panel layout metrics
+  // Every font in the panel is drawn this much larger than its base size (C1,
+  // 2026-12-14 Quest check: "all text about 10% bigger").
+  const CP_TEXT_SCALE = 1.1;
+  function cpFont(weight, px, family) {
+    return weight + ' ' + Math.round(px * CP_TEXT_SCALE * 10) / 10 + 'px ' + family;
+  }
   // Creator block (avatar, title, caption, chips, stats) above the comments header.
-  const CP_INFO_H = 256;
+  const CP_INFO_H = 264;
   const CP_HEADER_H = 56;
   const CP_FOOTER_H = 112;
   const CP_LIST_TOP = CP_INFO_H + CP_HEADER_H;
@@ -55,8 +61,8 @@
   function cpListTop() { return cpInfoH + CP_HEADER_H; }
   // One time-sync toggle replaces the ALL / SYNC / GENERAL tabs.
   function cpSyncBtn() { return { x: 504, y: cpInfoH + 12, w: 36, h: 32 }; }
-  // Comment name advance (600 11px IBM Plex Mono, 0.6em per glyph).
-  const CP_NAME_CHAR_W = 6.6;
+  // Comment name advance (600 11px IBM Plex Mono scaled, 0.6em per glyph).
+  const CP_NAME_CHAR_W = 0.6 * 11 * CP_TEXT_SCALE;
   // Replies sit indented under the comment they answer.
   const CP_REPLY_INDENT = 28;
 
@@ -1205,7 +1211,7 @@
     const nameEnd = itemX + 56 + Math.ceil(name.length * CP_NAME_CHAR_W);
     const hasTime = c.timestamp !== null && c.timestamp !== undefined;
     const time = hasTime ? formatTime(c.timestamp) : '';
-    const pill = hasTime ? { x: nameEnd + 10, y: y + 9, w: 36 + time.length * 6, h: 22 } : null;
+    const pill = hasTime ? { x: nameEnd + 10, y: y + 9, w: 36 + time.length * 0.6 * 10 * CP_TEXT_SCALE, h: 22 } : null;
     return { name, nameEnd, time, pill };
   }
 
@@ -1279,7 +1285,7 @@
     ctx.fill();
     if (creator) {
       ctx.fillStyle = TOKENS.hex.onSpot;
-      ctx.font = `600 20px ${TOKENS.font.mono}`;
+      ctx.font = cpFont('600', 20, TOKENS.font.mono);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(String(creator.display_name || creator.username || '?').slice(0, 1).toUpperCase(), 44, 45);
@@ -1291,13 +1297,13 @@
     ctx.textBaseline = 'middle';
     if (creator && creator.username) {
       ctx.fillStyle = cPanelHover === 'creator' ? TOKENS.hex.ink : accent;
-      ctx.font = `600 16px ${TOKENS.font.mono}`;
+      ctx.font = cpFont('600', 16, TOKENS.font.mono);
       ctx.fillText(wrapTextLines(ctx, creator.display_name || creator.username, textW, 1)[0] || '', 80, 34);
     }
     const age = unavailable ? '' : relativeAge(item.created_at);
     const handle = creator && creator.username ? '@' + creator.username : '';
     ctx.fillStyle = TOKENS.hex.ink3;
-    ctx.font = `600 11px ${TOKENS.font.mono}`;
+    ctx.font = cpFont('600', 11, TOKENS.font.mono);
     ctx.fillText(wrapTextLines(ctx, [handle, age].filter(Boolean).join(' · '), textW, 1)[0] || '', 80, 56);
 
     // FOLLOW / FOLLOWING
@@ -1313,7 +1319,7 @@
       // 12px pad, 18px icon, 8px gap, label, 12px pad.
       drawIcon(ctx, 'follow', b.x + 21, b.y + b.h / 2, 18, TOKENS.hex.ink, accent, TOKENS.hex.surface2);
       ctx.fillStyle = TOKENS.hex.ink;
-      ctx.font = `600 11px ${TOKENS.font.mono}`;
+      ctx.font = cpFont('600', 11, TOKENS.font.mono);
       ctx.textAlign = 'left';
       ctx.fillText(following ? 'FOLLOWING' : 'FOLLOW', b.x + 38, b.y + b.h / 2 + 1);
     }
@@ -1322,20 +1328,20 @@
     let y = 84;
     ctx.textBaseline = 'top';
     ctx.fillStyle = TOKENS.hex.ink;
-    ctx.font = `700 15px ${TOKENS.font.display}`;
+    ctx.font = cpFont('700', 15, TOKENS.font.display);
     const title = unavailable ? 'Reel unavailable' : (item.title || item.filename || '');
     wrapTextLines(ctx, String(title).toUpperCase(), CPANEL_W - 40, 2).forEach((line) => {
       ctx.fillText(line, 20, y);
-      y += 20;
+      y += 22;
     });
     const caption = unavailable ? '' : String(item.caption || '').trim();
     if (caption) {
       y += 4;
       ctx.fillStyle = TOKENS.hex.ink2;
-      ctx.font = `400 12px ${TOKENS.font.sans}`;
+      ctx.font = cpFont('400', 12, TOKENS.font.sans);
       wrapTextLines(ctx, caption, CPANEL_W - 40, 2).forEach((line) => {
         ctx.fillText(line, 20, y);
-        y += 16;
+        y += 18;
       });
     }
 
@@ -1361,7 +1367,7 @@
       const chipY = y + 8;
       chipsEnd = chipY + 22;
       let x = 20;
-      ctx.font = `600 10px ${TOKENS.font.mono}`;
+      ctx.font = cpFont('600', 10, TOKENS.font.mono);
       ctx.textBaseline = 'middle';
       for (const chip of chips) {
         const keyW = chip.key ? ctx.measureText(chip.key + ' ').width : 0;
@@ -1375,9 +1381,9 @@
         ctx.stroke();
         if (chip.key) {
           ctx.fillStyle = TOKENS.hex.ink3;
-          ctx.font = `600 10px ${TOKENS.font.mono}`;
+          ctx.font = cpFont('600', 10, TOKENS.font.mono);
           ctx.fillText(chip.key, x + 8, chipY + 11);
-          ctx.font = `600 10px ${TOKENS.font.mono}`;
+          ctx.font = cpFont('600', 10, TOKENS.font.mono);
         }
         ctx.fillStyle = chip.kind === 'tag' ? accent : (chip.kind === 'spec' ? TOKENS.hex.ink : TOKENS.hex.ink2);
         ctx.fillText(chip.text, x + 8 + keyW, chipY + 11);
@@ -1397,7 +1403,7 @@
     cpInfoH = statsTop + CP_STATS_PAD;
     const statsCy = statsTop + 23;
     let statX = 20;
-    ctx.font = `600 15px ${TOKENS.font.mono}`;
+    ctx.font = cpFont('600', 15, TOKENS.font.mono);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     stats.forEach(([icon, value, lit]) => {
@@ -1459,7 +1465,7 @@
     ctx.textBaseline = 'middle';
     ctx.fillStyle = accent;
     drawGlyph(ctx, 'chat', 24, headY, 12, accent);
-    ctx.font = `600 11px ${TOKENS.font.mono}`;
+    ctx.font = cpFont('600', 11, TOKENS.font.mono);
     ctx.fillText('COMMENTS', 40, headY);
     ctx.fillStyle = TOKENS.hex.accentHi;
     const titleW = ctx.measureText('COMMENTS').width;
@@ -1487,7 +1493,7 @@
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = hover === 'close' ? TOKENS.hex.ink : accent;
-    ctx.font = `700 14px ${TOKENS.font.sans}`;
+    ctx.font = cpFont('700', 14, TOKENS.font.sans);
     ctx.textAlign = 'center';
     ctx.fillText('✕', cb.x + cb.w / 2, cb.y + cb.h / 2);
 
@@ -1499,7 +1505,7 @@
 
     if (filtered.length === 0) {
       ctx.fillStyle = accent;
-      ctx.font = `600 10px ${TOKENS.font.mono}`;
+      ctx.font = cpFont('600', 10, TOKENS.font.mono);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText('NO COMMENTS YET', CPANEL_W / 2, cpListTop() + 40);
@@ -1528,7 +1534,7 @@
         ctx.arc(itemX + 28, y + 32, 20, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = TOKENS.hex.onSpot;
-        ctx.font = `600 11px ${TOKENS.font.mono}`;
+        ctx.font = cpFont('600', 11, TOKENS.font.mono);
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(getInitials(c.author_name), itemX + 28, y + 33);
@@ -1536,7 +1542,7 @@
         // Author name, then the time pill right after it (none for general)
         const head = cpCommentHead(c, itemX, y);
         ctx.fillStyle = TOKENS.hex.ink;
-        ctx.font = `600 11px ${TOKENS.font.mono}`;
+        ctx.font = cpFont('600', 11, TOKENS.font.mono);
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
         ctx.fillText(head.name, itemX + 56, y + 20);
@@ -1551,7 +1557,7 @@
           ctx.stroke();
           drawIcon(ctx, 'timesync', p.x + 15, p.y + p.h / 2, 14, TOKENS.hex.ink, accent, seekHot ? TOKENS.hex.surfaceHover : TOKENS.hex.surface2);
           ctx.fillStyle = TOKENS.hex.ink;
-          ctx.font = `600 10px ${TOKENS.font.mono}`;
+          ctx.font = cpFont('600', 10, TOKENS.font.mono);
           ctx.fillText(head.time, p.x + 28, p.y + p.h / 2 + 1);
         }
 
@@ -1565,7 +1571,7 @@
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = replyHover ? accent : TOKENS.hex.ink;
-        ctx.font = `600 10px ${TOKENS.font.mono}`;
+        ctx.font = cpFont('600', 10, TOKENS.font.mono);
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText('REPLY', rb.x + rb.w / 2, rb.y + rb.h / 2 + 1);
@@ -1576,18 +1582,18 @@
         const likeTone = liked ? accent : TOKENS.hex.ink;
         drawIcon(ctx, 'like', itemX + itemW - 56, y + 20, 24, likeHover && !liked ? accent : likeTone, accent, TOKENS.hex.surface);
         ctx.fillStyle = likeTone;
-        ctx.font = `600 12px ${TOKENS.font.mono}`;
+        ctx.font = cpFont('600', 12, TOKENS.font.mono);
         ctx.textAlign = 'left';
         ctx.fillText(fmtCount(c.likes), itemX + itemW - 40, y + 21);
 
         // Text
         ctx.fillStyle = TOKENS.hex.ink;
-        ctx.font = `500 13px ${TOKENS.font.sans}`;
+        ctx.font = cpFont('500', 13, TOKENS.font.sans);
         ctx.textAlign = 'left';
         ctx.textBaseline = 'top';
         const lines = wrapTextLines(ctx, c.text || '', itemW - 70, 2);
         lines.forEach((line, li) => {
-          ctx.fillText(line, itemX + 56, y + 36 + li * 18);
+          ctx.fillText(line, itemX + 56, y + 36 + li * 20);
         });
       });
     }
@@ -1605,7 +1611,7 @@
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = TOKENS.hex.onAccent;
-    ctx.font = `600 11px ${TOKENS.font.mono}`;
+    ctx.font = cpFont('600', 11, TOKENS.font.mono);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     // fix28: signed out, the button leads to sign-in instead.
