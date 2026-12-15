@@ -7020,6 +7020,7 @@ window.WebXRVR = window.WebXRVR || (function () {
   let earthFling = { yaw: 0, pitch: 0 };  // coasting velocity (rad/s)
   let earthDragTrail = [];                // [{t, yaw, pitch}] recent drag poses
   let earthStickLast = -1;                // last stick-rotate timestamp (ms)
+  let earthStickAxis = {};                // per hand: 'yaw' | 'pitch', locked until the stick centres
 
   function earthTouchInput() {
     earthLastInputAt = earthFrameClock;
@@ -12118,7 +12119,7 @@ window.WebXRVR = window.WebXRVR || (function () {
         }
         if (Math.abs(thumbX) > 0.12 || Math.abs(thumbY) > 0.12) {
           // Frame-rate independent, dead-zone-remapped, eased stick rotation:
-          // both axes at once, gentle near centre, slower the deeper you zoom.
+          // gentle near centre, slower the deeper you zoom.
           const shape = (v) => {
             const m = (Math.abs(v) - 0.12) / 0.88;
             return m <= 0 ? 0 : Math.sign(v) * Math.pow(Math.min(1, m), 1.6);
@@ -12136,10 +12137,16 @@ window.WebXRVR = window.WebXRVR || (function () {
             const arc = 0.9 * sdt / (Math.max(1, earthEffectiveK(earthZoom)) * earthVisibleRadius(earthZoom));
             earthTopdownNudge(shape(thumbX), shape(thumbY), arc);
           } else {
-            rotateEarth(shape(thumbX) * 1.7 * sdt * slow, -shape(thumbY) * 1.2 * sdt * slow);
+            // Full globe: one axis at a time, like the grab-drag. The larger
+            // stick axis on leaving the dead zone wins until the stick centres.
+            const hand = source.handedness || 'none';
+            if (!earthStickAxis[hand]) earthStickAxis[hand] = Math.abs(thumbX) >= Math.abs(thumbY) ? 'yaw' : 'pitch';
+            const yawOnly = earthStickAxis[hand] === 'yaw';
+            rotateEarth(yawOnly ? shape(thumbX) * 1.7 * sdt * slow : 0, yawOnly ? 0 : -shape(thumbY) * 1.2 * sdt * slow);
           }
         } else {
           earthStickLast = -1;
+          earthStickAxis[source.handedness || 'none'] = null;
         }
       }
       // A / X (face button 1): the Quest "confirm". On a hovered zone it opens
