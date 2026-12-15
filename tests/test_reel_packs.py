@@ -1117,3 +1117,20 @@ def test_private_cover_id_stays_hidden_except_from_its_owner(app):
         set_private(alice, post_ids[4])
         unlisted = publish_pack(alice, post_ids[4:7], "unlisted")
         assert anon.get(f"/api/packs/{unlisted['id']}").json()["pack"]["cover_post_id"] == post_ids[4]
+
+
+def test_explore_grid_packs_are_published_public_ones_only_even_for_their_owner(app):
+    # The VR shell's EXPLORE and search grids ask /api/reels for packs, as the 2D Explore page does.
+    params = {"sort": "for_you", "limit": 24, "packs": True}
+    with TestClient(app) as alice, TestClient(app) as anon:
+        owner = register(alice, "alice", "alice@example.com")
+        post_ids = create_posts(app, owner["id"], 9)
+        public = publish_pack(alice, post_ids[:3], "public")
+        publish_pack(alice, post_ids[3:6], "unlisted")
+        draft = mutate(alice, "POST", "/api/packs", {"title": "Draft", "visibility": "public", "post_ids": post_ids[6:9]})
+        assert draft.status_code == 200, draft.text
+        for client in (alice, anon):
+            body = client.get("/api/reels", params=params).json()
+            assert [pack["id"] for pack in body["packs"]] == [public["id"]]
+            body = client.get("/api/reels", params={**params, "search": "pack"}).json()
+            assert [pack["id"] for pack in body["packs"]] == [public["id"]]

@@ -205,10 +205,11 @@
   // Data source for each grid section: request path + query, and how to read the reply.
   function sourceFor(route) {
     switch (route.section) {
-      case 'explore': return { path: '/api/reels', query: { sort: 'for_you', limit: REEL_PAGE }, paged: true };
+      // Explore and search carry the public Reel Packs, each with its grid slot, as 2D Explore does.
+      case 'explore': return { path: '/api/reels', query: { sort: 'for_you', limit: REEL_PAGE, packs: true }, paged: true };
       // Search: matching reels, plus up to two matching places as chips beside the field.
       case 'search': return {
-        path: '/api/reels', query: { search: route.arg, sort: 'for_you', limit: REEL_PAGE }, paged: true,
+        path: '/api/reels', query: { search: route.arg, sort: 'for_you', limit: REEL_PAGE, packs: true }, paged: true,
         places: { path: '/api/reels/locations', query: { q: route.arg, limit: 2 } },
         related: (r, pl) => chips(pl && pl.locations, '/explore/location/'),
       };
@@ -503,6 +504,7 @@
       route.cursor = null;
       route.detail = null;
       route.highlights = [];
+      route.packs = [];
       route.label = src.label ? src.label({}) : '';
       if (!d.request) { route.status = 'error'; return; }
       route.status = 'loading';
@@ -518,6 +520,7 @@
         const r = res || {};
         route.items = src.items ? src.items(r) : (Array.isArray(r.videos) ? r.videos : []);
         route.cursor = (src.paged && r.next_cursor) || null;
+        route.packs = Array.isArray(r.packs) ? r.packs : [];
         route.detail = src.detailOf ? src.detailOf(r, det) : null;
         if (route.section === 'wallet') setCredits(route.detail);
         route.highlights = ((hl && hl.items) || []).filter((p) => p.status === 'published');
@@ -577,6 +580,8 @@
         if (stack.indexOf(route) < 0 || route.cursor !== cursor) return;
         const seen = new Set(route.items.map((v) => v.path));
         route.items = route.items.concat(((r && r.videos) || []).filter((v) => v && !seen.has(v.path)));
+        const known = new Set(route.packs.map((p) => p.id));
+        route.packs = route.packs.concat(((r && r.packs) || []).filter((p) => p && !known.has(p.id)));
         route.cursor = (r && r.next_cursor) || null;
         dirty();
       }, () => { route.loadingMore = false; });

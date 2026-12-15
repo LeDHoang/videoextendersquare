@@ -397,6 +397,35 @@ test('wallet: balance, reward progress, ledger rows and BUY', () => {
   assert.ok(empty.texts.includes('NO CREDIT ACTIVITY YET'));
 });
 
+test('grid: Reel Packs sit before the reel at their slot, as 2D Explore places them, and open the pack', () => {
+  const sc = loadCanvas();
+  const items = Array.from({ length: 4 }, (_, i) => ({ title: 'r' + i }));
+  const packs = [
+    { id: 'k0', slot: 0, title: 'Cyberpunk spatial masters', reel_count: 5, likes: 3, views: 40, creator: { username: 'neo' }, cover_url: '/k0.jpg' },
+    { id: 'k 2', slot: 2, title: 'Second', reel_count: 3 },
+    { id: 'k9', slot: 9, title: 'Late', reel_count: 4 },
+  ];
+  const route = { section: 'explore', status: 'ready', items, packs, scroll: 0 };
+  const tiles = sc.gridTiles(route);
+  const order = tiles.map((t) => (t.pack ? 'pack:' + t.pack.id : 'reel:' + t.i));
+  assert.deepEqual([...order], ['pack:k0', 'reel:0', 'reel:1', 'pack:k 2', 'reel:2', 'reel:3', 'pack:k9']);
+  const first = tiles[0];
+  assert.equal(first.r.h, first.r.w, 'pack tiles are square, as in 2D');
+  const mid = (t) => [t.r.x + t.r.w / 2, t.r.y + t.r.h / 2];
+  assert.deepEqual({ ...sc.resolveMainHit({ route }, ...mid(first)) }, { action: 'chip', arg: '/packs/k0', hover: 'play:pack:k0' });
+  assert.deepEqual({ ...sc.resolveMainHit({ route }, first.r.x + 20, first.r.y + 20) }, { action: 'chip', arg: '/profile/neo', hover: 'creator:pack:k0' });
+  const reel1 = tiles.find((t) => t.i === 1);
+  assert.deepEqual({ ...sc.resolveMainHit({ route }, ...mid(reel1)) }, { action: 'play', arg: 1 }, 'reels keep their route.items index');
+  const asked = [];
+  const rec = recordingCtx();
+  sc.renderMainPanel(rec.ctx, { route }, 'play:pack:k0', (u) => { asked.push(u); return null; });
+  for (const text of ['Cyberpunk spatial masters', '@neo', 'PACK · 5', '40']) assert.ok(rec.texts.includes(text), text);
+  assert.ok(asked.includes('/k0.jpg'), 'the pack cover loads');
+  const only = recordingCtx();
+  sc.renderMainPanel(only.ctx, { route: { section: 'search', arg: 'cyber', status: 'ready', items: [], packs: packs.slice(0, 1) } }, '');
+  assert.ok(only.texts.includes('Cyberpunk spatial masters') && !only.texts.includes('Nothing here yet'), 'a search with only a pack shows it');
+});
+
 test('grid tiles draw the playing preview video, else the poster', () => {
   const sc = loadCanvas();
   const asked = [];
