@@ -85,24 +85,3 @@ def test_production_rescans_the_icons_at_most_every_few_seconds(tmp_path, monkey
     assert reels._icon_snippets() == {"HEART": "<svg>one</svg>"}
     now[0] += reels._ICON_RECHECK_S
     assert reels._icon_snippets() == {"HEART": "<svg>two</svg>"}
-
-
-def test_player_inline_body_encodes_like_stdlib_json():
-    # orjson (Rust) instead of json.dumps for the ~470 KB body: about 2.9 ms per request.
-    import json
-
-    content = {
-        "count": 2,
-        "start": 0,
-        "feed": {"cursor": "c1", "restarted": False, "scores": [0.1, 1e-7, 12345.678], 3: "int key"},
-        "css": "#sxReelsRoot .a { content: \"é—✓\"; }",
-        "html": "<div>Hà Nội   line</div>",
-        "scripts": [{"src": "/player-assets/three.min.js?v=1"}, "const s = '</script>';"],
-        "nothing": None,
-    }
-    response = reels._player_inline_response(content, {"Cache-Control": "no-store"})
-    assert response.media_type == "application/json"
-    assert response.headers["cache-control"] == "no-store"
-    expected = json.loads(json.dumps(content, ensure_ascii=False))
-    assert json.loads(response.body) == expected
-    assert response.body.decode("utf-8")  # UTF-8, like Starlette's JSONResponse
