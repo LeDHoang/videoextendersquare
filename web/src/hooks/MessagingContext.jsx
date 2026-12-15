@@ -148,9 +148,11 @@ export function MessagingProvider({ children }) {
     return result;
   }, [refreshAll, user]);
 
+  // Only a signed-in user can message, and every anonymous first visit would
+  // otherwise make this call (the provider remounts on sign-in).
   useEffect(() => {
-    loadCapabilities();
-  }, [loadCapabilities]);
+    if (user) loadCapabilities();
+  }, [loadCapabilities, user]);
 
   useEffect(() => {
     if (!user) {

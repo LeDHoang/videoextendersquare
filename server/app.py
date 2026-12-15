@@ -492,6 +492,8 @@ def create_app() -> FastAPI:
     modules = [health, config, model_info, billing, image, video, extend_plus, account_safety, admin, social, packs, messages, reels, map_tiles, rewards, uploads, upload_parts, stereo_convert, support]
     for module in modules:
         app.include_router(module.router)
+    # The player's vendored scripts, outside /api/ so the edge caches them.
+    app.include_router(reels.asset_router)
 
     output_dir = Path("output").resolve()
     output_dir.mkdir(parents=True, exist_ok=True)

@@ -127,6 +127,17 @@ describe('MessagingProvider conversation paging', () => {
     await act(async () => { expect(await latest.loadMoreBox('inbox')).toBeNull(); });
     expect(mocks.api.get).not.toHaveBeenCalledWith('/api/messages/bootstrap', expect.anything());
   });
+
+  it('asks for the messaging capabilities only when signed in', async () => {
+    mocks.user = null;
+    mount();
+    await act(async () => {});
+    expect(mocks.api.get).not.toHaveBeenCalledWith('/api/messages/capabilities');
+    cleanup();
+    mocks.user = { id: 'me' };
+    mount();
+    await waitFor(() => expect(mocks.api.get).toHaveBeenCalledWith('/api/messages/capabilities'));
+  });
 });
 
 describe('MessagingProvider send reconcile', () => {

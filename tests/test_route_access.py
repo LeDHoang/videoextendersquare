@@ -216,6 +216,7 @@ user      POST   /api/video/process
 public    GET    /api/video/staged/{stage_id}
 user      POST   /api/video/upload
 user      GET    /api/video/upload/{stage_id}
+public    GET    /player-assets/{name}
 """
 ACCESS = {(method, path): access for access, method, path in (line.split() for line in ROUTES.strip().splitlines())}
 
