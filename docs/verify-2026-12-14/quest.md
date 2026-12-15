@@ -183,6 +183,8 @@ officially a simulation"):
    The app's own frame time stays at 8.1–8.5 ms (budget 11.1 ms) in every run, so the
    cost is on the GPU or compositor side, most likely the 1120×1840 comments texture.
    Dock and guide alone were not isolated (the dock auto-hides while a reel plays).
+   Measured with the USB cable connected: on a Quest 3S a charger raises the CPU and GPU
+   clock ceilings, so on battery the drop may be larger.
    Steps: enter VR on any reel, open the comments panel and keep it open; read
    `adb logcat | grep VrApi` (FPS falls to 80–84/90). Logs: `quest/vrapi-*.log`.
 
