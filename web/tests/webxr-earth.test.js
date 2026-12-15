@@ -277,8 +277,8 @@ test('drag rotates the globe; zone tap zooms first, selects at city band (Z1)', 
   api.setEarthZoom(1);
   api.setEarthPose(0, 0, { x: 0, y: 1.12, z: -1.3 });
   api.beginEarthDrag('mouse', press);
-  api.updateEarthDrag({ x: 0.2, y: 0.1, z: 0.97 });
-  api.endEarthDrag('mouse', { ...press, local: { x: 0.2, y: 0.1, z: 0.97 } });
+  api.updateEarthDrag({ x: 0.2, y: 0.1, z: 0.97 }); // engages here (re-anchors, no jump)
+  api.endEarthDrag('mouse', { ...press, local: { x: 0.35, y: 0.1, z: 0.93 } });
   assert.notEqual(api.getEarthState().yaw, 0);
   assert.equal(api.getEarthState().pitch, 0);
   assert.equal(api.getEarthState().zoomTarget, 1);
@@ -1969,13 +1969,22 @@ test('holographic classifier and heat style match upstream constants', () => {  
 // Pointer pinned in WORLD space: after each pose change the hit's local
 // direction is the inverse rotation of that fixed world direction — exactly
 // what the live raycast reports.
+// Through the mesh quaternion, so a pose with roll (a viewer-axis tilt) maps
+// exactly too.
+function qRot(q, v) {
+  const tx = 2 * (q.y * v.z - q.z * v.y), ty = 2 * (q.z * v.x - q.x * v.z), tz = 2 * (q.x * v.y - q.y * v.x);
+  return {
+    x: v.x + q.w * tx + (q.y * tz - q.z * ty),
+    y: v.y + q.w * ty + (q.z * tx - q.x * tz),
+    z: v.z + q.w * tz + (q.x * ty - q.y * tx),
+  };
+}
 function pointerLocal(api, world) {
-  const { yaw, pitch } = api.getEarthState();
-  return api.rotateEarthDir(api.rotateEarthDir(world, -yaw, 0), 0, -pitch);
+  const q = api.getEarthState().quaternion;
+  return qRot({ x: -q.x, y: -q.y, z: -q.z, w: q.w }, world);
 }
 function worldOf(api, local) {
-  const { yaw, pitch } = api.getEarthState();
-  return api.rotateEarthDir(local, yaw, pitch);
+  return qRot(api.getEarthState().quaternion, local);
 }
 const unit = (v) => { const l = Math.hypot(v.x, v.y, v.z); return { x: v.x / l, y: v.y / l, z: v.z / l }; };
 
@@ -2066,6 +2075,87 @@ test('each drag picks its own axis, and a flick coasts on that axis only', () =>
   const where = unit(worldOf(api, grabbed));
   closeTo(where.x, unit({ x: 0.01, y: 0.08, z: 1 }).x, 1e-6); // tilts straight up, no sideways turn
   assert.ok(Math.abs(api.getEarthState().pitch - pitch0) > 0.1);
+});
+
+// Quest bug 1 (2026-12-14): idle spin leaves the globe at any yaw, and the
+// vertical lock only held at yaw 0. A vertical drag must tilt the globe about
+// the viewer's horizontal axis whatever the yaw.
+const EARTH_YAWS = [0, 1.0, 1.5, -1.5, Math.PI];
+
+test('a vertical grab-drag tilts toward the viewer at any yaw: the point goes straight up, the pole never swings sideways', () => {
+  const { renderer, api } = topdownHarness();
+  for (const yaw0 of EARTH_YAWS) {
+    api.setEarthPose(yaw0, 0, { x: 0, y: 1.12, z: -1.3 });
+    const grabbed = diagonalSweep(api, { x: 0, y: 0, z: 1 }, { x: 0.03, y: 0.07, z: 0 });
+    const where = unit(worldOf(api, grabbed));
+    const pole = unit(worldOf(api, { x: 0, y: 1, z: 0 }));
+    assert.ok(where.y > 0.3, `yaw ${yaw0}: grabbed point rose (${where.y})`);
+    closeTo(where.x, unit({ x: 0.03, y: 0.07, z: 1 }).x, 1e-6); // no sideways travel
+    closeTo(pole.x, 0, 1e-6); // the pole tips toward/away from the viewer only
+    api.endEarthDrag('mouse', { hit: false, zoneIndex: -1, local: null });
+  }
+});
+
+test('a horizontal grab-drag on a tilted globe stays a pure turn about the vertical', () => {
+  const { renderer, api } = topdownHarness();
+  for (const yaw0 of EARTH_YAWS) {
+    api.setEarthPose(yaw0, 0, { x: 0, y: 1.12, z: -1.3 });
+    diagonalSweep(api, { x: 0, y: 0, z: 1 }, { x: 0.01, y: 0.06, z: 0 }); // tilt first
+    api.endEarthDrag('mouse', { hit: false, zoneIndex: -1, local: null });
+    const before = api.earthEulerYXZ(api.getEarthState().quaternion);
+    const grabbed = diagonalSweep(api, { x: 0, y: 0.1, z: 1 }, { x: 0.07, y: 0.02, z: 0 });
+    const after = api.earthEulerYXZ(api.getEarthState().quaternion);
+    const where = unit(worldOf(api, grabbed));
+    closeTo(after.pitch, before.pitch, 1e-9);
+    closeTo(after.roll, before.roll, 1e-9);
+    closeTo(where.y, unit({ x: 0.07, y: 0.12, z: 1 }).y, 1e-6); // keeps its height
+    assert.ok(Math.abs(after.yaw - before.yaw) > 0.1, `yaw ${yaw0}: yaw follows the drag`);
+    api.endEarthDrag('mouse', { hit: false, zoneIndex: -1, local: null });
+  }
+});
+
+test('a vertical flick coasts about the viewer axis only', () => {
+  let clock = 0;
+  const { renderer, api } = topdownHarness({ now: () => clock });
+  renderer.setReducedMotion(false);
+  api.setEarthPose(1.5, 0, { x: 0, y: 1.12, z: -1.3 });
+  api.beginEarthDrag('mouse', { hit: true, zoneIndex: -1, local: pointerLocal(api, { x: 0, y: 0, z: 1 }) });
+  for (let i = 1; i <= 6; i++) {
+    clock += 16;
+    api.updateEarthDrag({ hit: true, local: pointerLocal(api, unit({ x: i * 0.01, y: i * 0.08, z: 1 })) });
+  }
+  clock += 8; // released while still moving
+  api.endEarthDrag('mouse', { hit: false, zoneIndex: -1, local: null });
+  assert.equal(api.earthFlingState().yaw, 0, 'no yaw momentum from a vertical drag');
+  assert.ok(Math.abs(api.earthFlingState().pitch) > 0.05, 'tilt fling captured');
+  const tilt0 = unit(worldOf(api, { x: 0, y: 1, z: 0 }));
+  api.advanceEarthSpin(1000);
+  api.advanceEarthSpin(1100);
+  const pole = unit(worldOf(api, { x: 0, y: 1, z: 0 }));
+  closeTo(pole.x, 0, 1e-6);
+  assert.ok(Math.abs(pole.z - tilt0.z) > 1e-4, 'it keeps tilting after release');
+});
+
+test('the twist of a viewer tilt is kept at globe scale, and a tap-zoom still lands the focus on the view axis', () => {
+  const { renderer, api } = topdownHarness();
+  api.setEarthPose(1.5, 0, { x: 0, y: 1.12, z: -1.3 });
+  diagonalSweep(api, { x: 0, y: 0, z: 1 }, { x: 0.01, y: 0.06, z: 0 });
+  api.endEarthDrag('mouse', { hit: false, zoneIndex: -1, local: null });
+  const held = api.getEarthState().quaternion;
+  assert.ok(Math.abs(api.earthEulerYXZ(held).roll) > 0.05, 'the tilt needs a twist at this yaw');
+  for (let t = 0; t <= 2000; t += 16) api.advanceEarthZoom(t);
+  const q = api.getEarthState().quaternion;
+  for (const k of ['x', 'y', 'z', 'w']) closeTo(q[k], held[k], 1e-9); // no untwist after release
+  // Zoom easing still owns the twist: the tap-zoom lands on the view axis.
+  const C = api.earthZoomConstants();
+  api.zoomEarthTo(35.67, 139.65, C.city);
+  for (let t = 100000; t <= 102000; t += 16) api.advanceEarthZoom(t); // ease out the twist
+  const s = api.getEarthState();
+  closeTo(api.earthEulerYXZ(s.quaternion).roll, 0, 1e-3);
+  const focusDir = unit(qRot(s.quaternion, api.locationToUnit(35.67, 139.65)));
+  const head = api.getCamera().position;
+  const toHead = unit({ x: head.x - s.center.x, y: head.y - s.center.y, z: head.z - s.center.z });
+  assert.ok(focusDir.x * toHead.x + focusDir.y * toHead.y + focusDir.z * toHead.z > 0.999, 'focus faces the head');
 });
 
 test('a drag engages the moment the pointer leaves tap tolerance, without jumping', () => {

@@ -251,6 +251,10 @@ window.WebXRVR = window.WebXRVR || (function () {
   // tap-zoom) and eases to zero there.
   let earthPoseQuat = false;
   let earthRoll = 0;
+  // True while earthRoll is the twist of a viewer-axis tilt (tiltEarthViewer):
+  // it is part of the globe-scale pose and is not eased out until a zoom or
+  // reset hands the pose back (releaseEarthPose clears it).
+  let earthRollHeld = false;
   // Step 6.2 gaze accompaniment: soft-spring yaw the street preview panel
   // follows when the head turns, so the reel preview stays in the binocular
   // field without rigid HUD head-locking (critically-damped spring, ±15°).
@@ -320,6 +324,7 @@ window.WebXRVR = window.WebXRVR || (function () {
   let earthDragCumX = 0;
   let earthDragCumY = 0;
   let earthDragAxis = null;
+  let earthDragTurn = { yaw: 0, tilt: 0 }; // this drag's turn so far (fling trail)
   let earthPressTime = 0;
   let earthPressZone = -1;
   let earthDragSource = null;
@@ -5475,12 +5480,54 @@ window.WebXRVR = window.WebXRVR || (function () {
   // yaw/pitch without a jump: decompose it, keep the twist in earthRoll and
   // let advanceEarthZoom ease that to zero.
   function releaseEarthPose() {
+    earthRollHeld = false;
     if (!earthPoseQuat && !earthNorthUp) return;
     const e = earthEulerYXZ(earthQuat);
     earthYaw = e.yaw;
     earthPitch = e.pitch;
     earthRoll = e.roll;
     earthPoseQuat = false;
+  }
+
+  // The viewer's horizontal axis at the globe: head→globe view direction ×
+  // world up (world +X when the globe is straight ahead along −Z).
+  function earthViewerRight() {
+    const head = getHeadPosition();
+    const c = earthLiveCenter();
+    const right = vCross({ x: c.x - head.x, y: c.y - head.y, z: c.z - head.z }, { x: 0, y: 1, z: 0 });
+    return vLen(right) > 1e-6 ? vNorm(right) : { x: 1, y: 0, z: 0 };
+  }
+
+  // Tilt the globe-scale pose about the viewer's horizontal axis by `angle`
+  // radians (positive tips the top toward the viewer), whatever the yaw.
+  // Yaw/pitch alone cannot do it: pitch turns about the globe's own yawed
+  // axis, so away from yaw 0 it also turns the globe sideways (Quest bug 1,
+  // 2026-12-14). The pose is re-read as yaw·pitch·roll (YXZ) and the twist
+  // is held in earthRoll. The north pole stays within 1.2 rad of up, like
+  // the drag pitch clamp. Returns the angle applied.
+  function tiltEarthViewer(angle) {
+    const a = Number(angle) || 0;
+    if (!a || !Number.isFinite(a)) return 0;
+    const right = earthViewerRight();
+    const up = { x: 0, y: 1, z: 0 };
+    const toward = vCross(right, up);
+    const pole = qRotate(earthQuat, up);
+    const u = vDot(pole, up), w = vDot(pole, toward);
+    const phi = Math.atan2(w, u);
+    const rho = Math.hypot(u, w);
+    const lim = rho > Math.cos(1.2) ? Math.acos(Math.min(1, Math.cos(1.2) / rho)) : 0;
+    let to = phi + a;
+    if (to > lim) to = Math.max(lim, Math.min(phi, to));
+    else if (to < -lim) to = Math.min(-lim, Math.max(phi, to));
+    const applied = to - phi;
+    if (!applied) return 0;
+    const e = earthEulerYXZ(qMultiply(qFromAxisAngle(right, applied), earthQuat));
+    earthYaw = e.yaw;
+    earthPitch = e.pitch;
+    earthRoll = e.roll;
+    earthRollHeld = true;
+    applyEarthRotation();
+    return applied;
   }
 
   // Solve yaw/pitch so the rotated focus unit vector faces targetDir (unit,
@@ -5619,6 +5666,9 @@ window.WebXRVR = window.WebXRVR || (function () {
       toYaw: (earthYaw || 0) + dYaw,
       fromPitch: earthPitch || 0,
       toPitch: solved.pitch,
+      // A held tilt twist (tiltEarthViewer) eases out with the turn, so the
+      // focus lands north-up before top-down tracking takes the pose.
+      fromRoll: earthRoll || 0,
     };
     // The target flips immediately (earthZoom eases behind it) so a second
     // tap during the animation dispatches against where we're heading.
@@ -5856,7 +5906,7 @@ window.WebXRVR = window.WebXRVR || (function () {
     if (!earthPoseQuat && !earthNorthUp && !earthDragging) {
       const keep = reducedMotion ? 0 : Math.pow(0.85, dt / (1000 / 60));
       let settled = false;
-      if (earthRoll) {
+      if (earthRoll && !(earthRollHeld && !earthFocus)) {
         earthRoll *= keep;
         if (Math.abs(earthRoll) < 1e-4) earthRoll = 0;
         settled = true;
@@ -5876,12 +5926,14 @@ window.WebXRVR = window.WebXRVR || (function () {
       earthZoom = easeEarthZoom(anim.fromZoom, anim.toZoom, e);
       earthYaw = anim.fromYaw + (anim.toYaw - anim.fromYaw) * e;
       earthPitch = anim.fromPitch + (anim.toPitch - anim.fromPitch) * e;
+      if (anim.fromRoll) earthRoll = anim.fromRoll * (1 - e);
       applyEarthRotation();
       if (k >= 1) {
         earthZoom = anim.toZoom;
         earthZoomTarget = anim.toZoom;
         earthYaw = anim.toYaw;
         earthPitch = anim.toPitch;
+        if (anim.fromRoll) earthRoll = 0;
         earthZoomAnim = null;
         applyEarthRotation();
       }
@@ -7065,7 +7117,9 @@ window.WebXRVR = window.WebXRVR || (function () {
         if (Math.abs(earthFling.yaw) < EARTH_FLING_MIN && Math.abs(earthFling.pitch) < EARTH_FLING_MIN) {
           earthFling = { yaw: 0, pitch: 0 };
         } else {
-          rotateEarth(earthFling.yaw * sec, earthFling.pitch * sec);
+          // fling.pitch is a viewer-axis tilt rate (see endEarthDrag).
+          rotateEarth(earthFling.yaw * sec, 0);
+          if (earthFling.pitch) tiltEarthViewer(earthFling.pitch * sec);
           delta += earthFling.yaw * sec;
         }
       }
@@ -11678,6 +11732,7 @@ window.WebXRVR = window.WebXRVR || (function () {
     earthDragCumX = 0;
     earthDragCumY = 0;
     earthDragAxis = null;
+    earthDragTurn = { yaw: 0, tilt: 0 };
     try {
       earthPressTime = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
     } catch (e) {
@@ -11844,11 +11899,10 @@ window.WebXRVR = window.WebXRVR || (function () {
             earthGrabGeo = { ...normalized };
             earthDragTrail = [];
             // Single-axis lock per drag, decided here from the press-to-engage
-            // travel in the viewer-facing frame (x across, y up): the
-            // dominant one wins for the whole drag.
-            const pressW = qRotate(earthQuat, vNorm(earthDragStartDir));
-            const engageW = qRotate(earthQuat, normalized);
-            earthDragAxis = Math.abs(engageW.x - pressW.x) >= Math.abs(engageW.y - pressW.y) ? 'yaw' : 'pitch';
+            // travel in the viewer-facing frame (across, up): the dominant
+            // one wins for the whole drag.
+            const travel = vSub(qRotate(earthQuat, normalized), qRotate(earthQuat, vNorm(earthDragStartDir)));
+            earthDragAxis = Math.abs(vDot(travel, earthViewerRight())) >= Math.abs(travel.y) ? 'yaw' : 'pitch';
           }
         } else {
           let heldLong = false;
@@ -11891,31 +11945,26 @@ window.WebXRVR = window.WebXRVR || (function () {
           if (earthMesh) earthMesh.quaternion.set(earthQuat.x, earthQuat.y, earthQuat.z, earthQuat.w);
           applyEarthZoom();
         } else if (globeGrab && earthGrabGeo) {
-          // TRUE GRAB at orbit scale: solve yaw/pitch so the geographic point
-          // that was grabbed sits exactly under the pointer ray's hit. North
-          // stays up (no roll); pitch is clamped at ±1.2 like the sticks.
-          // The axis lock constrains the target: a yaw drag keeps the grabbed
-          // point's height, a pitch drag keeps its sideways position.
-          const ll = unitToLatLon(earthGrabGeo);
-          let cursorWorld = vNorm(qRotate(earthQuat, normalized));
+          // TRUE GRAB at orbit scale, one axis per drag: a yaw drag turns the
+          // globe about the vertical so the grabbed point follows the pointer
+          // sideways at its height; a pitch drag tilts it about the viewer's
+          // horizontal axis (tiltEarthViewer) so the point follows it up or
+          // down, at any yaw. The pole stays within 1.2 rad of up.
+          const cursorWorld = vNorm(qRotate(earthQuat, normalized));
           const grabW = vNorm(qRotate(earthQuat, earthGrabGeo));
+          const wrap = (a) => ((a + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
           if (earthDragAxis === 'yaw') {
-            const h = Math.hypot(cursorWorld.x, cursorWorld.z) || 1;
-            const r = Math.sqrt(Math.max(0, 1 - grabW.y * grabW.y));
-            cursorWorld = { x: cursorWorld.x / h * r, y: grabW.y, z: cursorWorld.z / h * r };
-          } else if (earthDragAxis === 'pitch') {
-            const h = Math.hypot(cursorWorld.y, cursorWorld.z) || 1;
-            const r = Math.sqrt(Math.max(0, 1 - grabW.x * grabW.x));
-            cursorWorld = { x: grabW.x, y: cursorWorld.y / h * r, z: cursorWorld.z / h * r };
+            const dYaw = wrap(Math.atan2(cursorWorld.x, cursorWorld.z) - Math.atan2(grabW.x, grabW.z));
+            rotateEarth(dYaw, 0);
+            earthDragTurn.yaw += dYaw;
+          } else {
+            const toward = vCross(earthViewerRight(), { x: 0, y: 1, z: 0 });
+            earthDragTurn.tilt += tiltEarthViewer(wrap(
+              Math.atan2(vDot(cursorWorld, toward), cursorWorld.y) - Math.atan2(vDot(grabW, toward), grabW.y)));
           }
-          const solved = solveEarthFocusRotation(ll.lat, ll.lon, cursorWorld, 1.2);
-          if (solved && Number.isFinite(solved.yaw) && Number.isFinite(solved.pitch)) {
-            earthYaw = solved.yaw;
-            earthPitch = solved.pitch;
-            applyEarthRotation();
-            earthDragTrail.push({ t: earthNowMs(), yaw: earthYaw, pitch: earthPitch });
-            if (earthDragTrail.length > 12) earthDragTrail.shift();
-          }
+          // The trail holds this drag's turn so far: the fling coasts on it.
+          earthDragTrail.push({ t: earthNowMs(), yaw: earthDragTurn.yaw, pitch: earthDragTurn.tilt });
+          if (earthDragTrail.length > 12) earthDragTrail.shift();
         } else if (earthDragAxis === 'pitch') {
           rotateEarth(0, dy * EARTH_PITCH_SENSITIVITY);
         } else if (earthDragAxis === 'yaw') {
