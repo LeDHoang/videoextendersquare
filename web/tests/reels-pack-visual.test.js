@@ -184,7 +184,7 @@ test('Immersive-preview workbench shows the pack VR cards from the same module',
   for (const key of ['PACK QUEUE', 'PACK COMPLETE', 'PACK UNAVAILABLE']) {
     assert.match(bench, new RegExp(`'${key}'`));
   }
-  assert.match(bench, /packCanvas\.render\(ctx, mode/);
+  assert.match(bench, /packCanvas\.renderCardOver\(ctx, w, h, mode, state, null\)/);
 });
 
 test('Full-bleed fullscreen puts the action bar bottom-right and drops PREV/NEXT (swipe navigates)', () => {
@@ -276,7 +276,18 @@ test('VR pack queue shows a scrolling window of rows on a card over the paused f
     assert.ok(r.y >= (1024 - card) / 2 / 1024 && r.y + r.h <= (1024 + card) / 2 / 1024, r.action);
   }
 
+  // Complete and unavailable cards use the queue card's size (Quest 2026-12-15).
+  for (const mode of ['complete', 'unavailable']) {
+    const regs = pc.renderCardOver(ctx, 1024, 1024, mode, { pack: {}, items, idx: 4 }, null);
+    assert.ok(regs.length > 0, mode);
+    for (const r of regs) {
+      assert.ok(r.x >= (1024 - card) / 2 / 1024 && r.x + r.w <= (1024 + card) / 2 / 1024, mode + ' ' + r.action);
+      assert.ok(r.y >= (1024 - card) / 2 / 1024 && r.y + r.h <= (1024 + card) / 2 / 1024, mode + ' ' + r.action);
+    }
+  }
+
   const html = read('ui/assets/reels.html');
+  assert.match(html, /renderCardOver\(packVisualCanvas\.getContext\('2d'\),\s*packVisualCanvas\.width, packVisualCanvas\.height, mode, state, null\)/);
   assert.match(html, /onMainScreenScroll: scrollPackQueue/);
   assert.match(html, /region\.action === 'scroll'\) scrollPackQueue\(region\.delta\)/);
   assert.match(html, /aspect: packQueueBackdrop\.aspect/);

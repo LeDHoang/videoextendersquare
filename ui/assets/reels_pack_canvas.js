@@ -11,7 +11,8 @@
  *   onIconReady()        called once per batch of icons that finish rasterising.
  * render(ctx, mode, { pack, items, idx, creatorLabel, scroll }) returns the hit
  * regions in 0..1 units: { action, x, y, w, h, ...extra }. renderQueueOver draws
- * the queue card over a backdrop on a canvas of any shape (see below).
+ * the queue card over a backdrop on a canvas of any shape; renderCardOver does
+ * the same for any mode (see below).
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) {
@@ -380,6 +381,13 @@
     // dimmed backdrop (the paused frame) on a width x height canvas of the
     // post's shape. Regions come back in 0..1 of that canvas.
     function renderQueueOver(ctx, width, height, state, drawBackdrop) {
+      return renderCardOver(ctx, width, height, 'queue', state, drawBackdrop);
+    }
+
+    // Any card (queue, complete, unavailable) at the queue card's size, so the
+    // pack-complete and unavailable cards are no bigger than the queue in VR
+    // (Quest check 2026-12-15).
+    function renderCardOver(ctx, width, height, mode, state, drawBackdrop) {
       ctx.save();
       ctx.fillStyle = '#050608';
       ctx.fillRect(0, 0, width, height);
@@ -391,7 +399,7 @@
       const y = Math.round((height - size) / 2);
       ctx.translate(x, y);
       ctx.scale(size / SIZE, size / SIZE);
-      const regions = render(ctx, 'queue', state);
+      const regions = render(ctx, mode, state);
       ctx.restore();
       return regions.map((r) => ({
         ...r,
@@ -402,7 +410,7 @@
       }));
     }
 
-    return { drawFrame: drawPackCanvasFrame, drawButton: drawPackCanvasButton, render, renderQueueOver };
+    return { drawFrame: drawPackCanvasFrame, drawButton: drawPackCanvasButton, render, renderQueueOver, renderCardOver };
   }
 
   // First visible queue row for a scroll request, clamped to the list.

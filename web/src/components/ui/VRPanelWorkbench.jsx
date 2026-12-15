@@ -130,7 +130,6 @@ function earthDockStatus(mock) {
     mapStatus: offline ? 'OFFLINE' : (zoomed ? 'STREAMING 60%' : 'ORBITAL'),
     mapOffline: offline,
     location: mock.earthPlace ? 'HANOI' : (zoomed ? 'WORLD' : 'EARTH ACTIVITY'),
-    northUp: true,
     canOpenFeed: !!mock.earthPlace,
   };
 }
@@ -437,7 +436,8 @@ function drawPanel(key, ctx, mock, comments, s, now) {
         c.drawImage(poster, 0, (h - ph) / 2, w, ph);
       });
     } else {
-      s.packRegions[key] = packCanvas.render(ctx, mode, state);
+      const { w, h } = SIZES[key];
+      s.packRegions[key] = packCanvas.renderCardOver(ctx, w, h, mode, state, null);
     }
   } else if (SHELL_KEYS[key]) {
     const state = s.shell.getRenderState();
@@ -500,8 +500,6 @@ function drawPanel(key, ctx, mock, comments, s, now) {
       scale: z.scale,
       streaming: zoomed ? 0.6 : -1,
       hint,
-      resetEnabled: zoomed || featured,
-      resetHot: s.hover['EARTH LABEL'] === 'face',
     });
   } else if (key === 'EARTH CARD') {
     const ready = mock.card === 'READY';
@@ -705,7 +703,7 @@ export default function VRPanelWorkbench() {
     if (key === 'COMMENTS') return UI.resolveCommentsPanelRegion(x, y, { comments: list, cPanelTab: s.tab, cPanelScrollY: s.scroll, ...commentsItem(s) });
     if (key === 'OVERLAY') return UI.resolveOverlayCommentAt(x, y, s.overlayRegions);
     if (key === 'EARTH CARD') return UI.resolveEarthPreviewHit(x, y);
-    if (key === 'EARTH LABEL') return UI.resolveEarthLabelHit(x, y);
+    if (key === 'EARTH LABEL') return null;
     if (PACK_MODES[key]) {
       const size = panelSize(key, m);
       const u = x / size.w;

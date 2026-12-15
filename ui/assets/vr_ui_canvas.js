@@ -23,20 +23,25 @@
   // 512×716 matches the 0.5 m × 0.7 m billboard (1:1.4) so text is never stretched.
   const EARTH_PREVIEW_H = 716;
   // Reel card button (canvas px): opens the location feed. (RESET ROTATION
-  // lives on the WORLD › location panel, drawn in webxr_vr.js.)
+  // lives on the Earth dock.)
   const EARTH_PREVIEW_BUTTONS = [
     { action: 'feed', label: 'TRIGGER  ▸  OPEN LOCATION FEED', x: 28, y: 670, w: 456, h: 40 },
   ];
 
   // Panel layout metrics
-  // Every font in the panel is drawn this much larger than its base size (C1,
-  // 2026-12-14 Quest check: "all text about 10% bigger").
-  const CP_TEXT_SCALE = 1.1;
+  // Every font in the panel is drawn this much larger than its base size (C1:
+  // 2026-12-14 Quest check "all text about 10% bigger", then 10% again on
+  // 2026-12-15).
+  const CP_TEXT_SCALE = 1.21;
+  // Line steps follow the type (base steps 20 / 16 / 18 at scale 1).
+  const CP_TITLE_STEP = Math.round(20 * CP_TEXT_SCALE);
+  const CP_CAPTION_STEP = Math.round(16 * CP_TEXT_SCALE);
+  const CP_BODY_STEP = Math.round(18 * CP_TEXT_SCALE);
   function cpFont(weight, px, family) {
     return weight + ' ' + Math.round(px * CP_TEXT_SCALE * 10) / 10 + 'px ' + family;
   }
   // Creator block (avatar, title, caption, chips, stats) above the comments header.
-  const CP_INFO_H = 264;
+  const CP_INFO_H = 270;
   const CP_HEADER_H = 56;
   const CP_FOOTER_H = 112;
   const CP_LIST_TOP = CP_INFO_H + CP_HEADER_H;
@@ -127,7 +132,9 @@
     { label: 'OPEN FEED',   action: 'earth_open_feed', x: 24,  y: 96, w: 174, h: 36 },
     { label: 'ZOOM OUT',    action: 'earth_zoom_out',  x: 218, y: 96, w: 174, h: 36 },
     { label: 'GLOBE RESET', action: 'earth_reset',     x: 408, y: 96, w: 174, h: 36 },
-    { label: 'NORTH UP',    action: 'earth_north_up',  x: 602, y: 96, w: 174, h: 36 },
+    // RESET ROTATION took the NORTH UP slot (Quest check 2026-12-15: the two
+    // did the same job); it left the WORLD › location panel.
+    { label: 'RESET ROTATION', action: 'earth_face',   x: 602, y: 96, w: 174, h: 36 },
 
     // Progress scrub track under the transport (times sit either side)
     { label: 'TRACK', action: 'seek',  x: 84,  y: 148, w: 632, h: 28 },
@@ -544,7 +551,7 @@
   // Earth zoom map dock actions (Z1) — only meaningful in earth scene mode.
   function isEarthAction(action) {
     return action === 'earth_open_feed' || action === 'earth_zoom_out' ||
-          action === 'earth_reset' || action === 'earth_north_up';
+          action === 'earth_reset' || action === 'earth_face';
   }
 
   function isControlVisible(action, source, itemState, isPackExp, sceneMode) {
@@ -647,9 +654,11 @@
       ctx.beginPath(); ctx.ellipse(cx, cy, 3.5, 8, 0, 0, Math.PI * 2); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(cx - 8, cy); ctx.lineTo(cx + 8, cy); ctx.stroke();
     },
-    earth_north_up(ctx, cx, cy, c) {
-      ctx.fillStyle = c;
-      ctx.beginPath(); ctx.moveTo(cx, cy - 9); ctx.lineTo(cx + 6, cy + 7); ctx.lineTo(cx, cy + 3); ctx.lineTo(cx - 6, cy + 7); ctx.closePath(); ctx.fill();
+    earth_face(ctx, cx, cy, c) {
+      // Counter-clockwise arrow (⟲): an open ring with its head at the top.
+      ctx.strokeStyle = c; ctx.fillStyle = c; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(cx, cy, 7.5, -Math.PI * 0.35, Math.PI * 1.45); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx + 1, cy - 11); ctx.lineTo(cx + 7, cy - 7.5); ctx.lineTo(cx + 1, cy - 4); ctx.closePath(); ctx.fill();
     },
   };
 
@@ -752,32 +761,33 @@
     }
 
     // Action row: OPEN FEED is the primary (vermilion, like play); the map
-    // actions are secondary buttons; NORTH UP shows engaged like LOCK.
+    // actions are secondary buttons.
     for (let i = 0; i < CTRL_BUTTONS.length; i++) {
       const btn = CTRL_BUTTONS[i];
       if (!isEarthAction(btn.action)) continue;
       const hover = hoveredButton === i, pressed = pressedButton === i;
       const feed = btn.action === 'earth_open_feed';
       const live = feed ? !!earth.canOpenFeed : true;
-      const lit = btn.action === 'earth_north_up' && earth.northUp;
       const primary = feed && live;
       roundRectPath(ctx, btn.x, btn.y, btn.w, btn.h, TOKENS.radiusPx);
       if (primary) ctx.fillStyle = (pressed || hover) ? T.accentHi : T.accent;
-      else ctx.fillStyle = pressed ? T.surface3 : (hover && live ? T.surfaceHover : (lit ? T.surface2 : T.surface));
+      else ctx.fillStyle = pressed ? T.surface3 : (hover && live ? T.surfaceHover : T.surface);
       ctx.fill();
       if (!primary) {
-        ctx.strokeStyle = live && lit ? T.accent : (live ? T.ruleStrong : T.rule);
+        ctx.strokeStyle = live ? T.ruleStrong : T.rule;
         ctx.lineWidth = 1;
         ctx.stroke();
       }
       const ink = primary ? T.onAccent : (!live ? T.inkMuted : T.ink);
-      const iconInk = primary ? T.onAccent : (!live ? T.inkMuted : ((hover || pressed || lit) ? T.ink : T.ink2));
+      const iconInk = primary ? T.onAccent : (!live ? T.inkMuted : ((hover || pressed) ? T.ink : T.ink2));
       EARTH_ICON[btn.action](ctx, btn.x + 26, btn.y + btn.h / 2, iconInk);
       ctx.fillStyle = ink;
       ctx.font = `600 13px ${TOKENS.font.mono}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(btn.label, btn.x + btn.w / 2, btn.y + btn.h / 2);
+      // A long label (RESET ROTATION) starts clear of the icon.
+      const tw = ctx.measureText(btn.label).width;
+      ctx.fillText(btn.label, Math.max(btn.x + btn.w / 2, btn.x + 40 + tw / 2), btn.y + btn.h / 2);
     }
   }
 
@@ -1332,7 +1342,7 @@
     const title = unavailable ? 'Reel unavailable' : (item.title || item.filename || '');
     wrapTextLines(ctx, String(title).toUpperCase(), CPANEL_W - 40, 2).forEach((line) => {
       ctx.fillText(line, 20, y);
-      y += 22;
+      y += CP_TITLE_STEP;
     });
     const caption = unavailable ? '' : String(item.caption || '').trim();
     if (caption) {
@@ -1341,7 +1351,7 @@
       ctx.font = cpFont('400', 12, TOKENS.font.sans);
       wrapTextLines(ctx, caption, CPANEL_W - 40, 2).forEach((line) => {
         ctx.fillText(line, 20, y);
-        y += 18;
+        y += CP_CAPTION_STEP;
       });
     }
 
@@ -1593,7 +1603,7 @@
         ctx.textBaseline = 'top';
         const lines = wrapTextLines(ctx, c.text || '', itemW - 70, 2);
         lines.forEach((line, li) => {
-          ctx.fillText(line, itemX + 56, y + 36 + li * 20);
+          ctx.fillText(line, itemX + 56, y + 36 + li * CP_BODY_STEP);
         });
       });
     }
@@ -2194,7 +2204,6 @@
   // texture size) and by the Flat Panels workbench. Logical sizes below.
   const EARTH_LABEL_W = 640;
   const EARTH_LABEL_H = 148;
-  const EARTH_LABEL_RESET_RECT = { x: 444, y: 112, w: 176, h: 28 };
   // Zoom realms; names + tones (TOKENS.hex[tone]) follow the globe heat ramp. webxr_vr.js keeps
   // the same list for its zoom logic (a test pins them together).
   const EARTH_TIERS = [
@@ -2224,11 +2233,6 @@
     ctx.textAlign = 'left';
     ctx.fillText(bar.caption, 325, 94);
   }
-  function resolveEarthLabelHit(x, y) {
-    const b = EARTH_LABEL_RESET_RECT;
-    return x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h ? 'face' : null;
-  }
-
   function renderEarthLabelCanvas(ctx, o) {
     if (!ctx) return;
     // Logical space is 640×148; the caller scales the context to its texture.
@@ -2239,7 +2243,6 @@
     // (chip swatch + realm ladder), matching the globe's heat ramp.
     const accent = TOKENS.hex.accent;
     const ink = TOKENS.hex.ink, ink2 = TOKENS.hex.ink2, ink3 = TOKENS.hex.ink3;
-    const inkMuted = TOKENS.hex.inkMuted;
     const rule = TOKENS.hex.rule, ruleStrong = TOKENS.hex.ruleStrong;
     const surface = TOKENS.hex.surface, surface2 = TOKENS.hex.surface2, surface3 = TOKENS.hex.surface3;
     const tier = o.offline ? { name: 'OFFLINE', tone: 'accent' } : EARTH_TIERS[tierIdx];
@@ -2316,7 +2319,7 @@
       ctx.textAlign = 'left';
       ctx.fillText(o.hint, 20, 94);
     }
-    // Action row: trigger hint (zoomed) left, RESET ROTATION button right.
+    // Action row: trigger hint (zoomed). RESET ROTATION is on the Earth dock.
     ctx.fillStyle = rule;
     ctx.fillRect(20, 106, 600, 1);
     if (o.zoomed && o.hint) {
@@ -2324,20 +2327,6 @@
       ctx.font = `600 11px ${TOKENS.font.mono}`;
       ctx.textAlign = 'left';
       ctx.fillText(o.hint, 20, 127);
-    }
-    {
-      const b = EARTH_LABEL_RESET_RECT;
-      const on = !!o.resetEnabled, hot = on && !!o.resetHot;
-      roundRectPath(ctx, b.x, b.y, b.w, b.h, TOKENS.radiusPx);
-      ctx.fillStyle = on ? (hot ? TOKENS.hex.surfaceHover : surface) : surface2;
-      ctx.fill();
-      ctx.strokeStyle = on ? (hot ? accent : ruleStrong) : rule;
-      ctx.lineWidth = 1;
-      ctx.stroke();
-      ctx.fillStyle = on ? ink : inkMuted;
-      ctx.font = `600 12px ${TOKENS.font.mono}`;
-      ctx.textAlign = 'center';
-      ctx.fillText('⟲  RESET ROTATION', b.x + b.w / 2, b.y + b.h / 2 + 1);
     }
     // Realm ladder: four segments, filled through the current realm
     const segW = 36, segGap = 6, ladderX = 620 - (segW * 4 + segGap * 3);
@@ -2800,12 +2789,10 @@
     EARTH_PREVIEW_BUTTONS,
     EARTH_LABEL_W,
     EARTH_LABEL_H,
-    EARTH_LABEL_RESET_RECT,
     EARTH_TIERS,
     earthTierIndex,
     drawEarthScaleBar,
     renderEarthLabelCanvas,
-    resolveEarthLabelHit,
     drawIcon,
     roundRectPath,
     TOKEN_SETS,

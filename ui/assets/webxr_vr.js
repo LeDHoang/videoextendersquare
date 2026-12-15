@@ -337,13 +337,12 @@ window.WebXRVR = window.WebXRVR || (function () {
   let earthPreviewHoverRegion = ''; // location-card button under the pointer
   let earthLabelHoverRegion = '';   // WORLD › location panel button under the pointer
   let earthRecentHover = { index: -1, at: -1e9 }; // last zone the ray was on (panel reach grace)
-  // WORLD › location panel: 640×148 logical (2× canvas), 0.86 m wide. The
-  // bottom row holds the RESET ROTATION button.
+  // WORLD › location panel: 640×148 logical (2× canvas), 0.86 m wide.
+  // (RESET ROTATION moved to the Earth dock, 2026-12-15.)
   const EARTH_LABEL_LOGICAL_W = 640;
   const EARTH_LABEL_LOGICAL_H = 148;
   const EARTH_LABEL_HALF_W = 0.43;
   const EARTH_LABEL_HALF_H = 0.86 * EARTH_LABEL_LOGICAL_H / EARTH_LABEL_LOGICAL_W / 2;
-  const EARTH_LABEL_RESET_RECT = { x: 444, y: 112, w: 176, h: 28 };
   const EARTH_PANEL_HOVER_GRACE_MS = 1200;
   let earthFaceAnim = null;         // RESET ROTATION slerp { t0, dur, fromQ, toQ, fromN, toN, lat, lon }
   let earthPreviewStatus = 'idle';
@@ -379,7 +378,7 @@ window.WebXRVR = window.WebXRVR || (function () {
   // grab-the-planet feel as the full-globe view — instead of sliding the
   // sphere around the room. The globe centre stays put; only the pose changes.
   // Bearing (north-up) is NOT corrected here: yaw+pitch facing leaves some map
-  // rotation; the dock NORTH UP button supplies the roll DOF.
+  // rotation; the dock RESET ROTATION button supplies the roll DOF.
   const EARTH_TOPDOWN_MIN_ZOOM = 1.001; // any zoom past the full globe
   const EARTH_TOPDOWN_MAX_PITCH = 2.9; // relaxed clamp so polar foci still face exactly
   let earthTopdownGrab = null; // { geo, point } the pressed spot while a zoomed drag turns the world
@@ -441,7 +440,7 @@ window.WebXRVR = window.WebXRVR || (function () {
   // Map bearing as the viewer sees it: the clockwise angle (rad) from screen-up
   // to geographic north, measured in the plane perpendicular to the line of
   // sight (head → focus anchor). 0 means the map is north-up on screen — which is
-  // exactly what NORTH UP restores, whatever the table tilt does to the world-
+  // exactly what RESET ROTATION restores, whatever the table tilt does to the world-
   // space north vector. North at the focus is unchanged by the radial warp, so
   // the focus tangent rotated by the live pose is exact.
   function earthViewBasis() {
@@ -4269,11 +4268,8 @@ window.WebXRVR = window.WebXRVR || (function () {
     const zoomPct = earthZoomPercent();
     const streamQ = (zoomed && earthTileFade() > 0.02 && earthTileLoadRatio < 0.995)
       ? Math.round(earthTileLoadRatio * 20) : -1;
-    const resetEnabled = !!earthResetTarget();
-    const resetHot = resetEnabled && earthLabelHoverRegion === 'face';
     const key = earthLocations.length + '|' + (featured ? featured.slug : '') + tileSuffix +
-      '|' + (zoomed ? zoomPct + ':' + earthZoom.toFixed(4) : 'g') + '|' + streamQ +
-      '|' + (resetEnabled ? 1 : 0) + (resetHot ? 'h' : '');
+      '|' + (zoomed ? zoomPct + ':' + earthZoom.toFixed(4) : 'g') + '|' + streamQ;
     if (key === lastEarthLabelKey) return;
     lastEarthLabelKey = key;
     try {
@@ -4329,8 +4325,6 @@ window.WebXRVR = window.WebXRVR || (function () {
         scale: Math.max(1, earthZoom),
         streaming: streamQ >= 0 ? streamQ / 20 : -1,
         hint: earthLabelHint(featured, zoomed),
-        resetEnabled,
-        resetHot,
       });
       earthLabelTitle = titleStr.slice(0, 30);
       earthLabelDetail = String(detail).slice(0, 44);
@@ -8763,7 +8757,6 @@ window.WebXRVR = window.WebXRVR || (function () {
         mapStatus,
         mapOffline: !!tileOffline,
         location: featured ? (featured.name || featured.slug) : (zoomed ? 'WORLD' : 'EARTH ACTIVITY'),
-        northUp: !!earthNorthUp,
         canOpenFeed: !!featured,
       };
     } catch (e) { return {}; }
@@ -11433,13 +11426,7 @@ window.WebXRVR = window.WebXRVR || (function () {
         const hits = raycaster.intersectObject(earthLabelMesh, false);
         if (hits.length && (!best || hits[0].distance < best.distance)) {
           const uv = hits[0].uv;
-          let region = '';
-          if (uv) {
-            const x = uv.x * EARTH_LABEL_LOGICAL_W, y = (1 - uv.y) * EARTH_LABEL_LOGICAL_H;
-            const b = EARTH_LABEL_RESET_RECT;
-            if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) region = 'face';
-          }
-          best = { panel: 'label', region, distance: hits[0].distance };
+          best = { panel: 'label', region: '', distance: hits[0].distance };
         }
       }
     } catch (e) { return null; }
@@ -11490,8 +11477,8 @@ window.WebXRVR = window.WebXRVR || (function () {
     if (reducedMotion) advanceEarthZoom(t0 + EARTH_FACE_ANIM_MS);
     return true;
   }
-  // Panel buttons: 'face' (location panel) → RESET ROTATION; 'feed' (reel
-  // card) → OPEN FEED, same routing as the dock (clusters drill in first).
+  // Panel actions: 'face' (dock RESET ROTATION); 'feed' (reel card) → OPEN
+  // FEED, same routing as the dock (clusters drill in first).
   function executeEarthPanelAction(action) {
     if (sceneMode !== 'earth') return false;
     if (action === 'face') {
@@ -11823,15 +11810,48 @@ window.WebXRVR = window.WebXRVR || (function () {
     return true;
   }
 
-  // Grab step (closed loop, exactly like the full-globe grab): whatever
-  // geographic point is now under the ray, the world turns so the pressed
-  // point shows there instead. Both axes are free — no axis lock — so the
-  // world turns the way the hand drags it. Returns true when consumed.
+  // Grab step (closed loop, like the full-globe grab): the world turns so the
+  // pressed point shows under the ray, on one screen axis per drag (Quest
+  // check 2026-12-15: a zoomed grab still moved on both axes). The axis is
+  // the dominant one of the first travel past EARTH_AXIS_LOCK in the
+  // rendered (warped) view; on the other axis the grab keeps its screen
+  // coordinate every step. Returns true when consumed.
   function updateEarthTopdownPan(local) {
     if (!earthFocus || !earthTopdownGrab) return false;
     const grab = earthSafeUnit(earthTopdownGrab.geo);
-    const cursor = earthSafeUnit(local);
+    let cursor = earthSafeUnit(local);
     if (vDot(grab, cursor) > 1 - 1e-15) return true;
+    if (earthZoomAnchor) {
+      const head = getHeadPosition();
+      const f = vNorm({ x: earthZoomAnchor.x - head.x, y: earthZoomAnchor.y - head.y, z: earthZoomAnchor.z - head.z });
+      let right = vCross(f, { x: 0, y: 1, z: 0 });
+      if (vLen(right) < 1e-6) right = { x: 1, y: 0, z: 0 };
+      right = vNorm(right);
+      const up = vNorm(vCross(right, f));
+      const focusLocal = locationToUnit(earthFocus.lat, earthFocus.lon);
+      const grabW = qRotate(earthQuat, earthWarpLocal(grab, earthZoom, focusLocal));
+      const cursorW = qRotate(earthQuat, earthWarpLocal(cursor, earthZoom, focusLocal));
+      const gr = vDot(grabW, right), gu = vDot(grabW, up);
+      const cr = vDot(cursorW, right), cu = vDot(cursorW, up);
+      if (!earthDragAxis) {
+        if (Math.max(Math.abs(cr - gr), Math.abs(cu - gu)) < EARTH_AXIS_LOCK) return true;
+        earthDragAxis = Math.abs(cr - gr) >= Math.abs(cu - gu) ? 'yaw' : 'pitch';
+      }
+      // The point on the sphere with the cursor's screen coordinate on the
+      // locked axis and the grab's on the other, on the grab's (near) side.
+      const a = earthDragAxis === 'yaw' ? cr : gr;
+      const b = earthDragAxis === 'yaw' ? gu : cu;
+      const c2 = 1 - a * a - b * b;
+      if (!(c2 > 0)) return true; // past the limb
+      const c = (vDot(grabW, f) > 0 ? 1 : -1) * Math.sqrt(c2);
+      const lockedW = {
+        x: right.x * a + up.x * b + f.x * c,
+        y: right.y * a + up.y * b + f.y * c,
+        z: right.z * a + up.z * b + f.z * c,
+      };
+      cursor = earthUnwarpLocal(qRotate(qConjugate(earthQuat), lockedW), earthZoom, focusLocal);
+      if (vDot(grab, cursor) > 1 - 1e-15) return true;
+    }
     return earthTopdownTurn(grab, cursor) || true;
   }
 
@@ -13520,8 +13540,8 @@ window.WebXRVR = window.WebXRVR || (function () {
       case 'earth_reset':
         if (sceneMode === 'earth') resetEarthZoom();
         break;
-      case 'earth_north_up':
-        if (sceneMode === 'earth') resetEarthNorthUp();
+      case 'earth_face':
+        executeEarthPanelAction('face');
         break;
       case 'earth_open_feed':
         if (sceneMode === 'earth') {

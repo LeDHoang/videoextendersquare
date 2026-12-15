@@ -48,32 +48,32 @@ function render() {
   return { ctx, find };
 }
 
-describe('VR comments panel text (C1: about 10% bigger)', () => {
-  it('draws each text 10% above its base size', () => {
+describe('VR comments panel text (C1: 10% bigger, twice)', () => {
+  it('draws each text 21% above its base size (1.1 x 1.1)', () => {
     const { find, ctx } = render();
     const sizes = {
-      'Sixteen chars ab': 12.1, // author name (11px base)
-      REPLY: 11, // 10px base
-      12: 13.2, // like count (12px base)
-      COMMENTS: 12.1,
-      '(2)': 12.1,
-      '+ ADD COMMENT': 12.1, // input hint (11px base)
-      'Maker Name': 17.6, // creator (16px base)
-      M: 22, // avatar initial (20px base)
-      FOLLOW: 12.1,
-      '✕': 15.4,
-      '#travel': 11,
+      'Sixteen chars ab': 13.3, // author name (11px base)
+      REPLY: 12.1, // 10px base
+      12: 14.5, // like count (12px base)
+      COMMENTS: 13.3,
+      '(2)': 13.3,
+      '+ ADD COMMENT': 13.3, // input hint (11px base)
+      'Maker Name': 19.4, // creator (16px base)
+      M: 24.2, // avatar initial (20px base)
+      FOLLOW: 13.3,
+      '✕': 16.9,
+      '#travel': 12.1,
     };
     for (const [text, size] of Object.entries(sizes)) {
       expect(find(String(text)), text).toBeTruthy();
       expect(find(String(text)).size, text).toBe(size);
     }
-    // Body text 13px → 14.3px; title 15px → 16.5px; caption 12px → 13.2px.
-    expect(ctx.calls.find((c) => c.text.startsWith('First comment')).size).toBe(14.3);
-    expect(ctx.calls.find((c) => c.text.startsWith('A LONG REEL')).size).toBe(16.5);
-    expect(ctx.calls.find((c) => c.text.startsWith('A caption')).size).toBe(13.2);
-    // Nothing in the panel is drawn below 11px.
-    expect(Math.min(...ctx.calls.map((c) => c.size))).toBeGreaterThanOrEqual(11);
+    // Body text 13px → 15.7px; title 15px → 18.2px; caption 12px → 14.5px.
+    expect(ctx.calls.find((c) => c.text.startsWith('First comment')).size).toBe(15.7);
+    expect(ctx.calls.find((c) => c.text.startsWith('A LONG REEL')).size).toBe(18.2);
+    expect(ctx.calls.find((c) => c.text.startsWith('A caption')).size).toBe(14.5);
+    // Nothing in the panel is drawn below 12px.
+    expect(Math.min(...ctx.calls.map((c) => c.size))).toBeGreaterThanOrEqual(12);
   });
 
   it('keeps the panel size and fits the fullest creator block', () => {
@@ -85,9 +85,9 @@ describe('VR comments panel text (C1: about 10% bigger)', () => {
 
   it('wrapped lines do not overlap and stay inside their row', () => {
     const { ctx } = render();
-    const title = ctx.calls.filter((c) => c.baseline === 'top' && c.size === 16.5);
-    const caption = ctx.calls.filter((c) => c.baseline === 'top' && c.size === 13.2);
-    const body = ctx.calls.filter((c) => c.baseline === 'top' && c.size === 14.3 && c.y > ui.commentsListTop()
+    const title = ctx.calls.filter((c) => c.baseline === 'top' && c.size === 18.2);
+    const caption = ctx.calls.filter((c) => c.baseline === 'top' && c.size === 14.5);
+    const body = ctx.calls.filter((c) => c.baseline === 'top' && c.size === 15.7 && c.y > ui.commentsListTop()
       && c.y < ui.commentsListTop() + ui.CP_ITEM_H);
     for (const lines of [title, caption, body]) {
       expect(lines.length).toBe(2);

@@ -4505,6 +4505,10 @@
       if (mode === 'queue') {
         state.scroll = packQueueScroll;
         packVisualRegions = renderPackQueueVisual(state);
+      } else if (mode === 'complete' || mode === 'unavailable') {
+        // Same card size as the queue on the square stage screen.
+        packVisualRegions = getPackCanvas().renderCardOver(packVisualCanvas.getContext('2d'),
+          packVisualCanvas.width, packVisualCanvas.height, mode, state, null);
       } else {
         packVisualRegions = getPackCanvas().render(packVisualCanvas.getContext('2d'), mode, state);
       }

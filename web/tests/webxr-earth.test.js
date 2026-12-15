@@ -2976,12 +2976,12 @@ test('comment panel actions drive the time-sync toggle, scroll, like, seek, foll
   api.refreshPanelScrollBounds(comments);
   assert.equal(api.executeCommentAction('scrolldown'), true);
   assert.equal(api.getScreenState().cPanelScrollY, 0);
-  // Toggle on: every comment, 6 × 92 − 488 = 64 max scroll (C1: the info block is 8 px taller).
+  // Toggle on: every comment, 6 × 92 − 482 = 70 max scroll (C1: the info block is 14 px taller).
   assert.equal(api.executeCommentAction('tab:all'), true);
   api.refreshPanelScrollBounds(comments);
-  assert.equal(api.getScreenState().cPanelMaxScroll, 64);
+  assert.equal(api.getScreenState().cPanelMaxScroll, 70);
   assert.equal(api.executeCommentAction('scrolldown'), true);
-  assert.equal(api.getScreenState().cPanelScrollY, 64);
+  assert.equal(api.getScreenState().cPanelScrollY, 70);
   assert.equal(api.executeCommentAction('scrollup'), true);
   assert.equal(api.getScreenState().cPanelScrollY, 0);
   // Item actions route to host callbacks.
@@ -4597,11 +4597,24 @@ test('topdown zoom lands perpendicular even near the pole', () => {
   renderer.stopPreview();
 });
 
-test('topdown drag turns the world: free 2-axis grab, perpendicular throughout, centre stays put', () => {
+test('topdown drag turns the world on one screen axis, perpendicular throughout, centre stays put', () => {
+  // Quest check 2026-12-15: a zoomed grab still moved on both axes. Each drag
+  // now locks to its dominant screen axis.
   const { renderer, api } = topdownHarness();
   api.zoomEarthTo(35.67, 139.65, 8);
   api.advanceEarthZoom(100000);
   const centre0 = { ...api.getEarthState().liveCenter };
+  const T = renderer.getThree();
+  // Screen axes as the viewer sees the zoomed map (head → anchor).
+  const A = api.getEarthState().anchor;
+  const f = new T.Vector3(A.x, A.y - 1.6, A.z).normalize();
+  const right = new T.Vector3().crossVectors(f, new T.Vector3(0, 1, 0)).normalize();
+  const up = new T.Vector3().crossVectors(right, f).normalize();
+  const worldOf = (st, lat, lon) => {
+    const u = api.locationToUnit(lat, lon);
+    const q = new T.Quaternion(st.quaternion.x, st.quaternion.y, st.quaternion.z, st.quaternion.w);
+    return new T.Vector3(u.x, u.y, u.z).applyQuaternion(q);
+  };
   const press = { hit: true, zoneIndex: -1, local: api.locationToUnit(35.67, 139.65) };
   api.beginEarthDrag('mouse', press);
   // Inside the tap tolerance nothing moves.
@@ -4611,29 +4624,35 @@ test('topdown drag turns the world: free 2-axis grab, perpendicular throughout, 
   api.updateEarthDrag({ local: api.locationToUnit(38.0, 142.0) });
   assert.equal(api.getEarthState().focus.lon, 139.65);
   assert.equal(api.getEarthState().focus.lat, 35.67);
-  // ...then the cursor drifting north-east pulls the focus south-west: both axes move.
-  const T = renderer.getThree();
-  const worldOf = (st, lat, lon) => {
-    const u = api.locationToUnit(lat, lon);
-    const q = new T.Quaternion(st.quaternion.x, st.quaternion.y, st.quaternion.z, st.quaternion.w);
-    return new T.Vector3(u.x, u.y, u.z).applyQuaternion(q);
-  };
-  const cursorBefore = worldOf(api.getEarthState(), 38.1, 142.2);
-  api.updateEarthDrag({ local: api.locationToUnit(38.1, 142.2) });
-  const focus = api.getEarthState().focus;
-  assert.ok(focus.lon < 139.65 && focus.lat < 35.67, `focus moved opposite the cursor: ${focus.lat}, ${focus.lon}`);
-  // A great-circle turn, so roughly (not exactly) the lat/lon difference.
-  closeTo(focus.lon, 139.65 - 0.2, 0.02);
-  closeTo(focus.lat, 35.67 - 0.1, 0.02);
-  // Exact contract: the grabbed point now sits where the cursor point was.
-  const grabAfter = worldOf(api.getEarthState(), 38.0, 142.0);
-  assert.ok(grabAfter.distanceTo(cursorBefore) < 1e-9, `grab lands on cursor (${grabAfter.distanceTo(cursorBefore)})`);
+  // ...then a mostly-sideways drift turns the world sideways only.
+  const grab0 = worldOf(api.getEarthState(), 38.0, 142.0);
+  api.updateEarthDrag({ local: api.locationToUnit(38.1, 142.4) });
+  const grab1 = worldOf(api.getEarthState(), 38.0, 142.0);
+  const moved = grab1.clone().sub(grab0);
+  assert.ok(Math.abs(moved.dot(right)) > 1e-4, `the grab moved sideways (${moved.dot(right)})`);
+  assert.ok(Math.abs(moved.dot(up)) < Math.abs(moved.dot(right)) * 0.05,
+    `no vertical move (${moved.dot(up)} vs ${moved.dot(right)})`);
+  // The lock holds for the drag: a later mostly-vertical move stays sideways.
+  api.updateEarthDrag({ local: api.locationToUnit(39.0, 142.45) });
+  const grab2 = worldOf(api.getEarthState(), 38.0, 142.0);
+  const moved2 = grab2.clone().sub(grab0);
+  assert.ok(Math.abs(moved2.dot(up)) < Math.abs(moved2.dot(right)) * 0.05,
+    `still no vertical move (${moved2.dot(up)} vs ${moved2.dot(right)})`);
   // Perpendicular through the pan, and the globe centre never translated.
-  const facing = focusFacing(renderer, api);
-  closeTo(facing, 1, 1e-9);
+  closeTo(focusFacing(renderer, api), 1, 1e-9);
   const centre1 = api.getEarthState().liveCenter;
   assert.ok(Math.hypot(centre1.x - centre0.x, centre1.y - centre0.y, centre1.z - centre0.z) < 1e-9, 'sphere rotated in place');
   assert.equal(api.endEarthDrag('mouse', null), false); // a real drag, never a tap
+  // A mostly-vertical drag turns the world vertically only.
+  api.beginEarthDrag('mouse', { hit: true, zoneIndex: -1, local: api.locationToUnit(35.6, 139.6) });
+  api.updateEarthDrag({ local: api.locationToUnit(37.0, 140.0) });
+  const st = api.getEarthState();
+  const g0 = worldOf(st, 37.0, 140.0);
+  api.updateEarthDrag({ local: api.locationToUnit(37.4, 140.1) });
+  const g1 = worldOf(api.getEarthState(), 37.0, 140.0).sub(g0);
+  assert.ok(Math.abs(g1.dot(up)) > 1e-4, `the grab moved vertically (${g1.dot(up)})`);
+  assert.ok(Math.abs(g1.dot(right)) < Math.abs(g1.dot(up)) * 0.05,
+    `no sideways move (${g1.dot(right)} vs ${g1.dot(up)})`);
   renderer.stopPreview();
 });
 
@@ -5913,20 +5932,33 @@ test('zoomed grab is a closed loop: the point grabbed at engage returns under th
   const engageHit = api.hitTestEarth(engage.ray.origin, engage.ray.direction);
   api.updateEarthDrag(engageHit, 'pointer');
   const grabbed = api.unitToLatLon(engageHit.local);
-  // It keeps sweeping to a ray that was aimed at (35.45, 139.7) when the drag began.
+  // It keeps sweeping to a ray that was aimed at (35.45, 139.7) when the drag
+  // began: mostly sideways, so the drag locks to the screen's horizontal axis
+  // (2026-12-15). The grabbed point closes on the ray along that axis only.
   const target = earthWorldSample(renderer, api, 35.45, 139.7);
+  const T = renderer.getThree();
+  const A = api.getEarthState().anchor;
+  const f = new T.Vector3(A.x, A.y - 1.6, A.z).normalize();
+  const right = new T.Vector3().crossVectors(f, new T.Vector3(0, 1, 0)).normalize();
+  const up = new T.Vector3().crossVectors(right, f).normalize();
+  const resid = () => {
+    const g = earthWorldSample(renderer, api, grabbed.lat, grabbed.lon).point;
+    const h = api.hitTestEarth(target.ray.origin, target.ray.direction).point;
+    const d = g.clone().sub(new T.Vector3(h.x, h.y, h.z));
+    return { along: Math.abs(d.dot(right)), across: d.dot(up) };
+  };
+  const start = resid();
+  assert.ok(start.along > 1e-3, 'the world starts out of register with the ray');
   const errs = [];
-  const before = api.unitToLatLon(api.hitTestEarth(target.ray.origin, target.ray.direction).local);
-  const startErr = Math.hypot(before.lat - grabbed.lat, (before.lon - grabbed.lon) * Math.cos(35 * Math.PI / 180));
-  assert.ok(startErr > 0.1, 'the world starts out of register with the ray');
   for (let i = 0; i < 8; i++) {
     api.updateEarthDrag(api.hitTestEarth(target.ray.origin, target.ray.direction), 'pointer');
-    const under = api.unitToLatLon(api.hitTestEarth(target.ray.origin, target.ray.direction).local);
-    errs.push(Math.hypot(under.lat - grabbed.lat, (under.lon - grabbed.lon) * Math.cos(35 * Math.PI / 180)));
+    errs.push(resid());
   }
-  assert.ok(errs[errs.length - 1] < 1e-4, `grabbed point is back under the ray: ${errs.map((e) => e.toFixed(5))}`);
-  for (let i = 1; i < errs.length; i++) assert.ok(errs[i] <= errs[i - 1] + 1e-6, 'residual never grows (no oscillation)');
-  assert.ok(errs[0] < startErr * 0.2, `first correction closes most of the gap: ${startErr} -> ${errs[0]}`);
+  const along = errs.map((e) => e.along);
+  assert.ok(along[along.length - 1] < start.along * 1e-3, `grabbed point is back under the ray sideways: ${along.map((e) => e.toExponential(2))}`);
+  for (let i = 1; i < along.length; i++) assert.ok(along[i] <= along[i - 1] + 1e-9, 'residual never grows (no oscillation)');
+  assert.ok(along[0] < start.along * 0.2, `first correction closes most of the gap: ${start.along} -> ${along[0]}`);
+  for (const e of errs) closeTo(e.across, start.across, Math.abs(start.across) * 0.05 + 1e-6);
   closeTo(focusFacing(renderer, api), 1, 1e-9);
   api.endEarthDrag('pointer', null);
   renderer.stopPreview();
@@ -5970,6 +6002,9 @@ test('zoomed drag crosses the north pole without spinning the map or clamping', 
   const { renderer, api } = topdownHarness();
   api.zoomEarthTo(84, -40, 64);
   api.advanceEarthZoom(100000);
+  // North up, so a straight-down screen drag heads through the pole.
+  assert.ok(api.resetEarthNorthUp());
+  api.advanceEarthZoom(100000);
   const T = renderer.getThree();
   // Screen "north" of the map, as a world vector at the anchor.
   const bearing = () => {
@@ -5985,10 +6020,19 @@ test('zoomed drag crosses the north pole without spinning the map or clamping', 
   api.updateEarthDrag({ local: api.locationToUnit(87, -40) }); // engage + re-anchor
   const lats = [];
   let prevQ = null, maxStep = 0;
-  // Pull the map 0.5° per step toward the pole and past it (12°).
+  // The pointer moves straight down the screen (the drag locks to the
+  // vertical axis), about 0.5° of map per step, toward the pole and past it.
+  const A = api.getEarthState().anchor;
+  const fv = new T.Vector3(A.x, A.y - 1.6, A.z).normalize();
+  const right = new T.Vector3().crossVectors(fv, new T.Vector3(0, 1, 0)).normalize();
+  const up = new T.Vector3().crossVectors(right, fv).normalize();
+  const stepM = earthWorldSample(renderer, api, 87, -40).point.distanceTo(earthWorldSample(renderer, api, 86.5, -40).point);
   for (let i = 1; i <= 24; i++) {
-    const cursor = api.locationToUnit(87 - 0.5, -40); // grab point drifts south ⇒ focus goes north
-    api.updateEarthDrag({ local: cursor });
+    const p = earthWorldSample(renderer, api, 87, -40).point.addScaledVector(up, -stepM);
+    const n = p.clone().sub(new T.Vector3(api.getEarthState().liveCenter.x, api.getEarthState().liveCenter.y, api.getEarthState().liveCenter.z)).normalize();
+    const cursor = api.hitTestEarth(p.clone().addScaledVector(n, 2), n.clone().negate());
+    assert.equal(cursor.hit, true);
+    api.updateEarthDrag(cursor);
     const q = api.getEarthState().quaternion;
     if (prevQ) {
       const dot = Math.abs(q.x * prevQ.x + q.y * prevQ.y + q.z * prevQ.z + q.w * prevQ.w);
@@ -6269,17 +6313,16 @@ test('WORLD › location panel: RESET ROTATION button keeps the location and tur
     const origin = new T.Vector3(0, 1.6, 0);
     return { origin, direction: world.sub(origin).normalize() };
   };
+  // RESET ROTATION moved from this panel to the Earth dock (Quest check
+  // 2026-12-15): the old button corner is plain panel now.
   const button = rayTo(532, 126);
   const hit = api.earthHudPanelHit(button.origin, button.direction);
   assert.equal(hit.panel, 'label');
-  assert.equal(hit.region, 'face');
-  const body = rayTo(200, 40);
-  assert.equal(api.earthHudPanelHit(body.origin, body.direction).region, '');
+  assert.equal(hit.region, '');
   // The ray leaving the zone (even across bare globe) for the panel keeps Mumbai.
   api.setEarthHoveredIndex(-1);
   assert.equal(api.updateEarthHoverFromRay(button.origin, button.direction), 'label');
   assert.equal(api.getEarthState().previewLocationIndex, 0, 'grace restored the zone just left');
-  assert.equal(api.earthLabelHoverRegion(), 'face');
   assert.deepEqual({ lat: api.earthResetTarget().lat, lon: api.earthResetTarget().lon }, { lat: 19.07, lon: 72.88 });
   assert.equal(api.executeEarthPanelAction('face'), true);
   assert.equal(api.earthFaceAnimating(), true);
@@ -7470,12 +7513,11 @@ test('shared earth HUD renderers: tiers stay in sync with the engine and every r
   ui.renderEarthLabelCanvas(label.ctx, {
     title: 'WORLD › Hanoi · 72%', detail: '72% HEAT · 18 ACTIVE', zoomed: true, zoomPct: 72, featured: true,
     offline: false, scaleBar: { pixels: 120, caption: '5 KM' }, scale: 60, streaming: 0.5,
-    hint: 'TRIGGER  ▸  OPEN FEED', resetEnabled: true, resetHot: false,
+    hint: 'TRIGGER  ▸  OPEN FEED',
   });
-  assert.ok(label.texts.some((t) => t.includes('RESET ROTATION')), 'label paints the reset button');
+  // RESET ROTATION lives on the Earth dock now (2026-12-15), not the label.
+  assert.ok(!label.texts.some((t) => t.includes('RESET ROTATION')), 'label has no reset button');
   assert.ok(label.texts.some((t) => t.startsWith('WORLD › Hanoi')), 'label paints the title');
-  assert.equal(ui.resolveEarthLabelHit(ui.EARTH_LABEL_RESET_RECT.x + 1, ui.EARTH_LABEL_RESET_RECT.y + 1), 'face');
-  assert.equal(ui.resolveEarthLabelHit(0, 0), null);
   renderer.stopPreview();
 });
 
@@ -8513,7 +8555,7 @@ test('with lazy follow the video fades only once a look down drags the screen pa
   renderer.stopPreview();
 });
 
-test('XR trigger on the Earth dock buttons runs NORTH UP, ZOOM OUT and GLOBE RESET (Quest bug 3)', () => {
+test('XR trigger on the Earth dock buttons runs RESET ROTATION, ZOOM OUT and GLOBE RESET (Quest bug 3)', () => {
   const { renderer, api } = topdownHarness();
   const T = renderer.getThree();
   api.setEarthZoom(64, { lat: 25.76, lon: -80.19 });
@@ -8534,8 +8576,13 @@ test('XR trigger on the Earth dock buttons runs NORTH UP, ZOOM OUT and GLOBE RES
     return api.controlIndexFromUV(uv);
   };
   assert.equal(api.getEarthState().northUp, false);
-  assert.ok(press(689, 114) >= 0, 'NORTH UP resolves on the canvas');
-  assert.equal(api.getEarthState().northUp, true, 'NORTH UP acts on the trigger');
+  // RESET ROTATION took the NORTH UP slot (2026-12-15): it turns the focus
+  // to face the viewer, north up.
+  assert.ok(press(689, 114) >= 0, 'RESET ROTATION resolves on the canvas');
+  assert.equal(api.earthFaceAnimating(), true, 'RESET ROTATION acts on the trigger');
+  const t0 = api.earthNowMs();
+  for (let t = t0 + 16; t <= t0 + 900; t += 16) api.advanceEarthZoom(t);
+  assert.equal(api.getEarthState().northUp, true, 'it lands north up');
   const before = api.getEarthState().zoomTarget;
   press(305, 114);
   closeTo(api.getEarthState().zoomTarget, before / 2.6, 1e-6);
