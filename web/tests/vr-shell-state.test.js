@@ -449,9 +449,25 @@ test('pack loads available items as the play queue and links the creator', async
   const route = s.getRenderState().route;
   assert.equal(route.label, 'Trip');
   assert.deepEqual([...route.related.map((c) => c.path)], ['/profile/amy']);
-  s.handleHit({ action: 'play', arg: 0 });
+  s.handleHit({ action: 'play', arg: 1 });
   assert.deepEqual([...played[0].videoData.map((v) => v.post_id)], ['p1', 'p2']);
   assert.equal(played[0].label, 'Trip');
+  // Pack mode: the player loads the pack by id and starts at the tapped reel
+  // (by post id: the grid leaves out unavailable members, the pack does not).
+  assert.equal(played[0].packId, 'pk');
+  assert.equal(played[0].postId, 'p2');
+  assert.equal(s.isOpen(), false);
+});
+
+test('playPack plays a whole pack in pack mode and closes the shell', () => {
+  const played = [];
+  const s = loadShell().create({ playFeed: (f) => played.push(f) });
+  s.open('/explore');
+  assert.equal(s.playPack('pk'), true);
+  assert.deepEqual({ ...played[0] }, { packId: 'pk', postId: null, label: '' });
+  assert.equal(s.isOpen(), false);
+  assert.equal(s.playPack(''), false);
+  assert.equal(played.length, 1);
 });
 
 async function openProfile(send, user) {

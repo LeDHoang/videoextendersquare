@@ -753,7 +753,18 @@
       const route = top();
       const items = route && route.items;
       if (!items || !items[index]) return false;
-      if (d.playFeed) d.playFeed({ videoData: items.slice(), startIndex: index, label: route.label || '' });
+      const feed = { videoData: items.slice(), startIndex: index, label: route.label || '' };
+      // A pack's reel plays the pack in pack mode, from that reel.
+      if (route.section === 'pack') Object.assign(feed, { packId: route.arg, postId: items[index].post_id || null });
+      if (d.playFeed) d.playFeed(feed);
+      close();
+      return true;
+    }
+
+    // Plays a whole pack in pack mode (it resumes where the viewer left off) and closes the shell.
+    function playPack(packId) {
+      if (!packId) return false;
+      if (d.playFeed) d.playFeed({ packId: String(packId), postId: null, label: '' });
       close();
       return true;
     }
@@ -943,6 +954,7 @@
 
     return {
       open,
+      playPack,
       back,
       close,
       showHandoff,

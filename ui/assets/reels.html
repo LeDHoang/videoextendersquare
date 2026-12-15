@@ -2718,7 +2718,8 @@
     let packState = PackState && PackState.initialState
       ? PackState.initialState({ ...(initialFeedState || {}), items: videoData }, initialFeedState && initialFeedState.start_index)
       : { mode: 'feed', phase: 'playing', items: videoData, index: 0 };
-    const isPackMode = packState.mode === 'pack';
+    // Not const: a pack opened in the VR shell turns pack mode on without a reload (<vr-shell-pack>).
+    let isPackMode = packState.mode === 'pack';
     const packImmersiveEnabled = !isPackMode || !initialFeedState || initialFeedState.pack_immersive_enabled !== false;
     let packQueueOpen = false;
     let packProgressTimer = null;
@@ -2736,7 +2737,7 @@
     let collectRows = [];
     let collectPostId = null;
     let collectWasPlaying = false;
-    const analyticsSource = isPackMode ? 'pack' : 'reels';
+    let analyticsSource = isPackMode ? 'pack' : 'reels';
     let feedParams = { ...((initialFeedState && initialFeedState.feed_params) || {}) };
     let feedCursor = initialFeedState && initialFeedState.next_cursor;
     let feedHasMore = !!(initialFeedState && initialFeedState.has_more);
@@ -2746,6 +2747,8 @@
     let preloadController = null;
     let feedGeneration = 0;
     let originalFeedSnapshot = null;
+    // The pack state that goes with originalFeedSnapshot (a feed state when it is not a pack).
+    let originalPackState = null;
     let activeLocationFeed = null;
     let earthEntryPlayback = null;
     let idx = isPackMode ? packState.index : 0;
@@ -7449,6 +7452,7 @@
 
     function captureOriginalFeed() {
       if (originalFeedSnapshot) return;
+      originalPackState = packState;
       const current = videoData[idx] || null;
       const entryPlayback = earthEntryPlayback || {};
       const wasPlaying = typeof entryPlayback.wasPlaying === 'boolean'
@@ -7549,6 +7553,7 @@
       clearImageTimer();
       clearBlobCache();
       try { video.pause(); } catch (e) {}
+      setPackState(null);
       videoData = items.slice();
       feedCursor = null;
       feedHasMore = false;
@@ -7564,6 +7569,7 @@
     // the grid order (scope_ids, starting at the tapped reel) first, then related
     // reels. Falls back to the plain grid swap when it cannot.
     async function playVrShellFeed(feed) {
+      if (feed && feed.packId) return playVrShellPack(feed);
       const items = feed && Array.isArray(feed.videoData) ? feed.videoData.filter(Boolean) : [];
       const start = Math.max(0, Math.min(items.length - 1, Number(feed && feed.startIndex) || 0));
       const tapped = items[start];
@@ -7600,6 +7606,7 @@
         clearImageTimer();
         clearBlobCache();
         try { video.pause(); } catch (e) {}
+        setPackState(null);
         videoData = nextState.videoData;
         feedParams = nextState.feedParams;
         feedCursor = nextState.feedCursor;
@@ -7620,6 +7627,94 @@
       }
     }
 
+    // <vr-shell-pack> (run by web/tests/reels-vr-pack.test.js)
+    // Pack mode at run time. In VR the shell swaps feeds without a reload, so a
+    // pack it opens turns pack mode on, and any other feed turns it off. Call
+    // before videoData changes: leaving a pack saves its progress first.
+    function setPackState(next) {
+      if (isPackMode) {
+        if (packState.phase === 'playing') persistPackProgress(true);
+        if (packProgressTimer) {
+          clearTimeout(packProgressTimer);
+          packProgressTimer = null;
+        }
+        if (packUnavailableTimer) {
+          clearTimeout(packUnavailableTimer);
+          packUnavailableTimer = null;
+        }
+        hidePackStage();
+      }
+      packState = next && next.mode === 'pack' ? next : { mode: 'feed', phase: 'playing', items: [], index: 0 };
+      isPackMode = packState.mode === 'pack';
+      analyticsSource = isPackMode ? 'pack' : 'reels';
+      if (!isPackMode) {
+        if (packModeBar) packModeBar.hidden = true;
+        if (modeBtn) modeBtn.hidden = false;
+      }
+    }
+
+    // Starts the pack in packState over videoData: at load, or from the VR shell.
+    function beginPackPlayback() {
+      syncPackChrome();
+      recordPackEvent('pack_open');
+      if (!videoData.length) {
+        packState.phase = 'complete';
+        showPackStage('complete');
+      } else if (packState.phase === 'complete') {
+        startPackPlayback(true);
+      } else {
+        const resumeSeconds = Math.max(0, Number(packState.resumePositionMs) || 0) / 1000;
+        loadVideo(packState.index, { autoplay: true, seekTo: resumeSeconds });
+        recordPackEvent(resumeSeconds > 0 ? 'pack_resume' : 'pack_start');
+      }
+    }
+
+    // A pack opened in the VR shell: { packId, postId?, label }. A tapped reel
+    // (postId) starts the pack there, as 2D playItem does (restart); without
+    // one the pack resumes from the viewer's progress.
+    async function playVrShellPack(feed) {
+      const params = { codec: feedParams.codec, pack_id: feed.packId };
+      if (feed.postId) params.restart = 1;
+      captureOriginalFeed();
+      abortFeedWork();
+      const generation = feedGeneration;
+      feedTransitionController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      try {
+        const page = await requestJson(feedRequestUrl(null, params), {
+          signal: feedTransitionController ? feedTransitionController.signal : undefined,
+        });
+        if (!FeedState.isCurrent(generation, feedGeneration)) return false;
+        const items = page && Array.isArray(page.items) ? page.items : [];
+        const start = feed.postId ? items.findIndex((item) => item && item.post_id === feed.postId) : 0;
+        const next = PackState.initialState(page, Math.max(0, start));
+        if (next.mode !== 'pack') throw new Error('not a pack');
+        finishViewTracking('vr_shell_feed');
+        clearImageTimer();
+        clearBlobCache();
+        try { video.pause(); } catch (e) {}
+        setPackState(next);
+        videoData = items;
+        feedParams = { ...(page.feed_params || params) };
+        feedCursor = null;
+        feedHasMore = false;
+        activeLocationFeed = { slug: '', name: String(next.pack.title || feed.label || 'REEL PACK') };
+        idx = packState.index;
+        preloadedCount = 0;
+        beginPackPlayback();
+        showFlash(activeLocationFeed.name.toUpperCase());
+        return true;
+      } catch (error) {
+        if (error && error.name === 'AbortError') return false;
+        if (!FeedState.isCurrent(generation, feedGeneration)) return false;
+        console.error('[ReelsPlayer] VR pack failed:', error);
+        showFlash('PACK UNAVAILABLE');
+        return false;
+      } finally {
+        if (FeedState.isCurrent(generation, feedGeneration)) feedTransitionController = null;
+      }
+    }
+    // </vr-shell-pack>
+
     async function restoreAllLocations() {
       if (!originalFeedSnapshot) return false;
       const snapshot = FeedState.restore(originalFeedSnapshot);
@@ -7628,6 +7723,8 @@
       clearImageTimer();
       clearBlobCache();
       try { video.pause(); } catch (e) {}
+      setPackState(originalPackState);
+      originalPackState = null;
       videoData = snapshot.videoData.slice();
       feedParams = { ...snapshot.feedParams };
       feedCursor = snapshot.feedCursor || null;
@@ -8931,20 +9028,8 @@
 
     // Initial Load
     applyDock();
-    if (isPackMode) {
-      syncPackChrome();
-      recordPackEvent('pack_open');
-      if (!videoData.length) {
-        packState.phase = 'complete';
-        showPackStage('complete');
-      } else if (packState.phase === 'complete') {
-        startPackPlayback(true);
-      } else {
-        const resumeSeconds = Math.max(0, Number(packState.resumePositionMs) || 0) / 1000;
-        loadVideo(packState.index, { autoplay: true, seekTo: resumeSeconds });
-        recordPackEvent(resumeSeconds > 0 ? 'pack_resume' : 'pack_start');
-      }
-    } else if (videoData.length) loadVideo(0);
+    if (isPackMode) beginPackPlayback();
+    else if (videoData.length) loadVideo(0);
     else showError('No recommendations are available right now.', 'NO REELS YET');
     loadCurrentUser();
   })();
