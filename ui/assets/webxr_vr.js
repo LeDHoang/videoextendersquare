@@ -521,6 +521,10 @@ window.WebXRVR = window.WebXRVR || (function () {
   let lastDockPaintTime = 0;
   let lastDockPaintMs = 0;
   const VR_DOCK_SEEK_MIN_MS = 250;
+  // Key of the last comments-panel paint; an unchanged key skips the repaint
+  // and the re-upload of its 1120×1840 mipmapped texture (Bug 9: doing both
+  // on every UI tick cost 7–8 fps on a Quest 3S).
+  let lastCommentsPanelKey = '';
   // Guide panel upload-once state
   let vrGuideUploaded = false;
   // Canvases wait (at most 3 s) for the paper fonts; see initThreeScene.
@@ -802,6 +806,7 @@ window.WebXRVR = window.WebXRVR || (function () {
     vrGuideUploaded = false;
     lastOverlayKey = '';
     lastDockKey = '';
+    lastCommentsPanelKey = '';
     lastEarthLabelKey = '';
     lastEarthPreviewUpdate = -1e9;
     earthMapDirty = true;
@@ -8881,7 +8886,7 @@ window.WebXRVR = window.WebXRVR || (function () {
     if (commentsCtx && commentsPanelVisible) {
       const comments = callbacks.getComments ? callbacks.getComments() : [];
       refreshPanelScrollBounds(comments);
-      ui.renderCommentsPanelCanvas(commentsCtx, {
+      const panel = {
         comments,
         cPanelTab,
         cPanelScrollY,
@@ -8890,10 +8895,22 @@ window.WebXRVR = window.WebXRVR || (function () {
         user: callbacks.getCurrentUser ? callbacks.getCurrentUser() : null,
         currentTime: source.currentTime,
         ...commentsPanelItem(),
-      });
-      if (commentsTexture) {
-        commentsTexture.needsUpdate = true;
-        renderStats.panelUploads += 1;
+      };
+      // Every input the panel draws, by value (likes change in place), but not
+      // currentTime, which it does not draw. The minute keeps the reel's
+      // "5M AGO" age current. A key that cannot be built repaints every tick.
+      let panelKey = '';
+      try {
+        panelKey = JSON.stringify([comments, cPanelTab, cPanelScrollY, cPanelHover, cPanelHighlightId,
+          panel.user, panel.item, panel.itemState, Math.floor(nowMs() / 60000)]);
+      } catch (e) { panelKey = ''; }
+      if (!panelKey || panelKey !== lastCommentsPanelKey) {
+        lastCommentsPanelKey = panelKey;
+        ui.renderCommentsPanelCanvas(commentsCtx, panel);
+        if (commentsTexture) {
+          commentsTexture.needsUpdate = true;
+          renderStats.panelUploads += 1;
+        }
       }
     }
     updateShellTextures();
@@ -12771,6 +12788,7 @@ window.WebXRVR = window.WebXRVR || (function () {
     overlayHasPopups = false;
     lastOverlayKey = '';
     lastOverlayUploadT = -1;
+    lastCommentsPanelKey = '';
     hoveredButton = -1;
     pressedButton = -1;
     isGrabbing = false;
@@ -13115,6 +13133,7 @@ window.WebXRVR = window.WebXRVR || (function () {
     closeVrKeyboard();
     dockFreezePainted = false;
     lastDockKey = '';
+    lastCommentsPanelKey = '';
     hasDisplayedVisual = false;
     freshVisualSince = 0;
     cPanelDrag = false;

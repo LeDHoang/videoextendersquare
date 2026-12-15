@@ -3000,6 +3000,62 @@ test('comment panel actions drive the time-sync toggle, scroll, like, seek, foll
   assert.equal(api.getScreenState().commentsPanelVisible, false);
 });
 
+// Bug 9 (Quest check 2026-12-14): the open comments panel re-rastered and
+// re-uploaded its 1120×1840 mipmapped texture on every 10 Hz UI tick, which
+// cost 7–8 fps. It now repaints only when something it draws changes.
+test('the open comments panel repaints only when what it draws changes', () => {
+  const gl = makeMockGl({ deleted: 0 });
+  const rec = countRenders();
+  const renderer = loadRenderer({ gl, beforeRenderer: rec.beforeRenderer });
+  const comments = Array.from({ length: 8 }, (_, i) => (
+    { id: 'c' + i, author_name: 'u' + i, text: 'comment ' + i, timestamp: i % 2 ? i : null, likes: 0 }));
+  renderer.init(null, { getComments: () => comments });
+  renderer.startPreview(makePreviewCanvas(gl), { showControls: true });
+  const api = renderer.__test;
+  let clock = 0;
+  // Each frame is past the 100 ms UI gate, so every frame is a UI tick.
+  const ticks = (n) => { for (let i = 0; i < n; i += 1) { clock += 150; renderer.__runScheduledFrame(clock); } };
+  const paints = () => rec.counts['ui.renderCommentsPanelCanvas'];
+  const uploads = () => renderer.getPreviewState().renderStats.panelUploads;
+
+  api.toggleCommentsPanel();
+  ticks(2);
+  const paint0 = paints();
+  const upload0 = uploads();
+  assert.ok(paint0 >= 1, 'the panel painted when it opened');
+  ticks(10);
+  assert.equal(paints(), paint0, 'no repaint while nothing changes');
+  assert.equal(uploads(), upload0, 'no re-upload while nothing changes');
+
+  // A like updated in place changes pixels but not the comment count.
+  comments[1].likes = 5;
+  comments[1].liked_by_me = true;
+  ticks(3);
+  assert.equal(paints(), paint0 + 1, 'an in-place like repaints once');
+  assert.equal(uploads(), upload0 + 1);
+
+  api.refreshPanelScrollBounds(comments);
+  assert.equal(api.executeCommentAction('scrolldown'), true);
+  ticks(3);
+  assert.equal(paints(), paint0 + 2, 'a scroll repaints once');
+
+  assert.equal(api.executeCommentAction('tab:general'), true);
+  ticks(3);
+  assert.equal(paints(), paint0 + 3, 'the sync toggle repaints once');
+
+  // Closed, the panel never paints; reopened with the same content it does not
+  // need to either, but a fresh preview (new canvas and texture) must.
+  api.toggleCommentsPanel();
+  ticks(3);
+  assert.equal(paints(), paint0 + 3);
+  renderer.stopPreview();
+  renderer.startPreview(makePreviewCanvas(gl), { showControls: true });
+  api.toggleCommentsPanel();
+  ticks(3);
+  assert.equal(paints(), paint0 + 4, 'a new preview paints the panel again');
+  renderer.stopPreview();
+});
+
 test('popup overlay regions resolve to the clicked comment', () => {
   const gl = makeMockGl({ deleted: 0 });
   const renderer = loadRenderer({ gl });
