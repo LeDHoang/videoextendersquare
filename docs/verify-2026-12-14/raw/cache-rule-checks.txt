@@ -1,0 +1,40 @@
+# 2026-12-14T15:54:32Z neighbours and private routes, each twice
+https://echomultiverse.com/api/reels/tags/gta6            HTTP/2 200  cf-cache-status: DYNAMIC 
+https://echomultiverse.com/api/reels/tags/gta6            HTTP/2 200  cf-cache-status: DYNAMIC 
+https://echomultiverse.com/api/reels/locations/miami--usa HTTP/2 200  cf-cache-status: DYNAMIC 
+https://echomultiverse.com/api/reels/locations/miami--usa HTTP/2 200  cf-cache-status: DYNAMIC 
+https://echomultiverse.com/api/reels/locations/activity   HTTP/2 200  cf-cache-status: DYNAMIC 
+https://echomultiverse.com/api/reels/locations/activity   HTTP/2 200  cf-cache-status: DYNAMIC 
+https://echomultiverse.com/api/config/models              HTTP/2 404  cf-cache-status: DYNAMIC 
+https://echomultiverse.com/api/config/models              HTTP/2 404  cf-cache-status: DYNAMIC 
+https://echomultiverse.com/api/reels/feed                 HTTP/2 200  cache-control: no-store, no-cache, must-revalidate, max-age=0 cf-cache-status: DYNAMIC 
+https://echomultiverse.com/api/reels/feed                 HTTP/2 200  cache-control: no-store, no-cache, must-revalidate, max-age=0 cf-cache-status: DYNAMIC 
+https://echomultiverse.com/api/feed                       HTTP/2 200  cf-cache-status: DYNAMIC 
+https://echomultiverse.com/api/feed                       HTTP/2 200  cf-cache-status: DYNAMIC 
+https://echomultiverse.com/api/auth/me                    HTTP/2 200  cf-cache-status: DYNAMIC 
+https://echomultiverse.com/api/auth/me                    HTTP/2 200  cf-cache-status: DYNAMIC 
+https://echomultiverse.com/api/me                         HTTP/2 404  cf-cache-status: DYNAMIC 
+https://echomultiverse.com/api/me                         HTTP/2 404  cf-cache-status: DYNAMIC 
+https://echomultiverse.com/api/notifications              HTTP/2 404  cf-cache-status: DYNAMIC 
+https://echomultiverse.com/api/notifications              HTTP/2 404  cf-cache-status: DYNAMIC 
+https://echomultiverse.com/api/messages/conversations     HTTP/2 401  cf-cache-status: DYNAMIC 
+https://echomultiverse.com/api/messages/conversations     HTTP/2 401  cf-cache-status: DYNAMIC 
+https://echomultiverse.com/api/billing/balance            HTTP/2 404  cf-cache-status: DYNAMIC 
+https://echomultiverse.com/api/billing/balance            HTTP/2 404  cf-cache-status: DYNAMIC 
+https://echomultiverse.com/api/reels?post=doesnotexist&limit=1HTTP/2 404  cache-control: private, no-store cf-cache-status: BYPASS 
+https://echomultiverse.com/api/reels?post=doesnotexist&limit=1HTTP/2 404  cache-control: private, no-store cf-cache-status: BYPASS 
+https://echomultiverse.com/api/reels?feed=following&limit=1HTTP/2 401  cache-control: private, no-store cf-cache-status: BYPASS 
+https://echomultiverse.com/api/reels?feed=following&limit=1HTTP/2 401  cache-control: private, no-store cf-cache-status: BYPASS 
+https://echomultiverse.com/api/reels/tags?q=gta           HTTP/2 200  cache-control: public, max-age=0, s-maxage=30 cf-cache-status: MISS 
+https://echomultiverse.com/api/reels/tags?q=gta           HTTP/2 200  cache-control: public, max-age=0, s-maxage=30 age: 2 cf-cache-status: HIT 
+# HEAD
+-I https://echomultiverse.com/api/reels/tags              HTTP/2 200  cache-control: public, max-age=0, s-maxage=30 cf-cache-status: EXPIRED 
+-I https://echomultiverse.com/api/reels/tags              HTTP/2 200  cache-control: public, max-age=0, s-maxage=30 age: 0 cf-cache-status: HIT 
+# warm then mixed cookies
+https://echomultiverse.com/api/reels/locations            HTTP/2 200  cache-control: public, max-age=0, s-maxage=30 cf-cache-status: EXPIRED 
+https://echomultiverse.com/api/reels/locations            HTTP/2 200  cache-control: public, max-age=0, s-maxage=30 age: 1 cf-cache-status: HIT 
+-H Cookie: echo_anon=a; echo_session=x https://echomultiverse.com/api/reels/locationsHTTP/2 200  cache-control: private, no-store cf-cache-status: DYNAMIC 
+-H Cookie: other=1; echo_session=x; z=2 https://echomultiverse.com/api/configHTTP/2 200  cache-control: private, no-store cf-cache-status: DYNAMIC 
+-H Cookie: echo_anon=a https://echomultiverse.com/api/reels/locationsHTTP/2 200  cache-control: public, max-age=0, s-maxage=30 age: 3 cf-cache-status: HIT 
+# Origin header
+-H Origin: http://localhost:5173 https://echomultiverse.com/api/reels/tags?q=zz11789HTTP/2 200  cache-control: public, max-age=0, s-maxage=30 cf-cache-status: MISS 
