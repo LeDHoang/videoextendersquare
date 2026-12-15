@@ -12,6 +12,7 @@ env:   DB_URL      a throwaway Postgres URL (default: SQLite in a temp dir). The
        STATIC_DIR  a built SPA (web/dist); default: the tree's server/static
        OPENS       timed opens (default 30), after 3 warm-up opens
        PROFILE=path  cProfile that one path over the timed opens and print the top of it
+       PROFILE_OUT=file  also save that profile (for `group_profile.py`)
        JSON=1      print one JSON line per path instead of the table
        OPEN_PATHS  a JSON list of paths to replay instead of the open; "POST <event_type>" sends one
                    player event ("POST view" a completed view) as a returning anonymous viewer
@@ -247,3 +248,5 @@ if prof:
     s = io.StringIO()
     pstats.Stats(prof, stream=s).sort_stats("cumulative").print_stats(40)
     print(s.getvalue())
+    if os.environ.get("PROFILE_OUT"):
+        prof.dump_stats(os.environ["PROFILE_OUT"])

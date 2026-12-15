@@ -1,0 +1,21 @@
+== player-inline, 20 cold anonymous requests
+builtins / C calls                                29.5 ms/request   29.7%
+recommendations (our code)                        23.2 ms/request   23.4%
+sqlalchemy ORM/core                               14.3 ms/request   14.3%
+psycopg driver (incl. waiting on Postgres)        11.8 ms/request   11.8%
+pydantic / json                                    6.5 ms/request    6.5%
+framework (starlette/fastapi/anyio)                6.3 ms/request    6.3%
+python stdlib                                      6.1 ms/request    6.2%
+other server code (our code)                       1.7 ms/request    1.7%
+total (profiled, inflated by cProfile)            99.4 ms/request
+
+== player events, per event (90: impression, skip, view)
+sqlalchemy ORM/core                                9.4 ms/request   30.6%
+builtins / C calls                                 6.8 ms/request   22.1%
+framework (starlette/fastapi/anyio)                5.4 ms/request   17.5%
+psycopg driver (incl. waiting on Postgres)         4.8 ms/request   15.8%
+python stdlib                                      3.7 ms/request   12.0%
+other server code (our code)                       0.5 ms/request    1.5%
+pydantic / json                                    0.1 ms/request    0.4%
+recommendations (our code)                         0.1 ms/request    0.2%
+total (profiled, inflated by cProfile)            30.7 ms/request
