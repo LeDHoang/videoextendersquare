@@ -1,0 +1,508 @@
+--- player_inline start 18:33:33
+18:33:33 load 0.44 0.45 0.40
+18:33:33 echo-media-worker-1 0.00% 77.02MiB / 2GiB
+18:33:33 echo-app-read-1 93.37% 297.7MiB / 2GiB
+18:33:33 echo-app-1 0.66% 147.2MiB / 6GiB
+18:33:33 echo-cloudflared-1 0.30% 61.38MiB / 7.575GiB
+18:33:33 echo-proxy-1 1.37% 16.35MiB / 7.575GiB
+18:33:33 echo-postgres-1 17.08% 247.7MiB / 7.575GiB
+18:33:43 load 0.61 0.48 0.41
+18:33:43 echo-media-worker-1 0.00% 77.02MiB / 2GiB
+18:33:43 echo-app-read-1 90.38% 299.2MiB / 2GiB
+18:33:43 echo-app-1 59.69% 298.1MiB / 6GiB
+18:33:43 echo-cloudflared-1 0.45% 61.45MiB / 7.575GiB
+18:33:43 echo-proxy-1 1.50% 16.42MiB / 7.575GiB
+18:33:43 echo-postgres-1 16.27% 248.1MiB / 7.575GiB
+18:33:54 load 0.90 0.55 0.43
+18:33:54 echo-media-worker-1 0.00% 77.02MiB / 2GiB
+18:33:54 echo-app-read-1 0.40% 299.7MiB / 2GiB
+18:33:54 echo-app-1 0.61% 147.2MiB / 6GiB
+18:33:54 echo-cloudflared-1 0.32% 61.54MiB / 7.575GiB
+18:33:54 echo-proxy-1 0.00% 16.47MiB / 7.575GiB
+18:33:54 echo-postgres-1 0.77% 248.1MiB / 7.575GiB
+18:34:04 load 0.92 0.56 0.44
+18:34:04 echo-media-worker-1 0.00% 77.02MiB / 2GiB
+18:34:04 echo-app-read-1 184.19% 313.3MiB / 2GiB
+18:34:04 echo-app-1 0.59% 147.2MiB / 6GiB
+18:34:04 echo-cloudflared-1 0.28% 61.61MiB / 7.575GiB
+18:34:04 echo-proxy-1 2.60% 16.52MiB / 7.575GiB
+18:34:04 echo-postgres-1 21.05% 250.1MiB / 7.575GiB
+18:34:14 load 1.09 0.61 0.46
+18:34:14 echo-media-worker-1 0.00% 77.02MiB / 2GiB
+18:34:14 echo-app-read-1 178.28% 318.8MiB / 2GiB
+18:34:14 echo-app-1 0.90% 147.6MiB / 6GiB
+18:34:14 echo-cloudflared-1 0.47% 61.68MiB / 7.575GiB
+18:34:14 echo-proxy-1 2.94% 18.58MiB / 7.575GiB
+18:34:14 echo-postgres-1 10.42% 250.5MiB / 7.575GiB
+18:34:24 load 1.39 0.69 0.49
+18:34:24 echo-media-worker-1 0.00% 77.02MiB / 2GiB
+18:34:24 echo-app-read-1 191.85% 315.5MiB / 2GiB
+18:34:24 echo-app-1 0.66% 147.6MiB / 6GiB
+18:34:24 echo-cloudflared-1 1.71% 61.8MiB / 7.575GiB
+18:34:24 echo-proxy-1 2.32% 18.62MiB / 7.575GiB
+18:34:24 echo-postgres-1 14.91% 261.4MiB / 7.575GiB
+18:34:34 load 1.64 0.77 0.51
+18:34:34 echo-media-worker-1 0.00% 77.02MiB / 2GiB
+18:34:34 echo-app-read-1 191.70% 314MiB / 2GiB
+18:34:34 echo-app-1 0.53% 147.6MiB / 6GiB
+18:34:34 echo-cloudflared-1 0.20% 61.81MiB / 7.575GiB
+18:34:34 echo-proxy-1 3.10% 18.66MiB / 7.575GiB
+18:34:34 echo-postgres-1 13.51% 261.8MiB / 7.575GiB
+18:34:44 load 1.61 0.79 0.52
+18:34:44 echo-media-worker-1 0.00% 77.02MiB / 2GiB
+18:34:44 echo-app-read-1 188.70% 322.2MiB / 2GiB
+18:34:44 echo-app-1 0.57% 147.6MiB / 6GiB
+18:34:44 echo-cloudflared-1 0.23% 61.81MiB / 7.575GiB
+18:34:44 echo-proxy-1 2.67% 18.98MiB / 7.575GiB
+18:34:44 echo-postgres-1 12.14% 262.1MiB / 7.575GiB
+18:34:54 load 1.67 0.83 0.54
+18:34:54 echo-media-worker-1 0.00% 77.02MiB / 2GiB
+18:34:54 echo-app-read-1 188.62% 323.1MiB / 2GiB
+18:34:54 echo-app-1 52.75% 148.5MiB / 6GiB
+18:34:54 echo-cloudflared-1 0.34% 61.84MiB / 7.575GiB
+18:34:54 echo-proxy-1 2.54% 18.8MiB / 7.575GiB
+18:34:54 echo-postgres-1 12.81% 262.2MiB / 7.575GiB
+18:35:05 load 1.95 0.92 0.57
+18:35:05 echo-media-worker-1 0.00% 77.02MiB / 2GiB
+18:35:05 echo-app-read-1 0.43% 319.6MiB / 2GiB
+18:35:05 echo-app-1 98.47% 147.7MiB / 6GiB
+18:35:05 echo-cloudflared-1 0.22% 61.86MiB / 7.575GiB
+18:35:05 echo-proxy-1 0.00% 18.77MiB / 7.575GiB
+18:35:05 echo-postgres-1 6.17% 264MiB / 7.575GiB
+18:35:15 load 2.05 0.97 0.59
+18:35:15 echo-media-worker-1 0.00% 77.02MiB / 2GiB
+18:35:15 echo-app-read-1 187.47% 323.9MiB / 2GiB
+18:35:15 echo-app-1 0.63% 147.7MiB / 6GiB
+18:35:15 echo-cloudflared-1 0.21% 61.86MiB / 7.575GiB
+18:35:15 echo-proxy-1 2.50% 18.87MiB / 7.575GiB
+18:35:15 echo-postgres-1 12.10% 266.5MiB / 7.575GiB
+18:35:25 load 2.04 1.01 0.61
+18:35:25 echo-media-worker-1 0.00% 77.02MiB / 2GiB
+18:35:25 echo-app-read-1 182.66% 325.9MiB / 2GiB
+18:35:25 echo-app-1 0.54% 147.7MiB / 6GiB
+18:35:25 echo-cloudflared-1 0.18% 61.87MiB / 7.575GiB
+18:35:25 echo-proxy-1 2.38% 20.85MiB / 7.575GiB
+18:35:25 echo-postgres-1 11.94% 267.3MiB / 7.575GiB
+18:35:35 load 2.03 1.04 0.62
+18:35:35 echo-media-worker-1 0.30% 77.02MiB / 2GiB
+18:35:35 echo-app-read-1 187.85% 326.1MiB / 2GiB
+18:35:35 echo-app-1 0.95% 147.7MiB / 6GiB
+18:35:35 echo-cloudflared-1 0.22% 61.87MiB / 7.575GiB
+18:35:35 echo-proxy-1 2.88% 21.02MiB / 7.575GiB
+18:35:35 echo-postgres-1 39.91% 267.4MiB / 7.575GiB
+18:35:45 load 2.26 1.12 0.66
+18:35:45 echo-media-worker-1 0.30% 77.02MiB / 2GiB
+18:35:45 echo-app-read-1 181.33% 336.3MiB / 2GiB
+18:35:45 echo-app-1 0.56% 147.7MiB / 6GiB
+18:35:45 echo-cloudflared-1 0.19% 61.88MiB / 7.575GiB
+18:35:45 echo-proxy-1 2.39% 21.03MiB / 7.575GiB
+18:35:45 echo-postgres-1 10.81% 268MiB / 7.575GiB
+18:35:55 load 2.45 1.20 0.69
+18:35:55 echo-media-worker-1 0.45% 77.02MiB / 2GiB
+18:35:55 echo-app-read-1 189.10% 330.5MiB / 2GiB
+18:35:55 echo-app-1 1.14% 147.7MiB / 6GiB
+18:35:55 echo-cloudflared-1 0.23% 61.93MiB / 7.575GiB
+18:35:55 echo-proxy-1 2.99% 23.29MiB / 7.575GiB
+18:35:55 echo-postgres-1 12.89% 267.9MiB / 7.575GiB
+18:36:05 load 2.46 1.24 0.71
+18:36:05 echo-media-worker-1 0.23% 77.02MiB / 2GiB
+18:36:05 echo-app-read-1 191.20% 327MiB / 2GiB
+18:36:05 echo-app-1 1.00% 147.8MiB / 6GiB
+18:36:05 echo-cloudflared-1 0.27% 61.96MiB / 7.575GiB
+18:36:05 echo-proxy-1 2.76% 25.34MiB / 7.575GiB
+18:36:05 echo-postgres-1 10.78% 268MiB / 7.575GiB
+18:36:16 load 2.55 1.30 0.73
+18:36:16 echo-media-worker-1 0.26% 77.02MiB / 2GiB
+18:36:16 echo-app-read-1 52.17% 326.2MiB / 2GiB
+18:36:16 echo-app-1 100.58% 349.1MiB / 6GiB
+18:36:16 echo-cloudflared-1 0.28% 61.98MiB / 7.575GiB
+18:36:16 echo-proxy-1 0.89% 25.11MiB / 7.575GiB
+18:36:16 echo-postgres-1 3.63% 268.6MiB / 7.575GiB
+18:36:26 load 2.54 1.34 0.75
+18:36:26 echo-media-worker-1 0.26% 77.02MiB / 2GiB
+18:36:26 echo-app-read-1 187.51% 326.9MiB / 2GiB
+18:36:26 echo-app-1 0.98% 147.9MiB / 6GiB
+18:36:26 echo-cloudflared-1 0.24% 60.59MiB / 7.575GiB
+18:36:26 echo-proxy-1 2.63% 25.65MiB / 7.575GiB
+18:36:26 echo-postgres-1 11.92% 268.7MiB / 7.575GiB
+18:36:36 load 2.76 1.46 0.80
+18:36:36 echo-media-worker-1 0.29% 77.02MiB / 2GiB
+18:36:36 echo-app-read-1 186.83% 335.1MiB / 2GiB
+18:36:36 echo-app-1 1.05% 147.9MiB / 6GiB
+18:36:36 echo-cloudflared-1 0.27% 60.59MiB / 7.575GiB
+18:36:36 echo-proxy-1 3.02% 27.69MiB / 7.575GiB
+18:36:36 echo-postgres-1 18.69% 271.1MiB / 7.575GiB
+18:36:46 load 2.48 1.44 0.80
+18:36:46 echo-media-worker-1 0.39% 77.02MiB / 2GiB
+18:36:46 echo-app-read-1 0.41% 323.7MiB / 2GiB
+18:36:46 echo-app-1 1.82% 147.9MiB / 6GiB
+18:36:46 echo-cloudflared-1 0.40% 60.84MiB / 7.575GiB
+18:36:46 echo-proxy-1 0.07% 27.23MiB / 7.575GiB
+18:36:46 echo-postgres-1 0.53% 269.4MiB / 7.575GiB
+18:36:56 load 2.33 1.44 0.81
+18:36:56 echo-media-worker-1 0.00% 77.02MiB / 2GiB
+18:36:56 echo-app-read-1 0.42% 323.7MiB / 2GiB
+18:36:56 echo-app-1 1.30% 148.1MiB / 6GiB
+18:36:56 echo-cloudflared-1 0.22% 60.59MiB / 7.575GiB
+18:36:56 echo-proxy-1 0.00% 27.23MiB / 7.575GiB
+18:36:56 echo-postgres-1 0.60% 269.5MiB / 7.575GiB
+--- player_open start 18:37:04
+18:37:06 load 1.97 1.39 0.80
+18:37:06 echo-media-worker-1 0.00% 77.02MiB / 2GiB
+18:37:06 echo-app-read-1 57.23% 324MiB / 2GiB
+18:37:06 echo-app-1 39.17% 149.8MiB / 6GiB
+18:37:06 echo-cloudflared-1 0.26% 60.59MiB / 7.575GiB
+18:37:06 echo-proxy-1 8.49% 27.27MiB / 7.575GiB
+18:37:06 echo-postgres-1 5.57% 270.7MiB / 7.575GiB
+18:37:16 load 2.12 1.45 0.82
+18:37:16 echo-media-worker-1 0.00% 77.02MiB / 2GiB
+18:37:16 echo-app-read-1 59.55% 328.6MiB / 2GiB
+18:37:16 echo-app-1 91.10% 210.3MiB / 6GiB
+18:37:16 echo-cloudflared-1 0.21% 60.59MiB / 7.575GiB
+18:37:16 echo-proxy-1 8.23% 27.35MiB / 7.575GiB
+18:37:16 echo-postgres-1 5.49% 270.5MiB / 7.575GiB
+18:37:26 load 2.02 1.45 0.83
+18:37:26 echo-media-worker-1 0.24% 77.02MiB / 2GiB
+18:37:26 echo-app-read-1 89.24% 325MiB / 2GiB
+18:37:26 echo-app-1 100.93% 387.9MiB / 6GiB
+18:37:26 echo-cloudflared-1 0.37% 60.59MiB / 7.575GiB
+18:37:26 echo-proxy-1 0.09% 27.37MiB / 7.575GiB
+18:37:26 echo-postgres-1 8.68% 270.7MiB / 7.575GiB
+18:37:37 load 2.40 1.55 0.87
+18:37:37 echo-media-worker-1 0.00% 77.02MiB / 2GiB
+18:37:37 echo-app-read-1 101.36% 333.4MiB / 2GiB
+18:37:37 echo-app-1 56.82% 150.9MiB / 6GiB
+18:37:37 echo-cloudflared-1 0.21% 60.6MiB / 7.575GiB
+18:37:37 echo-proxy-1 12.78% 27.83MiB / 7.575GiB
+18:37:37 echo-postgres-1 9.84% 271.1MiB / 7.575GiB
+18:37:47 load 3.05 1.71 0.93
+18:37:47 echo-media-worker-1 0.01% 77.02MiB / 2GiB
+18:37:47 echo-app-read-1 0.43% 333.8MiB / 2GiB
+18:37:47 echo-app-1 1.33% 151.1MiB / 6GiB
+18:37:47 echo-cloudflared-1 0.25% 60.61MiB / 7.575GiB
+18:37:47 echo-proxy-1 0.00% 27.61MiB / 7.575GiB
+18:37:47 echo-postgres-1 8.73% 271.2MiB / 7.575GiB
+18:37:57 load 2.90 1.72 0.94
+18:37:57 echo-media-worker-1 0.56% 77.02MiB / 2GiB
+18:37:57 echo-app-read-1 136.54% 341.3MiB / 2GiB
+18:37:57 echo-app-1 92.30% 153.6MiB / 6GiB
+18:37:57 echo-cloudflared-1 0.28% 60.61MiB / 7.575GiB
+18:37:57 echo-proxy-1 19.18% 28.26MiB / 7.575GiB
+18:37:57 echo-postgres-1 13.97% 278.1MiB / 7.575GiB
+18:38:07 load 3.24 1.83 0.99
+18:38:07 echo-media-worker-1 0.00% 77.02MiB / 2GiB
+18:38:07 echo-app-read-1 135.87% 337.8MiB / 2GiB
+18:38:07 echo-app-1 94.55% 154.1MiB / 6GiB
+18:38:07 echo-cloudflared-1 0.32% 60.61MiB / 7.575GiB
+18:38:07 echo-proxy-1 18.56% 28.46MiB / 7.575GiB
+18:38:07 echo-postgres-1 13.09% 279.4MiB / 7.575GiB
+18:38:17 load 3.75 1.99 1.05
+18:38:17 echo-media-worker-1 0.00% 77.02MiB / 2GiB
+18:38:17 echo-app-read-1 144.82% 341.8MiB / 2GiB
+18:38:17 echo-app-1 95.22% 155.6MiB / 6GiB
+18:38:17 echo-cloudflared-1 0.27% 60.61MiB / 7.575GiB
+18:38:17 echo-proxy-1 20.16% 28.69MiB / 7.575GiB
+18:38:17 echo-postgres-1 13.13% 279.7MiB / 7.575GiB
+18:38:28 load 3.63 2.02 1.07
+18:38:28 echo-media-worker-1 0.00% 77.2MiB / 2GiB
+18:38:28 echo-app-read-1 126.16% 338.1MiB / 2GiB
+18:38:28 echo-app-1 117.74% 241MiB / 6GiB
+18:38:28 echo-cloudflared-1 0.23% 60.61MiB / 7.575GiB
+18:38:28 echo-proxy-1 18.38% 29.04MiB / 7.575GiB
+18:38:28 echo-postgres-1 12.00% 283.2MiB / 7.575GiB
+18:38:38 load 3.52 2.05 1.09
+18:38:38 echo-media-worker-1 0.00% 77.61MiB / 2GiB
+18:38:38 echo-app-read-1 86.61% 334.4MiB / 2GiB
+18:38:38 echo-app-1 170.84% 369.4MiB / 6GiB
+18:38:38 echo-cloudflared-1 0.21% 60.61MiB / 7.575GiB
+18:38:38 echo-proxy-1 6.07% 29.1MiB / 7.575GiB
+18:38:38 echo-postgres-1 9.44% 282.6MiB / 7.575GiB
+18:38:48 load 3.59 2.12 1.12
+18:38:48 echo-media-worker-1 0.00% 77.61MiB / 2GiB
+18:38:48 echo-app-read-1 126.09% 339.6MiB / 2GiB
+18:38:48 echo-app-1 93.07% 162.5MiB / 6GiB
+18:38:48 echo-cloudflared-1 0.27% 60.61MiB / 7.575GiB
+18:38:48 echo-proxy-1 18.90% 28.84MiB / 7.575GiB
+18:38:48 echo-postgres-1 12.22% 286.5MiB / 7.575GiB
+18:38:58 load 4.03 2.26 1.18
+18:38:58 echo-media-worker-1 0.00% 77.61MiB / 2GiB
+18:38:58 echo-app-read-1 0.44% 340.2MiB / 2GiB
+18:38:58 echo-app-1 0.94% 162.9MiB / 6GiB
+18:38:58 echo-cloudflared-1 0.31% 60.61MiB / 7.575GiB
+18:38:58 echo-proxy-1 0.00% 28.63MiB / 7.575GiB
+18:38:58 echo-postgres-1 0.39% 286.8MiB / 7.575GiB
+18:39:08 load 4.53 2.42 1.24
+18:39:08 echo-media-worker-1 0.00% 77.61MiB / 2GiB
+18:39:08 echo-app-read-1 124.65% 342.4MiB / 2GiB
+18:39:08 echo-app-1 95.89% 164.6MiB / 6GiB
+18:39:08 echo-cloudflared-1 0.27% 60.61MiB / 7.575GiB
+18:39:08 echo-proxy-1 19.31% 29.18MiB / 7.575GiB
+18:39:08 echo-postgres-1 14.44% 286.5MiB / 7.575GiB
+18:39:18 load 5.21 2.64 1.33
+18:39:18 echo-media-worker-1 0.00% 77.61MiB / 2GiB
+18:39:18 echo-app-read-1 128.91% 337.5MiB / 2GiB
+18:39:18 echo-app-1 94.72% 166.2MiB / 6GiB
+18:39:18 echo-cloudflared-1 0.22% 60.61MiB / 7.575GiB
+18:39:18 echo-proxy-1 18.96% 29.23MiB / 7.575GiB
+18:39:18 echo-postgres-1 11.75% 288MiB / 7.575GiB
+18:39:29 load 4.86 2.65 1.34
+18:39:29 echo-media-worker-1 0.00% 77.61MiB / 2GiB
+18:39:29 echo-app-read-1 124.41% 357.5MiB / 2GiB
+18:39:29 echo-app-1 94.64% 167.2MiB / 6GiB
+18:39:29 echo-cloudflared-1 0.18% 60.61MiB / 7.575GiB
+18:39:29 echo-proxy-1 19.72% 29.62MiB / 7.575GiB
+18:39:29 echo-postgres-1 12.63% 287.8MiB / 7.575GiB
+18:39:39 load 5.77 2.92 1.45
+18:39:39 echo-media-worker-1 0.00% 77.61MiB / 2GiB
+18:39:39 echo-app-read-1 117.97% 349.9MiB / 2GiB
+18:39:39 echo-app-1 128.95% 222.9MiB / 6GiB
+18:39:39 echo-cloudflared-1 0.17% 60.61MiB / 7.575GiB
+18:39:39 echo-proxy-1 17.15% 29.55MiB / 7.575GiB
+18:39:39 echo-postgres-1 10.62% 288MiB / 7.575GiB
+18:39:49 load 5.85 3.04 1.50
+18:39:49 echo-media-worker-1 0.00% 77.61MiB / 2GiB
+18:39:49 echo-app-read-1 98.59% 356.9MiB / 2GiB
+18:39:49 echo-app-1 160.07% 392.7MiB / 6GiB
+18:39:49 echo-cloudflared-1 0.34% 60.61MiB / 7.575GiB
+18:39:49 echo-proxy-1 18.33% 29.72MiB / 7.575GiB
+18:39:49 echo-postgres-1 8.85% 286.9MiB / 7.575GiB
+18:39:59 load 5.64 3.09 1.54
+18:39:59 echo-media-worker-1 0.00% 77.61MiB / 2GiB
+18:39:59 echo-app-read-1 152.79% 357.8MiB / 2GiB
+18:39:59 echo-app-1 95.84% 169.4MiB / 6GiB
+18:39:59 echo-cloudflared-1 0.30% 60.61MiB / 7.575GiB
+18:39:59 echo-proxy-1 18.31% 29.51MiB / 7.575GiB
+18:39:59 echo-postgres-1 10.01% 288.4MiB / 7.575GiB
+18:40:09 load 5.31 3.10 1.56
+18:40:09 echo-media-worker-1 0.00% 77.61MiB / 2GiB
+18:40:09 echo-app-read-1 0.42% 357.9MiB / 2GiB
+18:40:09 echo-app-1 0.92% 169.7MiB / 6GiB
+18:40:09 echo-cloudflared-1 0.21% 60.61MiB / 7.575GiB
+18:40:09 echo-proxy-1 0.00% 29.19MiB / 7.575GiB
+18:40:09 echo-postgres-1 0.25% 289MiB / 7.575GiB
+18:40:20 load 4.97 3.10 1.57
+18:40:20 echo-media-worker-1 0.00% 77.61MiB / 2GiB
+18:40:20 echo-app-read-1 159.56% 360.4MiB / 2GiB
+18:40:20 echo-app-1 92.09% 174.2MiB / 6GiB
+18:40:20 echo-cloudflared-1 0.27% 60.61MiB / 7.575GiB
+18:40:20 echo-proxy-1 18.27% 31.42MiB / 7.575GiB
+18:40:20 echo-postgres-1 14.77% 286.9MiB / 7.575GiB
+18:40:30 load 5.60 3.29 1.65
+18:40:30 echo-media-worker-1 0.00% 77.61MiB / 2GiB
+18:40:30 echo-app-read-1 95.54% 362.3MiB / 2GiB
+18:40:30 echo-app-1 94.94% 175.8MiB / 6GiB
+18:40:30 echo-cloudflared-1 0.41% 60.61MiB / 7.575GiB
+18:40:30 echo-proxy-1 18.76% 31.73MiB / 7.575GiB
+18:40:30 echo-postgres-1 8.90% 287.5MiB / 7.575GiB
+18:40:40 load 5.04 3.25 1.66
+18:40:40 echo-media-worker-1 0.00% 77.61MiB / 2GiB
+18:40:40 echo-app-read-1 98.16% 368.1MiB / 2GiB
+18:40:40 echo-app-1 93.16% 178.1MiB / 6GiB
+18:40:40 echo-cloudflared-1 0.18% 60.61MiB / 7.575GiB
+18:40:40 echo-proxy-1 20.31% 37.13MiB / 7.575GiB
+18:40:40 echo-postgres-1 9.64% 287.9MiB / 7.575GiB
+18:40:50 load 5.18 3.34 1.70
+18:40:50 echo-media-worker-1 0.00% 77.61MiB / 2GiB
+18:40:50 echo-app-read-1 121.00% 370.1MiB / 2GiB
+18:40:50 echo-app-1 94.25% 179.1MiB / 6GiB
+18:40:50 echo-cloudflared-1 0.21% 60.61MiB / 7.575GiB
+18:40:50 echo-proxy-1 19.74% 37.36MiB / 7.575GiB
+18:40:50 echo-postgres-1 11.59% 287.4MiB / 7.575GiB
+18:41:00 load 5.10 3.38 1.73
+18:41:00 echo-media-worker-1 0.00% 77.61MiB / 2GiB
+18:41:00 echo-app-read-1 0.40% 366.5MiB / 2GiB
+18:41:00 echo-app-1 100.62% 376.1MiB / 6GiB
+18:41:00 echo-cloudflared-1 0.24% 60.61MiB / 7.575GiB
+18:41:00 echo-proxy-1 0.00% 35.69MiB / 7.575GiB
+18:41:00 echo-postgres-1 0.32% 287.6MiB / 7.575GiB
+18:41:10 load 4.39 3.28 1.72
+18:41:10 echo-media-worker-1 0.01% 77.61MiB / 2GiB
+18:41:10 echo-app-read-1 0.40% 366.5MiB / 2GiB
+18:41:10 echo-app-1 2.23% 179.4MiB / 6GiB
+18:41:10 echo-cloudflared-1 0.37% 60.61MiB / 7.575GiB
+18:41:10 echo-proxy-1 0.09% 35.69MiB / 7.575GiB
+18:41:10 echo-postgres-1 0.51% 287.6MiB / 7.575GiB
+18:41:20 load 3.71 3.18 1.70
+--- player_open_origin start 18:41:21
+18:41:20 echo-media-worker-1 0.30% 77.61MiB / 2GiB
+18:41:20 echo-app-read-1 85.03% 370MiB / 2GiB
+18:41:20 echo-app-1 7.43% 180.1MiB / 6GiB
+18:41:20 echo-cloudflared-1 0.20% 60.61MiB / 7.575GiB
+18:41:20 echo-proxy-1 2.91% 35.7MiB / 7.575GiB
+18:41:20 echo-postgres-1 6.13% 288.8MiB / 7.575GiB
+18:41:31 load 3.30 3.10 1.69
+18:41:31 echo-media-worker-1 0.37% 77.61MiB / 2GiB
+18:41:31 echo-app-read-1 85.95% 366.9MiB / 2GiB
+18:41:31 echo-app-1 5.94% 180.1MiB / 6GiB
+18:41:31 echo-cloudflared-1 0.25% 60.61MiB / 7.575GiB
+18:41:31 echo-proxy-1 3.38% 32.5MiB / 7.575GiB
+18:41:31 echo-postgres-1 5.80% 289MiB / 7.575GiB
+18:41:41 load 3.02 3.05 1.69
+18:41:41 echo-media-worker-1 0.30% 77.61MiB / 2GiB
+18:41:41 echo-app-read-1 0.40% 367MiB / 2GiB
+18:41:41 echo-app-1 0.88% 180.1MiB / 6GiB
+18:41:41 echo-cloudflared-1 0.24% 60.61MiB / 7.575GiB
+18:41:41 echo-proxy-1 0.00% 32.43MiB / 7.575GiB
+18:41:41 echo-postgres-1 2.59% 289.4MiB / 7.575GiB
+18:41:51 load 2.86 3.02 1.69
+18:41:51 echo-media-worker-1 0.36% 77.61MiB / 2GiB
+18:41:51 echo-app-read-1 98.93% 374.6MiB / 2GiB
+18:41:51 echo-app-1 9.12% 180.1MiB / 6GiB
+18:41:51 echo-cloudflared-1 0.31% 60.61MiB / 7.575GiB
+18:41:51 echo-proxy-1 3.84% 32.22MiB / 7.575GiB
+18:41:51 echo-postgres-1 7.84% 289.6MiB / 7.575GiB
+18:42:01 load 2.65 2.97 1.69
+18:42:01 echo-media-worker-1 0.22% 77.61MiB / 2GiB
+18:42:01 echo-app-read-1 98.78% 371.7MiB / 2GiB
+18:42:01 echo-app-1 6.30% 180.4MiB / 6GiB
+18:42:01 echo-cloudflared-1 0.26% 60.61MiB / 7.575GiB
+18:42:01 echo-proxy-1 3.81% 29.95MiB / 7.575GiB
+18:42:01 echo-postgres-1 7.14% 289.6MiB / 7.575GiB
+18:42:11 load 2.73 2.97 1.71
+18:42:11 echo-media-worker-1 0.26% 77.61MiB / 2GiB
+18:42:11 echo-app-read-1 164.86% 371.1MiB / 2GiB
+18:42:11 echo-app-1 113.06% 368.9MiB / 6GiB
+18:42:11 echo-cloudflared-1 0.23% 60.61MiB / 7.575GiB
+18:42:11 echo-proxy-1 6.82% 30.52MiB / 7.575GiB
+18:42:11 echo-postgres-1 11.42% 290.3MiB / 7.575GiB
+18:42:21 load 3.01 3.02 1.74
+18:42:21 echo-media-worker-1 0.31% 77.61MiB / 2GiB
+18:42:21 echo-app-read-1 173.95% 368.7MiB / 2GiB
+18:42:21 echo-app-1 15.56% 181.2MiB / 6GiB
+18:42:21 echo-cloudflared-1 0.37% 60.61MiB / 7.575GiB
+18:42:21 echo-proxy-1 6.48% 30.65MiB / 7.575GiB
+18:42:21 echo-postgres-1 10.87% 291.4MiB / 7.575GiB
+18:42:31 load 2.93 3.00 1.75
+18:42:31 echo-media-worker-1 0.31% 77.61MiB / 2GiB
+18:42:31 echo-app-read-1 183.44% 373.5MiB / 2GiB
+18:42:31 echo-app-1 15.60% 181.3MiB / 6GiB
+18:42:31 echo-cloudflared-1 0.20% 60.64MiB / 7.575GiB
+18:42:31 echo-proxy-1 6.97% 30.53MiB / 7.575GiB
+18:42:31 echo-postgres-1 12.76% 291.6MiB / 7.575GiB
+18:42:42 load 3.10 3.03 1.78
+18:42:42 echo-media-worker-1 0.00% 77.61MiB / 2GiB
+18:42:42 echo-app-read-1 179.33% 376.4MiB / 2GiB
+18:42:42 echo-app-1 13.31% 181.2MiB / 6GiB
+18:42:42 echo-cloudflared-1 0.17% 60.64MiB / 7.575GiB
+18:42:42 echo-proxy-1 6.49% 30.54MiB / 7.575GiB
+18:42:42 echo-postgres-1 12.76% 291.7MiB / 7.575GiB
+18:42:52 load 2.93 3.00 1.78
+18:42:52 echo-media-worker-1 0.00% 77.61MiB / 2GiB
+18:42:52 echo-app-read-1 0.40% 372.8MiB / 2GiB
+18:42:52 echo-app-1 0.85% 181.2MiB / 6GiB
+18:42:52 echo-cloudflared-1 0.22% 60.64MiB / 7.575GiB
+18:42:52 echo-proxy-1 0.03% 30.43MiB / 7.575GiB
+18:42:52 echo-postgres-1 0.58% 291.8MiB / 7.575GiB
+18:43:02 load 2.78 2.97 1.78
+18:43:02 echo-media-worker-1 0.00% 77.61MiB / 2GiB
+18:43:02 echo-app-read-1 181.07% 376.7MiB / 2GiB
+18:43:02 echo-app-1 15.81% 181.3MiB / 6GiB
+18:43:02 echo-cloudflared-1 0.36% 60.64MiB / 7.575GiB
+18:43:02 echo-proxy-1 7.44% 30.62MiB / 7.575GiB
+18:43:02 echo-postgres-1 10.25% 291.8MiB / 7.575GiB
+18:43:12 load 2.89 2.98 1.80
+18:43:12 echo-media-worker-1 0.00% 77.61MiB / 2GiB
+18:43:12 echo-app-read-1 184.78% 374MiB / 2GiB
+18:43:12 echo-app-1 21.92% 185.5MiB / 6GiB
+18:43:12 echo-cloudflared-1 0.22% 60.64MiB / 7.575GiB
+18:43:12 echo-proxy-1 7.33% 30.37MiB / 7.575GiB
+18:43:12 echo-postgres-1 10.65% 291.9MiB / 7.575GiB
+18:43:22 load 2.92 2.98 1.81
+18:43:22 echo-media-worker-1 0.00% 77.61MiB / 2GiB
+18:43:22 echo-app-read-1 162.34% 380.8MiB / 2GiB
+18:43:22 echo-app-1 108.33% 389.8MiB / 6GiB
+18:43:22 echo-cloudflared-1 0.17% 60.64MiB / 7.575GiB
+18:43:22 echo-proxy-1 6.88% 30.47MiB / 7.575GiB
+18:43:22 echo-postgres-1 10.75% 293.1MiB / 7.575GiB
+18:43:32 load 2.78 2.95 1.82
+18:43:32 echo-media-worker-1 0.00% 77.61MiB / 2GiB
+18:43:32 echo-app-read-1 185.51% 376.9MiB / 2GiB
+18:43:32 echo-app-1 14.18% 181.6MiB / 6GiB
+18:43:32 echo-cloudflared-1 0.23% 60.64MiB / 7.575GiB
+18:43:32 echo-proxy-1 6.35% 30.47MiB / 7.575GiB
+18:43:32 echo-postgres-1 9.68% 293.1MiB / 7.575GiB
+18:43:43 load 2.73 2.94 1.83
+18:43:43 echo-media-worker-1 0.00% 77.61MiB / 2GiB
+18:43:43 echo-app-read-1 175.23% 384.2MiB / 2GiB
+18:43:43 echo-app-1 13.80% 182MiB / 6GiB
+18:43:43 echo-cloudflared-1 0.30% 60.64MiB / 7.575GiB
+18:43:43 echo-proxy-1 7.29% 30.55MiB / 7.575GiB
+18:43:43 echo-postgres-1 10.41% 293.2MiB / 7.575GiB
+18:43:53 load 3.37 3.07 1.88
+18:43:53 echo-media-worker-1 0.00% 77.61MiB / 2GiB
+18:43:53 echo-app-read-1 184.20% 384.4MiB / 2GiB
+18:43:53 echo-app-1 15.76% 181.6MiB / 6GiB
+18:43:53 echo-cloudflared-1 0.27% 60.64MiB / 7.575GiB
+18:43:53 echo-proxy-1 6.85% 30.75MiB / 7.575GiB
+18:43:53 echo-postgres-1 11.48% 293.3MiB / 7.575GiB
+18:44:03 load 3.16 3.03 1.88
+18:44:03 echo-media-worker-1 0.00% 77.61MiB / 2GiB
+18:44:03 echo-app-read-1 11.14% 376.9MiB / 2GiB
+18:44:03 echo-app-1 1.02% 181.6MiB / 6GiB
+18:44:03 echo-cloudflared-1 0.21% 60.64MiB / 7.575GiB
+18:44:03 echo-proxy-1 0.00% 30.69MiB / 7.575GiB
+18:44:03 echo-postgres-1 0.66% 293.2MiB / 7.575GiB
+18:44:13 load 3.13 3.03 1.90
+18:44:13 echo-media-worker-1 0.00% 77.61MiB / 2GiB
+18:44:13 echo-app-read-1 181.18% 378.3MiB / 2GiB
+18:44:13 echo-app-1 15.56% 181.6MiB / 6GiB
+18:44:13 echo-cloudflared-1 0.23% 60.64MiB / 7.575GiB
+18:44:13 echo-proxy-1 6.66% 30.79MiB / 7.575GiB
+18:44:13 echo-postgres-1 10.27% 293.5MiB / 7.575GiB
+18:44:23 load 3.33 3.08 1.92
+18:44:23 echo-media-worker-1 0.00% 77.61MiB / 2GiB
+18:44:23 echo-app-read-1 188.78% 376.4MiB / 2GiB
+18:44:23 echo-app-1 13.85% 181.9MiB / 6GiB
+18:44:23 echo-cloudflared-1 0.28% 60.64MiB / 7.575GiB
+18:44:23 echo-proxy-1 4.40% 30.76MiB / 7.575GiB
+18:44:23 echo-postgres-1 12.86% 294.2MiB / 7.575GiB
+18:44:33 load 3.14 3.05 1.92
+18:44:33 echo-media-worker-1 0.00% 77.61MiB / 2GiB
+18:44:33 echo-app-read-1 172.95% 381.9MiB / 2GiB
+18:44:33 echo-app-1 108.83% 337.8MiB / 6GiB
+18:44:33 echo-cloudflared-1 0.27% 60.64MiB / 7.575GiB
+18:44:33 echo-proxy-1 6.32% 31.27MiB / 7.575GiB
+18:44:33 echo-postgres-1 9.58% 293.7MiB / 7.575GiB
+18:44:44 load 3.27 3.08 1.95
+18:44:44 echo-media-worker-1 0.00% 77.61MiB / 2GiB
+18:44:44 echo-app-read-1 182.51% 376.9MiB / 2GiB
+18:44:44 echo-app-1 12.47% 182MiB / 6GiB
+18:44:44 echo-cloudflared-1 0.33% 60.64MiB / 7.575GiB
+18:44:44 echo-proxy-1 5.86% 31.11MiB / 7.575GiB
+18:44:44 echo-postgres-1 10.40% 294MiB / 7.575GiB
+18:44:54 load 2.91 3.01 1.94
+18:44:54 echo-media-worker-1 0.00% 77.61MiB / 2GiB
+18:44:54 echo-app-read-1 188.12% 379.6MiB / 2GiB
+18:44:54 echo-app-1 12.47% 183.3MiB / 6GiB
+18:44:54 echo-cloudflared-1 0.33% 60.64MiB / 7.575GiB
+18:44:54 echo-proxy-1 7.16% 32.54MiB / 7.575GiB
+18:44:54 echo-postgres-1 12.78% 294MiB / 7.575GiB
+18:45:04 load 3.60 3.16 2.00
+18:45:04 echo-media-worker-1 0.00% 77.61MiB / 2GiB
+18:45:04 echo-app-read-1 184.38% 382.7MiB / 2GiB
+18:45:04 echo-app-1 12.33% 182.3MiB / 6GiB
+18:45:04 echo-cloudflared-1 0.24% 60.64MiB / 7.575GiB
+18:45:04 echo-proxy-1 6.30% 32.83MiB / 7.575GiB
+18:45:04 echo-postgres-1 8.74% 294.2MiB / 7.575GiB
+18:45:14 load 3.59 3.17 2.01
+18:45:14 echo-media-worker-1 0.00% 77.61MiB / 2GiB
+18:45:14 echo-app-read-1 1.97% 375.3MiB / 2GiB
+18:45:14 echo-app-1 8.05% 182.4MiB / 6GiB
+18:45:14 echo-cloudflared-1 0.31% 60.64MiB / 7.575GiB
+18:45:14 echo-proxy-1 0.00% 32.34MiB / 7.575GiB
+18:45:14 echo-postgres-1 8.37% 294.2MiB / 7.575GiB
+18:45:24 load 3.12 3.08 2.00
+18:45:24 echo-media-worker-1 0.00% 77.61MiB / 2GiB
+18:45:24 echo-app-read-1 0.43% 375.3MiB / 2GiB
+18:45:24 echo-app-1 0.85% 182.4MiB / 6GiB
+18:45:24 echo-cloudflared-1 0.22% 60.64MiB / 7.575GiB
+18:45:24 echo-proxy-1 0.00% 32.33MiB / 7.575GiB
+18:45:24 echo-postgres-1 0.56% 294.3MiB / 7.575GiB
+18:45:34 load 2.64 2.98 1.97
+18:45:34 echo-media-worker-1 0.00% 77.61MiB / 2GiB
+18:45:34 echo-app-read-1 0.46% 375.3MiB / 2GiB
+18:45:34 echo-app-1 1.30% 182.4MiB / 6GiB
+18:45:34 echo-cloudflared-1 0.31% 60.64MiB / 7.575GiB
+18:45:34 echo-proxy-1 0.12% 32.33MiB / 7.575GiB
+18:45:34 echo-postgres-1 0.53% 294.6MiB / 7.575GiB
+--- done 18:45:38

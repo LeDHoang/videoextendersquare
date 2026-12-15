@@ -111,7 +111,7 @@ Complete each item once per environment. Tick it in your own copy of this list.
   - Signed in, the site must still show your likes, saves and follows after a reload. Sign out, then check that the feed shows none of them.
   - What goes stale for anonymous visitors, per colo, for up to 30 s: a new post, a removed or hidden post, counts (likes, views), tag and location suggestions, and the kill-switch state in `/api/config`. Publishing clears the app's own caches, and the app filters hidden posts on every request, so for those the edge TTL is the whole delay. Counts can lag 10 s more, from the app's reel-record cache. The kill switch is enforced on the server, so a stale `/api/config` only shows a job button as on for up to 30 s. Signed-in viewers see no added staleness.
   - To roll back, disable the new rule. Rule 1 then sends the four paths to the default behaviour, which does not cache JSON.
-  - **Pending, not applied (owner's call):** the app also marks the SPA's anonymous boot calls `/api/auth/me`, `/api/billing/catalog` and `/api/health` cacheable (`docs/perf-probes/2026-12-15-scale-plan.md`, rank 4). To let the edge serve them, use this path set in both expressions above, in rule 1's exclusion and in the "Anonymous list responses" rule, and keep the cookie check as it is:
+  - **Applied 2026-12-16 (about 02:30 ICT): the SPA's anonymous boot calls too.** The app also marks `/api/auth/me`, `/api/billing/catalog` and `/api/health` cacheable (`docs/perf-probes/2026-12-15-scale-plan.md`, rank 4). Both expressions above, rule 1 ("api bypass") and "Anonymous list responses", now use this path set, with the cookie check unchanged. In the dashboard the rule order is "api bypass", "media cache", "Anonymous list responses". Checked with curl right after: each of the three gave `MISS` then `HIT`, with `public, max-age=0, s-maxage=30`; with `Cookie: echo_session=x`, `DYNAMIC` and `private, no-store`; anonymous `/api/auth/me` answers `{"user":null}`; `/api/health?refresh=true` gives `BYPASS` and `private, no-store`; `/api/reels/feed` stays `DYNAMIC`. To roll back, put the four-path set back in both expressions. The path set:
     ```
     {"/api/reels" "/api/reels/tags" "/api/reels/locations" "/api/config" "/api/auth/me" "/api/billing/catalog" "/api/health"}
     ```
@@ -249,7 +249,7 @@ Logs rotate at 10 MB × 5 files per service (json-file driver).
 
 Resource caps:
 - app: 3 CPUs, 6 GB memory. ffmpeg also runs under `nice 10`.
-- app-read: 2 CPUs, 2 GB memory, for `SX_READ_WORKERS` processes (default 2).
+- app-read: 3 CPUs, 2 GB memory, for `SX_READ_WORKERS` processes (default 3).
 - postgres: 1.5 CPUs.
 
 The caps add up to more than the 4 vCPUs. Each is a ceiling, not a reservation: the readers use what the writer and encodes leave idle. Encodes cannot starve the database.
@@ -296,7 +296,7 @@ A reader refuses any other request with 404 `NOT_ON_READER`, so a mistake in the
 - **Metrics.** `/admin` Overview and the alert watchdog (`SX_ALERT_*`) count the writer's requests only. Reader requests are in `docker compose logs app-read` (`sx.access` lines) and in Sentry traces.
 - **Database connections.** Each process holds up to 15 (pool 5 plus 10 overflow): 15 for the writer plus 15 per reader process, against Postgres's default of 100. Keep `SX_READ_WORKERS` at 4 or lower.
 
-**Sizing.** `SX_READ_WORKERS` in `.env` sets the number of reader processes (default 2). Raise the `cpus` cap of `app-read` in `compose.yaml` with it: one core per process.
+**Sizing.** `SX_READ_WORKERS` in `.env` sets the number of reader processes (default 3). Raise the `cpus` cap of `app-read` in `compose.yaml` with it: one core per process.
 
 **Ports on the VPS.** `127.0.0.1:8000` is the writer alone, as before; `deploy/deploy.sh` waits for `/api/readyz` there. `127.0.0.1:8080` (`SX_PROXY_PORT`) is the proxy, which is what visitors get.
 

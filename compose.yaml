@@ -71,7 +71,7 @@ services:
       SX_ROLE: reader
       # Each process holds up to 15 database connections (pool 5 + 10
       # overflow), next to the writer's 15, against Postgres's 100.
-      SX_READ_WORKERS: ${SX_READ_WORKERS:-2}
+      SX_READ_WORKERS: ${SX_READ_WORKERS:-3}
     volumes:
       - data:/app/data:ro
       - output:/app/output:ro
@@ -82,8 +82,10 @@ services:
         condition: service_healthy
     # One core per process. With the app's 3 and Postgres's 1.5 the caps add
     # up to more than the 4 vCPUs on purpose: each is a ceiling, and the
-    # readers only take what encodes and the writer leave idle.
-    cpus: 2
+    # readers only take what encodes and the writer leave idle. Three since
+    # 2026-12-16: with the player scripts at the edge the writer idles during
+    # opens and the readers hit their cap (docs/perf-probes/2026-12-16).
+    cpus: 3
     mem_limit: 2g
     stop_grace_period: 30s
     logging: *default-logging
