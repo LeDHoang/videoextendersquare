@@ -1134,3 +1134,26 @@ def test_explore_grid_packs_are_published_public_ones_only_even_for_their_owner(
             assert [pack["id"] for pack in body["packs"]] == [public["id"]]
             body = client.get("/api/reels", params={**params, "search": "pack"}).json()
             assert [pack["id"] for pack in body["packs"]] == [public["id"]]
+
+
+def test_feed_endpoint_serves_a_pack_as_the_player_pack_payload(app):
+    # The VR shell opens a pack without reloading the page: it reads the same
+    # finite pack payload the player page embeds, from /api/reels/feed.
+    with TestClient(app) as alice, TestClient(app) as bob:
+        owner = register(alice, "alice", "alice@example.com")
+        register(bob, "bob", "bob@example.com")
+        post_ids = create_posts(app, owner["id"], 4)
+        pack = publish_pack(alice, post_ids, "public")
+        set_private(alice, post_ids[0])
+        body = bob.get("/api/reels/feed", params={"pack_id": pack["id"], "restart": 1}).json()
+        assert body["surface"] == "pack"
+        assert body["pack"]["id"] == pack["id"]
+        assert body["has_more"] is False and body["next_cursor"] is None
+        assert body["restart"] is True
+        assert body["feed_params"]["pack_id"] == pack["id"]
+        assert [item["pack_position"] for item in body["items"]] == [0, 1, 2, 3]
+        assert body["items"][0]["available"] is False and body["items"][0]["post_id"] is None
+        assert [item["post_id"] for item in body["items"][1:]] == post_ids[1:]
+        assert all(item["pack_item_id"] for item in body["items"])
+        missing = bob.get("/api/reels/feed", params={"pack_id": "no-such-pack"})
+        assert missing.status_code == 404

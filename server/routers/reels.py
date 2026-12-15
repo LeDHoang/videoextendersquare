@@ -2422,10 +2422,15 @@ def reels_feed(
     scope_ids: str = "",
     cursor: str | None = None,
     limit: int = 12,
+    pack_id: str | None = None,
+    restart: bool = False,
     viewer: AuthContext | None = Depends(get_optional_auth),
     db: Session = Depends(get_db),
 ):
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    # A pack opened in the VR shell: the finite pack payload the player page embeds.
+    if pack_id:
+        return _pack_feed_data(db=db, viewer=viewer, pack_id=pack_id, codec=codec, tunnel=tunnel, restart=restart)
     return _recommendation_feed_data(
         request=request,
         response=response,

@@ -8522,3 +8522,14 @@ test('XR trigger on the Earth dock buttons runs NORTH UP, ZOOM OUT and GLOBE RES
   assert.equal(api.getEarthState().zoomTarget, 1, 'GLOBE RESET acts on the trigger');
   renderer.stopPreview();
 });
+
+test('VR shell: REELS can leave a pack the shell opened, back to the feed it replaced', () => {
+  // Bug 8: a shell-opened pack is a feed swap like a location feed, so the
+  // shell's REELS (setScene) restores the replaced feed. The host's
+  // isLocationFeedActive is false for a pack the page loaded with. The dock's
+  // pack control stays the queue (test above): it checks pack mode first.
+  const src = readFileSync(new URL('../../ui/assets/webxr_vr.js', import.meta.url), 'utf-8');
+  const body = src.slice(src.indexOf('function locationFeedActive() {'), src.indexOf('function restoreAllLocations() {'));
+  assert.doesNotMatch(body, /isPackExperience\(\)/);
+  assert.match(src, /case 'earth':\n\s*if \(isPackExperience\(\) && callbacks\.onTogglePackQueue\) callbacks\.onTogglePackQueue\(\);\n\s*else if \(sceneMode !== 'earth' && locationFeedActive\(\)\) restoreAllLocations\(\);/);
+});
