@@ -35,7 +35,6 @@ READ_PATHS = (
     # answers the same for everybody, so they need nothing from the writer.
     "/api/auth/me",
     "/api/billing/catalog",
-    "/api/messages/capabilities",
 )
 # Liveness for the image HEALTHCHECK; never sent here by the proxy.
 _ALLOWED = frozenset(READ_PATHS) | {"/api/healthz"}

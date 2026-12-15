@@ -189,7 +189,7 @@ def test_anonymous_grid_for_you_is_shared_and_cacheable(anonymous, app):
         assert "set-cookie" not in response.headers
 
 
-BOOT_PATHS = ["/api/auth/me", "/api/billing/catalog", "/api/health", "/api/messages/capabilities"]
+BOOT_PATHS = ["/api/auth/me", "/api/billing/catalog", "/api/health"]
 
 
 def test_the_spa_boot_calls_are_edge_cacheable():

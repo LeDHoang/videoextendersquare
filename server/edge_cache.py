@@ -10,9 +10,9 @@ EDGE_TTL_S seconds. The Cache Rule in docs/deploy-runbook.md caches them only
 for requests without the session cookie, and only when the response carries
 ``s-maxage``.
 
-The last four paths are the SPA's boot calls, made on every first visit
-(docs/perf-probes/2026-12-15-scale-plan.md). Until the Cache Rule lists them
-too, the zone's /api/ bypass rule wins and their header changes nothing.
+The last three paths are the SPA's anonymous boot calls, made on every first
+visit (docs/perf-probes/2026-12-15-scale-plan.md). Until the Cache Rule lists
+them too, the zone's /api/ bypass rule wins and their header changes nothing.
 
 "Anonymous" means the request has no ``echo_session`` cookie at all. The edge
 can only see whether the cookie is present, so an expired or forged session
@@ -28,7 +28,7 @@ from server.social.auth import SESSION_COOKIE
 
 EDGE_CACHEABLE_PATHS = frozenset({
     "/api/reels", "/api/reels/tags", "/api/reels/locations", "/api/config",
-    "/api/auth/me", "/api/billing/catalog", "/api/health", "/api/messages/capabilities",
+    "/api/auth/me", "/api/billing/catalog", "/api/health",
 })
 EDGE_TTL_S = 30
 # max-age=0: a browser keeps no copy of its own, so after sign-in it never

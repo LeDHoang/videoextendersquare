@@ -108,7 +108,7 @@ def test_reader_serves_the_read_routes_and_refuses_the_rest(session_factory, mon
     assert client.get("/api/healthz").status_code == 200
     # The SPA's anonymous boot calls (the proxy sends only cookie-less GETs here).
     assert client.get("/api/auth/me").json() == {"user": None}
-    assert {"/api/auth/me", "/api/billing/catalog", "/api/messages/capabilities"} <= set(read_routes.READ_PATHS)
+    assert {"/api/auth/me", "/api/billing/catalog"} <= set(read_routes.READ_PATHS)
 
     refused = [
         client.post("/api/reels/like", json={}),

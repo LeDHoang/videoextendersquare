@@ -111,6 +111,11 @@ Complete each item once per environment. Tick it in your own copy of this list.
   - Signed in, the site must still show your likes, saves and follows after a reload. Sign out, then check that the feed shows none of them.
   - What goes stale for anonymous visitors, per colo, for up to 30 s: a new post, a removed or hidden post, counts (likes, views), tag and location suggestions, and the kill-switch state in `/api/config`. Publishing clears the app's own caches, and the app filters hidden posts on every request, so for those the edge TTL is the whole delay. Counts can lag 10 s more, from the app's reel-record cache. The kill switch is enforced on the server, so a stale `/api/config` only shows a job button as on for up to 30 s. Signed-in viewers see no added staleness.
   - To roll back, disable the new rule. Rule 1 then sends the four paths to the default behaviour, which does not cache JSON.
+  - **Pending, not applied (owner's call):** the app also marks the SPA's anonymous boot calls `/api/auth/me`, `/api/billing/catalog` and `/api/health` cacheable (`docs/perf-probes/2026-12-15-scale-plan.md`, rank 4). To let the edge serve them, use this path set in both expressions above, in rule 1's exclusion and in the "Anonymous list responses" rule, and keep the cookie check as it is:
+    ```
+    {"/api/reels" "/api/reels/tags" "/api/reels/locations" "/api/config" "/api/auth/me" "/api/billing/catalog" "/api/health"}
+    ```
+    Verify with the curl steps above on `/api/auth/me`: `HIT` without the cookie, and `DYNAMIC` with `private, no-store` with it.
 - [ ] **Map tiles: keep OpenStreetMap for the beta.** The tile proxy (`server/routers/map_tiles.py`) defaults to the keyless OSM standard tiles. It meets the [OSM tile usage policy](https://operations.osmfoundation.org/policies/tiles/) at invite-only scale:
   - it sends an identifying `User-Agent`;
   - it fetches each tile upstream at most once and caches it on disk;
@@ -310,3 +315,5 @@ A reader refuses any other request with 404 `NOT_ON_READER`, so a mistake in the
 **Turning it off.** Change the public hostname back to `http://app:8000`. Nothing else has to change; `app` serves every route by itself. `docker compose stop app-read` alone also works: the proxy then sends reads to the writer.
 
 **Adding a route to the readers.** Add the path to `READ_PATHS` in `server/read_routes.py` and to the `@read` matcher in `deploy/Caddyfile` (a test keeps the two equal). The route must be a GET with no other method on the same path, must keep nothing in process memory that another process needs, and any rate limit it checks must pass `shared=True`.
+
+**Deploying a Caddyfile change.** `docker compose up -d` (`deploy/deploy.sh`) does not recreate `proxy` when only `deploy/Caddyfile` changed: the file is a bind mount and Caddy runs with `admin off`, so it never reloads by itself. After the deploy has replaced `app-read`, run `docker compose restart proxy`. Do not restart the proxy before the new readers are up: an old reader answers a new path with 404 `NOT_ON_READER`, and `lb_policy first` does not fall back to the writer on a 404.

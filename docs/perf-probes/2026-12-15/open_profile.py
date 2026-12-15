@@ -13,6 +13,11 @@ env:   DB_URL      a throwaway Postgres URL (default: SQLite in a temp dir). The
        OPENS       timed opens (default 30), after 3 warm-up opens
        PROFILE=path  cProfile that one path over the timed opens and print the top of it
        JSON=1      print one JSON line per path instead of the table
+       OPEN_PATHS  a JSON list of paths to replay instead of the open; "POST <event_type>" sends one
+                   player event ("POST view" a completed view) as a returning anonymous viewer
+       SIGNED_IN=1 replay as one signed-in viewer, cookies kept
+       COMPARE_COLD=n  compare the first feed page of n first-time anonymous visitors, then exit
+       WARM        warm-up opens before timing (default 3)
 """
 import cProfile
 import io
@@ -131,6 +136,16 @@ OPEN = os.environ.get("OPEN_PATHS")
 
 
 EVENT_POST = posts[0].id
+SIGNED_IN = bool(os.environ.get("SIGNED_IN"))
+if SIGNED_IN:
+    # A returning signed-in viewer: one account, its cookies kept on every request.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tests"))
+    os.environ["SX_PASSWORD_RESET_EXPOSE_TOKEN"] = "1"
+    from verified_signup import register_verified
+    signup = register_verified(client, json={"email": "viewer@example.com", "username": "viewer",
+                                             "password": "correct-horse-battery", "accept_terms": True,
+                                             "display_name": "viewer"})
+    assert signup.status_code == 200, signup.text[:300]
 
 
 def get(path):
@@ -141,7 +156,8 @@ def get(path):
         if kind == "view":
             return client.post(f"/api/posts/{EVENT_POST}/view", json={"watch_ms": 4000, "completed": True}, headers=H)
         return client.post("/api/events", json=body, headers=H)
-    client.cookies.clear()  # every request of the probe is a first-time visitor
+    if not SIGNED_IN:
+        client.cookies.clear()  # every request of the probe is a first-time visitor
     return client.get(path, headers=H)
 
 
@@ -150,6 +166,18 @@ scripts = sorted(set(re.findall(r"/(?:api/reels/player-script|player-assets)/[A-
 PATHS = json.loads(OPEN) if OPEN else (
     ["/reels", "/api/config", "/api/health", "/api/messages/capabilities", "/api/billing/catalog", "/api/auth/me", PLAYER,
      "/api/reels?folder=ALL+FOLDERS&codec=hevc&search=&sort=for_you&limit=60&refresh=false"] + scripts)
+if os.environ.get("COMPARE_COLD"):
+    # Do two first-time anonymous visitors get the same first page, in the same order?
+    pages = []
+    for _ in range(int(os.environ["COMPARE_COLD"])):
+        client.cookies.clear()
+        feed = client.get("/api/reels/feed?sort=for_you&limit=12", headers=H).json()
+        pages.append([item.get("post_id") for item in feed.get("items", feed.get("videos", []))])
+    first = pages[0]
+    print("cold first pages:", len(pages), "identical order:", sum(p == first for p in pages),
+          "same set:", sum(set(p) == set(first) for p in pages),
+          "mean overlap with the first:", round(statistics.mean(len(set(p) & set(first)) for p in pages), 1), "of", len(first))
+    sys.exit(0)
 PROFILE = os.environ.get("PROFILE")
 
 

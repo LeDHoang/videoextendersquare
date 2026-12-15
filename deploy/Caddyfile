@@ -20,7 +20,7 @@
 	# refuses any other request.
 	@read {
 		method GET
-		path /api/reels /api/reels/feed /api/reels/player /api/reels/player-inline /api/reels/tags /api/recommendations/creators /api/auth/me /api/billing/catalog /api/messages/capabilities
+		path /api/reels /api/reels/feed /api/reels/player /api/reels/player-inline /api/reels/tags /api/recommendations/creators /api/auth/me /api/billing/catalog
 		not header_regexp Cookie (^|;\s*)echo_session=
 	}
 	handle @read {
