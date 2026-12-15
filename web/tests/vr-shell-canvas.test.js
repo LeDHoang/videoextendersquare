@@ -663,3 +663,35 @@ test('with scanHole, the whole body is left clear for the camera meshes behind i
   assert.ok(b.x > 0 && b.x + b.w < sc.MAIN_W && b.y + b.h < sc.MAIN_H);
   assert.ok(texts.includes('LOOKING FOR AN ECHO QR'));
 });
+
+test('the nav bar has the dock\'s corner radius at the same physical size', () => {
+  const shapes = (sc, open) => {
+    const calls = [];
+    const ctx = new Proxy({}, {
+      get(target, prop) {
+        if (prop === 'roundRect' || prop === 'arcTo') return (...args) => calls.push({ prop, args });
+        if (prop === 'measureText') return (value) => ({ width: String(value).length * 8 });
+        if (prop === 'createLinearGradient' || prop === 'createRadialGradient') return () => ({ addColorStop() {} });
+        if (!(prop in target)) target[prop] = () => {};
+        return target[prop];
+      },
+      set(target, prop, value) { target[prop] = value; return true; },
+    });
+    sc.renderNavBar(ctx, { open }, '');
+    return calls;
+  };
+  const { sc, ui } = loadThemed();
+  // Same width as the fitted dock, so the dock's px radius scales by NAV_W / dock width.
+  const rad = ui.TOKENS.radiusPx * sc.NAV_W / ui.controlsCanvasSize().w;
+  assert.equal(sc.navRadiusPx(), rad);
+  assert.ok(rad > ui.TOKENS.radiusPx, 'scaled up to the denser nav texture');
+  const isBar = (c) => c.prop === 'roundRect' && c.args[2] >= sc.NAV_W - 3;
+  const open = shapes(sc, true).filter(isBar);
+  assert.ok(open.some((c) => c.args[4] === rad), 'open: all four corners round');
+  const closed = shapes(sc, false);
+  assert.ok(closed.filter(isBar).some((c) => JSON.stringify(c.args[4]) === JSON.stringify([0, 0, rad, rad])),
+    'closed: square top edge under the dock, round bottom corners');
+  assert.equal(closed.filter((c) => c.prop === 'arcTo').length, 2, 'closed outline rounds the two bottom corners');
+  // Without VRUICanvas the fallback mirrors the dock's 800 px fitted width.
+  assert.equal(loadCanvas().navRadiusPx(), 8 * 1536 / 800);
+});

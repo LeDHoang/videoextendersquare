@@ -556,6 +556,15 @@
     }
   }
 
+  // The dock's corner radius in nav canvas px. The bar is as wide as the
+  // fitted dock (webxr_vr.js layoutShellNav), so one dock px is NAV_W / dock
+  // width nav px: the corner has the same physical size in the headset.
+  function navRadiusPx() {
+    const ui = uiKit();
+    const dockW = ui && ui.controlsCanvasSize ? ui.controlsCanvasSize().w : 800;
+    return tokens().radiusPx * NAV_W / dockW;
+  }
+
   // state: VRShell getRenderState(); hover: nav item id or ''.
   // Drawn as a strip of the reels dock: glass surface, vermilion rule,
   // chamfered icon tiles with mono captions (VRUICanvas renderControlsCanvas).
@@ -566,23 +575,38 @@
     const T = t.hex;
     const ui = typeof window !== 'undefined' && window.VRUICanvas;
     const s = state || {};
+    // Corners at the dock's radius: all four open; closed, the top edge is the
+    // seam under the dock, so only the bottom two.
+    const rad = navRadiusPx();
+    const body = () => {
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(0, 0, NAV_W, NAV_H, s.open ? rad : [0, 0, rad, rad]);
+      else ctx.rect(0, 0, NAV_W, NAV_H);
+    };
     ctx.clearRect(0, 0, NAV_W, NAV_H);
     ctx.fillStyle = T.surface;
-    ctx.fillRect(0, 0, NAV_W, NAV_H);
+    body();
+    ctx.fill();
     ctx.strokeStyle = T.rule;
     ctx.lineWidth = 3;
     ctx.beginPath();
-    if (s.open) ctx.rect(1.5, 1.5, NAV_W - 3, NAV_H - 3);
-    else {
+    if (s.open) {
+      if (ctx.roundRect) ctx.roundRect(1.5, 1.5, NAV_W - 3, NAV_H - 3, rad - 1.5);
+      else ctx.rect(1.5, 1.5, NAV_W - 3, NAV_H - 3);
+    } else {
       ctx.moveTo(1.5, 0);
-      ctx.lineTo(1.5, NAV_H - 1.5);
-      ctx.lineTo(NAV_W - 1.5, NAV_H - 1.5);
+      ctx.arcTo(1.5, NAV_H - 1.5, NAV_W - 1.5, NAV_H - 1.5, rad - 1.5);
+      ctx.arcTo(NAV_W - 1.5, NAV_H - 1.5, NAV_W - 1.5, 0, rad - 1.5);
       ctx.lineTo(NAV_W - 1.5, 0);
     }
     ctx.stroke();
     if (s.open) {
+      ctx.save();
+      body();
+      ctx.clip();
       ctx.fillStyle = T.accent;
       ctx.fillRect(0, 0, NAV_W, 3);
+      ctx.restore();
     }
     if (ui && ui.drawIcon) ui.drawIcon(ctx, 'logo', 60, NAV_H / 2, 52, T.ink, T.accent, T.surface);
     ctx.fillStyle = T.accent;
@@ -2020,6 +2044,7 @@
     NAV_H,
     NAV_ITEMS,
     navRects,
+    navRadiusPx,
     themeSwitchRect,
     renderNavBar,
     resolveNavHit,
