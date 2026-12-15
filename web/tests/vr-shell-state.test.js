@@ -290,6 +290,62 @@ test('grid scroll uses the masonry limit when the canvas supplies it', async () 
   assert.equal(s.getRenderState().route.scroll, 21, 'clamped to the masonry limit');
 });
 
+test('masonry grids scroll by fractions of a step; row lists stay whole', async () => {
+  const s = loadShell().create({
+    gridMaxScroll: () => 2.5,
+    request: () => Promise.resolve({ videos: Array.from({ length: 20 }, (_, i) => reel(i)) }),
+  });
+  s.open('/explore');
+  await tick();
+  assert.equal(s.smoothScroll(), true);
+  const before = s.getRenderState();
+  assert.equal(s.scroll(0.25), true);
+  const after = s.getRenderState();
+  assert.equal(after.route.scroll, 0.25);
+  assert.ok(after.version > before.version, 'a scroll repaints');
+  assert.equal(after.contentVersion, before.contentVersion, 'a scroll is not a content change');
+  s.scroll(10);
+  assert.equal(s.getRenderState().route.scroll, 2.5, 'clamped at the content foot');
+  assert.equal(s.scroll(0.1), false, 'nothing past the end');
+  s.scroll(-10);
+  assert.equal(s.getRenderState().route.scroll, 0, 'clamped at the top');
+  assert.equal(s.scroll(-0.1), false);
+
+  const rows = loadShell().create({ request: () => Promise.resolve({ videos: Array.from({ length: 23 }, (_, i) => reel(i)) }) });
+  rows.open('/explore');
+  await tick();
+  assert.equal(rows.smoothScroll(), false, 'no masonry limit: whole rows');
+  assert.equal(rows.scroll(0.5), false);
+});
+
+test('stick scroll: deadzone, eased start, speed by deflection, eased stop', () => {
+  const stick = loadShell().createStickScroll({ step: 100, maxSpeed: 2, deadzone: 0.15 });
+  assert.equal(stick.update(0.1, 0), 0, 'deadzone');
+  assert.equal(stick.update(0.1, 16), 0);
+  const first = stick.update(1, 32);
+  assert.ok(first > 0 && first < (2 * 16) / 100, `eases in (${first})`);
+  let d = 0;
+  for (let t = 48; t <= 800; t += 16) d = stick.update(1, t);
+  assert.ok(Math.abs(d - (2 * 16) / 100) < 0.01, `full stick reaches top speed (${d})`);
+  const released = stick.update(0, 816);
+  assert.ok(released > 0 && released < d, 'release eases out');
+  let rest = released;
+  for (let t = 832; t <= 1400; t += 16) rest = stick.update(0, t);
+  assert.equal(rest, 0, 'comes to rest');
+
+  const half = loadShell().createStickScroll({ step: 100, maxSpeed: 2, deadzone: 0.15 });
+  let h = 0;
+  for (let t = 0; t <= 800; t += 16) h = half.update(-0.5, t);
+  assert.ok(h < 0 && -h < d / 2, `half stick up scrolls up, slower (${h})`);
+
+  const gap = loadShell().createStickScroll({ step: 100 });
+  for (let t = 0; t <= 400; t += 16) gap.update(1, t);
+  assert.equal(gap.update(0, 2000), 0, 'a long gap (panel closed) drops old speed');
+  gap.update(1, 2016);
+  gap.stop();
+  assert.equal(gap.update(0, 2032), 0);
+});
+
 test('search field: focus, type, backspace, enter opens the search route', () => {
   const s = loadShell().create({});
   s.open('/explore');
@@ -789,6 +845,24 @@ test('drag scroll: small moves stay clicks, drags step and fling decays to rest'
   assert.equal(drag.moved(), false);
   assert.equal(drag.active(), false);
   assert.equal(drag.tick(100), 0);
+});
+
+test('drag scroll: a smooth panel follows the ray px for px, then coasts to rest', () => {
+  let whole = false;
+  const drag = loadShell().createDragScroll({ step: 140, whole: () => whole });
+  drag.begin(500, 0);
+  assert.equal(drag.move(492, 10), 0, 'under the threshold it stays a click');
+  assert.equal(drag.move(430, 40), 70 / 140, 'fractions of a step');
+  assert.equal(drag.move(416, 50), 14 / 140);
+  assert.equal(drag.end(60), true);
+  let flung = 0, last = 1;
+  for (let t = 76; t < 3000; t += 16) { last = drag.tick(t); flung += last; }
+  assert.ok(flung > 0, 'fling keeps scrolling');
+  assert.equal(last, 0, 'fling comes to rest');
+
+  whole = true;
+  drag.begin(500, 0);
+  assert.equal(drag.move(430, 40), 0, 'row lists still step whole rows');
 });
 
 test('drag scroll: a pause before release cancels the fling', () => {
