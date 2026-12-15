@@ -1,0 +1,28 @@
+{"ict":"2026-12-14 22:54:39 ICT","k":"attached","url":"https://echomultiverse.com/reels"}
+{"ict":"2026-12-14 22:54:39 ICT","k":"console-log","text":"[WebXRVR] Module loaded: v8.31-20261120-vr-screen-aspect"}
+{"ict":"2026-12-14 22:54:39 ICT","k":"console-log","text":"[WebXRVR] Initialised v8.31-20261120-vr-screen-aspect"}
+{"ict":"2026-12-14 22:54:43 ICT","k":"nav","url":"https://echomultiverse.com/reels"}
+{"ict":"2026-12-14 22:54:44 ICT","k":"console-log","text":"[WebXRVR] Module loaded: v8.31-20261120-vr-screen-aspect"}
+{"ict":"2026-12-14 22:54:44 ICT","k":"console-log","text":"[WebXRVR] Initialised v8.31-20261120-vr-screen-aspect"}
+{"ict":"2026-12-14 22:58:04 ICT","k":"console-warning","text":"THREE.WebGLRenderer: KHR_parallel_shader_compile extension not supported."}
+{"ict":"2026-12-14 22:58:05 ICT","k":"console-log","text":"[WebXRVR] Entered immersive session in scene mode: reels"}
+{"ict":"2026-12-14 22:59:05 ICT","k":"detached"}
+{"ict":"2026-12-14 22:59:17 ICT","k":"attached","url":"https://echomultiverse.com/reels"}
+{"ict":"2026-12-14 22:59:17 ICT","k":"console-log","text":"[WebXRVR] Module loaded: v8.31-20261120-vr-screen-aspect"}
+{"ict":"2026-12-14 22:59:17 ICT","k":"console-log","text":"[WebXRVR] Initialised v8.31-20261120-vr-screen-aspect"}
+{"ict":"2026-12-14 22:59:17 ICT","k":"console-warning","text":"THREE.WebGLRenderer: KHR_parallel_shader_compile extension not supported."}
+{"ict":"2026-12-14 22:59:17 ICT","k":"console-log","text":"[WebXRVR] Entered immersive session in scene mode: reels"}
+{"ict":"2026-12-14 23:08:00 ICT","k":"detached"}
+{"ict":"2026-12-14 23:08:06 ICT","k":"attached","url":"https://echomultiverse.com/reels"}
+{"ict":"2026-12-14 23:08:06 ICT","k":"console-log","text":"[WebXRVR] Module loaded: v8.31-20261120-vr-screen-aspect"}
+{"ict":"2026-12-14 23:08:06 ICT","k":"console-log","text":"[WebXRVR] Initialised v8.31-20261120-vr-screen-aspect"}
+{"ict":"2026-12-14 23:08:06 ICT","k":"console-warning","text":"THREE.WebGLRenderer: KHR_parallel_shader_compile extension not supported."}
+{"ict":"2026-12-14 23:08:06 ICT","k":"console-log","text":"[WebXRVR] Entered immersive session in scene mode: reels"}
+{"ict":"2026-12-14 23:08:26 ICT","k":"console-log","text":"[WebXRVR] Entered immersive session in scene mode: reels"}
+{"ict":"2026-12-14 23:08:26 ICT","k":"log-warning","src":"rendering","text":"WebGL: INVALID_VALUE: texImage2D: no video","url":"https://echomultiverse.com/api/reels/player-script/three.min.js?v=90a9e5e1ecd6"}
+{"ict":"2026-12-14 23:09:15 ICT","k":"log-warning","src":"rendering","text":"WebGL: INVALID_VALUE: texImage2D: no video","url":"https://echomultiverse.com/api/reels/player-script/three.min.js?v=90a9e5e1ecd6"}
+{"ict":"2026-12-14 23:17:45 ICT","k":"log-warning","src":"rendering","text":"WebGL: INVALID_VALUE: texImage2D: no video","url":"https://echomultiverse.com/api/reels/player-script/three.min.js?v=90a9e5e1ecd6"}
+{"ict":"2026-12-14 23:18:10 ICT","k":"log-warning","src":"rendering","text":"WebGL: INVALID_VALUE: texImage2D: no video","url":"https://echomultiverse.com/api/reels/player-script/three.min.js?v=90a9e5e1ecd6"}
+{"ict":"2026-12-14 23:22:30 ICT","k":"log-error","src":"network","text":"Failed to load resource: the server responded with a status of 404 ()","url":"https://echomultiverse.com/api/reels/map-tiles/labels/5/26/18.png"}
+{"ict":"2026-12-14 23:29:44 ICT","k":"console-log","text":"[WebXRVR] Entered immersive session in scene mode: reels"}
+{"ict":"2026-12-14 23:29:44 ICT","k":"log-warning","src":"rendering","text":"WebGL: INVALID_VALUE: texImage2D: no video","url":"https://echomultiverse.com/api/reels/player-script/three.min.js?v=90a9e5e1ecd6"}
