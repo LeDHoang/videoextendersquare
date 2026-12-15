@@ -202,3 +202,28 @@ test('a worker that cannot load jsQR is dropped for the main thread', async () =
   assert.deepEqual(links.map((l) => ({ ...l })), [{ kind: 'reel', id: POST }]);
   scanner.stop();
 });
+
+// Quest bug 6: Quest Browser leaves VR to show the camera prompt, so in VR a
+// scan whose camera is not granted yet warns first instead of calling getUserMedia.
+test('askFirst: a camera still at "prompt" rejects with ask and never calls getUserMedia', async () => {
+  const { createScanner } = loadScan();
+  const { env } = fakeEnv();
+  let asked = 0;
+  const gum = env.navigator.mediaDevices.getUserMedia;
+  env.navigator.mediaDevices.getUserMedia = (c) => { asked += 1; return gum(c); };
+  env.navigator.permissions = { query: async ({ name }) => ({ state: name === 'camera' ? 'prompt' : 'denied' }) };
+  await assert.rejects(createScanner({ env, origin: ORIGIN, askFirst: true }).start(), (err) => err.code === 'ask');
+  assert.equal(asked, 0);
+  // Without askFirst (the second, deliberate press) the browser is asked.
+  assert.equal(await createScanner({ env, origin: ORIGIN }).start(), true);
+  assert.equal(asked, 1);
+});
+
+test('askFirst: a granted camera, or no Permissions API, starts at once', async () => {
+  const { createScanner } = loadScan();
+  const { env } = fakeEnv();
+  env.navigator.permissions = { query: async () => ({ state: 'granted' }) };
+  assert.equal(await createScanner({ env, origin: ORIGIN, askFirst: true }).start(), true);
+  const bare = fakeEnv().env;
+  assert.equal(await createScanner({ env: bare, origin: ORIGIN, askFirst: true }).start(), true);
+});

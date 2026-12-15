@@ -61,6 +61,13 @@
     return !!(media && typeof media.getUserMedia === 'function');
   }
 
+  // 'granted' | 'denied' | 'prompt', or null when the browser cannot say.
+  async function cameraState(env) {
+    const perms = env.navigator && env.navigator.permissions;
+    if (!perms || typeof perms.query !== 'function') return null;
+    try { return (await perms.query({ name: 'camera' })).state || null; } catch (e) { return null; }
+  }
+
   let jsqrLoading = null;
   function loadScript(env, src) {
     return new Promise((resolve, reject) => {
@@ -176,6 +183,7 @@
   //   origin        page origin a link must match
   //   onLink(link, text)  a code that is an ECHO reel / pack link
   //   onOther(text) a code that is not one
+  //   askFirst      reject with { code: 'ask' } while the camera is not granted yet
   //   env           globals (tests)
   // start() → Promise<true>, or rejects with { code } (see errorCode).
   function createScanner(opts) {
@@ -212,6 +220,11 @@
       stop();
       const mine = run;
       if (!canScan(env)) throw { code: 'unsupported' };
+      // Quest Browser leaves VR to show its camera prompt (Quest bug 6): with
+      // askFirst, a camera not granted yet rejects with 'ask' and the caller
+      // warns before a second press asks the browser.
+      if (o.askFirst && await cameraState(env) === 'prompt') throw { code: 'ask' };
+      if (mine !== run) return false;
       let s;
       try {
         s = await env.navigator.mediaDevices.getUserMedia({

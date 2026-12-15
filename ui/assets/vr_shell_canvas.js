@@ -842,6 +842,7 @@
     unsupported: 'THIS BROWSER CANNOT USE THE HEADSET CAMERA',
     failed: 'THE CAMERA COULD NOT START',
     decoder: 'THE QR READER COULD NOT LOAD',
+    ask: 'ALLOWING THE CAMERA LEAVES VR — RE-ENTER VR AFTER',
   };
 
   // Draws frame (a <video> or canvas) to cover rect r, centred.

@@ -8944,12 +8944,18 @@ window.WebXRVR = window.WebXRVR || (function () {
     const qr = typeof window !== 'undefined' && window.VRQrScan;
     if (!qr) return null;
     let current = null;
+    // The first press on a camera not granted yet only warns that the
+    // browser's prompt leaves VR (Quest bug 6); the next press asks.
+    let warned = false;
     return {
       available: () => qr.canScan(),
       start(handlers) {
         if (current) current.stop();
-        current = qr.createScanner(Object.assign({ origin: window.location.origin }, handlers));
-        return current.start();
+        current = qr.createScanner(Object.assign({ origin: window.location.origin, askFirst: !!xrSession && !warned }, handlers));
+        return current.start().catch((err) => {
+          if (err && err.code === 'ask') warned = true;
+          throw err;
+        });
       },
       stop() {
         if (current) current.stop();
