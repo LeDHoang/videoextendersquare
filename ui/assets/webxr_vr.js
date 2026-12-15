@@ -13323,7 +13323,8 @@ window.WebXRVR = window.WebXRVR || (function () {
   // A location picked on the globe filters the feed; the dock's Earth button
   // then reads ALL LOCATIONS and brings the full feed back (upstream parity).
   function locationFeedActive() {
-    if (isPackExperience() || typeof callbacks.isLocationFeedActive !== 'function') return false;
+    // A pack the shell opened counts (REELS goes back); the dock's pack control is the queue.
+    if (typeof callbacks.isLocationFeedActive !== 'function') return false;
     try { return !!callbacks.isLocationFeedActive(); } catch (e) { return false; }
   }
 

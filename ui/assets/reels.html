@@ -7686,6 +7686,8 @@
         if (!FeedState.isCurrent(generation, feedGeneration)) return false;
         const items = page && Array.isArray(page.items) ? page.items : [];
         const start = feed.postId ? items.findIndex((item) => item && item.post_id === feed.postId) : 0;
+        // The immersive pack release flag off: play the grid as before, without pack mode.
+        if (page && page.pack_immersive_enabled === false) return replaceFeedForVr(feed);
         const next = PackState.initialState(page, Math.max(0, start));
         if (next.mode !== 'pack') throw new Error('not a pack');
         finishViewTracking('vr_shell_feed');

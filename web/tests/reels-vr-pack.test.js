@@ -144,3 +144,12 @@ test('every shell feed swap goes through setPackState before videoData changes',
   // The page-load pack start is the same function the shell uses.
   assert.match(html, /if \(isPackMode\) beginPackPlayback\(\);\n\s*else if \(videoData\.length\) loadVideo\(0\);/);
 });
+
+test('with the immersive pack flag off, the shell plays the grid as before', async () => {
+  const p = player(packPage({ pack_immersive_enabled: false }), {
+    replaceFeedForVr: (feed) => { p.calls.push(['replaceFeedForVr', feed.label]); return true; },
+  });
+  assert.equal(await p.sandbox.playVrShellPack({ packId: 'pk', postId: 'p1', label: 'Trip' }), true);
+  assert.deepEqual(p.named('replaceFeedForVr'), [['replaceFeedForVr', 'Trip']]);
+  assert.equal(p.sandbox.isPackMode, false);
+});
