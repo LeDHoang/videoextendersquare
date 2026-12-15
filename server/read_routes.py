@@ -31,6 +31,10 @@ READ_PATHS = (
     "/api/reels/player-inline",
     "/api/reels/tags",
     "/api/recommendations/creators",
+    # The SPA's boot calls on every first visit. Without a session cookie each
+    # answers the same for everybody, so they need nothing from the writer.
+    "/api/auth/me",
+    "/api/billing/catalog",
 )
 # Liveness for the image HEALTHCHECK; never sent here by the proxy.
 _ALLOWED = frozenset(READ_PATHS) | {"/api/healthz"}

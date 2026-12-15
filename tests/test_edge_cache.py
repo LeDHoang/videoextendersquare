@@ -13,7 +13,7 @@ from sqlalchemy.orm import sessionmaker
 with patch("dotenv.load_dotenv"):
     from server import app as app_module
 from server.edge_cache import EDGE_CACHEABLE_PATHS
-from server.routers import reels
+from server.routers import health, reels
 from server.social import auth
 from server.social.database import Base, get_db
 from server.social.models import User
@@ -48,6 +48,12 @@ def app(tmp_path, monkeypatch):
     monkeypatch.setattr(reels, "META_FILE", tmp_path / "reels_meta.json")
     monkeypatch.setattr(reels, "COMMENTS_FILE", tmp_path / "reels_comments.json")
     monkeypatch.setattr(reels, "_recommendation_feed_data", lambda **_: {"items": []})
+    # /api/health: no ffmpeg smoke tests here (tests/test_health_ready.py stubs them the same way).
+    monkeypatch.setattr(health._probes, "build_probes", lambda: {})
+    monkeypatch.setattr(health._probes, "system_memory", lambda: {"label": "RAM"})
+    monkeypatch.setattr(health._tooling, "ensure_ffmpeg_on_path", lambda: None)
+    monkeypatch.setattr(health, "_cached_probes", None)
+    monkeypatch.setattr(health, "_cached_system", None)
 
     engine = create_engine("sqlite:///" + str(tmp_path / "edge.db"), connect_args={"check_same_thread": False})
     Base.metadata.create_all(engine)
@@ -122,6 +128,7 @@ def test_any_session_cookie_counts_as_signed_in(anonymous, path):
 
 @pytest.mark.parametrize("path", ROUTES)
 def test_anonymous_body_does_not_vary_by_headers_or_other_cookies(anonymous, path):
+    anonymous.get(path)  # the first /api/health call builds its snapshot
     plain = anonymous.get(path)
     anonymous.cookies.set(auth.ANON_COOKIE, "another-anonymous-browser")
     anonymous.cookies.set(auth.CSRF_COOKIE, "x")
@@ -180,3 +187,26 @@ def test_anonymous_grid_for_you_is_shared_and_cacheable(anonymous, app):
     for response in (first, second):
         assert response.headers["cache-control"] == PUBLIC
         assert "set-cookie" not in response.headers
+
+
+BOOT_PATHS = ["/api/auth/me", "/api/billing/catalog", "/api/health"]
+
+
+def test_the_spa_boot_calls_are_edge_cacheable():
+    # Every first visit of the SPA makes these calls; an anonymous answer is the same for everybody.
+    assert set(BOOT_PATHS) <= EDGE_CACHEABLE_PATHS
+
+
+def test_anonymous_auth_me_is_shared_but_a_session_never_is(anonymous, signed_in):
+    shared = anonymous.get("/api/auth/me")
+    assert shared.json() == {"user": None}
+    assert shared.headers["cache-control"] == PUBLIC
+    mine = signed_in.get("/api/auth/me")
+    assert mine.json()["user"]["username"] == "viewer"
+    assert mine.headers["cache-control"] == PRIVATE
+
+
+def test_health_refresh_is_not_cacheable(anonymous):
+    response = anonymous.get("/api/health?refresh=true")
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == PRIVATE

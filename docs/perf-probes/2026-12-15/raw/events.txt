@@ -1,0 +1,8 @@
+writes per open: WAL 6.1 KB, rows inserted 3.0 {"engagement_events": 3.0}
+events: db=postgresql posts=279 opens=20 requests/open=3
+path                                                          wall     cpu  cpumin    q    bytes  cache-control
+POST impression                                                7.2     5.5     4.8    7       17  
+POST skip                                                      6.9     5.5     4.7    7       17  
+POST view                                                      7.7     5.8     5.1    8       76  
+TOTAL per open                                                21.8    16.8    14.7   22
+load average at the end: 27.4

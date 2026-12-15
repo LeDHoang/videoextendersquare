@@ -48,7 +48,7 @@ def test_prepared_template_matches_the_per_request_build_and_is_reused(tmp_path,
     _write(template, TEMPLATE % 1, 1_000_000_000)
 
     prepared = reels._player_template()
-    assert '<script src="/api/reels/player-script/three.min.js?v=' in prepared
+    assert '<script src="/player-assets/three.min.js?v=' in prepared
     assert "__MISSING_JS__" not in prepared and "<svg>one</svg>" in prepared
     assert nonce_html(prepared, "N0nce") == _per_request(TEMPLATE % 1, "N0nce")
     assert reels._player_template() is prepared

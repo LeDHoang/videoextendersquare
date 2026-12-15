@@ -29,7 +29,7 @@ def fetch(path):
     return body
 
 
-scripts = sorted(set(re.findall(r"/api/reels/player-script/[A-Za-z0-9_.-]+\?v=[0-9a-f]+", fetch(PLAYER))))
+scripts = sorted(set(re.findall(r"(?:/api/reels/player-script/|/player-assets/)[A-Za-z0-9_.-]+\?v=[0-9a-f]+", fetch(PLAYER))))
 TARGETS = {
     "player_inline": [PLAYER],
     "player_open": ["/reels", "/api/config", "/api/health", "/api/messages/capabilities", "/api/billing/catalog",

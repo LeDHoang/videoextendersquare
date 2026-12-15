@@ -73,8 +73,13 @@ ICON_DIR = (
 
 # Vendored player scripts (three.js, the VR renderer, controller art: ~2.2 MB).
 # The player template marks each with a placeholder <script>; the player
-# routes point it at /player-script/<file>?v=<hash> instead of inlining it,
-# so browsers fetch them once and reuse them on every later player load.
+# routes point it at /player-assets/<file>?v=<hash> instead of inlining it,
+# so browsers fetch them once and reuse them on every later player load. The
+# path is outside /api/ on purpose: the zone's Cache Rule bypasses the edge for
+# /api/, while Cloudflare caches .js elsewhere by default, so a first visit is
+# answered by the nearest colo instead of the writer (docs/perf-probes/
+# 2026-12-15-scale-plan.md). /api/reels/player-script/<file> stays for the QR
+# scan's on-demand loads and for pages built before the move.
 PLAYER_SCRIPTS = {
     "__QUEST_CONTROLLER_IMG_JS__": "quest_controller_img.js",
     "__REELS_FEED_STATE_JS__": "reels_feed_state.js",
@@ -97,6 +102,7 @@ LAZY_PLAYER_SCRIPTS = {"quest_controller_img.js"}
 # BarcodeDetector that reads QR codes.
 ON_DEMAND_PLAYER_SCRIPTS = {"jsqr.min.js", "vr_qr_worker.js"}
 _player_script_hashes: dict = {}
+PLAYER_ASSET_PREFIX = "/player-assets/"
 
 # Tiny mtime-checked cache for icon snippets (14 one-KB files; re-read only
 # when something on disk actually changed).
@@ -142,7 +148,7 @@ def _player_script_url(name: str) -> str | None:
     if not cached or cached[0] != mtime:
         cached = (mtime, hashlib.sha256(path.read_bytes()).hexdigest()[:12])
         _player_script_hashes[name] = cached
-    return f"/api/reels/player-script/{name}?v={cached[1]}"
+    return f"{PLAYER_ASSET_PREFIX}{name}?v={cached[1]}"
 
 
 def _inject_icons(html: str) -> str:
@@ -3404,8 +3410,24 @@ def vr_video_path_ab(
 
 @router.get("/player-script/{name}")
 def reels_player_script(name: str, v: str = ""):
-    """One vendored player script. A request carrying the file's current hash
-    is cached for a year (a changed file gets a new URL); any other revalidates."""
+    """One vendored player script at its old /api/ path (no edge cache)."""
+    return _player_script_response(name, v)
+
+
+# Mounted at the root by server/app.py: the edge-cacheable home of the scripts.
+asset_router = APIRouter(tags=["reels"])
+
+
+@asset_router.get(PLAYER_ASSET_PREFIX + "{name}")
+def player_asset(name: str, v: str = ""):
+    """One vendored player script, outside /api/ so the edge may keep it."""
+    return _player_script_response(name, v)
+
+
+def _player_script_response(name: str, v: str) -> FileResponse:
+    """A request carrying the file's current hash is cached for a year by
+    browsers and the edge (a changed file gets a new URL); any other revalidates.
+    The body is the same static file for every visitor."""
     if name not in PLAYER_SCRIPTS.values() and name not in ON_DEMAND_PLAYER_SCRIPTS:
         raise HTTPException(status_code=404, detail="Not found")
     url = _player_script_url(name)
