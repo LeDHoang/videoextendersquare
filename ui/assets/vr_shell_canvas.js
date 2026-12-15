@@ -178,25 +178,41 @@
     return Math.min(16 / 9, Math.max(9 / 16, Number.isFinite(a) && a > 0 ? a : 1));
   }
 
+  // Grid tiles in 2D Explore order: each Reel Pack (route.packs) before the reel
+  // at its slot, later ones after the reels. A reel keeps i, its route.items index.
+  function gridEntries(route) {
+    const packs = route.packs || [];
+    const out = [];
+    let next = 0;
+    (route.items || []).forEach((item, i) => {
+      while (next < packs.length && packs[next].slot <= i) out.push({ pack: packs[next++] });
+      out.push({ item, i });
+    });
+    while (next < packs.length) out.push({ pack: packs[next++] });
+    return out;
+  }
+
   // True-shape masonry, as 2D useMasonry places it: greedy shortest column,
   // ties left, so appending a page keeps every earlier tile where it was.
   // Rects are in content space (y from the grid top). Cached per items array.
+  // Pack tiles are square, as in 2D.
   const masonryCache = new WeakMap();
   function masonry(route) {
     const L = gridLayout(route);
     const items = route.items || [];
-    const key = L.x + ':' + L.w + ':' + L.cols + ':' + items.length;
+    const key = L.x + ':' + L.w + ':' + L.cols + ':' + items.length + ':' + (route.packs || []).length;
     const hit = masonryCache.get(items);
     if (hit && hit.key === key) return hit;
     const colW = (L.w - TILE_GAP * (L.cols - 1)) / L.cols;
     const heights = new Array(L.cols).fill(0);
-    const rects = items.map((item) => {
+    const entries = gridEntries(route);
+    const rects = entries.map((e) => {
       const col = heights.indexOf(Math.min(...heights));
-      const r = { x: L.x + col * (colW + TILE_GAP), y: heights[col], w: colW, h: Math.round(colW / tileAspect(item)) };
+      const r = { x: L.x + col * (colW + TILE_GAP), y: heights[col], w: colW, h: Math.round(colW / tileAspect(e.item)) };
       heights[col] += r.h + TILE_GAP;
       return r;
     });
-    const out = { key, rects, height: Math.max(0, Math.max(...heights) - TILE_GAP) };
+    const out = { key, rects, entries, height: Math.max(0, Math.max(...heights) - TILE_GAP) };
     masonryCache.set(items, out);
     return out;
   }
@@ -207,7 +223,7 @@
   }
 
   // Tiles overlapping the grid area at the route's scroll: [{ r, i }] in panel
-  // px. Edge tiles overhang the area; renderGrid clips them. The last step
+  // px, or [{ r, pack }] for a pack tile. Edge tiles overhang the area; renderGrid clips them. The last step
   // stops at the content's foot rather than past it.
   function gridTiles(route) {
     const L = gridLayout(route);
@@ -216,7 +232,7 @@
     const out = [];
     m.rects.forEach((c, i) => {
       const r = { x: c.x, y: top + c.y, w: c.w, h: c.h };
-      if (r.y < L.y + L.h && r.y + r.h > L.y) out.push({ r, i });
+      if (r.y < L.y + L.h && r.y + r.h > L.y) out.push(m.entries[i].pack ? { r, pack: m.entries[i].pack } : { r, i: m.entries[i].i });
     });
     return out;
   }
@@ -337,6 +353,19 @@
     }
     if (p.loc && inRect(p.loc, x, y)) return { action: 'chip', arg: '/explore/location/' + p.loc.key, hover: 'loc:' + i };
     return { action: 'play', arg: i };
+  }
+
+  // A pack tile draws as a reel tile (2D PackTile): cover, creator pill, title, counts.
+  function packTileItem(pack) {
+    return { title: pack.title, creator: pack.creator, poster_url: packCover(pack), likes: pack.likes,
+      views: pack.views, comments_count: pack.comments, liked_by_me: pack.liked_by_me };
+  }
+
+  // The creator pill opens the profile; the rest of a pack tile opens the pack.
+  function packTileHit(r, pack, x, y) {
+    const key = 'pack:' + pack.id;
+    const hit = tileHit(r, packTileItem(pack), key, x, y);
+    return hit.action === 'play' ? { action: 'chip', arg: '/packs/' + encodeURIComponent(pack.id), hover: 'play:' + key } : hit;
   }
 
   // Search tool row: place chips (route.related) take the right end; the field gets the rest.
@@ -1453,6 +1482,22 @@
     tile(ctx, r, TILE_C, null, lit ? T.accent : T.rule, lit ? 4 : 2);
   }
 
+  // Pack tile: a reel tile of its cover with a PACK · reel count badge top-right.
+  function renderPackTile(ctx, r, pack, hover, getImage) {
+    const t = tokens();
+    renderTile(ctx, r, packTileItem(pack), 'pack:' + pack.id, hover, getImage, false);
+    const text = 'PACK' + (pack.reel_count ? ' · ' + pack.reel_count : '');
+    const b = { x: r.x + r.w - 12 - (monoW(text, KIND_FONT) + 28), y: r.y + 12, w: monoW(text, KIND_FONT) + 28, h: 40 };
+    ctx.globalAlpha = 0.9;
+    tile(ctx, b, 8, t.hex.accent);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = t.hex.onAccent;
+    ctx.font = '800 ' + KIND_FONT + 'px ' + t.font.mono;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, b.x + 14, b.y + b.h / 2 + 1);
+  }
+
   // Tile grid of a grid route, with its scroll rail.
   function renderGrid(ctx, route, hover, getImage) {
     const items = route.items || [];
@@ -1460,7 +1505,7 @@
     const statusY = L.y + L.h / 2;
     if (route.status === 'loading') { drawStatus(ctx, 'Loading…', statusY); return; }
     if (route.status === 'error') { drawStatus(ctx, "Couldn't load this page", statusY); return; }
-    if (!items.length) { drawStatus(ctx, 'Nothing here yet', statusY); return; }
+    if (!items.length && !(route.packs || []).length) { drawStatus(ctx, 'Nothing here yet', statusY); return; }
     ctx.save();
     ctx.beginPath();
     ctx.rect(L.x - 4, L.y - 2, L.w + 8, L.h + 4);
@@ -1468,7 +1513,8 @@
     // Masonry shows more tiles than the old 4×2 page: previews play on at most that many,
     // and only on tiles at least half in view.
     let videos = 0;
-    gridTiles(route).forEach(({ r, i }) => {
+    gridTiles(route).forEach(({ r, i, pack }) => {
+      if (pack) { renderPackTile(ctx, r, pack, hover, getImage); return; }
       const shown = Math.min(r.y + r.h, L.y + L.h) - Math.max(r.y, L.y) >= r.h / 2;
       const video = shown && videos < GRID_COLS * GRID_ROWS;
       if (video) videos += 1;
@@ -1883,6 +1929,7 @@
     if (sb) return { action: 'scroll', arg: sb.arg };
     if (!inRect(L, x, y)) return null;
     const t = gridTiles(route).find(({ r }) => inRect(r, x, y));
+    if (t && t.pack) return packTileHit(t.r, t.pack, x, y);
     return t ? tileHit(t.r, route.items[t.i], t.i, x, y) : null;
   }
 

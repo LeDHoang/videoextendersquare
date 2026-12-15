@@ -184,7 +184,7 @@ test('grid sections load from the API and drop stale replies', async () => {
   replies['/api/reels'] = Promise.reject(new Error('x'));
   s.open('/explore?q=cats');
   await tick();
-  assert.deepEqual(calls[1], ['/api/reels', { search: 'cats', sort: 'for_you', limit: 24 }]);
+  assert.deepEqual(calls[1], ['/api/reels', { search: 'cats', sort: 'for_you', limit: 24, packs: true }]);
   assert.equal(s.getRenderState().route.status, 'error');
 
   let resolveLate;
@@ -288,6 +288,56 @@ test('grid scroll uses the masonry limit when the canvas supplies it', async () 
   assert.equal(calls.length, 2, 'six steps from the end fetches the next page');
   s.scroll(100);
   assert.equal(s.getRenderState().route.scroll, 21, 'clamped to the masonry limit');
+});
+
+test('explore and search grids carry the Reel Packs the 2D Explore page shows; profile does not ask', async () => {
+  const reel = (n) => ({ path: 'r' + n + '.mp4', post_id: 'p' + n });
+  const calls = [];
+  const s = loadShell().create({
+    gridMaxScroll: (route) => route.items.length,
+    request: (path, query) => {
+      calls.push([path, { ...query }]);
+      if (path !== '/api/reels') return Promise.resolve({});
+      if (query.cursor) return Promise.resolve({ videos: [reel(20)], packs: [{ id: 'k1', slot: 1 }, { id: 'k2', slot: 20 }], next_cursor: null });
+      return Promise.resolve({ videos: Array.from({ length: 20 }, (_, i) => reel(i)), packs: [{ id: 'k1', slot: 1 }], next_cursor: 'c1' });
+    },
+  });
+  s.open('/explore');
+  await tick();
+  assert.equal(calls[0][1].packs, true);
+  let route = s.getRenderState().route;
+  assert.deepEqual([...route.packs.map((p) => p.id)], ['k1']);
+  assert.ok(route.items.every((v) => v.path), 'route.items stays reels only');
+  s.scroll(100);
+  await tick();
+  assert.equal(calls[1][1].packs, true, 'the next page asks for packs too');
+  route = s.getRenderState().route;
+  assert.deepEqual([...route.packs.map((p) => p.id)], ['k1', 'k2'], 'a repeat pack is dropped by id');
+  assert.equal(route.items.length, 21);
+
+  s.open('/explore?q=cats');
+  await tick();
+  assert.equal(calls.find((c) => c[1].search === 'cats')[1].packs, true, 'search asks for packs');
+  s.open('/profile/bob');
+  await tick();
+  assert.ok(calls.filter((c) => c[1].author === 'bob').every((c) => !('packs' in c[1])), 'profile grid does not');
+});
+
+test('a pack tile opens the pack; playing a reel sends only reels to the player', async () => {
+  const reel = (n) => ({ path: 'r' + n + '.mp4', post_id: 'p' + n });
+  const played = [];
+  const s = loadShell().create({
+    request: () => Promise.resolve({ videos: [reel(0), reel(1)], packs: [{ id: 'k 1', slot: 1 }] }),
+    playFeed: (feed) => played.push(feed),
+  });
+  s.open('/explore');
+  await tick();
+  s.handleHit({ action: 'chip', arg: '/packs/k%201' });
+  assert.deepEqual({ section: s.section(), arg: s.getRenderState().route.arg }, { section: 'pack', arg: 'k 1' });
+  s.back();
+  s.handleHit({ action: 'play', arg: 1 });
+  assert.deepEqual([...played[0].videoData.map((v) => v.post_id)], ['p0', 'p1']);
+  assert.equal(played[0].startIndex, 1);
 });
 
 test('search field: focus, type, backspace, enter opens the search route', () => {
