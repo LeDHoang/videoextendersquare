@@ -16,7 +16,6 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-import orjson
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
@@ -3458,16 +3457,6 @@ def _player_script_response(name: str, v: str) -> FileResponse:
 _inline_template_cache: dict = {"key": None, "parts": None}
 
 
-def _player_inline_response(content: dict, headers: dict) -> Response:
-    """The player-inline body as JSON, encoded by orjson (Rust): the same JSON
-    as JSONResponse, about five times faster on its ~470 KB (2.9 ms there)."""
-    return Response(
-        orjson.dumps(content, option=orjson.OPT_NON_STR_KEYS),
-        media_type="application/json",
-        headers=headers,
-    )
-
-
 def _inline_player_template() -> tuple[list[str], str, str]:
     """reels.html split for /player-inline: the bodies of its inline <script>
     tags, its CSS scoped to the mount root, and its body markup. None of that
@@ -3670,7 +3659,7 @@ def reels_player_inline(
         )
         scripts[-1] = init
 
-    result = _player_inline_response(
+    result = JSONResponse(
         {
             "count": len(payload),
             "start": start_idx,
