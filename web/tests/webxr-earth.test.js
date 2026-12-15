@@ -5927,6 +5927,34 @@ test('stick nudge near the pole is a small steady turn (no lat/lon spin)', () =>
   renderer.stopPreview();
 });
 
+test('full-globe stick turns on one axis at a time, locked until the stick returns to centre', () => {
+  for (const [leftFirst, yaw0] of [[true, 0], [false, 0], [true, 1.2], [false, -1.5]]) {
+    const { renderer, api } = topdownHarness();
+    api.setEarthZoom(1);
+    const idleLeft = { handedness: 'left', gamepad: mockGamepad([0, 0, 0, 0], [false, false, false, false, false, false]), targetRaySpace: null };
+    const push = (x, y) => {
+      const right = rightSource(mockGamepad([0, 0, x, y], [false, false, false, false, false, false]));
+      api.processXRInput(null, mockXRSession(leftFirst ? [idleLeft, right] : [right, idleLeft]));
+    };
+    const pose = () => { const s = api.getEarthState(); return { yaw: s.yaw, pitch: s.pitch }; };
+    // Diagonal, X dominant: yaw only.
+    api.setEarthPose(yaw0, 0, { x: 0, y: 1.12, z: -1.3 });
+    for (let i = 0; i < 5; i++) push(0.8, -0.6);
+    assert.ok(Math.abs(pose().yaw - yaw0) > 1e-4, 'X-dominant push turns yaw');
+    assert.equal(pose().pitch, 0, 'X-dominant push leaves pitch alone');
+    // Sweep to pure Y without centring: still yaw-locked, pitch untouched.
+    for (let i = 0; i < 5; i++) push(0, -0.9);
+    assert.equal(pose().pitch, 0, 'the lock holds until the stick returns to centre');
+    // Back to centre, then a Y-dominant diagonal: pitch only.
+    push(0, 0);
+    api.setEarthPose(yaw0, 0, { x: 0, y: 1.12, z: -1.3 });
+    for (let i = 0; i < 5; i++) push(0.5, -0.8);
+    assert.ok(Math.abs(pose().pitch) > 1e-4, 'Y-dominant push turns pitch');
+    assert.equal(pose().yaw, yaw0, 'Y-dominant push leaves yaw alone');
+    renderer.stopPreview();
+  }
+});
+
 test('zooming back out from a twisted polar pose settles upright without a jump', () => {
   const { renderer, api } = topdownHarness();
   api.zoomEarthTo(84, -40, 64);
