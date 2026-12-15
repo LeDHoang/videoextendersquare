@@ -249,7 +249,7 @@ Logs rotate at 10 MB × 5 files per service (json-file driver).
 
 Resource caps:
 - app: 3 CPUs, 6 GB memory. ffmpeg also runs under `nice 10`.
-- app-read: 2 CPUs, 2 GB memory, for `SX_READ_WORKERS` processes (default 2).
+- app-read: 3 CPUs, 2 GB memory, for `SX_READ_WORKERS` processes (default 3).
 - postgres: 1.5 CPUs.
 
 The caps add up to more than the 4 vCPUs. Each is a ceiling, not a reservation: the readers use what the writer and encodes leave idle. Encodes cannot starve the database.
@@ -296,7 +296,7 @@ A reader refuses any other request with 404 `NOT_ON_READER`, so a mistake in the
 - **Metrics.** `/admin` Overview and the alert watchdog (`SX_ALERT_*`) count the writer's requests only. Reader requests are in `docker compose logs app-read` (`sx.access` lines) and in Sentry traces.
 - **Database connections.** Each process holds up to 15 (pool 5 plus 10 overflow): 15 for the writer plus 15 per reader process, against Postgres's default of 100. Keep `SX_READ_WORKERS` at 4 or lower.
 
-**Sizing.** `SX_READ_WORKERS` in `.env` sets the number of reader processes (default 2). Raise the `cpus` cap of `app-read` in `compose.yaml` with it: one core per process.
+**Sizing.** `SX_READ_WORKERS` in `.env` sets the number of reader processes (default 3). Raise the `cpus` cap of `app-read` in `compose.yaml` with it: one core per process.
 
 **Ports on the VPS.** `127.0.0.1:8000` is the writer alone, as before; `deploy/deploy.sh` waits for `/api/readyz` there. `127.0.0.1:8080` (`SX_PROXY_PORT`) is the proxy, which is what visitors get.
 
