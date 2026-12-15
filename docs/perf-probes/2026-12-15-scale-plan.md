@@ -11,7 +11,7 @@ All times are ICT (UTC+7). Nothing on production, SIT, Cloudflare or any paid se
   1. Most of an anonymous open has to be answered by the Cloudflare edge, not by Oregon.
   2. The per-viewer writes have to leave the single writer process.
   Both are code projects (about 1 to 2 weeks each), not purchases.
-- **After that, money buys the remainder.** It pays for more app machines, a Postgres of its own with read replicas, a small Redis, and an event-ingest path. For the open and API side, that is roughly $2,000–8,500 a month at 1000x. Most of it is the CPU for signed-in opens, which cost about 3 times an anonymous open.
+- **After that, money buys the remainder.** It pays for more app machines, a Postgres of its own with read replicas, a small Redis, and an event-ingest path. For the open and API side, that is roughly $2,000–8,300 a month at 1000x, and more if signed-in viewers cost more than the fresh test account. Most of it is the CPU for signed-in opens, which cost about 3 times an anonymous open.
 - **Video delivery is the largest cost at 1000x, and it is not priced here.** 800,000 people watching video at once is terabits per second of delivery. Cloudflare's self-serve plans do not price that; an Enterprise contract does. This needs a sales quote before anyone plans on 1000x viewers.
 
 "1000x" here means two targets:
@@ -47,7 +47,8 @@ Source: `2026-12-15/raw/ab-base-r2.txt`.
 A returning signed-in viewer makes 12 requests to the origin. The scripts are not counted: after W1 they come from the edge or the browser cache. The extra calls are the wallet, the fal key and two message bootstraps (`raw/signed-in.txt`).
 
 - **CPU:** 85.5 ms locally, about 300 ms on production. That is about 3 times an anonymous open after this branch.
-- **SQL:** 58 queries. `player-inline` alone is 34.6 ms and 25 queries, because it reads the viewer's history.
+- **SQL:** 58 queries. `player-inline` alone is 34.6 ms and 25 queries.
+- **A floor, not a typical figure:** the account was fresh, with no likes, follows or watch history. A real viewer's open may cost more.
 - **Where it runs:** every request carries the session cookie, so the proxy sends all 12 to the writer. None can be edge-cached.
 
 ### What a watching viewer costs (steady state)
@@ -187,7 +188,7 @@ Assume 10% of the 600,000 opens a minute are signed in: 1,000 a second.
 
 | Item | Size | Monthly cost |
 |---|---|---|
-| Signed-in opens | 1,000/s × 300 ms ≈ 300 vCPU, with 50% headroom ≈ 450 vCPU: about 75 VPS-3 at $14.50 ≈ $1,100, or 29 Advance-2 (16 threads) at $255 ≈ $7,400 for dedicated cores | **$1,100–7,400** |
+| Signed-in opens | 1,000/s × 300 ms ≈ 300 vCPU, with 50% headroom ≈ 450 vCPU: about 75 VPS-3 at $14.50 ≈ $1,100, or 29 Advance-2 (16 threads) at $255 ≈ $7,400 for dedicated cores | **$1,100–7,400, a floor** (fresh-account cost) |
 | Postgres | primary + 2 replicas on Advance-2 (8 cores, 64 GB). Signed-in opens alone are about 58,000 queries a second, so this is a floor | **≈ $765 or more** |
 | Ingest + Redis | 2–3 small VPS | **≈ $30–60** |
 | Front machine(s) | 1–2 VPS-3 | **≈ $15–30** |
@@ -241,13 +242,14 @@ Assume 10% of the 600,000 opens a minute are signed in: 1,000 a second.
 - **Web:** `cd web && npm test -- --run`. New tests:
   - `HealthContext.test.jsx`: the 60 s poll, the pause while hidden, and the catch-up.
   - `MessagingContext.test.jsx`: capabilities are fetched only when signed in.
+- **The built SPA:** the A/B runs mounted `server/static`, and `/player-assets/*` still answered with the scripts (`public, max-age=31536000, immutable`, real sizes), not the SPA's `index.html`.
 - **Live smoke (local, not production):** the branch's backend on a migrated copy of the dev database, with the Vite dev server, in a browser. An anonymous `/reels` load fetched all 12 scripts from `/player-assets/` with 200, played a reel, posted its events and view, and made no `messages/capabilities` call. No console errors on that load.
 
 ## 7. Measured, inferred, not checked
 
 **Measured (local, Postgres 14, 279 posts, laptop under heavy load)**
 - CPU, SQL and bytes for each of the 20 requests of an open, interleaved between `708c68f9` and the branch (`raw/ab-*-r2.txt`). Round 1 overlapped the web test run and is kept but not used.
-- A signed-in open: 12 requests, CPU, SQL and bytes (`raw/signed-in.txt`).
+- A signed-in open by a fresh account with no history: 12 requests, CPU, SQL and bytes (`raw/signed-in.txt`).
 - Rows and WAL per `player-inline` (`raw/inline.txt`); CPU and rows per event (`raw/events.txt`); the share of the recommendation step in `player-inline` (cProfile).
 - Ten cold anonymous visitors get the same first page in the same order (`raw/cold-pages.txt`).
 - The live smoke in section 6.
