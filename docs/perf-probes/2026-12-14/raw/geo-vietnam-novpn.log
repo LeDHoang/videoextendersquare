@@ -1,0 +1,12 @@
+trace {"cold_ms": 148, "ttfb_p50": 55, "ttfb_p95": 68, "total_p50": 55, "cache": "-", "statuses": {"200": 21}}
+healthz {"cold_ms": 359, "ttfb_p50": 241, "ttfb_p95": 351, "total_p50": 241, "cache": "DYNAMIC", "statuses": {"200": 21}}
+spa_index {"cold_ms": 426, "ttfb_p50": 287, "ttfb_p95": 303, "total_p50": 288, "cache": "DYNAMIC", "statuses": {"200": 21}}
+spa_js {"cold_ms": 260, "ttfb_p50": 87, "ttfb_p95": 115, "total_p50": 109, "cache": "HIT", "statuses": {"200": 21}}
+config {"cold_ms": 383, "ttfb_p50": 56, "ttfb_p95": 80, "total_p50": 56, "cache": "EXPIRED", "statuses": {"200": 21}}
+reels {"cold_ms": 1066, "ttfb_p50": 62, "ttfb_p95": 74, "total_p50": 63, "cache": "EXPIRED", "statuses": {"200": 21}}
+tags {"cold_ms": 472, "ttfb_p50": 56, "ttfb_p95": 75, "total_p50": 56, "cache": "EXPIRED", "statuses": {"200": 21}}
+feed {"cold_ms": 458, "ttfb_p50": 295, "ttfb_p95": 371, "total_p50": 323, "cache": "DYNAMIC", "statuses": {"200": 21}}
+player_inline {"cold_ms": 891, "ttfb_p50": 308, "ttfb_p95": 387, "total_p50": 388, "cache": "DYNAMIC", "statuses": {"200": 21}}
+media {"status": 206, "bytes": 4194304, "ttfb_ms": 191, "mb_per_s": 8.04}
+player 1 {"opens": 3, "ok": 3, "p50": 5860, "p95": 6320, "max": 6320}
+player 5 {"opens": 17, "ok": 15, "p50": 5016, "p95": 7197, "max": 7197}

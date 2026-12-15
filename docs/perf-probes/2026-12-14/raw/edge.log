@@ -1,0 +1,53 @@
+PASS  GET healthz  200 821ms 11B cache=DYNAMIC cc=-
+PASS  GET readyz  200 807ms 11B cache=DYNAMIC cc=-
+       {"ok":true}
+PASS  GET health  200 353ms 369B cache=DYNAMIC cc=-
+       {"probes":{"ffmpeg":{"id":"ffmpeg","label":"FFMPEG","ok":true,"severity":"block"},"ffprobe":{"id":"ffprobe","label":"FFPROBE","ok":true,"severity":"block"},"cas":{"id":"cas","label":"CAS","ok":true,"severity":"degrade"},"encoder":{"id":"encoder","label":"ENCODER","ok":true,"severity":"block"},"libx2
+PASS  GET config  200 772ms 8691B cache=EXPIRED cc=public, max-age=0, s-maxage=30
+PASS  GET auth_me  200 386ms 13B cache=DYNAMIC cc=-
+PASS  GET reels  200 1620ms 789522B cache=MISS cc=public, max-age=0, s-maxage=30
+PASS  GET reels_feed  200 862ms 36361B cache=DYNAMIC cc=no-store, no-cache, must-revalidate, max
+PASS  GET player  200 1105ms 491227B cache=DYNAMIC cc=no-store, no-cache, must-revalidate, max
+PASS  GET player_inline  200 1058ms 514537B cache=DYNAMIC cc=no-store, no-cache, must-revalidate, max
+PASS  GET player_script  200 977ms 654217B cache=DYNAMIC cc=no-cache
+PASS  GET tags  200 189ms 3021B cache=HIT cc=public, max-age=0, s-maxage=30
+PASS  GET tag_detail  200 762ms 103000B cache=DYNAMIC cc=-
+PASS  GET locations  200 171ms 1048B cache=HIT cc=public, max-age=0, s-maxage=30
+PASS  GET locations_activity  200 874ms 5278B cache=DYNAMIC cc=-
+PASS  GET location_detail  200 849ms 43367B cache=DYNAMIC cc=-
+PASS  GET map_attribution  200 352ms 167B cache=DYNAMIC cc=-
+PASS  GET earth_texture  200 1088ms 1315120B cache=DYNAMIC cc=public, max-age=86400, immutable
+PASS  GET social_feed  200 450ms 43031B cache=DYNAMIC cc=-
+PASS  GET creators  200 421ms 4152B cache=DYNAMIC cc=no-store
+PASS  GET search_suggest  200 415ms 15586B cache=DYNAMIC cc=-
+PASS  GET packs  200 794ms 6548B cache=DYNAMIC cc=-
+PASS  GET billing_catalog  200 335ms 8881B cache=DYNAMIC cc=-
+PASS  GET msg_capabilities  200 386ms 479B cache=DYNAMIC cc=-
+PASS  GET user  200 428ms 443B cache=DYNAMIC cc=-
+PASS  GET user_posts  200 363ms 9108B cache=DYNAMIC cc=-
+PASS  GET post  200 346ms 1859B cache=DYNAMIC cc=-
+PASS  GET post_comments  200 865ms 64B cache=DYNAMIC cc=-
+PASS  GET spa_index  200 391ms 4952B cache=DYNAMIC cc=no-cache
+PASS  GET spa_reels  200 409ms 13352B cache=DYNAMIC cc=no-cache
+PASS  GET spa_explore  200 756ms 13188B cache=DYNAMIC cc=no-cache
+PASS  GET spa_js  200 1253ms 388562B cache=MISS cc=public, max-age=31536000, immutable
+PASS  GET spa_css  200 1066ms 260268B cache=MISS cc=public, max-age=31536000, immutable
+PASS  CSP enforced on /  default-src 'self'; script-src 'nonce-XMGiI4KhUOWQ8WCzQMqooOTZ' 'strict-dynamic' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fon
+PASS  CSP-Report-Only gone or alongside  report-only=no
+PASS  HSTS  max-age=15552000; includeSubDomains
+INFO  x-content-type-options: nosniff
+INFO  referrer-policy: strict-origin-when-cross-origin
+INFO  x-frame-options: DENY
+INFO  permissions-policy: camera=(self), microphone=(), geolocation=(), xr-spatial-tracking=(self)
+INFO  cross-origin-opener-policy: same-origin
+PASS  CSP has no unsafe-eval  
+PASS  unknown API route is 404 JSON  404 application/json
+FAIL  SPA deep link serves index  404
+PASS  anon POST rewards/claim refused (4xx)  401 b'{"detail":{"code":"AUTH_REQUIRED","message":"Sign in to continue."}}'
+PASS  http redirects to https  301 https://echomultiverse.com/
+PASS  media mp4 Range 206  206 bytes 0-1023/9118056 201ms
+PASS  media ACAO  https://echomultiverse.com
+PASS  media poster 200 + ACAO  200 https://echomultiverse.com 177ms
+PASS  sit behind Cloudflare Access  302 https://echomultiverse.cloudflareaccess.com/cdn-cgi/access/l
+
+1 failed: ['SPA deep link serves index']
