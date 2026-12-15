@@ -2860,6 +2860,47 @@ test('A and B buttons toggle playback and the control panels', () => {
   assert.equal(api.getScreenState().controlsVisible, true);
 });
 
+// Quest bug 2 (2026-12-14): B hid the dock while playing but not while paused,
+// because the XR loop re-showed the dock on every paused frame.
+test('B hides the dock and guide on a paused reel; a new pause shows them again', async () => {
+  const video = { videoWidth: 1080, videoHeight: 1920, readyState: 4, addEventListener() {}, removeEventListener() {} };
+  const source = { kind: 'video', element: video, ready: true, paused: true, currentTime: 1, duration: 10, version: 'v' };
+  const XRWebGLLayer = class { constructor() { this.framebuffer = null; } };
+  const renderer = loadRenderer({ gl: makeMockGl({ deleted: 0 }), globals: { XRWebGLLayer } });
+  renderer.init(null, { getVisualSource: () => source, getPlaylist: () => [], getCurrentIndex: () => 0 });
+  let xrFrame = null;
+  const session = makeLiveXrSession({ requestAnimationFrame: (cb) => { xrFrame = cb; return 1; } });
+  await renderer.enterVR({ xr: { requestSession: async () => session } });
+  const api = renderer.__test;
+  let t = 0;
+  const frame = (pressed) => {
+    session.inputSources = [rightSource(mockGamepad([0, 0, 0, 0], [false, false, false, false, false, pressed]))];
+    xrFrame((t += 16), { session, getViewerPose: () => null });
+  };
+  assert.equal(api.getScreenState().controlsVisible, false, 'precondition: the session starts hidden');
+  frame(false);
+  assert.equal(api.getScreenState().controlsVisible, true, 'a paused reel shows the dock');
+  // Other hides on a paused reel are still undone by the reveal.
+  api.executeControl('next');
+  frame(false);
+  assert.equal(api.getScreenState().controlsVisible, true, 'next on a paused reel shows the dock again');
+  frame(true);
+  frame(false);
+  frame(false);
+  assert.equal(api.getScreenState().controlsVisible, false, 'B hides the dock while paused');
+  frame(true);
+  frame(false);
+  assert.equal(api.getScreenState().controlsVisible, true, 'B shows it again');
+  frame(true);
+  frame(false);
+  assert.equal(api.getScreenState().controlsVisible, false);
+  source.paused = false;
+  frame(false);
+  source.paused = true;
+  frame(false);
+  assert.equal(api.getScreenState().controlsVisible, true, 'the next pause shows the dock again');
+});
+
 test('bare stick flicks navigate and seek with latch and reset', () => {
   const calls = [];
   const renderer = loadRenderer();
