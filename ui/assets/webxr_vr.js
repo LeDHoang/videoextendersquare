@@ -327,6 +327,7 @@ window.WebXRVR = window.WebXRVR || (function () {
   let earthDragCumY = 0;
   let earthDragAxis = null;
   let earthDragTurn = { yaw: 0, tilt: 0 }; // this drag's turn so far (fling trail)
+  let earthDragStill = null; // { dir, t }: world hit direction where the pointer last moved
   let earthPressTime = 0;
   let earthPressZone = -1;
   let earthDragSource = null;
@@ -4973,6 +4974,11 @@ window.WebXRVR = window.WebXRVR || (function () {
   const EARTH_TAP_CHORD = 0.06;
   const EARTH_DRAG_CHORD = 0.12;
   const EARTH_AXIS_LOCK = 0.012;
+  // A held drag whose pointer stays within EARTH_RELOCK_EPS (rendered unit
+  // sphere) for EARTH_RELOCK_STILL_MS frees its axis lock (Quest check
+  // 2026-12-16: switching axis meant letting go of the trigger).
+  const EARTH_RELOCK_EPS = 0.01;
+  const EARTH_RELOCK_STILL_MS = 150;
   const EARTH_YAW_SENSITIVITY = 1.7;
   const EARTH_PITCH_SENSITIVITY = 2.24;
 
@@ -11765,6 +11771,7 @@ window.WebXRVR = window.WebXRVR || (function () {
     earthDragCumY = 0;
     earthDragAxis = null;
     earthDragTurn = { yaw: 0, tilt: 0 };
+    earthDragStill = null;
     try {
       earthPressTime = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
     } catch (e) {
@@ -11810,6 +11817,22 @@ window.WebXRVR = window.WebXRVR || (function () {
     return true;
   }
 
+  // Pause check for a held, axis-locked drag: true once the pointer (its hit
+  // direction in the world, fixed while the hand is still) has rested for
+  // EARTH_RELOCK_STILL_MS. The lock is then cleared so the next move picks
+  // the axis again; the caller re-anchors the grab under the pointer.
+  function earthDragPauseUnlock(worldDir) {
+    const now = earthNowMs();
+    const s = earthDragStill;
+    if (!s || vLen(vSub(worldDir, s.dir)) > EARTH_RELOCK_EPS) {
+      earthDragStill = { dir: { ...worldDir }, t: now };
+      return false;
+    }
+    if (!earthDragAxis || now - s.t < EARTH_RELOCK_STILL_MS) return false;
+    earthDragAxis = null;
+    return true;
+  }
+
   // Grab step (closed loop, like the full-globe grab): the world turns so the
   // pressed point shows under the ray, on one screen axis per drag (Quest
   // check 2026-12-15: a zoomed grab still moved on both axes). The axis is
@@ -11820,7 +11843,6 @@ window.WebXRVR = window.WebXRVR || (function () {
     if (!earthFocus || !earthTopdownGrab) return false;
     const grab = earthSafeUnit(earthTopdownGrab.geo);
     let cursor = earthSafeUnit(local);
-    if (vDot(grab, cursor) > 1 - 1e-15) return true;
     if (earthZoomAnchor) {
       const head = getHeadPosition();
       const f = vNorm({ x: earthZoomAnchor.x - head.x, y: earthZoomAnchor.y - head.y, z: earthZoomAnchor.z - head.z });
@@ -11831,6 +11853,11 @@ window.WebXRVR = window.WebXRVR || (function () {
       const focusLocal = locationToUnit(earthFocus.lat, earthFocus.lon);
       const grabW = qRotate(earthQuat, earthWarpLocal(grab, earthZoom, focusLocal));
       const cursorW = qRotate(earthQuat, earthWarpLocal(cursor, earthZoom, focusLocal));
+      if (earthDragPauseUnlock(cursorW)) {
+        earthTopdownGrab.geo = { ...cursor };
+        return true;
+      }
+      if (vDot(grab, cursor) > 1 - 1e-15) return true;
       const gr = vDot(grabW, right), gu = vDot(grabW, up);
       const cr = vDot(cursorW, right), cu = vDot(cursorW, up);
       if (!earthDragAxis) {
@@ -11850,8 +11877,8 @@ window.WebXRVR = window.WebXRVR || (function () {
         z: right.z * a + up.z * b + f.z * c,
       };
       cursor = earthUnwarpLocal(qRotate(qConjugate(earthQuat), lockedW), earthZoom, focusLocal);
-      if (vDot(grab, cursor) > 1 - 1e-15) return true;
     }
+    if (vDot(grab, cursor) > 1 - 1e-15) return true;
     return earthTopdownTurn(grab, cursor) || true;
   }
 
@@ -11981,8 +12008,9 @@ window.WebXRVR = window.WebXRVR || (function () {
       }
       if (earthDragEngaged) {
         earthTouchInput();
-        // Single-axis lock decided once per drag from cumulative travel.
-        if (!earthDragAxis) {
+        // Single-axis lock decided once per drag from cumulative travel
+        // (the orbit-scale grab decides its own, below).
+        if (!earthDragAxis && !globeGrab) {
           const ax = Math.abs(earthDragCumX);
           const ay = Math.abs(earthDragCumY);
           if (ax > EARTH_AXIS_LOCK || ay > EARTH_AXIS_LOCK) {
@@ -12016,7 +12044,22 @@ window.WebXRVR = window.WebXRVR || (function () {
           // horizontal axis (tiltEarthViewer) so the point follows it up or
           // down, at any yaw. The pole stays within 1.2 rad of up.
           const cursorWorld = vNorm(qRotate(earthQuat, normalized));
+          if (earthDragPauseUnlock(cursorWorld)) {
+            earthGrabGeo = { ...normalized };
+            earthDragLastDir = normalized;
+            return;
+          }
           const grabW = vNorm(qRotate(earthQuat, earthGrabGeo));
+          if (!earthDragAxis) {
+            // Re-pick after a pause: the dominant travel from the re-anchored grab.
+            const travel = vSub(cursorWorld, grabW);
+            const across = vDot(travel, earthViewerRight());
+            if (Math.max(Math.abs(across), Math.abs(travel.y)) < EARTH_AXIS_LOCK) {
+              earthDragLastDir = normalized;
+              return;
+            }
+            earthDragAxis = Math.abs(across) >= Math.abs(travel.y) ? 'yaw' : 'pitch';
+          }
           const wrap = (a) => ((a + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
           if (earthDragAxis === 'yaw') {
             const dYaw = wrap(Math.atan2(cursorWorld.x, cursorWorld.z) - Math.atan2(grabW.x, grabW.z));

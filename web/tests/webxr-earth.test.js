@@ -2077,6 +2077,46 @@ test('each drag picks its own axis, and a flick coasts on that axis only', () =>
   assert.ok(Math.abs(api.getEarthState().pitch - pitch0) > 0.1);
 });
 
+// Quest check 2026-12-16: switching axis meant letting go of the trigger. A
+// pause mid-drag (pointer still ~150 ms) frees the lock; the next move picks
+// the axis again, without a new press.
+function pauseThenUpDrag(api, tick, pause) {
+  api.setEarthPose(0, 0, { x: 0, y: 1.12, z: -1.3 });
+  api.beginEarthDrag('mouse', { hit: true, zoneIndex: -1, local: { x: 0, y: 0, z: 1 } });
+  let last = null;
+  for (let i = 1; i <= 5; i++) {
+    tick(16);
+    last = unit({ x: i * 0.06, y: 0, z: 1 });
+    api.updateEarthDrag({ hit: true, local: pointerLocal(api, last) });
+  }
+  const before = api.earthEulerYXZ(api.getEarthState().quaternion);
+  for (let i = 0; pause && i < 13; i++) {
+    tick(16);
+    api.updateEarthDrag({ hit: true, local: pointerLocal(api, last) });
+  }
+  for (let i = 1; i <= 5; i++) {
+    tick(16);
+    api.updateEarthDrag({ hit: true, local: pointerLocal(api, unit({ x: last.x, y: last.y + i * 0.06, z: last.z })) });
+  }
+  const after = api.earthEulerYXZ(api.getEarthState().quaternion);
+  api.endEarthDrag('mouse', { hit: false, zoneIndex: -1, local: null });
+  return { before, after };
+}
+
+test('full globe: a pause mid-drag lets the same drag switch from yaw to tilt', () => {
+  let clock = 0;
+  const { renderer, api } = topdownHarness({ now: () => clock });
+  const tick = (ms) => { clock += ms; };
+  // No pause: the up move is ignored (still yaw-locked).
+  const kept = pauseThenUpDrag(api, tick, false);
+  closeTo(kept.after.pitch, kept.before.pitch, 1e-9);
+  // A pause first: the up move tilts the globe, and the yaw stays put.
+  const switched = pauseThenUpDrag(api, tick, true);
+  assert.ok(Math.abs(switched.after.pitch - switched.before.pitch) > 0.1,
+    `tilted after the pause (${switched.before.pitch} -> ${switched.after.pitch})`);
+  renderer.stopPreview();
+});
+
 // Quest bug 1 (2026-12-14): idle spin leaves the globe at any yaw, and the
 // vertical lock only held at yaw 0. A vertical drag must tilt the globe about
 // the viewer's horizontal axis whatever the yaw.
@@ -4653,6 +4693,46 @@ test('topdown drag turns the world on one screen axis, perpendicular throughout,
   assert.ok(Math.abs(g1.dot(up)) > 1e-4, `the grab moved vertically (${g1.dot(up)})`);
   assert.ok(Math.abs(g1.dot(right)) < Math.abs(g1.dot(up)) * 0.05,
     `no sideways move (${g1.dot(right)} vs ${g1.dot(up)})`);
+  renderer.stopPreview();
+});
+
+test('zoomed: a pause mid-drag lets the same drag switch axis without letting go', () => {
+  let clock = 0;
+  const { renderer, api } = topdownHarness({ now: () => clock });
+  const T = renderer.getThree();
+  const run = (pause) => {
+    api.zoomEarthTo(35.67, 139.65, 8);
+    api.advanceEarthZoom(100000);
+    const st0 = api.getEarthState();
+    const A = st0.anchor;
+    const f = new T.Vector3(A.x, A.y - 1.6, A.z).normalize();
+    const right = new T.Vector3().crossVectors(f, new T.Vector3(0, 1, 0)).normalize();
+    const up = new T.Vector3().crossVectors(right, f).normalize();
+    // A pointer held at world point P: the radial ray onto the map there.
+    const at = (P) => {
+      const c = api.getEarthState().liveCenter;
+      const n = P.clone().sub(new T.Vector3(c.x, c.y, c.z)).normalize();
+      return api.hitTestEarth(P.clone().addScaledVector(n, 2), n.clone().negate());
+    };
+    const P0 = earthWorldSample(renderer, api, 35.67, 139.65).point;
+    api.beginEarthDrag('pointer', at(P0));
+    let P = P0.clone();
+    for (let i = 1; i <= 6; i++) { clock += 16; P = P0.clone().addScaledVector(right, 0.02 * i); api.updateEarthDrag(at(P), 'pointer'); }
+    for (let i = 0; pause && i < 13; i++) { clock += 16; api.updateEarthDrag(at(P), 'pointer'); }
+    const held = api.unitToLatLon(at(P).local); // the map point under the pointer now
+    const Pup = P.clone().addScaledVector(up, 0.06);
+    for (let i = 1; i <= 6; i++) { clock += 16; api.updateEarthDrag(at(P.clone().addScaledVector(up, 0.01 * i)), 'pointer'); }
+    const under = api.unitToLatLon(at(Pup).local);
+    api.endEarthDrag('pointer', null);
+    return Math.hypot(under.lat - held.lat, (under.lon - held.lon) * Math.cos(36 * Math.PI / 180));
+  };
+  // No pause: the map ignores the up move, so a new point sits under the pointer.
+  const kept = run(false);
+  assert.ok(kept > 0.05, `still sideways-locked without a pause (${kept})`);
+  // A pause first: the map follows the up move; the held point stays under
+  // the pointer (to within the sideways sliver the vertical lock drops).
+  const gap = run(true);
+  assert.ok(gap < kept * 0.02, `the map followed the pointer up after the pause (${gap} vs ${kept})`);
   renderer.stopPreview();
 });
 
