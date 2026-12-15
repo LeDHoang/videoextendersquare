@@ -1328,9 +1328,9 @@ test('below-screen dock clears the curved screen with margin', () => {
   const pose = renderer.__test.computeDockPose({ x: 0, y: 1.6, z: 0 });
   // Dock center hangs below the 4.0 m default screen bottom edge
   // (1.52 − 2.0 − 0.08 = −0.56) at the default 2.24 m station, lowered by
-  // half the 15% height growth so the top edge stays where the legacy
-  // 0.82-wide dock had it: (1.4145 − 1.23) / 2.
-  closeTo(pose.pos.y, -0.56 - (1.4145 - 1.23) / 2);
+  // half the height growth so the top edge stays where the legacy 0.82-wide
+  // dock had it: 0.943 × 0.9 (DOCK_SCALE) wide, (1.27305 − 1.23) / 2.
+  closeTo(pose.pos.y, -0.56 - (1.27305 - 1.23) / 2);
   assert.equal(pose.pos.z, -2.24);
   // Dock center sits below the screen bottom edge (y = −0.48).
   assert.ok(pose.pos.y < -0.48);
@@ -1349,9 +1349,9 @@ test('locked mode keeps UI room-fixed at the default screen spot', () => {
   closeTo(dock.pos.x, 0);
   // The dock sits at the open shell's 2.2 m radius, its bottom edge on the
   // top of the nav strip under the Explore panel: eye 1.52 - 0.15 drop -
-  // 1.125 / 2 panel - 0.35 nav drop - half of the 0.16 * 3.772 / 1.5 m strip.
-  const navH = 0.16 * 3.772 / 1.5;
-  closeTo(dock.pos.y, 1.52 - 0.15 - 1.125 / 2 - 0.35 - navH / 2 + 1.4145 / 2);
+  // 1.125 / 2 panel - 0.35 nav drop - half of the 0.16 * 3.3948 / 1.5 m strip.
+  const navH = 0.16 * 3.3948 / 1.5;
+  closeTo(dock.pos.y, 1.52 - 0.15 - 1.125 / 2 - 0.35 - navH / 2 + 1.27305 / 2);
   closeTo(dock.pos.z, -2.2);
   closeTo(dock.pitch, 0);
   const comments = api.getCommentsPanelLayout();
@@ -1365,8 +1365,8 @@ test('locked mode keeps UI room-fixed at the default screen spot', () => {
   api.setScreenState({ locked: false });
   const dock2 = api.computeDockPose({ x: 1, y: 1.6, z: -2 });
   closeTo(dock2.pos.x, 1);
-  // The 15%-larger dock keeps the legacy top edge and grows downward.
-  closeTo(dock2.pos.y, 1.5 - 2.0 - 0.08 - (1.4145 - 1.23) / 2);
+  // The larger-than-legacy dock keeps the legacy top edge and grows downward.
+  closeTo(dock2.pos.y, 1.5 - 2.0 - 0.08 - (1.27305 - 1.23) / 2);
   closeTo(dock2.pos.z, -3);
 });
 
@@ -2572,7 +2572,7 @@ test('screen scale and distance clamp to the PlayVR travel limits', () => {
   assert.equal(api.clampScreenDistance(0.5), 1.2);
   assert.equal(api.clampScreenDistance(2.24), 2.24);
   assert.equal(api.clampScreenDistance(9), 6.0);
-  closeTo(api.dockTargetSize(4).w, 3.772); // 15% over the legacy 3.28
+  closeTo(api.dockTargetSize(4).w, 3.3948); // 0.943 × 0.9 (DOCK_SCALE) of the 4 m screen
 });
 
 test('head lock poses the live screen perpendicular and centered', () => {
@@ -3216,7 +3216,7 @@ test('an XR session ignores preview layout tuning', async () => {
   assert.equal(renderer.isPresenting(), true, 'precondition: live session bound');
   renderer.setLayoutTuning({ dockWidth: 0.5 });
   assert.equal(renderer.getLayoutTuning().dockWidth, 0.943);
-  closeTo(renderer.__test.dockTargetSize(4).w, 3.772);
+  closeTo(renderer.__test.dockTargetSize(4).w, 3.3948);
 });
 
 test('domoverlay flag omits the overlay layer from session options', async () => {
@@ -8113,6 +8113,30 @@ test('locked reels stand the dock and nav strip on the place tag, below the vide
   assert.ok(deg(bottom) > tagTop, `nav bottom ${deg(bottom)}° vs tag top ${tagTop}°`);
   assert.ok(deg(bottom) - tagTop < 3, `nav strip rests just above the tag: ${deg(bottom) - tagTop}°`);
   closeTo(info.dock.scale[0], fit.w * k / 1.6);
+  renderer.stopPreview();
+});
+
+test('the ground dock is DOCK_SCALE (0.9) of its old size and the laser hits its buttons', () => {
+  const { renderer, api, run, THREE } = startGround([KYOTO]);
+  api.setScreenState({ locked: true });
+  run(4000);
+  const info = api.getSceneInfo();
+  // It fills the tag-to-video gap, so the gap fit must not cancel the scale:
+  // 0.8701 x 0.2828 m before C3 (2026-12-14), at the same 1600x520 texture.
+  closeTo(info.dock.scale[0] * 1.6, 0.8701 * 0.9, 1e-3);
+  closeTo(info.dock.scale[1] * 0.6, 0.2828 * 0.9, 1e-3);
+  assert.deepEqual([...api.getTextureFilterInfo().controls.size], [1600, 520]);
+  // Aim at the play button's world spot on the scaled 1.6x0.6 plane.
+  const u = 400 / 800, v = 1 - 96 / 260;
+  const [rx, ry, rz] = info.dock.rot;
+  const p = new THREE.Vector3((u - 0.5) * 1.6 * info.dock.scale[0], (v - 0.5) * 0.6 * info.dock.scale[1], 0)
+    .applyEuler(new THREE.Euler(rx, ry, rz, 'YXZ'))
+    .add(new THREE.Vector3(...info.dock.pos));
+  const head = api.getHeadPosition();
+  const dir = new THREE.Vector3(p.x - head.x, p.y - head.y, p.z - head.z).normalize();
+  const play = api.controlIndexFromUV({ x: u, y: v });
+  assert.ok(play >= 0);
+  assert.equal(api.updateLaserPointer(new THREE.Vector3(head.x, head.y, head.z), dir), play);
   renderer.stopPreview();
 });
 
