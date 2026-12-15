@@ -1,0 +1,6 @@
+writes per open: WAL 23.3 KB, rows inserted 15.0 {"rate_limit_events": 1.0, "recommendation_impressions": 12.0, "recommendation_requests": 1.0, "recommendation_sessions": 1.0}
+inline: db=postgresql posts=279 opens=20 requests/open=1
+path                                                          wall     cpu  cpumin    q    bytes  cache-control
+/api/reels/player-inline                                      32.5    25.7    24.6   11   474354  no-store, no-cache, must-revalidate, max-age=0
+TOTAL per open                                                32.5    25.7    24.6   11
+load average at the end: 31.3

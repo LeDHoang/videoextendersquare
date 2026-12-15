@@ -1,0 +1,25 @@
+writes per open: WAL 54.2 KB, rows inserted 15.0 {"rate_limit_events": 1.0, "recommendation_impressions": 12.0, "recommendation_requests": 1.0, "recommendation_sessions": 1.0}
+base-r1: db=postgresql posts=279 opens=8 requests/open=20
+path                                                          wall     cpu  cpumin    q    bytes  cache-control
+/reels                                                         9.5     4.6     3.0    0     2812  no-cache
+/api/config                                                   24.6    10.3     6.9    2     8669  public, max-age=0, s-maxage=30
+/api/health                                                   56.7    16.2     2.1    0     1209  
+/api/messages/capabilities                                     4.6     3.9     2.3    0      479  
+/api/billing/catalog                                           5.9     4.0     2.6    0     8883  
+/api/auth/me                                                   8.6     4.4     2.8    0       13  
+/api/reels/player-inline                                    2321.5   189.9    31.8   19   474474  no-store, no-cache, must-revalidate, max-age=0
+/api/reels                                                  8386.1   497.5     8.8    7    80765  public, max-age=0, s-maxage=30
+/api/reels/player-script/quest_controller_img.js              22.7    11.6     5.4    0   866282  public, max-age=31536000, immutable
+/api/reels/player-script/reels_feed_state.js                   9.5     4.9     4.1    0     2956  public, max-age=31536000, immutable
+/api/reels/player-script/reels_pack_canvas.js                  9.3     4.5     3.9    0    20553  public, max-age=31536000, immutable
+/api/reels/player-script/reels_pack_state.js                   7.5     4.8     3.2    0     5104  public, max-age=31536000, immutable
+/api/reels/player-script/reels_rewards.js                      7.4     4.7     3.6    0     1321  public, max-age=31536000, immutable
+/api/reels/player-script/three.min.js                         11.7     7.1     4.9    0   816403  public, max-age=31536000, immutable
+/api/reels/player-script/vr_lens.js                            6.4     4.3     3.6    0    10432  public, max-age=31536000, immutable
+/api/reels/player-script/vr_qr_scan.js                         8.7     4.7     2.5    0    11481  public, max-age=31536000, immutable
+/api/reels/player-script/vr_shell.js                           6.9     4.6     2.3    0    41057  public, max-age=31536000, immutable
+/api/reels/player-script/vr_shell_canvas.js                    7.7     4.5     2.8    0    89216  public, max-age=31536000, immutable
+/api/reels/player-script/vr_ui_canvas.js                       8.2     4.4     3.4    0   117081  public, max-age=31536000, immutable
+/api/reels/player-script/webxr_vr.js                          13.9     7.0     3.8    0   654217  public, max-age=31536000, immutable
+TOTAL per open                                             10937.5   797.7   103.6   28
+load average at the end: 30.6
