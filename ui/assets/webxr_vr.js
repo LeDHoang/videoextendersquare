@@ -12531,9 +12531,19 @@ window.WebXRVR = window.WebXRVR || (function () {
         // already dispatched — never double-fire zoom/select.
         handled = true;
       } else if (sceneMode === 'earth' && earthMesh) {
-        // Floating panels first (reel card, location panel): they sit in
+        // Dock buttons first, the same order the laser hover resolves.
+        if (controlsVisible && controlsMesh && controlsMesh.visible !== false) {
+          const hits = raycaster.intersectObject(controlsMesh, false);
+          const index = hits.length > 0 && hits[0].uv ? controlIndexFromUV(hits[0].uv) : -1;
+          if (index >= 0) {
+            executeControlButton(index);
+            pulseInput(ev.data);
+            handled = true;
+          }
+        }
+        // Floating panels next (reel card, location panel): they sit in
         // front of the globe.
-        const card = earthHudPanelHit(rayOrigin, rayDir);
+        const card = !handled && earthHudPanelHit(rayOrigin, rayDir);
         if (card) {
           if (card.region && executeEarthPanelAction(card.region)) pulseInput(ev.data);
           handled = true;

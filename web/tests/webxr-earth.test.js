@@ -8370,3 +8370,34 @@ test('with lazy follow the video fades only once a look down drags the screen pa
   closeTo(api.getFollowAngles().pitch, 0);
   renderer.stopPreview();
 });
+
+test('XR trigger on the Earth dock buttons runs NORTH UP, ZOOM OUT and GLOBE RESET (Quest bug 3)', () => {
+  const { renderer, api } = topdownHarness();
+  const T = renderer.getThree();
+  api.setEarthZoom(64, { lat: 25.76, lon: -80.19 });
+  renderer.__runScheduledFrame(32);
+  const dock = api.getScene().children.find((m) => m &&
+    m.geometry && m.geometry.parameters && m.geometry.parameters.height === 0.6);
+  assert.ok(dock && dock.visible !== false, 'Earth dock is up');
+  dock.updateMatrixWorld(true);
+  // Earth dock canvas is 800×156; buttons sit at y 96..132.
+  const W = 800, H = 156;
+  const press = (cx, cy) => {
+    const uv = { x: cx / W, y: 1 - cy / H };
+    const world = dock.localToWorld(new T.Vector3((uv.x - 0.5) * 1.6, (uv.y - 0.5) * 0.6, 0));
+    const origin = new T.Vector3(0, 1.6, 0);
+    const direction = world.clone().sub(origin).normalize();
+    api.setActiveRay(origin, direction, 'right');
+    api.fireVRSelect({ target: makeIdentityController(T), data: { handedness: 'right' } });
+    return api.controlIndexFromUV(uv);
+  };
+  assert.equal(api.getEarthState().northUp, false);
+  assert.ok(press(689, 114) >= 0, 'NORTH UP resolves on the canvas');
+  assert.equal(api.getEarthState().northUp, true, 'NORTH UP acts on the trigger');
+  const before = api.getEarthState().zoomTarget;
+  press(305, 114);
+  closeTo(api.getEarthState().zoomTarget, before / 2.6, 1e-6);
+  press(495, 114);
+  assert.equal(api.getEarthState().zoomTarget, 1, 'GLOBE RESET acts on the trigger');
+  renderer.stopPreview();
+});
