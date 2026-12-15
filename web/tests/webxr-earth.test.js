@@ -2976,12 +2976,12 @@ test('comment panel actions drive the time-sync toggle, scroll, like, seek, foll
   api.refreshPanelScrollBounds(comments);
   assert.equal(api.executeCommentAction('scrolldown'), true);
   assert.equal(api.getScreenState().cPanelScrollY, 0);
-  // Toggle on: every comment, 6 × 92 − 496 = 56 max scroll.
+  // Toggle on: every comment, 6 × 92 − 488 = 64 max scroll (C1: the info block is 8 px taller).
   assert.equal(api.executeCommentAction('tab:all'), true);
   api.refreshPanelScrollBounds(comments);
-  assert.equal(api.getScreenState().cPanelMaxScroll, 56);
+  assert.equal(api.getScreenState().cPanelMaxScroll, 64);
   assert.equal(api.executeCommentAction('scrolldown'), true);
-  assert.equal(api.getScreenState().cPanelScrollY, 56);
+  assert.equal(api.getScreenState().cPanelScrollY, 64);
   assert.equal(api.executeCommentAction('scrollup'), true);
   assert.equal(api.getScreenState().cPanelScrollY, 0);
   // Item actions route to host callbacks.
@@ -3387,7 +3387,7 @@ test('layout tuning starts at the shipped constants and stopPreview resets it', 
   });
   const before = api.getCommentsPanelLayout();
   const tuned = renderer.setLayoutTuning({ dockWidth: 0.7, panelSideGap: 0.5, screenScale: 20, bogus: 1 });
-  closeTo(api.dockTargetSize(4).w, 2.8);
+  closeTo(api.dockTargetSize(4).w, 2.8 * 0.9); // DOCK_SCALE (C3)
   assert.equal(tuned.screenScale, 10, 'screen size uses the gesture clamp');
   assert.equal('bogus' in tuned, false);
   assert.equal(api.getScreenState().scale, 10);
@@ -6045,9 +6045,30 @@ test('full-globe stick turns on one axis at a time, locked until the stick retur
     // Back to centre, then a Y-dominant diagonal: pitch only.
     push(0, 0);
     api.setEarthPose(yaw0, 0, { x: 0, y: 1.12, z: -1.3 });
+    // The point facing the viewer: a tilt moves it straight up or down, any turn moves it sideways.
+    const facing = pointerLocal(api, { x: 0, y: 0, z: 1 });
     for (let i = 0; i < 5; i++) push(0.5, -0.8);
     assert.ok(Math.abs(pose().pitch) > 1e-4, 'Y-dominant push turns pitch');
-    assert.equal(pose().yaw, yaw0, 'Y-dominant push leaves yaw alone');
+    closeTo(worldOf(api, facing).x, 0, 1e-6); // Y-dominant push does not turn the globe sideways
+    renderer.stopPreview();
+  }
+});
+
+test('full-globe stick up/down tilts toward the viewer at any yaw: the pole never swings sideways', () => {
+  // Bug 4 with bug 1's model fix: pitch about the globe's own yawed axis
+  // looks diagonal away from yaw 0, so the stick tilts about the viewer's
+  // horizontal axis (tiltEarthViewer), as the vertical grab-drag does.
+  for (const yaw0 of [0, 1.0, 1.5, -1.5, Math.PI]) {
+    const { renderer, api } = topdownHarness();
+    api.setEarthZoom(1);
+    api.setEarthPose(yaw0, 0, { x: 0, y: 1.12, z: -1.3 });
+    const push = (x, y) => api.processXRInput(null, mockXRSession([
+      rightSource(mockGamepad([0, 0, x, y], [false, false, false, false, false, false])),
+    ]));
+    for (let i = 0; i < 5; i++) push(0, -0.9);
+    const pole = unit(worldOf(api, { x: 0, y: 1, z: 0 }));
+    assert.ok(Math.abs(pole.z) > 1e-3, `yaw ${yaw0}: the stick tilted the globe (${pole.z})`);
+    closeTo(pole.x, 0, 1e-6);
     renderer.stopPreview();
   }
 });

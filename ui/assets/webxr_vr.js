@@ -12234,8 +12234,10 @@ window.WebXRVR = window.WebXRVR || (function () {
             // stick axis on leaving the dead zone wins until the stick centres.
             const hand = source.handedness || 'none';
             if (!earthStickAxis[hand]) earthStickAxis[hand] = Math.abs(thumbX) >= Math.abs(thumbY) ? 'yaw' : 'pitch';
-            const yawOnly = earthStickAxis[hand] === 'yaw';
-            rotateEarth(yawOnly ? shape(thumbX) * 1.7 * sdt * slow : 0, yawOnly ? 0 : -shape(thumbY) * 1.2 * sdt * slow);
+            // Up/down tilts about the viewer's horizontal axis (tiltEarthViewer),
+            // like the vertical grab-drag, so it never looks diagonal at any yaw.
+            if (earthStickAxis[hand] === 'yaw') rotateEarth(shape(thumbX) * 1.7 * sdt * slow, 0);
+            else tiltEarthViewer(-shape(thumbY) * 1.2 * sdt * slow);
           }
         } else {
           earthStickLast = -1;
