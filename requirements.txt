@@ -5,6 +5,8 @@ python-dotenv>=1.0
 # pipeline/spatial_worker.py; was only installed transitively via streamlit.
 numpy>=2,<3
 fastapi>=0.121
+# server/routers/reels.py: encodes the ~470 KB player-inline response (Rust, about 5x stdlib json).
+orjson>=3.10,<4
 uvicorn[standard]>=0.30
 python-multipart>=0.0.9
 sse-starlette>=2.0
