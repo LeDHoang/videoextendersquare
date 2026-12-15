@@ -1,0 +1,22 @@
+# time_rank.py, cold anonymous player-inline, 20 timed + 3 warm opens, CPU (process_time) per request.
+# 1c includes 4. get_reel_page was not reached under that name and is left out.
+== N_POSTS=279
+/api/reels/player-inline                                      41.2    34.7    32.8   11   474354  no-store, no-cache, must-revalidate, max-age=0
+load average at the end: 17.7
+1 feed data (whole recommendation step)     27.76 ms/request  (24 calls)
+1b context (queries, stats, catalog)         1.19 ms/request  (24 calls)
+1c materialize page (writes rows)           13.47 ms/request  (24 calls)
+1d reels._scan_cached + filtering            0.02 ms/request  (24 calls)
+2 sources                                    1.89 ms/request  (24 calls)
+3 features + scoring                         2.57 ms/request  (24 calls)
+4 rerank_page                                3.35 ms/request  (48 calls)
+== N_POSTS=1200
+/api/reels/player-inline                                      60.0    49.6    46.5   11   474346  no-store, no-cache, must-revalidate, max-age=0
+load average at the end: 109.4
+1 feed data (whole recommendation step)     48.82 ms/request  (24 calls)
+1b context (queries, stats, catalog)         4.43 ms/request  (24 calls)
+1c materialize page (writes rows)           24.90 ms/request  (24 calls)
+1d reels._scan_cached + filtering            0.07 ms/request  (24 calls)
+2 sources                                    7.04 ms/request  (24 calls)
+3 features + scoring                         3.79 ms/request  (24 calls)
+4 rerank_page                                5.12 ms/request  (48 calls)
