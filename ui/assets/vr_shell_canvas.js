@@ -201,9 +201,9 @@
     return out;
   }
 
-  // Scroll steps until the tallest column's foot is on screen.
+  // Scroll steps (fractional) until the tallest column's foot is on screen.
   function gridMaxScroll(route) {
-    return Math.max(0, Math.ceil((masonry(route).height - gridLayout(route).h) / SCROLL_STEP));
+    return Math.max(0, (masonry(route).height - gridLayout(route).h) / SCROLL_STEP);
   }
 
   // Tiles overlapping the grid area at the route's scroll: [{ r, i }] in panel
@@ -212,7 +212,7 @@
   function gridTiles(route) {
     const L = gridLayout(route);
     const m = masonry(route);
-    const top = L.y - Math.min((route.scroll || 0) * SCROLL_STEP, Math.max(0, m.height - L.h));
+    const top = L.y - Math.round(Math.min((route.scroll || 0) * SCROLL_STEP, Math.max(0, m.height - L.h)));
     const out = [];
     m.rects.forEach((c, i) => {
       const r = { x: c.x, y: top + c.y, w: c.w, h: c.h };

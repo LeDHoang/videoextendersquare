@@ -115,8 +115,9 @@
   }
 
   // Laser/mouse drag on the main panel: canvas px of drag become whole scroll
-  // steps (dragging up scrolls down). Under `threshold` px it stays a click.
-  // A release mid-motion keeps scrolling with the last velocity, decaying.
+  // steps (dragging up scrolls down), or fractions of one while `whole()` is
+  // false (masonry grids follow the ray px for px). Under `threshold` px it
+  // stays a click. A release mid-motion keeps scrolling with the last velocity, decaying.
   function createDragScroll(opts) {
     const o = opts || {};
     const step = o.step || 140;
@@ -124,6 +125,7 @@
     const friction = o.friction || 0.004; // velocity lost per ms
     let start = null, last = null, acc = 0, vel = 0, moved = false, flingT = 0;
     function take(d) {
+      if (o.whole && !o.whole()) { acc = 0; return d / step; }
       acc += d;
       const n = acc > 0 ? Math.floor(acc / step) : Math.ceil(acc / step);
       acc -= n * step;
@@ -160,6 +162,32 @@
         return n;
       },
       stop() { start = null; vel = 0; acc = 0; moved = false; },
+    };
+  }
+
+  // Thumbstick Y as scroll steps per frame: speed grows with deflection past
+  // the deadzone (squared, for fine control near rest), easing in and out
+  // over `ease` ms. A frame gap over 100 ms (panel closed) drops old speed.
+  function createStickScroll(opts) {
+    const o = opts || {};
+    const step = o.step || 140;
+    const maxSpeed = o.maxSpeed || 2; // canvas px per ms at full deflection
+    const deadzone = o.deadzone || 0.15;
+    const ease = o.ease || 80;
+    let vel = 0, lastT = null;
+    return {
+      update(y, t) {
+        const dt = lastT === null || t - lastT > 100 ? 0 : Math.max(0, t - lastT);
+        lastT = t;
+        if (!dt) vel = 0;
+        const a = Math.abs(y);
+        const k = a > deadzone ? Math.min(1, (a - deadzone) / (1 - deadzone)) : 0;
+        const target = Math.sign(y) * k * k * maxSpeed;
+        vel += (target - vel) * (1 - Math.exp(-dt / ease));
+        if (!target && Math.abs(vel) < 0.02) vel = 0;
+        return (vel * dt) / step;
+      },
+      stop() { vel = 0; },
     };
   }
 
@@ -514,19 +542,27 @@
       });
     }
 
+    // Masonry grids (deps.gridMaxScroll gives their limit) scroll smoothly, by
+    // fractions of a canvas step; other routes by whole rows.
+    function smoothScroll() {
+      const route = top();
+      return !!(!handoff && route && d.gridMaxScroll && GRID_SECTIONS[route.section]);
+    }
+
     // delta in rows; clamped so the last row stays on screen. Tile grids scroll
     // in the canvas's masonry steps when deps.gridMaxScroll gives their limit,
     // and fetch the next page about a screen (6 steps) before the end.
     function scroll(delta) {
       const route = top();
       if (handoff || !route || !route.items) return false;
-      const masonry = d.gridMaxScroll && GRID_SECTIONS[route.section];
+      const masonry = smoothScroll();
       const max = masonry ? d.gridMaxScroll(route) : maxScroll(route);
-      const next = Math.max(0, Math.min(max, (route.scroll || 0) + (delta | 0)));
+      const next = Math.max(0, Math.min(max, (route.scroll || 0) + (masonry ? (Number(delta) || 0) : (delta | 0))));
       if (next === route.scroll) return false;
       route.scroll = next;
       if (next >= max - (masonry ? 6 : 1)) loadMore(route);
-      dirty();
+      // Only the offset changed: no content change, so the host repaints just the main panel.
+      dirty(true);
       return true;
     }
 
@@ -953,6 +989,7 @@
       noteReward,
       handleHit,
       scroll,
+      smoothScroll,
       type,
       focusField,
       // Redraw without a state change (e.g. a thumbnail finished loading).
@@ -968,5 +1005,5 @@
     };
   }
 
-  return { parseRoute, create, createDragScroll, HANDOFF, GRID_COLS, GRID_ROWS, PROFILE_COLS, LIST_ROWS, THREAD_ROWS };
+  return { parseRoute, create, createDragScroll, createStickScroll, HANDOFF, GRID_COLS, GRID_ROWS, PROFILE_COLS, LIST_ROWS, THREAD_ROWS };
 });

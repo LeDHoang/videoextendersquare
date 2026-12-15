@@ -81,6 +81,11 @@ test('grid: search bar, scroll buttons and tiles resolve with the scroll offset'
   assert.deepEqual({ ...sc.resolveMainHit({ route }, c.x + 10, c.y + 10) }, { action: 'play', arg: 0 });
   const s1 = sc.gridTiles({ ...route, scroll: 1 }).find((t) => t.i === 0);
   assert.equal(s1.r.y, c.y - sc.SCROLL_STEP, 'one scroll step moves the grid one drag step');
+  const half = sc.gridTiles({ ...route, scroll: 0.5 }).find((t) => t.i === 0);
+  assert.equal(half.r.y, c.y - sc.SCROLL_STEP / 2, 'a fraction of a step moves the grid that many px');
+  const footY = (scroll) => Math.max(...sc.gridTiles({ ...route, scroll }).map((t) => t.r.y + t.r.h));
+  const max = sc.gridMaxScroll(route);
+  assert.equal(footY(max - 0.5), footY(max) + sc.SCROLL_STEP / 2, 'the limit is the content foot, not a whole step past it');
   // At the end the content foot meets the grid foot; the short last column leaves a gap.
   const end = { ...route, scroll: sc.gridMaxScroll(route) };
   const tiles = sc.gridTiles(end);

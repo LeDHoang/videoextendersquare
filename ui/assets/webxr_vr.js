@@ -8888,6 +8888,7 @@ window.WebXRVR = window.WebXRVR || (function () {
   const shellVideos = new Map();
   let shellVideoPaintAt = 0;
   let shellStick = { dir: 0, t: 0 };
+  let shellStickScroll = null;
   let shellWheelT = 0;
   let shellHover = { panel: '', key: '' };
   // Main-panel drag scroll with fling; shellMainY is the canvas y under the ray.
@@ -8902,7 +8903,8 @@ window.WebXRVR = window.WebXRVR || (function () {
     if (shell) return shell;
     const core = typeof window !== 'undefined' && window.VRShell;
     if (!debugFlags.vrshell || !core || !getShellCanvas()) return null;
-    shellDrag = core.createDragScroll();
+    shellDrag = core.createDragScroll({ whole: () => !(shell && shell.smoothScroll()) });
+    shellStickScroll = core.createStickScroll();
     shell = core.create({
       exitAndNavigate: shellHandoff,
       getUser: () => (callbacks.getCurrentUser ? callbacks.getCurrentUser() : null),
@@ -9030,7 +9032,8 @@ window.WebXRVR = window.WebXRVR || (function () {
     });
   }
 
-  // Thumbstick Y scrolls the grid one row per flick, repeating while held.
+  // Thumbstick Y scrolls a tile grid smoothly, at a speed set by the
+  // deflection; lists move one row per flick, repeating while held.
   function shellStickInput(sources, hasRightInput) {
     const src = sources.find((x) => x && x.handedness === 'right' && x.gamepad) ||
       (!hasRightInput ? sources.find((x) => x && x.gamepad) : null);
@@ -9038,6 +9041,11 @@ window.WebXRVR = window.WebXRVR || (function () {
     const y = axes.length >= 4 ? (axes[3] || 0) : (axes[1] || 0);
     const dir = y > 0.6 ? 1 : (y < -0.6 ? -1 : 0);
     const now = Date.now();
+    if (shell.smoothScroll()) {
+      const n = shellStickScroll.update(y, now);
+      if (n) shell.scroll(n);
+      return;
+    }
     if (Math.abs(y) < 0.3) { shellStick = { dir: 0, t: 0 }; return; }
     if (!dir || (dir === shellStick.dir && now - shellStick.t < 350)) return;
     shellStick = { dir, t: now };
@@ -9062,7 +9070,8 @@ window.WebXRVR = window.WebXRVR || (function () {
       : shellDrag.tick(now);
     if (!n) return;
     if (shell.scroll(n)) {
-      if (xrSession) pulseInput(activeRayInputSource, 0.1, 15);
+      // Smooth grids move every frame: no haptic tick per step there.
+      if (xrSession && !shell.smoothScroll()) pulseInput(activeRayInputSource, 0.1, 15);
     } else if (!shellDrag.active()) {
       shellDrag.stop();
     }
@@ -9389,8 +9398,11 @@ window.WebXRVR = window.WebXRVR || (function () {
     }
     const mainShown = !!(shellMainCtx && shellMainMesh && shellMainMesh.visible);
     if (!mainShown && shellVideos.size) sweepShellVideos(true);
+    // A scroll is not a content change; its offset alone repaints the main panel.
+    const mainScroll = state.route ? state.route.scroll : 0;
     if (mainShown &&
         (shellPainted.mainContent !== state.contentVersion || shellPainted.mainHover !== mainHover ||
+          shellPainted.mainScroll !== mainScroll ||
           (shellPainted.mainVersion !== state.version && vrLastUiUploadT - shellPainted.seenAt >= SHELL_TYPING_IDLE_MS) ||
           (shellVideos.size && now - shellVideoPaintAt >= SHELL_VIDEO_FRAME_MS))) {
       sc.renderMainPanel(shellMainCtx, shellScanShown ? Object.assign({}, state, { scanHole: true }) : state,
@@ -9402,6 +9414,7 @@ window.WebXRVR = window.WebXRVR || (function () {
       shellPainted.mainHover = mainHover;
       shellPainted.mainVersion = state.version;
       shellPainted.mainContent = state.contentVersion;
+      shellPainted.mainScroll = mainScroll;
     }
   }
 
