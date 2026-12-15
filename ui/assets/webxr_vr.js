@@ -2514,6 +2514,11 @@ window.WebXRVR = window.WebXRVR || (function () {
   // The dock is 15% larger than the legacy 0.82 x screen width; below an
   // unlocked screen it keeps the legacy dock's top edge and grows downward.
   const DOCK_LEGACY_WIDTH = 0.82;
+  // Physical size of the dock (and the nav strip that follows its width) in
+  // every view: reels, pack, image, static card, Earth and the ground dock.
+  // 1 = the 0.943-wide dock of 15e482b; 0.9 = owner's C3 ask (2026-12-14),
+  // about 10% smaller. The canvas resolution is unchanged, so text stays crisp.
+  const DOCK_SCALE = 0.9;
   // Earth-station console: floats before + below the globe (front surface
   // z≈-0.62, bottom y≈0.44) so it is reachable, fully visible, and carries
   // the ride back to reels. Station chosen with the viewer tilt applied:
@@ -2544,7 +2549,7 @@ window.WebXRVR = window.WebXRVR || (function () {
   // the full 1024x384 dock; a smaller fitted canvas keeps the same metres per
   // canvas pixel so the controls stay the same physical size.
   function dockTargetSize(base, canvasW = 1024, canvasH = 384) {
-    const mpp = base * layoutTuning.dockWidth / 1024;
+    const mpp = base * layoutTuning.dockWidth * DOCK_SCALE / 1024;
     return { w: mpp * canvasW, h: mpp * canvasH };
   }
   function commentsPanelTargetSize(base) {
@@ -2790,7 +2795,8 @@ window.WebXRVR = window.WebXRVR || (function () {
     let k = d / SHELL_MAIN_RADIUS;
     if (videoLow !== null) {
       const room = videoLow - gap - floor;
-      if (room > 0) k = Math.min(k, 2 * d * Math.tan(room / 2) / (fit.h + navH));
+      // DOCK_SCALE here too: filling the gap would otherwise cancel it out.
+      if (room > 0) k = Math.min(k, DOCK_SCALE * 2 * d * Math.tan(room / 2) / (fit.h + navH));
     }
     k *= GROUND_DOCK_SHRINK;
     const unitH = (fit.h + navH) * k;
