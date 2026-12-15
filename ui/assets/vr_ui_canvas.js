@@ -2079,11 +2079,11 @@
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
     ctx.fillStyle = TOKENS.hex.ink;
-    ctx.font = `600 14px ${TOKENS.font.mono}`;
+    ctx.font = `600 15px ${TOKENS.font.mono}`;
     ctx.fillText('CONTROLLER GUIDE', 38, 28);
     ctx.textAlign = 'right';
     ctx.fillStyle = TOKENS.hex.ink3;
-    ctx.font = `600 11px ${TOKENS.font.mono}`;
+    ctx.font = `600 12px ${TOKENS.font.mono}`;
     ctx.fillText('META QUEST', GUIDE_W - 20, 28);
 
     // Controller photo, cropped to its content (vector drawing as fallback)
@@ -2157,11 +2157,11 @@
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = TOKENS.hex.ink;
-      ctx.font = `600 13px ${TOKENS.font.mono}`;
+      ctx.font = `600 14px ${TOKENS.font.mono}`;
       ctx.fillText(card.title, tableX + 14, lineY(0));
       if (card.tag) {
         ctx.fillStyle = TOKENS.hex.ink3;
-        ctx.font = `600 10px ${TOKENS.font.mono}`;
+        ctx.font = `600 11px ${TOKENS.font.mono}`;
         ctx.fillText(card.tag, tableX + 14, lineY(1));
       }
 
@@ -2178,7 +2178,7 @@
 
     // Footer hint
     ctx.fillStyle = TOKENS.hex.ink2;
-    ctx.font = `600 12px ${TOKENS.font.mono}`;
+    ctx.font = `600 13px ${TOKENS.font.mono}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('Press B or ✕ to dismiss', GUIDE_W / 2, (tableY + tableH + GUIDE_H) / 2);
