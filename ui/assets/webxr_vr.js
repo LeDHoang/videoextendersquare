@@ -218,6 +218,8 @@ window.WebXRVR = window.WebXRVR || (function () {
   let followAngles = null; // lazy-follow { yaw, pitch } of the locked screen; null snaps to the gaze
   let isInitialPoseSet = false;
   let controlsVisible = true;
+  // B hid the dock during this pause: the paused-reel reveal leaves it down.
+  let controlsHiddenByB = false;
 
   // 6DOF Grab state (upstream DeoVR / Skybox style)
   let isGrabbing = false;
@@ -12317,6 +12319,7 @@ window.WebXRVR = window.WebXRVR || (function () {
     const bPressed = gp.buttons.length > 5 && !!gp.buttons[5].pressed;
     if (bPressed && !prevBtnState.rightB) {
       toggleControls();
+      controlsHiddenByB = !controlsVisible;
     }
     prevBtnState.rightB = bPressed;
   }
@@ -12704,6 +12707,7 @@ window.WebXRVR = window.WebXRVR || (function () {
     flickedY = false;
     prevBtnState.rightA = false;
     prevBtnState.rightB = false;
+    controlsHiddenByB = false;
     vrGuideUploaded = false;
     clearAutoHideTimer();
     resetXRDiag();
@@ -12938,8 +12942,10 @@ window.WebXRVR = window.WebXRVR || (function () {
           // (skipped under ?lock=0 for bisection).
           if (lockApplies()) applyLockToViewer();
           else followAngles = null; // the next lock snaps to the gaze
-          // Paused reels reveal the dock (upstream parity).
-          if (getVisualSource().paused && !controlsVisible) showControls();
+          // Paused reels reveal the dock (upstream parity), unless B hid it
+          // during this pause.
+          if (!getVisualSource().paused || controlsVisible) controlsHiddenByB = false;
+          else if (!controlsHiddenByB) showControls();
         } else {
           followAngles = null;
           advanceEarthZoom(time);
@@ -13048,6 +13054,7 @@ window.WebXRVR = window.WebXRVR || (function () {
     flickedY = false;
     prevBtnState.rightA = false;
     prevBtnState.rightB = false;
+    controlsHiddenByB = false;
     overlayRegions = [];
     overlayHoverId = null;
     overlayHasPopups = false;
