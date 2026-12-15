@@ -647,6 +647,68 @@ def test_concurrent_page_materialization_replays_winner(app):
 
 
 @BOTH_DIALECTS
+def test_a_materialized_page_is_written_in_one_statement_per_table(app):
+    """Request and impressions go in as one INSERT each, with no follow-up UPDATE
+    (docs/perf-probes/2026-12-15-redesign.md, R3), and read back as before."""
+    from server.social.recommendations import actor_identity, get_reel_page
+
+    seed_catalog(app, creators=3, posts_per_creator=3)
+    statements = []
+    listener = lambda *args: statements.append(" ".join(args[2].split()).upper())
+    engine = app.state.testing_session.kw["bind"]
+    pages = []
+    with app.state.testing_session() as db:
+        cursor = None
+        for _ in range(2):
+            event.listen(engine, "before_cursor_execute", listener)
+            try:
+                page = get_reel_page(
+                    db,
+                    actor=actor_identity(None, "one-statement"),
+                    surface="for_you",
+                    filters={"folder": "ALL FOLDERS", "limit": 4},
+                    cursor=cursor,
+                    limit=4,
+                )
+            finally:
+                event.remove(engine, "before_cursor_execute", listener)
+            pages.append(page)
+            cursor = page.next_cursor
+            assert cursor
+    writes = [sql for sql in statements if sql.startswith(("INSERT", "UPDATE", "DELETE"))]
+    assert sum(sql.startswith("INSERT INTO RECOMMENDATION_IMPRESSIONS") for sql in writes) == 2
+    assert sum(sql.startswith("INSERT INTO RECOMMENDATION_REQUESTS") for sql in writes) == 2
+    assert not [sql for sql in writes if sql.startswith("UPDATE RECOMMENDATION_REQUESTS")]
+
+    with app.state.testing_session() as db:
+        for index, page in enumerate(pages):
+            request = db.get(RecommendationRequest, page.request_id)
+            assert (request.page_index, request.returned_count, request.requested_count) == (index, 4, 4)
+            assert request.latency_ms >= 0 and request.diagnostics["has_more"] is True
+            assert sum(request.diagnostics["source_counts"].values()) == 4
+            for item in page.items:
+                row = db.get(RecommendationImpression, item.impression_id)
+                assert row is not None and row.request_id == page.request_id
+                assert (row.post_id, row.position, row.reason_key) == (item.target_id, item.position, item.reason_key)
+                assert row.session_id == page.session_id and row.delivered_at is not None
+                assert row.first_visible_at is None and row.provenance == item.provenance
+        assert [item.position for page in pages for item in page.items] == list(range(8))
+
+    # The same cursor again replays the stored page.
+    with app.state.testing_session() as db:
+        again = get_reel_page(
+            db,
+            actor=actor_identity(None, "one-statement"),
+            surface="for_you",
+            filters={"folder": "ALL FOLDERS", "limit": 4},
+            cursor=pages[0].next_cursor,
+            limit=4,
+        )
+    assert again.request_id == pages[1].request_id
+    assert [item.impression_id for item in again.items] == [item.impression_id for item in pages[1].items]
+
+
+@BOTH_DIALECTS
 def test_concurrent_affinity_upsert_dedupes(app):
     """Simultaneous view+like style writers create exactly one affinity row."""
     from server.social.models import ActorCreatorAffinity
