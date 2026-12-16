@@ -17,8 +17,9 @@ function Probe() {
   return null;
 }
 
-function mount() {
-  return render(<MemoryRouter><MessagingProvider><Probe /></MessagingProvider></MemoryRouter>);
+// On the messages page the provider loads both boxes; elsewhere it asks for the unread count alone.
+function mount(path = '/messages') {
+  return render(<MemoryRouter initialEntries={[path]}><MessagingProvider><Probe /></MessagingProvider></MemoryRouter>);
 }
 
 describe('mergeFirstPage', () => {
@@ -215,5 +216,76 @@ describe('MessagingProvider send reconcile', () => {
     const [pending] = latest.messages['user:alice'];
     expect(pending.pending).toBe(true);
     expect(pending.content).toEqual({ url: 'https://media.tenor.com/a.gif', preview_url: 'https://media.tenor.com/a-tiny.gif', title: 'wave' });
+  });
+});
+
+describe('MessagingProvider boot off the messages page', () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    sessionStorage.clear();
+  });
+
+  let streams;
+
+  beforeEach(() => {
+    Object.values(mocks.api).forEach((fn) => fn.mockReset());
+    mocks.user = { id: 'me' };
+    sessionStorage.clear();
+    streams = [];
+    vi.stubGlobal('EventSource', class {
+      constructor(url) {
+        this.url = url;
+        this.listeners = {};
+        streams.push(this);
+      }
+
+      addEventListener(type, listener) { this.listeners[type] = listener; }
+
+      close() {}
+    });
+    mocks.api.get.mockImplementation((path) => {
+      if (path === '/api/messages/capabilities') return Promise.resolve({ curated_emotes: [] });
+      if (path === '/api/messages/unread-count') {
+        return Promise.resolve({ unread_count: 3, inbox: 2, requests: 1, total: 3, event_cursor: 7 });
+      }
+      if (path === '/api/messages/bootstrap') {
+        return Promise.resolve({ conversations: [row('a', ts(0))], unread: { inbox: 2, requests: 1, total: 3 }, event_cursor: 7, next_cursor: null });
+      }
+      return Promise.resolve({});
+    });
+  });
+
+  const bootstraps = () => mocks.api.get.mock.calls.filter(([path]) => path === '/api/messages/bootstrap').length;
+  const counts = () => mocks.api.get.mock.calls.filter(([path]) => path === '/api/messages/unread-count').length;
+
+  it('asks for the unread count alone, not the two inbox pages', async () => {
+    mount('/reels');
+    await waitFor(() => expect(latest.unread).toEqual({ inbox: 2, requests: 1, total: 3 }));
+    expect(bootstraps()).toBe(0);
+    expect(latest.inbox).toEqual([]);
+  });
+
+  it('loads both boxes once the dock opens', async () => {
+    mount('/reels');
+    await waitFor(() => expect(counts()).toBe(1));
+    act(() => latest.setDockOpen(true));
+    await waitFor(() => expect(latest.inbox.map((r) => r.id)).toEqual(['a']));
+    expect(bootstraps()).toBe(2);
+  });
+
+  it('refreshes only the count when a live event arrives with the boxes unloaded', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      mount('/reels');
+      await waitFor(() => expect(counts()).toBe(1));
+      const stream = streams[streams.length - 1];
+      act(() => stream.listeners['message.created']?.({ data: '{}', lastEventId: '8' }));
+      await act(async () => { vi.advanceTimersByTime(200); });
+      await waitFor(() => expect(counts()).toBe(2));
+      expect(bootstraps()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

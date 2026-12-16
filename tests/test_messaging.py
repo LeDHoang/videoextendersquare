@@ -431,6 +431,10 @@ def test_read_receipts_unread_counts_delete_and_history_paging(app):
 
         # Alice's latest message (m5) is unread for Bob until he marks it read.
         assert bob_client.get("/api/messages/unread-count").json()["unread_count"] == 1
+        # The SPA's boot asks for the count alone; it carries the event cursor
+        # the live stream resumes from, as the full bootstrap does.
+        cursor = bob_client.get("/api/messages/unread-count").json()["event_cursor"]
+        assert cursor > 0 and cursor == bob_client.get("/api/messages/bootstrap").json()["event_cursor"]
         latest = page["messages"][-1]
         assert latest["text"] == "m5" and latest["read_by_recipient"] is False
         assert alice_client.get(f"{base}/messages", params={"limit": 1}).json()["messages"][0]["read_by_recipient"] is False
