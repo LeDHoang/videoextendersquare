@@ -888,7 +888,8 @@
     font-weight: 700;
     color: var(--sx-ink);
     line-height: 1.3;
-    word-break: break-all;
+    word-break: normal;
+    overflow-wrap: anywhere;
     text-shadow: 0 2px 8px rgba(0, 0, 0, 0.9);
   }
   .meta-sub {
@@ -1282,12 +1283,14 @@
   }
   .comment-item-head {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
     margin-bottom: 8px;
   }
-  .comment-item-head-left { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+  /* Keeps its content width so the actions wrap to a second line on narrow phones instead of covering the name. */
+  .comment-item-head-left { display: flex; align-items: center; gap: 8px; min-width: auto; flex: 1 1 auto; }
   /* Replies sit indented under the comment they answer. */
   .comment-item.comment-reply { margin-left: 28px; }
   .comment-avatar {
@@ -1879,7 +1882,7 @@
   .reels-collect-backdrop { position:absolute; inset:0; z-index:90; background:rgba(3,5,9,.78); backdrop-filter:blur(3px); }
   .reels-collect-dialog { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); z-index:91; width:min(560px,94%); max-height:calc(100% - 48px); display:flex; flex-direction:column; min-height:0; overflow:hidden; border:1px solid var(--sx-rule); border-top:3px solid var(--sx-accent); background:rgba(13,14,16,.98); color:var(--sx-ink); box-shadow:0 24px 90px rgba(0,0,0,.75); }
   .reels-collect-dialog[hidden], .reels-collect-backdrop[hidden] { display:none !important; }
-  .reels-report-dialog { width:min(440px,94vw); max-height:calc(100vh - 48px); padding:0; overflow:auto; border:1px solid var(--sx-rule-strong); border-top:3px solid var(--sx-accent); background:rgba(13,14,16,.98); color:var(--sx-ink); box-shadow:0 24px 90px rgba(0,0,0,.75); }
+  .reels-report-dialog { margin:auto; width:min(440px,94vw); max-height:calc(100vh - 48px); padding:0; overflow:auto; border:1px solid var(--sx-rule-strong); border-top:3px solid var(--sx-accent); background:rgba(13,14,16,.98); color:var(--sx-ink); box-shadow:0 24px 90px rgba(0,0,0,.75); }
   .reels-report-dialog::backdrop { background:rgba(3,5,9,.78); }
   .reels-report-dialog form { display:flex; flex-direction:column; gap:14px; padding:16px; }
   .reels-report-dialog h2 { margin:0; font:800 13px/1 "JetBrains Mono",monospace; letter-spacing:.08em; }
@@ -6459,7 +6462,7 @@
         if (!commentsList) return;
         const target = commentsList.querySelector('#comment-' + commentId);
         if (target) {
-          target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          target.scrollIntoView({ block: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
           target.classList.remove('comment-highlight');
           // force reflow so the highlight animation restarts each jump
           void target.offsetWidth;

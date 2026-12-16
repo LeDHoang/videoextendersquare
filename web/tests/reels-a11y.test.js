@@ -52,3 +52,34 @@ test('closing the save dialog sends focus back to its opener', () => {
   // Focus moves before the panel's own state is torn down further.
   assert.ok(fn[0].indexOf('focusWasInDialog) {') < fn[0].indexOf("frame.classList.remove('sx-collect-open')"));
 });
+
+// Narrow-width (375/320 px) and reduced-motion fixes from the same pass (areas 4 and 5).
+const globalCss = readFileSync(join(here, '..', 'src', 'styles', 'global.css'), 'utf-8');
+
+test('comment header wraps its actions instead of covering the name', () => {
+  assert.match(cssRule('.comment-item-head'), /flex-wrap: wrap;/);
+  assert.match(html, /\.comment-item-head-left \{ display: flex; align-items: center; gap: 8px; min-width: auto; flex: 1 1 auto; \}/);
+});
+
+test('reel titles break between words, not mid-word', () => {
+  const rule = cssRule('.meta-title');
+  assert.doesNotMatch(rule, /break-all/);
+  assert.match(rule, /overflow-wrap: anywhere;/);
+});
+
+test('the report dialog keeps margin:auto so it is centred despite the player reset', () => {
+  assert.match(html, /\.reels-report-dialog \{ margin:auto;/);
+});
+
+test('jumping to a comment does not smooth-scroll under reduced motion', () => {
+  assert.match(html, /scrollIntoView\(\{ block: 'center', behavior: prefersReducedMotion\(\) \? 'auto' : 'smooth' \}\)/);
+  assert.doesNotMatch(html, /behavior: 'smooth'/);
+});
+
+test('share dialog header lets its title shrink; minimised dock fits a 320 px screen', () => {
+  const header = globalCss.match(/\n\.sx-share-dialog > header div \{([^}]*)\}/);
+  assert.ok(header, 'share dialog header rule present');
+  assert.match(header[1], /flex: 1;/);
+  assert.match(header[1], /min-width: 0;/);
+  assert.match(globalCss, /\.sx-message-dock\.sx-minimized \{ inset: auto 0 0 auto; width: min\(340px, 100vw\);/);
+});
