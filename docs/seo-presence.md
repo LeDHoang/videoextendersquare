@@ -106,3 +106,6 @@ free posting are the hook. Write posts in the local language where possible.
 | 2026-12-16 | Rich Results Test | Reel: Videos and Breadcrumbs valid; profile: Profile page valid; `/about`: no rich result types (FAQ and Organization only) |
 | 2026-12-16 | Link-preview crawlers (Facebook, Discord, Zalo) | 200, full `og:`/`twitter:` tags, images load |
 | 2026-12-16 | IndexNow | Accepted (200/202) for 5 URLs on 2026-12-14, per Sentry logs |
+| 2026-12-16 | Search Console sitemaps | Index read 2026-12-15, Success: 423 pages, 102 videos (reels 261, tags 98, places 27, profiles 27, static 9, packs 1) |
+| 2026-12-16 | Search Console URL Inspection | Indexed: `/` (1 video), `/explore`, `/about`. Not indexed: `/reels`, "Crawled - currently not indexed" (crawled 2026-12-14); its server text is close to `/explore`'s |
+| 2026-12-16 | Search Console Pages, Video pages, Performance | Pages and Video pages still processing (data from 2026-12-13). Performance 12-13 to 12-14: 5 impressions, 0 clicks, position 5.2, all on `/` (plus 1 on the old `/view`, now 404) |
