@@ -272,7 +272,7 @@ export default function ModerationPage() {
               <Button disabled={busy === report.id} onClick={() => actOnReport(report, 'suspend_user')}>SUSPEND USER</Button>
             </>
           ) : null}
-          {isAdmin && report.target?.removed ? <Button disabled={busy === report.id} onClick={() => restoreTarget(report)}>RESTORE CONTENT</Button> : null}
+          {isAdmin && report.target?.restorable ? <Button disabled={busy === report.id} onClick={() => restoreTarget(report)}>RESTORE CONTENT</Button> : null}
           {isAdmin ? <Button disabled={busy === report.id} onClick={() => actOnReport(report, 'reinstate_user')}>REINSTATE USER</Button> : null}
         </div>
       </div>

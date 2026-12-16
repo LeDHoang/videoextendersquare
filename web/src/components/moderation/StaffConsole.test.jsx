@@ -137,6 +137,7 @@ describe('ContentPanel', () => {
   const comment = (removed) => ({
     type: 'comment', id: 'c1', owner: 'bob', owner_id: 'u1', removed, created_at: '2026-10-21T10:00:00',
     text: 'rude words', status: removed ? 'removed' : 'live', link: '/reels?post=p1',
+    removed_by: removed ? 'staff' : null, restorable: removed,
   });
 
   it('removes a comment and swaps the row in place', async () => {

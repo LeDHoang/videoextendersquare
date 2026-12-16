@@ -85,6 +85,7 @@ from server.social.staff import (
     REMOVE_ACTION,
     record_action,
     reinstate_user,
+    removal_state,
     remove_target,
     suspend_user,
     target_owner,
@@ -215,6 +216,7 @@ def serialize_report(db: Session, report: Report, *, reporter_copy: bool = False
                 "owner": owner.username if owner else None,
                 "status": post.status,
                 **post_preview(post),
+                **removal_state(db, "post", post),
             }
     elif report.target_type == "pack":
         pack = db.get(ReelPack, report.target_id)
@@ -249,6 +251,7 @@ def serialize_report(db: Session, report: Report, *, reporter_copy: bool = False
                 "visibility": pack.visibility,
                 "link": f"/packs/{pack.id}",
                 "removed": pack.deleted_at is not None,
+                **removal_state(db, "pack", pack),
                 "item_count": len(member_ids),
                 "items": [{"id": post.id, "title": post.title, **post_preview(post)} for post in members if post],
             }
@@ -263,6 +266,7 @@ def serialize_report(db: Session, report: Report, *, reporter_copy: bool = False
                 "author": author.username if author else None,
                 "deleted": comment.deleted_at is not None,
                 "removed": comment.deleted_at is not None,
+                **removal_state(db, "comment", comment),
                 "link": f"/reels/{comment.post_id}",
                 # The post the comment sits under, for context.
                 "post": {"title": post.title, **post_preview(post)} if post else None,

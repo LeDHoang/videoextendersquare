@@ -154,6 +154,37 @@ def remove_target(db: Session, target_type: str, target_id: str) -> bool:
     return True
 
 
+def _last_removal_action(db: Session, target_type: str, target_id: str) -> str | None:
+    """The latest remove, restore or purge staff action on the target, if any."""
+    last = db.query(StaffAction.action).filter(
+        StaffAction.target_type == target_type,
+        StaffAction.target_id == target_id,
+        StaffAction.action.in_((REMOVE_ACTION, "content.restore", PURGE_ACTION)),
+    ).order_by(StaffAction.created_at.desc(), StaffAction.id.desc()).first()
+    return last[0] if last else None
+
+
+def removal_state(db: Session, target_type: str, row) -> dict:
+    """Who took a post, pack or comment down, and whether an admin can restore it.
+
+    removed_by is None while the content is live, "account" when it went with a
+    deleted account, "staff" after a staff removal and "author" when the author
+    deleted it. Only a staff removal whose media was not purged can be restored,
+    as restore_target enforces.
+    """
+    if row.deleted_at is None:
+        return {"removed_by": None, "restorable": False}
+    owner = db.get(User, getattr(row, CONTENT_MODELS[target_type][1]))
+    last = _last_removal_action(db, target_type, row.id)
+    if not owner or owner.status == "deleted":
+        removed_by = "account"
+    elif last in (REMOVE_ACTION, PURGE_ACTION):
+        removed_by = "staff"
+    else:
+        removed_by = "author"
+    return {"removed_by": removed_by, "restorable": removed_by == "staff" and last == REMOVE_ACTION}
+
+
 def restore_target(db: Session, target_type: str, target_id: str) -> list:
     """Undo a staff removal of a post, Reel Pack or comment. Returns media files to republish.
 
@@ -172,14 +203,10 @@ def restore_target(db: Session, target_type: str, target_id: str) -> list:
         fail(404, "CONTENT_NOT_FOUND", "Content not found.")
     if row.deleted_at is None:
         fail(409, "CONTENT_NOT_REMOVED", "This content is not removed.")
-    last = db.query(StaffAction.action).filter(
-        StaffAction.target_type == target_type,
-        StaffAction.target_id == target_id,
-        StaffAction.action.in_((REMOVE_ACTION, "content.restore", PURGE_ACTION)),
-    ).order_by(StaffAction.created_at.desc(), StaffAction.id.desc()).first()
-    if last and last[0] == PURGE_ACTION:
+    last = _last_removal_action(db, target_type, target_id)
+    if last == PURGE_ACTION:
         fail(409, "MEDIA_PURGED", "This post's media was purged; it cannot be restored.")
-    if not last or last[0] != REMOVE_ACTION:
+    if last != REMOVE_ACTION:
         fail(409, "NOT_REMOVED_BY_STAFF", "Only content removed by staff can be restored.")
     owner = db.get(User, getattr(row, owner_field))
     if not owner or owner.status == "deleted":

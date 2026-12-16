@@ -402,6 +402,40 @@ def test_admin_deletes_an_account_with_confirmation(app, staff):
     assert code(mutate(admin_client, "POST", path, {"confirm_username": "x", **REASON})) == "ACCOUNT_DELETED"
 
 
+def test_staff_see_who_took_content_down_and_restore_only_staff_removals(app, staff):
+    # Two-browser bug 4 (2026-12-14): an author-deleted post offered RESTORE CONTENT, which the API refuses.
+    admin_client, _ = staff["admin"]
+    mod_client, _ = staff["mod"]
+    user_client, target = staff["user"]
+    other_client, _ = staff["other"]
+    deleted_id = create_post(app, target["id"], title="Mine to delete")
+    removed_id = create_post(app, target["id"], title="Breaks the rules")
+    live_id = create_post(app, target["id"], title="Fine")
+    report_ids = {}
+    for post_id in (deleted_id, removed_id):
+        report = mutate(other_client, "POST", "/api/reports", {"target_type": "post", "target_id": post_id, "reason": "spam"})
+        report_ids[post_id] = report.json()["report"]["id"]
+    assert mutate(user_client, "DELETE", f"/api/posts/{deleted_id}").status_code == 200
+    assert mutate(mod_client, "POST", f"/api/admin/content/post/{removed_id}/remove", REASON).status_code == 200
+
+    listed = {row["id"]: row for row in mod_client.get(
+        "/api/admin/content", params={"type": "post", "owner": "target_user"}).json()["items"]}
+    assert listed[deleted_id]["removed_by"] == "author" and listed[deleted_id]["restorable"] is False
+    assert listed[removed_id]["removed_by"] == "staff" and listed[removed_id]["restorable"] is True
+    assert listed[live_id]["removed_by"] is None and listed[live_id]["restorable"] is False
+
+    reports = {row["id"]: row for row in mod_client.get(
+        "/api/moderation/reports", params={"status": "all"}).json()["reports"]}
+    assert reports[report_ids[deleted_id]]["target"]["removed_by"] == "author"
+    assert reports[report_ids[deleted_id]]["target"]["restorable"] is False
+    assert reports[report_ids[removed_id]]["target"]["removed_by"] == "staff"
+    assert reports[report_ids[removed_id]]["target"]["restorable"] is True
+
+    # The flags match what the restore endpoint does.
+    refused = mutate(admin_client, "POST", f"/api/admin/content/post/{deleted_id}/restore", REASON)
+    assert refused.status_code == 409 and code(refused) == "NOT_REMOVED_BY_STAFF"
+
+
 def file_report(client: TestClient, target_id: str) -> str:
     report = mutate(client, "POST", "/api/reports", {"target_type": "user", "target_id": target_id, "reason": "spam"})
     assert report.status_code == 200, report.text

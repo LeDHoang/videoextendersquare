@@ -4,10 +4,15 @@ function LiveLink({ href, children = 'VIEW LIVE ↗' }) {
   return href ? <a className="sx-report-live" href={href} target="_blank" rel="noreferrer">{children}</a> : null;
 }
 
+// Who took the content down, as the API's removed_by says; staff removals are the only restorable ones.
+export const REMOVED_LABEL = { author: 'DELETED BY AUTHOR', account: 'ACCOUNT DELETED' };
+
 // Square like all our media; videos play in place so reviewers need not open the reel.
 function Media({ target }) {
   const className = 'sx-report-media';
-  if (target.removed) return <div className={className + ' sx-report-media-gone'}>REMOVED · HIDDEN FROM USERS</div>;
+  if (target.removed) {
+    return <div className={className + ' sx-report-media-gone'}>{REMOVED_LABEL[target.removed_by] || 'REMOVED'} · HIDDEN FROM USERS</div>;
+  }
   if (!target.preview_url && !target.poster_url) return <div className={className + ' sx-report-media-gone'}>NO PREVIEW</div>;
   if (target.media_type === 'image') {
     return <a className={className} href={target.link} target="_blank" rel="noreferrer"><img src={target.poster_url || target.preview_url} alt="" loading="lazy" /></a>;

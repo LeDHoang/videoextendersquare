@@ -60,6 +60,7 @@ from server.social.staff import (
     fail,
     record_action,
     reinstate_user,
+    removal_state,
     remove_target,
     restore_target,
     revoke_sessions,
@@ -564,6 +565,7 @@ def serialize_content(db: Session, content_type: str, row) -> dict:
         "owner": owner.username if owner else None,
         "owner_id": owner.id if owner else None,
         "removed": row.deleted_at is not None,
+        **removal_state(db, content_type, row),
         "created_at": iso(row.created_at),
     }
     if content_type == "post":

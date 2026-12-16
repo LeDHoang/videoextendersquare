@@ -3,6 +3,7 @@ import { api } from '../../api/client.js';
 import { Button, Pills } from '../ui/controls.jsx';
 import { EmptyState, Mono } from '../ui/primitives.jsx';
 import { SectionSkeleton } from '../ui/Skeleton.jsx';
+import { REMOVED_LABEL } from './ReportTarget.jsx';
 import StaffActionDialog from './StaffActionDialog.jsx';
 import { usePagedList, when } from './usePagedList.js';
 
@@ -88,13 +89,13 @@ export default function ContentPanel({ viewer, onOpenUser }) {
               <div>
                 <strong>{item.removed ? item.text || item.id : <a href={item.link} target="_blank" rel="noreferrer">{item.text || item.id}</a>}</strong>
                 <Mono>
-                  {item.type.toUpperCase()} · {item.purged ? 'REMOVED · MEDIA PURGED' : item.removed ? 'REMOVED' : item.status.toUpperCase()} · {when(item.created_at)} · BY{' '}
+                  {item.type.toUpperCase()} · {item.purged ? 'REMOVED · MEDIA PURGED' : item.removed ? REMOVED_LABEL[item.removed_by] || 'REMOVED' : item.status.toUpperCase()} · {when(item.created_at)} · BY{' '}
                   {item.owner_id ? <button type="button" className="sx-staff-link" onClick={() => onOpenUser(item.owner_id)}>@{item.owner}</button> : 'deleted'}
                 </Mono>
               </div>
               <div className="sx-profile-actions">
                 {!item.removed ? <Button onClick={() => act(item, 'remove')}>REMOVE</Button> : null}
-                {item.removed && isAdmin && !item.purged ? <Button onClick={() => act(item, 'restore')}>RESTORE</Button> : null}
+                {item.restorable && isAdmin ? <Button onClick={() => act(item, 'restore')}>RESTORE</Button> : null}
                 {item.removed && isAdmin && item.type === 'post' ? <Button onClick={() => purge(item)}>PURGE MEDIA</Button> : null}
               </div>
             </li>

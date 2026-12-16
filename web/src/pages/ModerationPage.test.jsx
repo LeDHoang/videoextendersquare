@@ -385,7 +385,10 @@ describe('ModerationPage reports', () => {
     mocks.auth.user = { username: 'boss', role: 'admin', can_moderate: true };
     const removed = {
       ...report('r1', 'resolved', 'boss'), target_type: 'post', target_id: 'p1',
-      target: { title: 'Beach day', owner: 'bob', status: 'deleted', media_type: 'video', link: '/reels?post=p1', removed: true },
+      target: {
+        title: 'Beach day', owner: 'bob', status: 'deleted', media_type: 'video', link: '/reels?post=p1',
+        removed: true, removed_by: 'staff', restorable: true,
+      },
     };
     mocks.api.get.mockResolvedValue({ reports: [removed] });
     mocks.api.post.mockResolvedValue({ item: {} });
@@ -399,6 +402,21 @@ describe('ModerationPage reports', () => {
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'RESTORE' }));
     await waitFor(() => expect(mocks.api.post).toHaveBeenCalledWith('/api/admin/content/post/p1/restore', { reason: 'appeal upheld' }));
     await waitFor(() => expect(mocks.api.get).toHaveBeenCalledTimes(2));
+  });
+
+  it('does not offer restore for a post its author deleted', async () => {
+    // Two-browser bug 4 (2026-12-14): the API refuses to restore what the author deleted.
+    mocks.auth.user = { username: 'boss', role: 'admin', can_moderate: true };
+    mocks.api.get.mockResolvedValue({ reports: [{
+      ...report('r1', 'resolved', 'boss'), target_type: 'post', target_id: 'p1',
+      target: {
+        title: 'Beach day', owner: 'bob', status: 'deleted', media_type: 'video', link: '/reels?post=p1',
+        removed: true, removed_by: 'author', restorable: false,
+      },
+    }] });
+    renderReports();
+    await waitFor(() => expect(screen.getByText('DELETED BY AUTHOR · HIDDEN FROM USERS')).toBeTruthy());
+    expect(screen.queryByText('RESTORE CONTENT')).toBeNull();
   });
 
   it('does not offer restore to a moderator', async () => {
