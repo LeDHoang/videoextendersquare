@@ -103,3 +103,6 @@ free posting are the hook. Write posts in the local language where possible.
 | Date | Check | Result |
 |------|-------|--------|
 | 2026-12-14 | Web search `echomultiverse.com` | No ECHO page; other "Echo" brands only |
+| 2026-12-16 | Rich Results Test | Reel: Videos and Breadcrumbs valid; profile: Profile page valid; `/about`: no rich result types (FAQ and Organization only) |
+| 2026-12-16 | Link-preview crawlers (Facebook, Discord, Zalo) | 200, full `og:`/`twitter:` tags, images load |
+| 2026-12-16 | IndexNow | Accepted (200/202) for 5 URLs on 2026-12-14, per Sentry logs |
