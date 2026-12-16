@@ -32,7 +32,7 @@ const STOCK_OUTPAINT_IMG = 'fal-ai/image-apps-v2/outpaint';
 
 export default function ImagePage() {
   const { user } = useAuth();
-  const { wallet, catalog, falKey, refresh: refreshWallet } = useWallet();
+  const { wallet, catalog, falKey, refresh: refreshWallet } = useWallet({ withFalKey: true });
   const health = useHealthContext();
   const cfg = useConfigContext();
   const probes = health?.probes || {};

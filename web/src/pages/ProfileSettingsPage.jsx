@@ -85,7 +85,7 @@ function Check({ pass, children, advisory = false }) {
 export default function ProfileSettingsPage() {
   const { user, loading, setUser } = useAuth();
   const toast = useToast();
-  const { falKey } = useWallet();
+  const { falKey } = useWallet({ withFalKey: true });
   const navigate = useNavigate();
   const avatarInputRef = useRef(null);
   const [form, setForm] = useState({ display_name: '', bio: '', website: '' });

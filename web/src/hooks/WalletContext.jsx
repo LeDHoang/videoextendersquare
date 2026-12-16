@@ -14,6 +14,12 @@ export function WalletProvider({ children }) {
   // The latest reel-reward credit grant, for the header pill's "+N" highlight.
   const [lastAward, setLastAward] = useState(null);
   const userIdRef = useRef(null);
+  // The fal key shows only in the settings drawer and on the create and
+  // wallet pages, so it loads once one of them asks (useWallet({ withFalKey })),
+  // not on every signed-in page load.
+  const [falKeyWanted, setFalKeyWanted] = useState(false);
+  const falKeyWantedRef = useRef(false);
+  falKeyWantedRef.current = falKeyWanted;
 
   const refresh = useCallback(async ({ silent = false } = {}) => {
     if (!user) {
@@ -32,10 +38,10 @@ export function WalletProvider({ children }) {
     try {
       const [walletResult, keyResult] = await Promise.all([
         api.get('/api/billing/wallet'),
-        api.get('/api/account/fal-key'),
+        falKeyWantedRef.current ? api.get('/api/account/fal-key') : null,
       ]);
       setWallet(walletResult);
-      setFalKey(keyResult);
+      if (keyResult) setFalKey(keyResult);
       return walletResult;
     } finally {
       if (!silent) setLoading(false);
@@ -51,6 +57,14 @@ export function WalletProvider({ children }) {
   useEffect(() => {
     refresh().catch(() => setLoading(false));
   }, [refresh]);
+
+  const userId = user?.id;
+  useEffect(() => {
+    if (!userId || !falKeyWanted) return;
+    api.get('/api/account/fal-key').then(setFalKey).catch(() => {});
+  }, [falKeyWanted, userId]);
+
+  const wantFalKey = useCallback(() => setFalKeyWanted(true), []);
 
   useEffect(() => {
     // Background updates (reward toasts, N-job batch settlements) refresh
@@ -113,13 +127,19 @@ export function WalletProvider({ children }) {
     estimate,
     saveFalKey,
     deleteFalKey,
-  }), [wallet, catalog, catalogStatus, falKey, loading, lastAward, refresh, quote, estimate, saveFalKey, deleteFalKey]);
+    wantFalKey,
+  }), [wallet, catalog, catalogStatus, falKey, loading, lastAward, refresh, quote, estimate, saveFalKey, deleteFalKey, wantFalKey]);
 
   return <WalletContext.Provider value={value}>{children}</WalletContext.Provider>;
 }
 
-export function useWallet() {
+// `withFalKey`: this consumer shows the fal key, so load it.
+export function useWallet({ withFalKey = false } = {}) {
   const value = useContext(WalletContext);
   if (!value) throw new Error('useWallet must be used inside WalletProvider');
+  const { wantFalKey } = value;
+  useEffect(() => {
+    if (withFalKey) wantFalKey();
+  }, [wantFalKey, withFalKey]);
   return value;
 }
