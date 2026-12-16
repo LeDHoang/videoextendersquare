@@ -723,7 +723,10 @@ def unread_count(
     db: Session = Depends(get_db),
 ):
     totals = unread_totals(db, context.user.id)
-    return {"unread_count": totals["total"], **totals}
+    event_cursor = db.query(func.max(MessageEvent.id)).filter(
+        MessageEvent.recipient_id == context.user.id,
+    ).scalar() or 0
+    return {"unread_count": totals["total"], **totals, "event_cursor": event_cursor}
 
 
 @router.get("/conversations")

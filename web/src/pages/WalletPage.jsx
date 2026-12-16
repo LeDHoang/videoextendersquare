@@ -99,7 +99,7 @@ export default function WalletPage() {
   const { user, loading: authLoading } = useAuth();
   const toast = useToast();
   const { hash } = useLocation();
-  const { wallet, catalog, catalogStatus, falKey, refresh, saveFalKey, deleteFalKey } = useWallet();
+  const { wallet, catalog, catalogStatus, falKey, refresh, saveFalKey, deleteFalKey } = useWallet({ withFalKey: true });
   const [ledger, setLedger] = useState({ rows: [], status: 'loading', hasMore: false, loadingMore: false, loadError: false });
   const [historyView, setHistoryView] = useState('usage');
   const [keyValue, setKeyValue] = useState('');

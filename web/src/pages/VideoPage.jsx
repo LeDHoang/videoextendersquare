@@ -40,7 +40,7 @@ function fmtBytes(n) {
 
 export default function VideoPage() {
   const { user } = useAuth();
-  const { wallet, catalog, falKey, refresh: refreshWallet } = useWallet();
+  const { wallet, catalog, falKey, refresh: refreshWallet } = useWallet({ withFalKey: true });
   const health = useHealthContext();
   const cfg = useConfigContext();
   const probes = health?.probes || {};

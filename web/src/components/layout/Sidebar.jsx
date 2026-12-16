@@ -30,7 +30,7 @@ export default function Sidebar({ health, config, setModels, isOpen, onClose }) 
   const { user } = useAuth();
   // Engine probes and telemetry are operator detail: staff only, and only where the build shows dev tools.
   const showDevTools = !hideDevTools() && (user?.role === 'admin' || user?.role === 'moderator');
-  const { wallet, falKey } = useWallet();
+  const { wallet, falKey } = useWallet({ withFalKey: isOpen });
   const location = useLocation();
   const [theme, setTheme] = useTheme();
   const [modelDraft, setModelDraft] = useState({});

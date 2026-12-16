@@ -1,13 +1,16 @@
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { api } from '../api/client.js';
 import { WalletProvider, useWallet } from './WalletContext.jsx';
 
 vi.mock('../api/client.js', () => ({
   api: { get: vi.fn(async () => ({ available_credits: 5 })) },
 }));
 
+const auth = vi.hoisted(() => ({ user: { id: 'usr-1' } }));
+
 vi.mock('./AuthContext.jsx', () => ({
-  useAuth: () => ({ user: { id: 'usr-1' } }),
+  useAuth: () => auth,
 }));
 
 function Probe() {
@@ -40,5 +43,34 @@ describe('WalletContext reel awards', () => {
       }));
     });
     expect(screen.getByTestId('award').textContent).toBe('none');
+  });
+});
+
+describe('WalletContext fal key', () => {
+  beforeEach(() => vi.mocked(api.get).mockClear());
+  afterEach(() => cleanup());
+
+  const falKeyCalls = () => vi.mocked(api.get).mock.calls.filter(([path]) => path === '/api/account/fal-key').length;
+  const walletCalls = () => vi.mocked(api.get).mock.calls.filter(([path]) => path === '/api/billing/wallet').length;
+
+  function KeyProbe({ withFalKey }) {
+    const { refresh } = useWallet({ withFalKey });
+    return <button type="button" onClick={() => refresh({ silent: true })}>refresh</button>;
+  }
+
+  it('loads the wallet but not the fal key on a page that does not show it', async () => {
+    render(<WalletProvider><KeyProbe withFalKey={false} /></WalletProvider>);
+    await waitFor(() => expect(walletCalls()).toBe(1));
+    expect(falKeyCalls()).toBe(0);
+  });
+
+  it('loads the fal key once a consumer shows it, and on each refresh after', async () => {
+    const { rerender } = render(<WalletProvider><KeyProbe withFalKey={false} /></WalletProvider>);
+    await waitFor(() => expect(walletCalls()).toBe(1));
+    rerender(<WalletProvider><KeyProbe withFalKey /></WalletProvider>);
+    await waitFor(() => expect(falKeyCalls()).toBe(1));
+    act(() => screen.getByText('refresh').click());
+    await waitFor(() => expect(falKeyCalls()).toBe(2));
+    expect(walletCalls()).toBe(2);
   });
 });

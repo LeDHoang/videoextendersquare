@@ -38,7 +38,7 @@ const TABS = [{ value: 'todo', label: 'To do' }, { value: 'gallery', label: 'Gal
 
 export default function UploadPage() {
   const { user } = useAuth();
-  const { wallet, catalog, falKey, refresh: refreshWallet } = useWallet();
+  const { wallet, catalog, falKey, refresh: refreshWallet } = useWallet({ withFalKey: true });
   const health = useHealthContext();
   const cfgCtx = useConfigContext();
   const probes = health?.probes || {};

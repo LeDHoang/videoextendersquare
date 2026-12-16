@@ -50,8 +50,9 @@ def _real_user(db, username="maker"):
 def test_enable_creates_probe_accounts_whose_tokens_sign_in(Session):
     with Session() as db:
         tokens = probe_accounts.enable(db, 3)
-        assert [username for username, _ in tokens] == ["probe_001", "probe_002", "probe_003"]
-        for username, token in tokens:
+        assert [username for username, _, _ in tokens] == ["probe_001", "probe_002", "probe_003"]
+        for username, token, csrf in tokens:
+            assert db.query(AuthSession).filter(AuthSession.csrf_hash == token_hash(csrf)).count() == 1
             user = _signed_in_user(db, token)
             assert user is not None and user.username == username
             assert user.account_type == "probe" and user.status == "active"
@@ -60,8 +61,8 @@ def test_enable_creates_probe_accounts_whose_tokens_sign_in(Session):
 
 def test_enable_again_reuses_the_accounts_and_revokes_the_old_tokens(Session):
     with Session() as db:
-        first = dict(probe_accounts.enable(db, 2))
-        second = dict(probe_accounts.enable(db, 3))
+        first = {name: token for name, token, _ in probe_accounts.enable(db, 2)}
+        second = {name: token for name, token, _ in probe_accounts.enable(db, 3)}
         assert db.query(User).filter(User.account_type == "probe").count() == 3
         for username, token in first.items():
             assert _signed_in_user(db, token) is None
@@ -73,7 +74,7 @@ def test_disable_hides_the_accounts_and_revokes_every_token(Session):
         real = _real_user(db)
         tokens = probe_accounts.enable(db, 2)
         assert probe_accounts.disable(db) == 2
-        for _, token in tokens:
+        for _, token, _ in tokens:
             assert _signed_in_user(db, token) is None
         assert db.query(User).filter(User.account_type == "probe", User.status == "active").count() == 0
         assert [entry["loc"] for entry in sitemap._entries(db, "https://x", "profiles")] == [

@@ -67,6 +67,13 @@ export function MessagingProvider({ children }) {
   const refreshTimer = useRef(null);
   const conversationVisible = location.pathname.startsWith('/messages')
     || (dockOpen && !dockMinimized);
+  // The two inbox pages load only where they show. Elsewhere the header badge
+  // needs the unread count alone, which keeps every signed-in page load from
+  // asking the server for 2 x 50 conversations.
+  const boxesWanted = location.pathname.startsWith('/messages') || dockOpen || Boolean(shareTarget);
+  const boxesWantedRef = useRef(boxesWanted);
+  boxesWantedRef.current = boxesWanted;
+  const boxesLoaded = useRef(false);
 
   const loadCapabilities = useCallback(async () => {
     try {
@@ -122,10 +129,25 @@ export function MessagingProvider({ children }) {
     if (!user) return;
     try {
       await Promise.all([loadBox('inbox'), loadBox('requests')]);
+      boxesLoaded.current = true;
     } catch (requestError) {
       setError(requestError.message || 'Could not refresh messages.');
     }
   }, [loadBox, user]);
+
+  const loadUnread = useCallback(async () => {
+    if (!user) return null;
+    const result = await api.get('/api/messages/unread-count');
+    setUnread({ inbox: result.inbox || 0, requests: result.requests || 0, total: result.total || 0 });
+    eventCursor.current = Math.max(eventCursor.current, Number(result.event_cursor) || 0);
+    return result;
+  }, [user]);
+
+  // The boxes once they are loaded or wanted; otherwise the unread count alone.
+  const refreshMessages = useCallback(() => {
+    if (boxesLoaded.current || boxesWantedRef.current) return refreshAll();
+    return loadUnread().catch(() => {});
+  }, [loadUnread, refreshAll]);
 
   const loadConversation = useCallback(async (conversationId, options = {}) => {
     if (!conversationId || !user) return null;
@@ -165,6 +187,7 @@ export function MessagingProvider({ children }) {
       setUnread({ inbox: 0, requests: 0, total: 0 });
       setMessages({});
       setSelectedId(null);
+      boxesLoaded.current = false;
       return undefined;
     }
     try {
@@ -181,9 +204,14 @@ export function MessagingProvider({ children }) {
     } catch {
       // Resume is best effort.
     }
-    refreshAll();
+    // Where the boxes are wanted, the effect below loads them.
+    if (!boxesWantedRef.current) loadUnread().catch(() => {});
     return undefined;
-  }, [refreshAll, user]);
+  }, [loadUnread, user]);
+
+  useEffect(() => {
+    if (user && boxesWanted && !boxesLoaded.current) refreshAll();
+  }, [boxesWanted, refreshAll, user]);
 
   useEffect(() => {
     if (!user || typeof EventSource === 'undefined') return undefined;
@@ -202,7 +230,7 @@ export function MessagingProvider({ children }) {
         }
         clearTimeout(refreshTimer.current);
         refreshTimer.current = setTimeout(() => {
-          refreshAll();
+          refreshMessages();
           if (selectedId && (!payload?.conversation_id || payload.conversation_id === selectedId)) {
             loadConversation(selectedId, {
               markRead: conversationVisible && document.visibilityState !== 'hidden',
@@ -223,7 +251,7 @@ export function MessagingProvider({ children }) {
       clearTimeout(refreshTimer.current);
       source?.close();
     };
-  }, [conversationVisible, loadConversation, refreshAll, selectedId, user]);
+  }, [conversationVisible, loadConversation, refreshMessages, selectedId, user]);
 
   useEffect(() => {
     const onVisibility = () => {

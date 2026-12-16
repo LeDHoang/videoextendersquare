@@ -34,7 +34,7 @@ export function FalDisclosure() {
 export default function CloudFundingPanel({ required, paymentSource, onChange, quoteState, byokOnly = false, extendPlus = false, titled = true }) {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { wallet, catalog, catalogStatus, falKey } = useWallet();
+  const { wallet, catalog, catalogStatus, falKey } = useWallet({ withFalKey: true });
   if (!required) return <GatedReason>LOCAL PROCESSING · NO CREDITS REQUIRED</GatedReason>;
   const totalCredits = Number(quoteState.totalCredits ?? 0);
   const totalProviderUsd = Number(quoteState.totalProviderUsd ?? 0);
