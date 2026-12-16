@@ -12,9 +12,10 @@ import time
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Sequence
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from typing import NamedTuple
 
-from sqlalchemy import and_, or_
+from sqlalchemy import and_, insert, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
@@ -37,6 +38,7 @@ from server.social.models import (
     RecommendationSession,
     User,
     utcnow,
+    uuid4_string,
 )
 from server.social.safety import blocked_user_ids
 from server.social.services import reel_records_version
@@ -1172,28 +1174,39 @@ def _materialize_reel_page(
     )
     selected = [*head, *first, *rest]
     has_more = len(ranked) > len(selected)
-    request = RecommendationRequest(
+    # One INSERT for the request and one for its impressions, as plain rows:
+    # the ORM's per-object bookkeeping cost more CPU than the statements
+    # (docs/perf-probes/2026-12-15-redesign.md, R3). The ids are made here, so
+    # nothing is read back, and latency_ms is known before the write, so no
+    # UPDATE follows it. A concurrent duplicate page still fails on
+    # uq_recommendation_request_session_page and is replayed by the caller.
+    now = utcnow()
+    request = SimpleNamespace(
+        id=uuid4_string(),
         session_id=session.id,
         page_index=page_index,
         requested_count=limit,
         returned_count=len(selected),
         candidate_count=len(ranked),
+        latency_ms=max(0, round((time.perf_counter() - started) * 1000)),
         fallback_reason=None if ranked else "no_eligible_candidates",
         diagnostics={
             "has_more": has_more,
             "source_counts": dict(Counter(candidate.primary_source for candidate in selected)),
         },
+        created_at=now,
     )
-    db.add(request)
-    db.flush()
+    db.execute(insert(RecommendationRequest.__table__), [vars(request)])
     base_position = page_index * limit
     rows = []
     for offset, candidate in enumerate(selected):
         primary_hit = candidate.hits.get(candidate.primary_source)
-        row = RecommendationImpression(
+        rows.append(SimpleNamespace(
+            id=uuid4_string(),
             request_id=request.id,
             session_id=session.id,
             post_id=candidate.item.post_id,
+            creator_id=None,
             position=base_position + offset,
             primary_source=candidate.primary_source,
             source_rank=primary_hit.rank if primary_hit else None,
@@ -1201,11 +1214,11 @@ def _materialize_reel_page(
             final_score=candidate.final_score,
             reason_key=candidate.reason_key,
             provenance=_provenance(candidate),
-        )
-        db.add(row)
-        rows.append(row)
-    db.flush()
-    request.latency_ms = max(0, round((time.perf_counter() - started) * 1000))
+            delivered_at=now,
+            first_visible_at=None,
+        ))
+    if rows:
+        db.execute(insert(RecommendationImpression.__table__), [vars(row) for row in rows])
     db.commit()
     return _page_from_request(session, request, rows, restarted=restarted)
 
