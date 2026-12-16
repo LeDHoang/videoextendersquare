@@ -65,19 +65,19 @@ Ranked by priority (2026-12-13). Registration has been open to everyone since 20
 **Production verification 2026-12-14** (reports in `docs/verify-2026-12-14/`; found on production `04f0daf`):
 
 - [ ] Quest check (owner, later): the dock switch reels → Earth → reels changes height (800×260 ↔ 800×156) with no flicker, black frame or stale texture.
-- [ ] VR Earth: full-globe grab-drag must turn on one axis per drag (Quest bug 1; `7570ac5` did not fix it on the Quest).
-- [ ] VR Earth: thumbstick turns on one axis at a time, like the grab-drag (Quest bug 4).
-- [ ] VR Earth: GLOBE RESET, OPEN FEED, ZOOM OUT and NORTH UP do not respond to the trigger (Quest bug 3).
-- [ ] VR: B must hide the dock and guide while a reel is paused too (Quest bug 2, `ui/assets/webxr_vr.js:12942`).
-- [ ] VR Explore panel: smooth scrolling instead of chunks (Quest bug 5).
-- [ ] VR Explore and search: show Reel Packs, as the 2D Explore page does (Quest bug 7).
-- [ ] VR: a pack opened in VR plays in pack mode, with the pack dock, queue and intro/completion cards (Quest bug 8).
-- [ ] VR: frame rate falls from 90 to about 82 fps with the comments panel open (Quest bug 9).
-- [ ] VR: find why the session dropped to 2D on its own after trigger presses on a paused reel (Quest bug 6).
-- [ ] VR comments panel: all text about 10% bigger (Quest C1).
-- [ ] VR controller guide: the smallest text about 10% bigger (Quest C2).
-- [ ] VR dock: try about 10% smaller (Quest C3).
-- [ ] VR shell nav bar: same border radius as the dock (Quest C4).
+- [x] VR Earth: full-globe grab-drag must turn on one axis per drag (Quest bug 1; `7570ac5` did not fix it on the Quest). **Done 2026-12-15 (`5d3b1655`; zoomed map locked to one axis in `9c3716a3`), checked on a Quest 3S 2026-12-16.** Still open: switching axis mid-drag without letting go of the trigger; the pause re-lock in `5a11614b` did not help on the Quest.
+- [x] VR Earth: thumbstick turns on one axis at a time, like the grab-drag (Quest bug 4). **Done 2026-12-15 (`21a4eefd`, `b51fa7a5`), checked on a Quest 3S 2026-12-16.**
+- [x] VR Earth: GLOBE RESET, OPEN FEED, ZOOM OUT and NORTH UP do not respond to the trigger (Quest bug 3). **Done 2026-12-15 (`4499fefc`), checked on a Quest 3S 2026-12-16.** NORTH UP is replaced by RESET ROTATION, moved from the Earth label (`9c3716a3`).
+- [x] VR: B must hide the dock and guide while a reel is paused too (Quest bug 2, `ui/assets/webxr_vr.js:12942`). **Done 2026-12-15 (`67b9f8fa`), checked on a Quest 3S 2026-12-16.**
+- [x] VR Explore panel: smooth scrolling instead of chunks (Quest bug 5). **Done 2026-12-15 (`601557ef`), checked on a Quest 3S 2026-12-16.**
+- [x] VR Explore and search: show Reel Packs, as the 2D Explore page does (Quest bug 7). **Done 2026-12-15 (`eaab7a84`), checked on a Quest 3S 2026-12-16.**
+- [x] VR: a pack opened in VR plays in pack mode, with the pack dock, queue and intro/completion cards (Quest bug 8). **Done 2026-12-15 (`6871311f`, `d35c4e5b`), checked on a Quest 3S 2026-12-16.** PACK COMPLETE and PACK UNAVAILABLE now drawn at the PACK QUEUE card size (`9c3716a3`).
+- [x] VR: frame rate falls from 90 to about 82 fps with the comments panel open (Quest bug 9). **Done 2026-12-15 (`30ac907e`), checked on a Quest 3S 2026-12-16.**
+- [x] VR: find why the session dropped to 2D on its own after trigger presses on a paused reel (Quest bug 6). **Done 2026-12-15 (`ab4ee78b`): the camera permission prompt drops VR; the app now warns first. Checked on a Quest 3S 2026-12-16.**
+- [x] VR comments panel: all text about 10% bigger (Quest C1). **Done 2026-12-15 (`45d73ab5`), and 10% bigger again in `9c3716a3`; checked on a Quest 3S 2026-12-16.**
+- [x] VR controller guide: the smallest text about 10% bigger (Quest C2). **Done 2026-12-15 (`874a1e61`), checked on a Quest 3S 2026-12-16.**
+- [x] VR dock: try about 10% smaller (Quest C3). **Done 2026-12-15 (`74e579d3`), checked on a Quest 3S 2026-12-16.**
+- [x] VR shell nav bar: same border radius as the dock (Quest C4). **Done 2026-12-15 (`524837ab`), checked on a Quest 3S 2026-12-16.**
 - [ ] Reels: the FOLLOW pill shows on the viewer's own reel, though `/api/reels?post=<id>` returns `viewer_state.can_edit: true` and `creator.is_me: true` (two-browser bug 1, `ui/assets/reels.html:5735-5745`).
 - [ ] Profile: a new post shows in `/api/users/<handle>/posts` about 20 s after publish (two-browser bug 3; check whether a cache is meant to delay it).
 - [ ] Moderation: the report card and Content tab offer RESTORE CONTENT for a post its owner deleted (two-browser bug 4).
