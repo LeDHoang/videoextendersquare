@@ -267,6 +267,7 @@ export default function HeaderBar({ onToggleSidebar, sidebarOpen = false, hidden
             id={'sx-search-result-' + index}
             key={'user-' + person.id}
             role="option"
+            tabIndex={-1}
             aria-selected={index === activeIndex}
             className={'sx-command-result ' + (index === activeIndex ? 'sx-active' : '')}
             onMouseDown={(event) => event.preventDefault()}
@@ -290,6 +291,7 @@ export default function HeaderBar({ onToggleSidebar, sidebarOpen = false, hidden
               id={'sx-search-result-' + index}
               key={'place-' + place.slug}
               role="option"
+              tabIndex={-1}
               aria-selected={index === activeIndex}
               className={'sx-command-result ' + (index === activeIndex ? 'sx-active' : '')}
               onMouseDown={(event) => event.preventDefault()}
@@ -314,6 +316,7 @@ export default function HeaderBar({ onToggleSidebar, sidebarOpen = false, hidden
               id={'sx-search-result-' + index}
               key={'tag-' + tag.slug}
               role="option"
+              tabIndex={-1}
               aria-selected={index === activeIndex}
               className={'sx-command-result ' + (index === activeIndex ? 'sx-active' : '')}
               onMouseDown={(event) => event.preventDefault()}
@@ -338,6 +341,7 @@ export default function HeaderBar({ onToggleSidebar, sidebarOpen = false, hidden
               id={'sx-search-result-' + index}
               key={'post-' + post.id}
               role="option"
+              tabIndex={-1}
               aria-selected={index === activeIndex}
               className={'sx-command-result ' + (index === activeIndex ? 'sx-active' : '')}
               onMouseDown={(event) => event.preventDefault()}

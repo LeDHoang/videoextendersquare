@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useMessaging } from '../../hooks/MessagingContext.jsx';
 import { useAuth } from '../../hooks/AuthContext.jsx';
@@ -23,6 +24,16 @@ export default function MessageDock() {
   const { user } = useAuth();
   const messaging = useMessaging();
   const { pathname } = useLocation();
+  // Opening swaps the launcher for the dock (and closing swaps back), which would drop focus to <body>.
+  const focusNext = useRef(null);
+  const launcherRef = useRef(null);
+  const titleRef = useRef(null);
+  useEffect(() => {
+    if (!focusNext.current) return;
+    const target = focusNext.current === 'dock' ? titleRef.current : launcherRef.current;
+    focusNext.current = null;
+    target?.focus();
+  });
   if (!user) return null;
   const unread = messaging.unread.total;
   if (!messaging.dockOpen) {
@@ -32,7 +43,9 @@ export default function MessageDock() {
       <button
         type="button"
         className="sx-message-launcher"
+        ref={launcherRef}
         onClick={() => {
+          focusNext.current = 'dock';
           messaging.setDockOpen(true);
           if (messaging.selectedId) messaging.loadConversation(messaging.selectedId).catch(() => {});
         }}
@@ -49,6 +62,7 @@ export default function MessageDock() {
         <button
           type="button"
           className="sx-message-dock-title"
+          ref={titleRef}
           title="Open the full messages page"
           onClick={() => navigate(messaging.selectedId ? `/messages/${encodeURIComponent(messaging.selectedId)}` : '/messages')}
         >
@@ -66,7 +80,7 @@ export default function MessageDock() {
         >
           <DockGlyph kind={messaging.dockMinimized ? 'expand' : 'minimize'} />
         </button>
-        <button type="button" onClick={() => messaging.setDockOpen(false)} aria-label="Close messages">
+        <button type="button" onClick={() => { focusNext.current = 'launcher'; messaging.setDockOpen(false); }} aria-label="Close messages">
           <DockGlyph kind="close" />
         </button>
       </header>

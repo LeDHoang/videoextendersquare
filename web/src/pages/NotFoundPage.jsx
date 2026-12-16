@@ -9,6 +9,7 @@ export default function NotFoundPage() {
     <div className="sx-wide-page">
       <EmptyState
         title="PAGE NOT FOUND"
+        titleAs="h1"
         text="There is nothing at this address. The link may be old or mistyped."
         hint={pathname}
       >

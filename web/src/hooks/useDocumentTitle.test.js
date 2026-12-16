@@ -31,10 +31,10 @@ describe('routeTitle', () => {
 describe('useDocumentTitle and the server title', () => {
   // The server writes each public page's real title (server/seo). Search engines run the
   // app, so on the first load the app keeps that title instead of a generic route name.
-  const load = async ({ canonical }) => {
+  const load = async ({ canonical, title = 'Rain in Tokyo by @alice · ECHO' }) => {
     vi.resetModules();
     document.head.innerHTML = canonical ? '<link rel="canonical" href="https://echo.test/reels/p1">' : '';
-    document.title = 'Rain in Tokyo by @alice · ECHO';
+    document.title = title;
     return import('./useDocumentTitle.js');
   };
 
@@ -52,6 +52,13 @@ describe('useDocumentTitle and the server title', () => {
     leaveServerTitle();
     rerender({ t: 'Explore' });
     expect(document.title).toBe('Explore · ECHO');
+  });
+
+  it('uses the route title when the server title is only the brand', async () => {
+    // server/seo writes a bare "ECHO" with a canonical link for noindex pages such as /login.
+    const { useDocumentTitle } = await load({ canonical: true, title: 'ECHO' });
+    renderHook(() => useDocumentTitle('Sign in', { keepServerTitle: true }));
+    expect(document.title).toBe('Sign in · ECHO');
   });
 
   it('uses the route title when the server sent no page head', async () => {

@@ -81,6 +81,13 @@ describe('ModerationPage overview', () => {
   });
   afterEach(cleanup);
 
+  it('gives a non-staff visitor the access-denied page with a heading', () => {
+    mocks.auth.user = { username: 'pat', role: 'user', can_moderate: false };
+    renderOverview();
+    expect(screen.getByRole('heading', { level: 1, name: 'ACCESS DENIED' })).toBeTruthy();
+    expect(mocks.api.get).not.toHaveBeenCalled();
+  });
+
   it('loads the stats and shows the counts with the previous period', async () => {
     mocks.api.get.mockImplementation(respond());
     renderOverview();

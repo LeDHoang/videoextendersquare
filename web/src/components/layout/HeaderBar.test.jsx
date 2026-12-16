@@ -299,6 +299,32 @@ describe('HeaderBar beta navigation', () => {
     }
   });
 
+  it('keeps search results out of the Tab order and points the combobox at the active one', async () => {
+    const get = vi.spyOn(api, 'get').mockImplementation(async (_path, params) => ({
+      users: [],
+      tags: [],
+      locations: params.q ? [{ name: 'Harbour, Norway', slug: 'harbour--norway', reel_count: 2, views: 10 }] : [],
+      posts: params.q ? [{ id: 'p9', title: 'Harbour run', path: 'uploads/harbour.mp4', creator: { username: 'ana' } }] : [],
+    }));
+    try {
+      const user = userEvent.setup();
+      render(
+        <MemoryRouter initialEntries={['/explore']}>
+          <HeaderBar onToggleSidebar={vi.fn()} />
+        </MemoryRouter>
+      );
+      const box = screen.getByRole('combobox', { name: 'Search people, tags, and reels' });
+      await user.type(box, 'harbour');
+      const options = await screen.findAllByRole('option');
+      expect(options.length).toBeGreaterThanOrEqual(2);
+      for (const option of options) expect(option).toHaveAttribute('tabindex', '-1');
+      await user.keyboard('{ArrowDown}');
+      expect(box).toHaveAttribute('aria-activedescendant', options[0].id);
+    } finally {
+      get.mockRestore();
+    }
+  });
+
   it('lists matching places and opens the location page on Enter', async () => {
     const saoPaulo = { name: 'São Paulo, Brazil', slug: 'são-paulo--brazil', reel_count: 11, views: 1200 };
     const get = vi.spyOn(api, 'get').mockImplementation(async (_path, params) => ({

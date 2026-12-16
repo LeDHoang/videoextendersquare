@@ -1583,6 +1583,16 @@
     opacity: 1;
     transform: translate(-50%, -50%) scale(1);
   }
+  /* Screen-reader-only status; /player loads without the SPA's global.css. */
+  #playerStatus {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
 
   .reward-toast {
     position: absolute;
@@ -1620,12 +1630,16 @@
     text-align: center;
     z-index: 35;
     opacity: 0;
+    /* visibility (not just opacity) keeps the hidden alert and its button out of screen readers and the Tab order. */
+    visibility: hidden;
     pointer-events: none;
-    transition: opacity 0.2s;
+    transition: opacity 0.2s, visibility 0s 0.2s;
   }
   .video-error-overlay.show {
     opacity: 1;
+    visibility: visible;
     pointer-events: auto;
+    transition: opacity 0.2s;
   }
 
   /* Empty state */
@@ -2344,7 +2358,7 @@
 </head>
 <body>
 
-<div class="reels-phone-frame" id="reelsFrame" tabindex="0">
+<div class="reels-phone-frame" id="reelsFrame" tabindex="0" role="region" aria-label="Reels player">
   <i class="reels-reticle tl" aria-hidden="true"></i><i class="reels-reticle tr" aria-hidden="true"></i><i class="reels-reticle bl" aria-hidden="true"></i><i class="reels-reticle br" aria-hidden="true"></i>
   <div class="reels-ambient-glow" id="reelsAmbientGlow"></div>
   <div class="reels-top-bar">
@@ -2396,6 +2410,7 @@
       </div>
     </section>
     <div class="center-flash" id="centerFlash">▶</div>
+    <div class="sx-sr-only" id="playerStatus" role="status" aria-live="polite"></div>
     <button class="motion-play-btn" id="motionPlayBtn" type="button" hidden>▶ PLAY</button>
     <div class="reward-toast" id="rewardToast" role="status" aria-live="polite"></div>
     
@@ -3862,6 +3877,9 @@
     }
 
     function showFlash(icon) {
+      // Words (REPORT SUBMITTED, ...) also go to a screen-reader status region; bare icons do not.
+      const playerStatus = document.getElementById('playerStatus');
+      if (playerStatus && /[A-Z]/i.test(icon)) playerStatus.textContent = icon;
       centerFlash.textContent = icon;
       centerFlash.classList.add('show');
       setTimeout(() => centerFlash.classList.remove('show'), 400);
@@ -5044,11 +5062,16 @@
 
     function closeCollectOverlay() {
       if (!collectOpen) return;
+      // Hiding the panel would drop focus to <body>; send it back to the opener if it was in the dialog.
+      const focusWasInDialog = !!collectMenuPanel && (collectMenuPanel.contains(document.activeElement) || document.activeElement === document.body);
       collectOpen = false;
       collectPostId = null;
       packVisualMode = '';
       if (collectMenuPanel) collectMenuPanel.hidden = true;
       if (collectMenuBackdrop) collectMenuBackdrop.hidden = true;
+      if (focusWasInDialog) {
+        try { if (saveBtn && !saveBtn.closest('[hidden]')) saveBtn.focus({ preventScroll: true }); else if (moreBtn) moreBtn.focus({ preventScroll: true }); } catch (focusError) {}
+      }
       if (frame) frame.classList.remove('sx-collect-open');
       document.body.classList.remove('sx-collect-open');
       hideCollectNewRow();

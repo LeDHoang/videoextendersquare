@@ -91,10 +91,11 @@ export function AccentBlock({ title, lines = [], tone = 'accent', code = [] }) {
   );
 }
 
-export function EmptyState({ title, text, hint = '', children }) {
+// titleAs="h1" when the empty state is the whole page (404, access denied), so the page has a heading.
+export function EmptyState({ title, text, hint = '', titleAs: Title = 'div', children }) {
   return (
     <div className="sx-empty-state">
-      <div className="sx-empty-state-title">{title}</div>
+      <Title className="sx-empty-state-title">{title}</Title>
       <p className="sx-empty-state-body">{text}</p>
       {hint ? <div className="sx-empty-state-hint">{hint}</div> : null}
       {children ? <div className="sx-empty-state-actions">{children}</div> : null}
