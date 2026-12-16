@@ -13,15 +13,18 @@
 }
 
 :8000 {
-	# To the readers: an anonymous GET of a read route. A request with a
-	# session cookie stays on the writer, so a signed-in user reads their own
-	# writes at once. The path list must equal READ_PATHS in
-	# server/read_routes.py (tests/test_read_service.py checks it); the reader
-	# refuses any other request.
+	# To the readers: a GET of a read route, signed in or not. For 15 s after
+	# their own write a signed-in person carries echo_fresh and stays on the
+	# writer, so they read that write at once (server/fresh_pin.py). An admin's
+	# refresh=true stays there too: it resets only the process that serves it.
+	# The path list must equal READ_PATHS in server/read_routes.py
+	# (tests/test_read_service.py checks it); the reader refuses any other
+	# request.
 	@read {
 		method GET
 		path /api/reels /api/reels/feed /api/reels/player /api/reels/player-inline /api/reels/tags /api/recommendations/creators /api/auth/me /api/billing/catalog
-		not header_regexp Cookie (^|;\s*)echo_session=
+		not header_regexp Cookie (^|;\s*)echo_fresh=
+		not query refresh=true
 	}
 	handle @read {
 		# The writer serves the same routes, so it is the fallback while the
