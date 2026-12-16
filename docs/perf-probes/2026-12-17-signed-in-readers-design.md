@@ -119,3 +119,17 @@ Deferring them in the SPA leaves about 22 ms an open on the writer. The limit th
 1. **Accept up to 10 seconds of lag for signed-in people?** This covers other people's new comments and counts, and a person's own writes made from another device. Their own likes, saves and follows stay instant.
 2. **Phase 2 after phase 1?** It means deferring the message bootstrap and the wallet calls until they are needed.
 3. **Readers in monitoring?** Should /admin Overview and the alerts see the readers' requests, as a separate piece of work?
+
+## Results (2026-12-17)
+
+Both phases are on production. Probe runs: `docs/perf-probes/2026-12-17-phase1/README.md` and `docs/perf-probes/2026-12-17-phase2/README.md`.
+
+| | Signed-in opens a minute, at most | New signed-in people a second | One person alone, p95 ms |
+|---|---|---|---|
+| Before | about 270 | 4–5 | 327 |
+| Phase 1 (`42d8a6e7`) | about 595 | about 10 | 300 |
+| Phase 2 (`5244c38e`) | about 700–770 | about 12 | 248 |
+
+- Phase 1 was estimated at about 800 a minute and got about 595: the writer was still the limit.
+- Phase 2 was estimated at about 950 a minute and got about 750. The readers are now the limit, on `player-inline` and the 60-reel list.
+- Phase 2 kept the wallet call at once: the header shows the balance on every page. It replaced the inbox pages with `/api/messages/unread-count` (which now returns the event cursor) and loads the fal key only where it shows.
