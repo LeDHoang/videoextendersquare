@@ -43,13 +43,24 @@ HUB_PATHS = frozenset({"/explore", "/reels"})
 # Fixed public pages: path -> (title, description).
 FIXED_PAGES = {
     "/explore": ("Explore spatial video and VR reels · ECHO", "Browse reels, Reel Packs, tags and places on ECHO."),
-    "/reels": ("Reels · ECHO", DEFAULT_DESCRIPTION),
+    "/reels": ("Watch spatial video and VR reels · ECHO",
+               "The ECHO feed: short spatial videos, one after another. Watch on a phone or laptop, "
+               "or step inside 3D and VR180 reels on a Meta Quest."),
     "/pricing": ("Pricing · ECHO", "What is free on ECHO and what ECHO Credits pay for."),
     "/terms": ("Terms of Service · ECHO", "The terms for using ECHO."),
     "/privacy": ("Privacy Policy · ECHO", "What data ECHO collects and how it is used."),
     "/rules": ("Community rules · ECHO", "What you can post and send on ECHO."),
     "/support": ("Support · ECHO", "Get help with ECHO or appeal a moderation decision."),
 }
+# /reels is the feed itself, so its crawler copy says how the feed works and shows each
+# reel's creator and caption; /explore keeps the plain lists. With the same list on both,
+# Google left /reels "Crawled - currently not indexed" (2026-12-16).
+FEED_INTRO = (
+    "Reels play one after another: swipe or scroll to the next one. Like a reel, comment, follow its creator "
+    "or send it to a friend in messages. Reels marked 3D or VR180 have an Enter VR button: on a Meta Quest "
+    "they fill your view with real depth, and on a phone or laptop they play as normal reels."
+)
+
 # Pages that exist for people but must stay out of search indexes.
 NOINDEX_PATHS = frozenset({
     "/login", "/signup", "/verify-email", "/forgot-password", "/reset-password", "/upload", "/messages",
@@ -391,6 +402,34 @@ def _fixed(root: str, path: str) -> PageMeta:
                     body=((title.removesuffix(" · ECHO"), None), (description, None), ("About ECHO", "/about")))
 
 
+def _feed(db: Session, root: str) -> PageMeta:
+    title, description = FIXED_PAGES["/reels"]
+    posts = public_posts_query(db).limit(LIST_REEL_LINKS).all()
+    handles = dict(db.query(User.id, User.username).filter(User.id.in_({post.owner_id for post in posts})).all())
+    body: list[tuple[str, str | None]] = [(title.removesuffix(" · ECHO"), None), (description, None),
+                                          (FEED_INTRO, None)]
+    if posts:
+        body.append(("In the feed now", None))
+    for post in posts:
+        name = reel_name(post) or "A reel"
+        body.append((f"{name} by @{handles[post.owner_id]}", f"/reels/{post.id}"))
+        caption = describe(post.caption, 200)
+        if caption and caption != name:
+            body.append((caption, None))
+    body += [("Browse tags, places and Reel Packs on Explore", "/explore"), ("About ECHO", "/about")]
+    collection = {
+        "@context": SCHEMA,
+        "@type": "CollectionPage",
+        "name": title.removesuffix(" · ECHO"),
+        "url": f"{root}/reels",
+        "description": description,
+        "hasPart": [{"@type": "CreativeWork", "url": f"{root}/reels/{post.id}", "name": reel_name(post) or "A reel"}
+                    for post in posts],
+    }
+    return PageMeta(title=title, description=description, canonical=f"{root}/reels", image=absolute(root, CARD_PATH),
+                    json_ld=(collection,), body=tuple(body))
+
+
 def _hub(db: Session, root: str, path: str) -> PageMeta:
     title, description = FIXED_PAGES[path]
     posts = public_posts_query(db).limit(LIST_REEL_LINKS).all()
@@ -519,7 +558,9 @@ def resolve(path: str, query: dict[str, str], root: str, db: Session) -> PageMet
         return _home(root)
     if clean == "/about":
         return _about(root)
-    if clean in HUB_PATHS and not (clean == "/reels" and query.get("post")):
+    if clean == "/reels" and not query.get("post"):
+        return _feed(db, root)
+    if clean in HUB_PATHS and clean != "/reels":
         return _hub(db, root, clean)
     if clean in FIXED_PAGES and clean not in HUB_PATHS:
         return _fixed(root, clean)

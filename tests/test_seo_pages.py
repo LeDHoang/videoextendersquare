@@ -232,11 +232,11 @@ def test_home_shares_the_card_and_organization_keeps_the_logo(seo_world):
     assert org["logo"] == f"{ROOT}/logo-echo-glass.png"
 
 
-@pytest.mark.parametrize("path", ["/explore", "/reels"])
-def test_hub_pages_link_reels_tags_places_and_packs(seo_world, path):
+def test_explore_hub_links_reels_tags_places_and_packs(seo_world):
     # A hub with only a heading reads as a soft 404 to Google (seen on /explore, 2026-12-14).
     from server.social.geo import location_key
 
+    path = "/explore"
     m = page(seo_world, path)
     hrefs = {href for _, href in m.body if href}
     assert f"/reels/{seo_world.posts.video.id}" in hrefs and f"/reels/{seo_world.posts.image.id}" in hrefs
@@ -246,6 +246,28 @@ def test_hub_pages_link_reels_tags_places_and_packs(seo_world, path):
     assert f"/packs/{seo_world.packs.public_pack.id}" in hrefs
     assert f"/packs/{seo_world.packs.unlisted_pack.id}" not in hrefs
     collection = next(d for d in m.json_ld if d["@type"] == "CollectionPage")
+    assert f"{ROOT}/reels/{seo_world.posts.video.id}" in {part["url"] for part in collection["hasPart"]}
+
+
+def test_reels_feed_page_has_its_own_text_not_a_copy_of_explore(seo_world):
+    # Google left /reels "Crawled - currently not indexed" on 2026-12-16: its text was /explore's list.
+    reels, explore = page(seo_world, "/reels"), page(seo_world, "/explore")
+    assert reels.title != explore.title and reels.description != explore.description
+    assert reels.body[0][0] != explore.body[0][0]
+    texts = [text for text, _ in reels.body]
+    shared = set(texts) & {text for text, _ in explore.body}
+    assert len(shared) <= len(texts) // 3, shared
+    # Each reel in the feed shows its creator and its caption, which /explore does not.
+    assert "Rain in Tokyo by @alice" in texts
+    assert "Night rain in Shinjuku #tokyo #vr180" in texts
+    hrefs = {href for _, href in reels.body if href}
+    assert f"/reels/{seo_world.posts.video.id}" in hrefs and f"/reels/{seo_world.posts.image.id}" in hrefs
+    assert f"/reels/{seo_world.posts.private.id}" not in hrefs and f"/reels/{seo_world.posts.draft.id}" not in hrefs
+    assert "Secret sunset" not in " ".join(texts) and "only for friends" not in " ".join(texts)
+    assert "/explore" in hrefs and "/about" in hrefs
+    assert len(reels.description) <= 160
+    collection = next(d for d in reels.json_ld if d["@type"] == "CollectionPage")
+    assert collection["name"] != "Explore spatial video and VR reels"
     assert f"{ROOT}/reels/{seo_world.posts.video.id}" in {part["url"] for part in collection["hasPart"]}
 
 
