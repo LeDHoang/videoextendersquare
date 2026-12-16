@@ -33,6 +33,8 @@ WORKDIR /app
 # reason (CVE-2026-107494, CVE-2026-124709, fixed in 3.5.10-1~deb13u1).
 # libc6 and libc-bin are listed for the same reason (CVE-2026-136270, fixed in
 # 2.41-12+deb13u6).
+# login.defs and passwd are listed for the same reason (CVE-2026-150246, fixed
+# in 1:4.17.5-0+deb13u1).
 RUN apt-get update && apt-get install -y --no-install-recommends \
     apt \
     ffmpeg \
@@ -40,8 +42,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libc6 \
     libssl3t64 \
     libzstd1 \
+    login.defs \
     openssl \
     openssl-provider-legacy \
+    passwd \
     procps \
     zlib1g \
     && rm -rf /var/lib/apt/lists/*
