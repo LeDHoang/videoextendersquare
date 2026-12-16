@@ -4,7 +4,8 @@
     python - disable < scripts/probe_accounts.py
 
 enable makes sure probe_001..probe_NNN exist, sets them active, revokes their
-old sessions and prints one fresh session token per account as JSON lines.
+old sessions and prints one fresh session (token and CSRF token) per account
+as JSON lines.
 disable sets every probe account to "disabled" and revokes all their sessions.
 
 Probe accounts have account_type "probe", no email and no password, so nobody
@@ -41,7 +42,7 @@ def _revoke_sessions(db: Session, user_ids: list[str], now) -> None:
         ).update({AuthSession.revoked_at: now}, synchronize_session=False)
 
 
-def enable(db: Session, count: int) -> list[tuple[str, str]]:
+def enable(db: Session, count: int) -> list[tuple[str, str, str]]:
     now = utcnow()
     names = [_username(index) for index in range(1, count + 1)]
     existing = {user.username_norm: user for user in db.query(User).filter(User.username_norm.in_(names))}
@@ -66,15 +67,15 @@ def enable(db: Session, count: int) -> list[tuple[str, str]]:
     _revoke_sessions(db, [user.id for user in users], now)
     tokens = []
     for user in users:
-        token = secrets.token_urlsafe(40)
+        token, csrf = secrets.token_urlsafe(40), secrets.token_urlsafe(24)
         db.add(AuthSession(
             user_id=user.id,
             token_hash=token_hash(token),
-            csrf_hash=token_hash(secrets.token_urlsafe(24)),
+            csrf_hash=token_hash(csrf),
             user_agent="echo-loadprobe",
             expires_at=now + SESSION_TTL,
         ))
-        tokens.append((user.username, token))
+        tokens.append((user.username, token, csrf))
     db.commit()
     return tokens
 
@@ -93,8 +94,8 @@ def main(argv: list[str]) -> None:
 
     with SessionLocal() as db:
         if argv[:1] == ["enable"] and len(argv) == 2:
-            for username, token in enable(db, int(argv[1])):
-                print(json.dumps({"username": username, "token": token}))
+            for username, token, csrf in enable(db, int(argv[1])):
+                print(json.dumps({"username": username, "token": token, "csrf": csrf}))
         elif argv == ["disable"]:
             print(f"disabled {disable(db)} probe accounts", file=sys.stderr)
         else:
