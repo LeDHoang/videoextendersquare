@@ -1,0 +1,276 @@
+# Browser and accessibility pass, 2026-12-17
+
+The open "Browsers and accessibility" check from `docs/to-beta.md` → "Open items by priority" group 2: signed-in Safari, real iOS and Android, screen readers, 375 px width and reduced motion.
+
+- **When:** 2026-12-17, 00:40 to 02:47 ICT.
+- **Where:** production `https://echomultiverse.com` (read-only checks, signed in as `test22`) and SIT `https://sit.echomultiverse.com` (writes, signed in as `test222`). Production and `origin/dev` were both at `42d8a6e7` when the pass started.
+- **How:** one subagent per area, merged here. The browser areas (3 to 5) drove a separate Chrome 158 window through the Chrome DevTools Protocol. That window used a fresh temporary profile; the owner signed in to it. The iOS areas (1 and 2) drove Safari in the Xcode iOS Simulator (iOS 26.3): iPhone 17 on SIT signed in as `test222`, iPhone SE on production signed out. Signed-out pages were checked in a throwaway browser context, so the test22 session was never touched.
+- **Fixes:** the small fixes are on branch `claude/a11y-pass-2026-12-17` (commits `445c3e90`, `350a9d54`, `b8a9f7f9`), each with a test. They are not merged into `dev` and not deployed. Every finding below describes production as it was.
+- **Screenshots:** `browsers-a11y/` next to this file. The prefix is the area number (`a1-…` to `a5-…`).
+
+## Summary
+
+| Area | Result | Bugs | Fixed on the branch |
+|---|---|---|---|
+| 1. Signed-in Safari | FAIL: core flows and hold-to-look pass; comments drawer and FOLLOW fail | 9 | 1 |
+| 2. Real iOS and Android | PARTIAL: iPhone SE only; no Android, no real phones | 7 | 2 (one of them is area 4 bug 4) |
+| 3. Screen readers | FAIL: basics pass, player dialogs and tiles fail | 12 confirmed, 5 guesses | 7 |
+| 4. 375 px width | FAIL: no page scrolls sideways, but dialogs and tap targets fail | 8 | 5 (one of them is area 3 bug 2) |
+| 5. Reduced motion | PASS on every page; small gaps | 4 confirmed in code or live, 3 latent | 2 |
+
+## 1. Signed-in Safari
+
+**Checked:** Safari on an iPhone 17 simulator (iOS 26.3, 402×874), on SIT, signed in as `test222`:
+
+- `/reels`: autoplay, unmute, swiping between reels, like, comment, share
+- `/explore` and its search
+- `/upload`, up to the file picker
+- `/messages`
+- `/profile/test222` and `/settings/profile`
+- input zoom, content under the Safari bar, `100vh` jumps
+- hold to look around
+
+The simulator was driven with taps, swipes and touch paths, with a screenshot after each step. All writes were undone except one possible like (see "Writes on SIT" below).
+
+**Result:**
+
+- **Pass:** autoplay muted, unmute, swiping both ways, like and unlike, post and delete a comment, native share sheet, `/explore` with tile previews, `/upload` up to its picker (Photo Library, Take Photo or Video, Choose Files), `/messages` list, profile and settings.
+- No input zooms on focus: `global.css` raises inputs to 16 px at ≤640 px.
+- **Fail:** the comments drawer (bugs 1.2 to 1.4) and the FOLLOW pill on your own posts (bug 1.1).
+
+**Hold to look around** (the owner's request: hold a reel that offers LOOK AROUND, then move the same finger). Hold 600 ms, then drag 120 pt left:
+
+| Case | Result |
+|---|---|
+| Video post with LOOK AROUND (`wk2-b2b`) | **Pass.** Enters look-around, the same finger turns the view (~107 pt), no feed swipe, no iOS callout, stays on after release (`a1-look-video-after-hold-drag.jpg`). |
+| Image post with LOOK AROUND (`canon eos r5 dual fisheye`) | **Pass.** Enters and turns. The image timer pauses while looking (`a1-look-image-after-hold-drag.jpg`). |
+| Post without LOOK AROUND (`wk2-real-classic`) | **Pass.** A 1.5 s hold does nothing and shows no callout (`a1-look-flat-hold-no-callout.jpg`). |
+| Quick swipe on a LOOK AROUND post | **Pass.** Goes to the next reel (`a1-look-quick-swipe-next-reel.jpg`). |
+| Video keeps playing in look-around | **Pass on re-check.** The first run (load average ~200 on the Mac) saw the clip stop at 0:00 after entering (`a1-look-video-stalled-loaded-mac.jpg`). At 02:30 ICT (load ~50), WebKit's own media log showed it working: the hold swaps the source and resumes at the same point (1.02 s). It then plays to 5.04 s and loops. Screenshots show the clock running in look-around (`a1-look-video-recheck-0-02.jpg`, `a1-look-video-recheck-0-03.jpg`). A test page with the same swap on iOS also resumed and played. Not reproduced, so not fixed. The stall is most likely the overloaded simulator decoding the sharper file in software. Re-check on a real iPhone (phone checklist step 15). |
+
+**Bugs** (iPhone 17 unless noted; `reels.html` lines at `42d8a6e7`):
+
+| # | Sev. | Where | What | Status |
+|---|---|---|---|---|
+| 1.1 | Med | FOLLOW pill, `ui/assets/reels.html:733` | FOLLOW shows on your own posts (`a1-follow-on-own-post.jpg`). The script sets `hidden` correctly (`reels.html:5752`), but `.follow-pill { display: inline-flex }` beats the `hidden` attribute. | **Fixed** (`.follow-pill[hidden] { display: none; }`). |
+| 1.2 | High | Comments drawer | After closing the keyboard with Safari's ✓, the page stopped reacting to taps until reload. Seen once, on the overloaded Mac. | Open (needs a device re-check). |
+| 1.3 | Med | Comments drawer, `reels.html:6620` | Opening comments focuses the input, so the keyboard covers most of the list and pushes the drawer header off screen. It also happens signed out, where the input cannot post (`a1-comments-autofocus-keyboard.jpg`). | Open (SMALL: skip the autofocus on touch). |
+| 1.4 | Med | Comment count | The rail showed 2 comments, the drawer 0 (`a1-rail-shows-2-comments.jpg`, `a1-drawer-shows-0-comments.jpg`). The rail uses the stored `post.comment_count`. The list drops deleted comments, inactive authors and blocked users (`server/social/services.py`, `server/routers/social.py`). | Open (BIG: the count must use the same filters). |
+| 1.5 | Low | Share dialog, `web/src/components/messaging/ReelShareDialog.jsx:88` | "Link copied." appears at the bottom of the scrolling dialog, off screen, so copying shows no feedback (`a1-share-copied-below-fold.jpg`). | Open (SMALL). |
+| 1.6 | Low | Profile grid, `web/src/styles/global.css:6004` | The owner edit/delete buttons sit on the media-kind badge (`a1-profile-badge-overlap.jpg`). | Open (SMALL). |
+| 1.7 | Low | Header search, `web/src/components/layout/HeaderBar.jsx:389` | Auto-capitalizes and auto-corrects ("cockpit" becomes "Cockpit", `a1-search-autocap.jpg`). Needs `autoCapitalize="none"` and `autoCorrect="off"`. | Open (SMALL). |
+| 1.8 | Low | Comments | Deleting a comment has no confirm and no undo. | Open (SMALL; a product call). |
+| 1.9 | Low | Keyboard up | Safari's floating address bar covers the bottom edge of a focused input. This is iOS 26 Safari behaviour and only cosmetic. | Open (watch only). |
+
+**Not an app bug:** emoji and the ⌕ glyph show as "?" boxes, but Safari's own address bar shows the same boxes (`a1-emoji-boxes-simulator.jpg`). This simulator has no emoji font. Re-check on a real iPhone.
+
+**Writes on SIT:**
+
+- The test comment on `wk2-b2b` was deleted, and the `wk2-b2b` like was undone.
+- `wk2-real-classic` is still liked by `test222`. A like tap landed on it after the feed auto-advanced. Its earlier state is unknown, so **unlike it if it had no like from `test222` before**.
+- Nothing was saved in settings, and no message or upload was sent.
+
+## 2. Real iOS and Android
+
+**Checked:** Safari on an iPhone SE (3rd gen) simulator (iOS 26.3, 375×667), on production, signed out and read-only. It covered `/reels`, the comments drawer (open only), `/explore`, `/login`, `/signup`, hold to look around, and sideways scroll. The current iPhone is covered in area 1.
+
+**Not checked:**
+
+- **Android:** no emulator is installed on this Mac.
+- **Real phones:** not in hand. Use the checklist below.
+
+**Result:**
+
+- **Pass:** no page scrolls sideways (`/login`, `/explore`, `/signup`). `/reels` fits, and its rail sits beside the video. `/login` and `/signup` fit with nothing cut off, and the email field does not zoom (`a2-se-signup-top.jpg`).
+- **Fail:** hold to look around (bugs 2.1 and 2.2) and the comments drawer (bug 2.3).
+
+**Bugs** (`reels.html` lines at `42d8a6e7`):
+
+| # | Sev. | Where | What | Status |
+|---|---|---|---|---|
+| 2.1 | Med | Hold to look around, `ui/assets/reels.html:51`, `:156` | The one hold that entered look-around also opened iOS's "Copy / Find Selection / Look Up" menu (`a2-se-look-text-callout.jpg`). The page-wide `user-select: none` has no `-webkit-` prefix, which Safari needs, and nothing sets `-webkit-touch-callout: none`. So the hold selects text under the finger. | **Fixed** (`#videoWrap` and its contents get `-webkit-user-select: none; -webkit-touch-callout: none`). Not re-checked on a device. |
+| 2.2 | Med | Hold to look around on a 5 s clip | Only 1 of 5 holds entered. 3 ended on another reel (`a2-se-look-feed-moved.jpg`), and 1 stayed with LOOK AROUND off. The AUTO mode moves on when a clip ends, and the slow simulator gesture may have outlasted the clip. Not proven. | Open (re-check on a device with LOOP on; phone checklist step 15). |
+| 2.3 | Med | Comments drawer, `reels.html:8116` | With the drawer open, the reel underneath moved on when its clip ended. The drawer then showed the next post's comments (`a2-se-drawer-reel-advanced.jpg`). The `ended` handler and the photo timer ignore `drawerBlocksPlayer()` (`reels.html:8328`). | Open (SMALL). |
+| 2.4 | Low | Reel caption, `reels.html:891` | Words split mid-word ("immers / ive", `a2-se-caption-midword.jpg`). | **Fixed** (area 4 bug 4). |
+| 2.5 | Low | `/explore` tile preview, `web/src/components/explore/ExploreTile.jsx:183` | Once, the first tile's preview showed two side-by-side halves, like an uncropped 3D frame (`a2-se-explore-split-frame.jpg`). | Open (needs a re-check). |
+| 2.6 | Low | Reel caption | A long title is cut with no ellipsis ("Delights Cabaret Vice City A"). | Open (SMALL). |
+| 2.7 | Low | `/login` | The animated ASCII art runs over the "MEMBER ACCESS" label and the logo. | Open (cosmetic). |
+
+**Production outage seen during the pass:**
+
+- `/signup` returned a Cloudflare "502 Bad gateway, Host Error" at 01:45:23 ICT (`a2-se-signup-502.jpg`).
+- At 01:45:30, `/`, `/login` and `/api/health` were also 502.
+- `/api/health` was back to 200 at 01:45:56. The outage lasted under 42 s (the last good load was at 01:45:14).
+- SIT stayed up.
+- The cause was not looked into. It is worth a look in the server logs for 18:45 UTC.
+
+### Checklist for the owner's own phones
+
+Run on one iPhone (Safari) and one Android phone (Chrome), on `https://echomultiverse.com` signed in as `test22`. Do the write steps (like, comment, share, message) on SIT (`https://sit.echomultiverse.com`, `test222`) instead. Note the phone model, OS version and browser version.
+
+| # | Step | Look for |
+|---|---|---|
+| 1 | Open `/reels` signed out | First reel plays within ~3 s. It is muted, with a visible unmute control. No black frame. No sideways scroll. |
+| 2 | Swipe up and down through 5 reels | Each reel snaps into place. The previous video stops, with no double audio. Captions and buttons stay above the browser bar and the home indicator. |
+| 3 | Tap unmute, then lock and unlock the phone | Sound comes back, or the reel shows a tap-to-play state. The page is not stuck. |
+| 4 | Rotate to landscape and back | The layout recovers. The reel is not cropped off-screen. |
+| 5 | Sign in (`/login`) | The keyboard does not cover the SIGN IN button. The password manager offers to save. The page does not zoom in on focus (iOS zooms inputs with text under 16 px). |
+| 6 | Like, comment, share on a reel (SIT) | The comment sheet opens above the keyboard. The share sheet uses the phone's native share, or the copy link works. A toast shows and goes away. |
+| 7 | `/explore`, `/explore/tag/<tag>`, the globe/Earth | Tiles load. Previews do not all play at once. The globe drags with one finger and the page does not scroll at the same time. |
+| 8 | `/upload` | The file picker offers Photos/Gallery and Files. A 4K video from the camera roll uploads with progress. The screen does not sleep mid-upload. |
+| 9 | `/messages` and the message dock | The conversation list and thread fit the width. The input stays above the keyboard. New messages appear without a reload. |
+| 10 | `/profile/test22`, `/settings/profile` | The avatar upload works from the camera roll. Long names wrap or show an ellipsis. Save works. |
+| 11 | iPhone: Settings → Accessibility → Motion → Reduce Motion ON; Android: Settings → Accessibility → Remove animations ON. Reload `/`, `/signup` and `/explore` | Background animations, shimmers, carousels and the globe spin stop or slow down. |
+| 12 | iPhone: VoiceOver ON (triple-click the side button if set up). Android: TalkBack ON | On `/reels`, swipe right through the controls. Every button reads a name (like, comment, share, mute), not just "button". Opening the share dialog moves focus into it, and closing it returns focus. |
+| 13 | Text size: largest Dynamic Type (iPhone) or Font size max (Android) | Text is not cut off. Buttons do not overlap. |
+| 14 | Add to Home Screen, open from the icon | The app opens without the browser bar. The status bar does not cover the top bar. |
+| 15 | Hold a reel that shows LOOK AROUND (video and photo), then drag with the same finger. Turn on LOOP first | Look-around starts after about half a second, and the same finger turns the view. The video keeps playing: the clock keeps running and it loops. No Copy / Look Up menu. The feed does not move to another reel. A quick swipe still changes reel. Tap LOOK AROUND to leave: the video keeps playing in 2D. |
+
+Report back each failing step with a screenshot or screen recording.
+
+## 3. Screen readers
+
+**Checked:**
+
+- **axe-core 4.14.1** (WCAG 2.0/2.1 A and AA plus best practice) on 18 URLs at 1280×800: `/` (redirects to `/reels`), `/reels`, a reel page, `/explore`, two profiles, a pack, `/about`, `/login`, `/signup`, `/forgot-password`, `/support`, `/upload`, `/messages`, `/settings` (a 404; the real route is `/settings/profile`), `/settings/profile`, `/wallet` and `/moderation`. The reel and `/explore` were also run at 375×812 with mobile emulation.
+  - The reels player is not an iframe. `ui/assets/reels.html` is injected into the page, so axe saw it.
+- **By hand:**
+  - Landmarks, the heading outline, names of buttons and links, form labels, image alt text, `lang`, `document.title`.
+  - Tab walks of 40 stops on `/reels`, `/explore`, `/upload` and `/messages`, and 25 on `/login`, recording each stop's name, visibility and focus ring.
+  - Dialogs on a reel (share, save to collection, report, comments), each opened with a real Enter key: role, `aria-modal`, name, where focus lands, 14 Tabs, Escape, where focus returns.
+  - Toasts, using Chrome's accessibility tree.
+- **Staff action dialog:** not checked. `test22` is not staff, and no staff controls appear for it anywhere (`/moderation` shows "ACCESS DENIED").
+- **VoiceOver:** not checked. The iOS Simulator has no VoiceOver (see area 2).
+
+**What passes everywhere:**
+
+- `lang="en"` and a working "Skip to main content" link.
+- One `<main>`, a banner, and `nav aria-label="Global Routes"`.
+- No visible control without a name, no `<img>` without alt, no positive `tabindex`.
+- A 2 px focus outline on every button and link. Inputs show focus by a border or glow change.
+- All form fields have labels: login, signup, support, settings, wallet, upload and messages.
+- **Toasts:** `web/src/components/ui/Toast.jsx:33` keeps a permanent `aria-live="polite"` container. "Link copied." was exposed to the accessibility tree as a status.
+- **Share dialog** (`a3-share-dialog.jpg`, `a3-share-copied-toast.jpg`): native modal, named after the reel. Focus starts on Close, Tab wraps, Escape closes, and focus returns to the share button.
+- **Report dialog** (`a3-report-dialog.jpg`): modal, named "REPORT POST". Tab stays inside, and Escape returns focus to the report button.
+- `/messages`: the thread is `role="log" aria-live="polite"`, and the composer is labelled.
+
+**Per page:**
+
+| Page | Result | Why |
+|---|---|---|
+| `/reels`, reel page | FAIL | Bugs 1 to 5 |
+| `/explore`, profiles, pack | FAIL | Nested buttons in tiles (bug 6) |
+| `/login`, `/signup`, `/forgot-password`, `/upload`, `/messages`, `/settings/profile`, `/wallet` | PASS except the title | Title was a bare "ECHO" on a direct load (bug 8) |
+| `/about`, `/support` | PASS | Label-in-name on the MESSAGE launcher only (bug 11) |
+| `/moderation` (non-staff), 404 page | FAIL (minor) | No h1 (bug 9) |
+
+**Bugs** (all line numbers in this report are at `42d8a6e7`, the code production ran):
+
+| # | Sev. | Where | What | Status |
+|---|---|---|---|---|
+| 1 | High | Reel "Save reel" dialog, `ui/assets/reels.html:2421` | It says `aria-modal="true"` but does not trap Tab; Tab walks into the page behind. Close and Escape dropped focus to `<body>` (`a3-save-dialog-open.jpg`). | Focus return **fixed** (`closeCollectOverlay`). Tab trap open (BIG: make it a native `<dialog>` like the report dialog). |
+| 2 | High | Player error overlay, `reels.html:1610`, `:2408` | Hidden only by `opacity:0`, so screen readers read "CAN'T PLAY THIS REEL" on every reel. Its invisible "SKIP TO NEXT" button was Tab stop 3. | **Fixed** (`visibility:hidden` when not shown). |
+| 3 | Med | Player `showFlash`, `reels.html:3864` | "REPORT SUBMITTED", "COLLECTIONS UNAVAILABLE" and the like go to `#centerFlash`, which has no live region. | **Fixed** (words also go to a hidden `role="status"`). |
+| 4 | Med | Player frame, `reels.html:2347` | On load, focus lands on `div#reelsFrame tabindex=0`, which has no role and no name. | **Fixed** (`role="region" aria-label="Reels player"`). Whether to autofocus at all is a design call, left as is. |
+| 5 | Med | Comments sheet at phone width, `reels.html:2625` | Full screen but `aria-modal="false"`. Tab leaves SEND and reaches footer links hidden under it (`a3-mobile-comments-sheet.jpg`). | Open (BIG). |
+| 6 | Med | Explore, profile and pack tiles, `web/src/components/explore/ExploreTile.jsx:189`, `web/src/components/packs/PackTile.jsx:125` | `<article role="button">` with buttons inside: axe nested-interactive on 49 nodes on `/explore` (`a3-explore.jpg`). | Open (BIG: stretched-link pattern). |
+| 7 | Med | Header search, `web/src/components/layout/HeaderBar.jsx:262` | All 12 result options were Tab stops. | **Fixed** (`tabIndex=-1`; the combobox already sets `aria-activedescendant`). |
+| 8 | Med | Page titles, `web/src/hooks/useDocumentTitle.js:58` | The server writes a bare `<title>ECHO</title>` with a canonical link for noindex pages (`server/seo/pages.py:474`). The app kept it, so 8 pages were titled "ECHO" (WCAG 2.4.2). | **Fixed** (a bare brand title gives way to the route title). |
+| 9 | Low | `/moderation` non-staff and the 404 page, `web/src/components/ui/primitives.jsx:97` | No heading at all (`a3-moderation-non-staff.jpg`). | **Fixed** (`EmptyState titleAs="h1"`). |
+| 10 | Low | Message dock, `web/src/components/messaging/MessageDock.jsx` | Opening it unmounts the launcher, and focus fell to `<body>` (`a3-message-dock.jpg`). | **Fixed** (focus goes to the dock title on open and back to the launcher on close). Escape-to-close not added. |
+| 11 | Low | Label in Name: `MessageDock.jsx:39` ("MESSAGE" vs "Open compact messages"), `#likeBtn`/`#commentBtn` (`reels.html:2493`, `:2499`, the visible counts are not in the names), pack LIKE / SAVE PACK (`web/src/pages/PackPage.jsx:421-434`, the label changes and `aria-pressed` is set at the same time) | Spoken names do not start with the visible text (WCAG 2.5.3). | Open (SMALL each). |
+| 12 | Low | Contrast | "ENTER VR" 3.95:1 (`#faf7f0` on `--sx-vr`, `web/src/styles/global.css:4730`) on every page; `.drawer-title-count` 3.16:1 (`reels.html:1207`, opacity 0.7); `#syncTimeToggle` 4.45:1. | Open (a brand-colour choice for ENTER VR). |
+
+**Guesses, not confirmed:**
+
+- The "BEFORE YOU ENTER VR" notice (`reels.html:2440`) uses the same non-trapping `section role=dialog aria-modal=true` pattern as bug 1. It was not opened, because there is no VR device.
+- The share dialog's `<p role="status">` (`web/src/components/messaging/ReelShareDialog.jsx:222`) mounts already filled. Chrome announced it; NVDA and JAWS on Firefox may not.
+- No route-change announcement: in-app navigation does not move focus to the new page's heading.
+- The reel `<video>` has no accessible name. Captions are `aria-hidden` on purpose.
+
+## 4. 375 px width
+
+**Checked:**
+
+- The same 18 pages at 375×812 and 320×640, both with mobile emulation (DPR 2, touch).
+- The reel dialogs (share, save, report, comments, more rail), `/messages` with a thread, and the message dock open and minimised.
+- **Per page and width:**
+  - document-level horizontal scroll, and elements past the right edge
+  - clipped text
+  - controls covering each other (`elementFromPoint` at each control's centre)
+  - every visible control under 24 px (WCAG 2.5.8) and under 44 px (Apple)
+  - a Tab walk on `/reels`
+
+**Result:** no page scrolls sideways at 375 or 320. The bugs are in the dialogs and tap sizes.
+
+**Bugs:**
+
+| # | Sev. | Where | What | Status |
+|---|---|---|---|---|
+| 1 | High | Share dialog, `web/src/styles/global.css:7495` | Opens scrolled sideways by 50 px at 375 and 105 px at 320, so the left edge of every row is cut off (`a4-share-dialog-320-cut.jpg`). The `nowrap` title holds its flex wrapper wide; autofocus on Close scrolls the dialog. | **Fixed** (`flex:1; min-width:0`, checked live by injecting the CSS on production: scroll width equals client width). |
+| 2 | Low | Minimised message dock, `global.css:7667` | 340 px wide, so at 320 it starts at x = −20 (`a4-dock-min-320.jpg`). Rarely reachable on phones. | **Fixed** (`min(340px, 100vw)`). |
+| 3 | Med | Comment rows, `reels.html:1283` | At 320 every commenter name is 0 px wide, and the time chip covers the like button by 11 px (`a4-comments-rows-320.jpg`). | **Fixed** (the row wraps its actions to a second line; checked live by CSS injection, `a4-comments-rows-320-fixed.jpg`). |
+| 4 | Med | Reel title, `reels.html:891` | `word-break: break-all` splits words ("no / w in immersive", `a4-reel-title-break-375.jpg`). | **Fixed** (`overflow-wrap: anywhere`). |
+| 5 | Med | `/reels` on phones | 11 of 25 Tab stops land on hidden controls: the closed comments drawer, the FOR YOU / FOLLOWING pills and the search under the full-screen player (`web/src/pages/ReelsPage.jsx:324-370`), the error overlay's button, and the skip link. | Error overlay part **fixed** (area 3 bug 2). The rest open (BIG: `inert` on the closed drawer and on the page under the immersive player). |
+| 6 | Low | Report dialog, `reels.html:1868` | Sits in the top-left corner: the player's `* { margin:0 }` reset removes the dialog's `margin:auto` (`a4-report-dialog-corner-375.jpg`). | **Fixed** (`margin:auto`). |
+| 7 | Med | Tap targets | Below 24 px (fails WCAG 2.5.8): the seek bar, 6 px tall (`reels.html:928`, the worst on signed-out `/reels`). Below 44 px: DM REPORT/DELETE 43×12 (`global.css:7135`); comment REPLY/REPORT/DELETE 40-48×20 (`reels.html:1359`); comment name 16 px tall; sync filter 32×32; sync toggle 124×28; reel creator name 15.6 px tall; message back arrow 34×31 (`global.css:6978`); BLOCK 67×31; Explore tile share buttons 24×24 (`global.css:6043`); creator and location chips 24 px tall; pack LIST/GALLERY 22 px tall (`global.css:8190`); footer links 16 px tall (`global.css:1674`). The header ENTER VR button is 38×38 with no enlarged hit area (`global.css:4730`), while the other header icons have a 48 px `::after`. | Open (SMALL each; better done as one sweep with a design check). |
+| 8 | Low | Comment input at 320, `reels.html:2652` | The placeholder "Add a comment at 0:00..." is cut to "Add a comment at 0:". | Open (SMALL). |
+
+**Fine:** the comments drawer, save dialog, more rail, message dock open, `/messages` list and thread, `/login`, `/signup` and `/forgot-password` all fit at both widths with reachable close buttons (`a4-explore-375.jpg`, `a4-messages-375.jpg`, `a4-upload-320.jpg`).
+
+## 5. Reduced motion
+
+**What the code promises:**
+
+- `web/src/styles/global.css:745` has a catch-all for `prefers-reduced-motion: reduce`. It cuts every CSS animation and transition to 0.01 ms, and it covers the reels player too when the player runs inside the app.
+- JS guards:
+  - Explore, tag, location and profile tiles show their poster with no preview (`ExploreTile.jsx:77`).
+  - Pack tiles neither play nor cycle clips (`PackTile.jsx:41`).
+  - The animated logo stops (`AnimatedEchoLogo.jsx`), and so does the login sonar (`SonarMaze.jsx:41`).
+  - The main reel and the image slideshow start paused with a PLAY button (`reels.html`, `motionHeld`).
+  - The VR Earth globe does not auto-spin or fling (`ui/assets/webxr_vr.js:93`).
+
+**Checked:** each page loaded twice in visible tabs, once under real CSS-level `prefers-reduced-motion: reduce` emulation and once without. Pages: `/reels`, a reel page, `/explore`, a tag page, a location page, a profile, a pack, `/about`, `/support`, `/upload`, `/messages` and a thread, `/settings/profile`, `/wallet`, and `/login` and `/signup` signed out. Measured on each:
+
+- running animations (`document.getAnimations()`)
+- `requestAnimationFrame` calls
+- video play state and time
+- canvas and logo changes over 4 s
+- `scrollIntoView` calls
+
+**Result: PASS on every page.** Under reduce, every page had 0 running animations and 0 animation-frame calls, and no preview played. The slideshow held on its first image for 24 s, the reel waited for PLAY, and the logo ignored hover (`a5-reels-motion.jpg` vs `a5-reels-reduce.jpg`, `a5-explore-reduce.jpg`, `a5-signup-reduce.jpg`). The Earth globe was not checked live: it is VR only, and the desktop preview is admin-only.
+
+**Bugs:**
+
+| # | Sev. | Where | What | Status |
+|---|---|---|---|---|
+| 1 | Low | `SonarMaze.jsx:41`, `AnimatedEchoLogo.jsx:115`, `webxr_vr.js:93` | The setting is read once. When reduce is switched on mid-session, CSS stops, but the sonar kept running at about 160 frames/s and the logo kept glancing until a reload (`a5-login-toggled-to-reduce.jpg`). | Open (SMALL: one `useReducedMotion` hook that listens for `change`). |
+| 2 | Low-med | Comment jump, `reels.html:6439` | `scrollIntoView({behavior:'smooth'})` with no check. A synthetic test under reduce still animated, because the CSS catch-all does not override an explicit JS `smooth`. | **Fixed** (`auto` under reduce). |
+| 3 | Med | Shared reel in messages, `web/src/components/messaging/MessagingPanel.jsx:60` | `<video muted loop autoPlay>` with no check. Not seen live: test22 has no shared reel in a conversation. | **Fixed** (no autoplay under reduce; the poster shows). |
+| 4 | Low | Standalone `/api/reels/player` (`server/routers/reels.py:3219`) | Served without `global.css`, so four short transitions (0.12-0.18 s) run there under reduce. | Open (SMALL). |
+
+**Latent or guessed:**
+
+- The ambient glow recolours every 140 ms during playback (`reels.html:9008`). Under reduce this happens in hard steps. Not observed, because pressing PLAY on production records a view.
+- Animated GIFs in messages cannot be stopped by CSS. GIFs are off on production.
+- The admin dashboard uses a smooth scroll (`web/src/components/moderation/OverviewDashboard.jsx:433`).
+
+## Not checked, and why
+
+- **Real iPhone and Android phones:** none were connected. Every iOS result is from the Xcode iOS Simulator. The owner's checklist (area 2) covers the real phones.
+- **Android:** no emulator is installed on this Mac.
+- **VoiceOver and TalkBack:** the iOS 26.3 Simulator has no VoiceOver. Its Accessibility settings list only Hover Text, Display & Text Size, Motion and Spoken Content. The screen-reader checks (area 3) used axe and Chrome's accessibility tree instead. Checklist step 12 covers a real screen reader.
+- **Real emoji and the ⌕ glyph on iOS:** this simulator has no emoji font.
+- **The comments-drawer freeze (bug 1.2), the hold-to-look stall (area 1) and the 1-in-5 hold rate on the SE (bug 2.2):** all were seen while the Mac's load average was 50 to 200. They need a real phone (checklist step 15).
+- **Messages composer above the iOS keyboard:** `test222` has no conversation, and no message was sent just to test it.
+- **Staff dialogs:** `test22` is not staff.
+- **Playing reels on production signed in:** PLAY on production records a view, so motion during playback (the ambient glow) was judged from the code.
+- **The fixes on a deployed build:** see Tests below.
+- **Whether `wk2-real-classic` on SIT was liked before:** see area 1, "Writes on SIT".
+- **The cause of the 01:45 ICT production 502:** server logs were not read; the pass was read-only.
+
+## Tests
+
+- Web suites on the branch: node `tests/*.test.js` 843/843 pass. vitest 925/926 in the full run (02:35 ICT, Mac load average ~25 to 50). The failure was `ExplorePage.test.jsx` "gives a regular user search, tabs, density, shuffle and trending…", which passes alone (7/7). That code is untouched, and earlier full runs under load flaked on other untouched tests (`UploadPage.test.jsx` timeout, `webxr-earth.test.js`); each passed alone.
+- New tests: `web/tests/reels-a11y.test.js`, `web/src/components/messaging/MessageDock.test.jsx`, `web/src/components/messaging/MessageContent.test.jsx`, `web/src/pages/NotFoundPage.test.jsx`, plus new cases in `useDocumentTitle.test.js`, `HeaderBar.test.jsx` and `ModerationPage.test.jsx`. The HeaderBar and MessageDock tests were checked to fail without their fix.
+- **Not checked on a running build:** the fixes were not run in a browser on a deployed build. Area 4 fixes 1 and 3 were checked live by injecting the same CSS on production. The rest are checked by tests only. Check them on SIT after merging.

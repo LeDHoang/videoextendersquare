@@ -78,10 +78,58 @@ Ranked by priority (2026-12-13). Registration has been open to everyone since 20
 - [x] VR controller guide: the smallest text about 10% bigger (Quest C2). **Done 2026-12-15 (`874a1e61`), checked on a Quest 3S 2026-12-16.**
 - [x] VR dock: try about 10% smaller (Quest C3). **Done 2026-12-15 (`74e579d3`), checked on a Quest 3S 2026-12-16.**
 - [x] VR shell nav bar: same border radius as the dock (Quest C4). **Done 2026-12-15 (`524837ab`), checked on a Quest 3S 2026-12-16.**
-- [ ] Reels: the FOLLOW pill shows on the viewer's own reel, though `/api/reels?post=<id>` returns `viewer_state.can_edit: true` and `creator.is_me: true` (two-browser bug 1, `ui/assets/reels.html:5735-5745`).
+- [ ] Reels: the FOLLOW pill shows on the viewer's own reel, though `/api/reels?post=<id>` returns `viewer_state.can_edit: true` and `creator.is_me: true` (two-browser bug 1, `ui/assets/reels.html:5735-5745`). **Cause found 2026-12-17:** the script hides it, but `.follow-pill { display: inline-flex }` beats `hidden`. Fix `b8a9f7f9` on `claude/a11y-pass-2026-12-17`, not merged.
 - [ ] Profile: a new post shows in `/api/users/<handle>/posts` about 20 s after publish (two-browser bug 3; check whether a cache is meant to delay it).
 - [x] Moderation: the report card and Content tab offer RESTORE CONTENT for a post its owner deleted (two-browser bug 4). **Fixed 2026-12-17:** the API gives `removed_by` (`staff`, `author`, `account`) and `restorable`; RESTORE shows only for a staff removal that was not purged, and the card says DELETED BY AUTHOR or ACCOUNT DELETED otherwise.
 - [ ] Earth: the client requests the `labels` tile layer although it is off on production, one 404 console error per tile (Quest observation; low priority).
+
+**Browser and accessibility pass 2026-12-17** (report `docs/verify-2026-12-17/browsers-a11y.md`; found on production `42d8a6e7`, line numbers at that commit):
+
+- [x] Small fixes on the branch `claude/a11y-pass-2026-12-17` (`445c3e90`, `350a9d54`, `b8a9f7f9`), each with a test; **not merged into `dev`, not deployed**:
+  - player error overlay hidden from screen readers
+  - player frame named
+  - `showFlash` words announced
+  - Save dialog returns focus
+  - search options out of the Tab order
+  - route titles instead of a bare "ECHO"
+  - 404 and non-staff `/moderation` headings
+  - message dock focus
+  - share dialog at 320 px
+  - comment rows at 320 px
+  - reel titles break between words
+  - report dialog centred
+  - minimised dock at 320 px
+  - comment jump and shared-reel autoplay respect reduced motion
+  - FOLLOW hidden on own posts
+  - no iOS Copy / Look Up callout on hold-to-look
+
+  Check them on SIT after merging.
+- [ ] Owner's phone checklist (report, area 2): one real iPhone and one Android phone, 15 steps, including VoiceOver/TalkBack and hold-to-look (step 15).
+- [ ] SIT: unlike `wk2-real-classic` as `test222` if it had no like from that account before the pass (a mis-tap may have liked it).
+- [ ] Production returned Cloudflare 502 for under 42 s at 01:45 ICT (18:45 UTC 2026-12-16): read the server logs for the cause.
+- [ ] Reels Save dialog: says `aria-modal="true"` but does not trap Tab (`ui/assets/reels.html:2421`). Make it a native `<dialog>` like the report dialog. BIG.
+- [ ] Reels comments sheet at phone width: full screen but not modal; Tab reaches the footer under it (`ui/assets/reels.html:2625`). BIG.
+- [ ] `/reels` on phones: 11 of 25 Tab stops are hidden controls (the closed drawer; the pills and search under the player, `web/src/pages/ReelsPage.jsx:324-370`). Use `inert`. BIG.
+- [ ] Explore, profile and pack tiles: `<article role="button">` with buttons inside, axe nested-interactive on 49 nodes (`web/src/components/explore/ExploreTile.jsx:189`, `web/src/components/packs/PackTile.jsx:125`). BIG.
+- [ ] Comment count: the rail showed 2 while the drawer listed 0. The rail count must use the drawer's filters: deleted comments, inactive authors, blocked users (`server/social/services.py`, `server/routers/social.py`). BIG.
+- [ ] Comments drawer: opening it focuses the input, so on phones the keyboard covers the list, signed out too (`ui/assets/reels.html:6620`). SMALL.
+- [ ] Comments drawer: the reel underneath moves on when its clip ends, and the drawer swaps to the next post's comments (`ui/assets/reels.html:8116`; `drawerBlocksPlayer()` at `:8328`). SMALL.
+- [ ] Comments drawer on iPhone: the page stopped reacting after the keyboard was closed with Safari's ✓. Seen once in the simulator; re-check on a phone.
+- [ ] Hold-to-look on the iPhone SE simulator: 1 of 5 holds entered, and 3 ended on another reel. The first iPhone 17 run also stalled the video, which did not reproduce at lower Mac load. Re-check on a phone (checklist step 15).
+- [ ] Tap targets under 24 px (WCAG 2.5.8): the seek bar is 6 px tall (`ui/assets/reels.html:928`).
+- [ ] Tap targets under 44 px: the rest of the list is in the report, area 4 bug 7 (`global.css:7135`, `:6978`, `:6043`, `:8190`, `:1674`, `:4730`; `reels.html:1359`). One sweep with a design check.
+- [ ] Label in Name: the dock launcher (`web/src/components/messaging/MessageDock.jsx:39`), like and comment counts (`ui/assets/reels.html:2493`, `:2499`), pack LIKE / SAVE PACK (`web/src/pages/PackPage.jsx:421-434`). SMALL.
+- [ ] Contrast: ENTER VR is 3.95:1 (`web/src/styles/global.css:4730`, brand colour); `.drawer-title-count` 3.16:1 (`ui/assets/reels.html:1207`); `#syncTimeToggle` 4.45:1.
+- [ ] Reduced motion switched on mid-session is ignored until reload (`SonarMaze.jsx:41`, `AnimatedEchoLogo.jsx:115`, `ui/assets/webxr_vr.js:93`). SMALL.
+- [ ] Standalone `/api/reels/player` lacks the reduced-motion catch-all (`server/routers/reels.py:3219`). SMALL.
+- [ ] Share dialog: "Link copied." shows off screen at the bottom of the scrolling dialog (`web/src/components/messaging/ReelShareDialog.jsx:88`). SMALL.
+- [ ] Profile grid: the owner edit/delete buttons cover the media-kind badge (`web/src/styles/global.css:6004`). SMALL.
+- [ ] Header search: add `autoCapitalize="none"` and `autoCorrect="off"` (`web/src/components/layout/HeaderBar.jsx:389`). SMALL.
+- [ ] Comment input at 320 px: the placeholder is cut to "Add a comment at 0:" (`ui/assets/reels.html:2652`). SMALL.
+- [ ] Reel caption: a long title is cut with no ellipsis. SMALL.
+- [ ] Explore tile preview showed an uncropped side-by-side frame once on the iPhone SE (`web/src/components/explore/ExploreTile.jsx:183`). Re-check.
+- [ ] Comments: deleting has no confirm or undo (product call).
+- [ ] `/login`: the ASCII art runs over the "MEMBER ACCESS" label on a 375 px phone (cosmetic).
 
 - [x] Send one DM on prod and decrypt it from the next nightly backup, to prove the escrowed `SX_MESSAGE_ENCRYPTION_KEY`. **Done 2026-11-14:** test22 sent a DM to test23 through the live site (message `6fae386c-99ed-40f7-bdcb-8bebdd5b4827`). A manual `deploy/backup.sh` run wrote `privatemedia/2026-11-14/echo-20261114T101505Z.dump`. That dump was restored into a local `postgres:16`, and the row decrypted with the escrowed `SX_MESSAGE_ENCRYPTION_KEY` to the text that was sent. The test23 account and its conversation were then deleted from prod. The 67 older DMs on prod (2026-09-12 to 2026-10-05) cannot be decrypted with that key, on prod or from the backup; they predate the VPS key and no local key opens them. Kept for now (decision 2026-11-01).
 - [ ] Manual two-browser + Quest validation (see `docs/to-beta.md` checklist; milestone 8 in `docs/archive/messaging-reels-sharing-progress.md`). Includes on-device check of Earth tap-vs-hold feel (`EARTH_DRAG_HOLD_MS`, tap/drag chords) and drag-up direction sign. **Earth Zoom Map comfort pass (2026-09-22):** grip+stickY zoom never moves the camera (globe slides, surface pinned 1.15 m); eases ≤500 ms, `reducedMotion` instant; tap-to-zoom vs tap-to-select disambiguation at the city band; no motion discomfort across globe→street round trips; breadcrumb (`WORLD › CITY · %`) legible at every band.
