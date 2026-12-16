@@ -16,7 +16,7 @@ import pytest
 from sqlalchemy import create_engine, update
 from sqlalchemy.orm import sessionmaker
 
-from server import read_routes
+from server import fresh_pin, read_routes
 from server.routers import reels, social
 from server.social import auth, services
 from server.social.database import Base, get_db
@@ -39,12 +39,19 @@ def _read_matcher() -> str:
 
 def test_proxy_sends_exactly_the_read_paths_to_the_readers():
     lines = [line.split() for line in _read_matcher().splitlines() if line.strip()]
-    rules = {words[0]: words[1:] for words in lines}
-    assert set(rules) == {"method", "path", "not"}
+    rules = {words[0]: words[1:] for words in lines if words[0] != "not"}
+    nots = [words[1:] for words in lines if words[0] == "not"]
+    assert set(rules) == {"method", "path"}
     assert rules["method"] == ["GET"]
     assert sorted(rules["path"]) == sorted(read_routes.READ_PATHS)
-    # A request with a session cookie stays on the writer.
-    assert rules["not"] == ["header_regexp", "Cookie", rf"(^|;\s*){auth.SESSION_COOKIE}="]
+    # Signed-in reads go to the readers too, except for a few seconds after the
+    # person's own write (server/fresh_pin.py) and an admin's cache refresh,
+    # which resets only the process that serves it.
+    assert nots == [
+        ["header_regexp", "Cookie", rf"(^|;\s*){fresh_pin.FRESH_COOKIE}="],
+        ["query", "refresh=true"],
+    ]
+    assert auth.SESSION_COOKIE not in _read_matcher()
 
 
 def test_everything_else_goes_to_the_writer_alone():
@@ -251,3 +258,64 @@ def test_reader_and_writer_share_one_per_ip_limit(path, session_factory, monkeyp
     with session_factory() as db:
         assert db.query(RateLimitEvent).count() == 60
     assert auth.rate_limiter._hits == {}
+
+
+# ── Signed-in reads on a reader ─────────────────────────────────────────────
+
+def _signed_in(Session, user_id: str, token: str) -> None:
+    from datetime import timedelta
+
+    from server.social.models import AuthSession
+
+    with Session() as db:
+        if not db.get(User, user_id):
+            db.add(User(id=user_id, username=user_id, username_norm=user_id))
+        db.add(AuthSession(user_id=user_id, token_hash=auth.token_hash(token), csrf_hash="c",
+                           expires_at=datetime.now(timezone.utc) + timedelta(hours=1)))
+        db.commit()
+
+
+def _liked(response) -> dict:
+    return {item["caption"]: item["viewer_state"]["liked"] for item in response.json()["videos"]}
+
+
+def test_a_reader_serves_each_signed_in_viewer_only_their_own_state(reader, session_factory):
+    from server.social.models import PostLike
+
+    _signed_in(session_factory, "bob", "bob-token")
+    _signed_in(session_factory, "cat", "cat-token")
+    with session_factory() as db:
+        db.add(PostLike(user_id="bob", post_id="pa"))
+        db.commit()
+
+    seen = []
+    for token in ("bob-token", None, "cat-token", "bob-token"):
+        reader.cookies.clear()
+        if token:
+            reader.cookies.set(auth.SESSION_COOKIE, token)
+        response = reader.get("/api/reels")
+        if token:
+            assert response.headers["cache-control"] == "private, no-store"
+        seen.append(_liked(response))
+    assert seen == [
+        {"first a": True, "first b": False},
+        {"first a": False, "first b": False},
+        {"first a": False, "first b": False},
+        {"first a": True, "first b": False},
+    ]
+    reader.cookies.set(auth.SESSION_COOKIE, "bob-token")
+    assert reader.get("/api/auth/me").json()["user"]["username"] == "bob"
+    player = reader.get("/api/reels/player-inline")
+    assert player.status_code == 200 and "no-store" in player.headers["cache-control"]
+
+
+def test_a_reader_ignores_a_revoked_session_at_once(reader, session_factory):
+    from server.social.models import AuthSession
+
+    _signed_in(session_factory, "bob", "bob-token")
+    reader.cookies.set(auth.SESSION_COOKIE, "bob-token")
+    assert reader.get("/api/auth/me").json()["user"]["username"] == "bob"
+    _write_as_another_process(
+        session_factory, update(AuthSession).values(revoked_at=datetime.now(timezone.utc))
+    )
+    assert reader.get("/api/auth/me").json()["user"] is None

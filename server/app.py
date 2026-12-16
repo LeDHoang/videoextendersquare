@@ -482,6 +482,12 @@ def create_app() -> FastAPI:
         from server.read_routes import ReaderOnlyMiddleware
 
         app.add_middleware(ReaderOnlyMiddleware)
+    else:
+        # A signed-in write keeps its author on the writer for a few seconds
+        # (server/fresh_pin.py).
+        from server.fresh_pin import FreshPinMiddleware
+
+        app.add_middleware(FreshPinMiddleware)
     # Added last, so it is the outermost middleware: CORS preflights and
     # errors get an ID too (security headers sit inside it).
     app.add_middleware(RequestIDMiddleware)

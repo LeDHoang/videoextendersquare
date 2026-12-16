@@ -2,10 +2,12 @@
 
 The app keeps jobs, staged uploads, the encode queue and its periodic tasks in
 process memory, so it stays one writer process. The reader processes are more
-copies of the same image that answer only the anonymous GET routes below, on
-the CPU cores the writer cannot use. deploy/Caddyfile sends a request to them
-when it is a GET of one of these paths without a session cookie; everything
-else goes to the writer. tests/test_read_service.py keeps the two lists equal.
+copies of the same image that answer only the GET routes below, signed in or
+not, on the CPU cores the writer cannot use. deploy/Caddyfile sends a request
+to them when it is a GET of one of these paths, unless it carries the
+echo_fresh pin of a recent write (server/fresh_pin.py) or an admin's
+refresh=true; everything else goes to the writer. tests/test_read_service.py
+keeps the two lists equal.
 
 What a reader shares with the writer is the database. What it does not share:
 - Caches. A reader never hears the writer's invalidate_scan_cache() or
@@ -13,11 +15,13 @@ What a reader shares with the writer is the database. What it does not share:
   can be up to 10 s old there (_SCAN_TTL in server/routers/reels.py,
   _REEL_RECORDS_TTL in server/social/services.py). Deleted, unpublished and
   blocked posts are filtered by a query on every request, so a takedown
-  applies at once. Signed-in requests stay on the writer, so nobody waits to
-  see their own write.
+  applies at once. A viewer's own likes, saves, follows and blocks are read
+  on every request too. After their own comment, post or edit, the pin keeps
+  a person on the writer until the readers have caught up.
 - Rate-limit memory. The two limits these routes check are counted in the
   database instead (RateLimiter.check(shared=True) in server/social/auth.py).
-- Metrics. /admin Overview and the alert watchdog see the writer's requests.
+- Metrics. /admin Overview and the alert watchdog see the writer's requests
+  only, not the reads served here, signed in or out.
 """
 
 from __future__ import annotations
