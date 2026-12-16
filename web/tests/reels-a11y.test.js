@@ -83,3 +83,13 @@ test('share dialog header lets its title shrink; minimised dock fits a 320 px sc
   assert.match(header[1], /min-width: 0;/);
   assert.match(globalCss, /\.sx-message-dock\.sx-minimized \{ inset: auto 0 0 auto; width: min\(340px, 100vw\);/);
 });
+
+// iOS Safari findings from the same pass (areas 1-2).
+test('a hidden follow pill stays hidden despite its display rule', () => {
+  assert.match(cssRule('.follow-pill'), /display: inline-flex;/);
+  assert.match(html, /\n  \.follow-pill\[hidden\] \{ display: none; \}/);
+});
+
+test('holding the picture starts no iOS text selection or callout', () => {
+  assert.match(html, /\n  #videoWrap, #videoWrap \* \{ -webkit-user-select: none; -webkit-touch-callout: none; \}/);
+});

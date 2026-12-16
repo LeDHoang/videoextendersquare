@@ -440,6 +440,9 @@
     touch-action: none;
   }
   .reels-look-canvas.dragging { cursor: grabbing; }
+  /* A press held on the picture enters look-around; iOS must not start a text selection or its
+     Copy / Look Up callout under that finger (Safari ignores the unprefixed user-select). */
+  #videoWrap, #videoWrap * { -webkit-user-select: none; -webkit-touch-callout: none; }
   .reels-video-wrap.slides-multi:hover .reels-slide-nav,
   .reels-slide-nav:focus-visible { opacity: 1; }
   .reels-slide-nav:hover { border-color: var(--sx-accent); color: var(--sx-accent); }
@@ -745,6 +748,8 @@
     cursor: pointer;
     pointer-events: auto;
   }
+  /* display above would otherwise beat the hidden attribute (own posts, signed out). */
+  .follow-pill[hidden] { display: none; }
   .follow-pill .follow-pill-icon {
     display: inline-flex;
     width: 13px;
