@@ -2,7 +2,7 @@
 
 The open "Browsers and accessibility" check from `docs/to-beta.md` → "Open items by priority" group 2: signed-in Safari, real iOS and Android, screen readers, 375 px width and reduced motion.
 
-- **When:** 2026-12-17, 00:40 to 02:47 ICT.
+- **When:** 2026-12-17, 00:40 to 02:55 ICT.
 - **Where:** production `https://echomultiverse.com` (read-only checks, signed in as `test22`) and SIT `https://sit.echomultiverse.com` (writes, signed in as `test222`). Production and `origin/dev` were both at `42d8a6e7` when the pass started.
 - **How:** one subagent per area, merged here. The browser areas (3 to 5) drove a separate Chrome 158 window through the Chrome DevTools Protocol. That window used a fresh temporary profile; the owner signed in to it. The iOS areas (1 and 2) drove Safari in the Xcode iOS Simulator (iOS 26.3): iPhone 17 on SIT signed in as `test222`, iPhone SE on production signed out. Signed-out pages were checked in a throwaway browser context, so the test22 session was never touched.
 - **Fixes:** the small fixes are on branch `claude/a11y-pass-2026-12-17` (commits `445c3e90`, `350a9d54`, `b8a9f7f9`), each with a test. They are not merged into `dev` and not deployed. Every finding below describes production as it was.
@@ -13,7 +13,7 @@ The open "Browsers and accessibility" check from `docs/to-beta.md` → "Open ite
 | Area | Result | Bugs | Fixed on the branch |
 |---|---|---|---|
 | 1. Signed-in Safari | FAIL: core flows and hold-to-look pass; comments drawer and FOLLOW fail | 9 | 1 |
-| 2. Real iOS and Android | PARTIAL: iPhone SE only; no Android, no real phones | 7 | 2 (one of them is area 4 bug 4) |
+| 2. Real iOS and Android | PARTIAL: iPhone SE only; no Android, no real phones | 7 | 1 (area 4 bug 4), plus 1 attempt not proven |
 | 3. Screen readers | FAIL: basics pass, player dialogs and tiles fail | 12 confirmed, 5 guesses | 7 |
 | 4. 375 px width | FAIL: no page scrolls sideways, but dialogs and tap targets fail | 8 | 5 (one of them is area 3 bug 2) |
 | 5. Reduced motion | PASS on every page; small gaps | 4 confirmed in code or live, 3 latent | 2 |
@@ -46,13 +46,14 @@ The simulator was driven with taps, swipes and touch paths, with a screenshot af
 | Image post with LOOK AROUND (`canon eos r5 dual fisheye`) | **Pass.** Enters and turns. The image timer pauses while looking (`a1-look-image-after-hold-drag.jpg`). |
 | Post without LOOK AROUND (`wk2-real-classic`) | **Pass.** A 1.5 s hold does nothing and shows no callout (`a1-look-flat-hold-no-callout.jpg`). |
 | Quick swipe on a LOOK AROUND post | **Pass.** Goes to the next reel (`a1-look-quick-swipe-next-reel.jpg`). |
-| Video keeps playing in look-around | **Pass on re-check.** The first run (load average ~200 on the Mac) saw the clip stop at 0:00 after entering (`a1-look-video-stalled-loaded-mac.jpg`). At 02:30 ICT (load ~50), WebKit's own media log showed it working: the hold swaps the source and resumes at the same point (1.02 s). It then plays to 5.04 s and loops. Screenshots show the clock running in look-around (`a1-look-video-recheck-0-02.jpg`, `a1-look-video-recheck-0-03.jpg`). A test page with the same swap on iOS also resumed and played. Not reproduced, so not fixed. The stall is most likely the overloaded simulator decoding the sharper file in software. Re-check on a real iPhone (phone checklist step 15). |
+| Hold right after the page opens | **No entry**, twice (02:30 and 02:51 ICT): a hold within about 2 s of `open_url` did nothing. The same hold worked once the reel was playing. Likely the button is not shown yet while the page loads, but that is not proven. It may also explain part of bug 2.2. |
+| Video keeps playing in look-around | **Pass on re-check (muted and unmuted).** The first run (Mac load average ~200) saw the clip stop at 0:00 after entering (`a1-look-video-stalled-loaded-mac.jpg`). At 02:30 and 02:51 ICT (load 25-50), WebKit's media log showed the hold swap the source and resume at the same point (1.02 s, then 3.22 s). The clip played to 5.04 s and looped; in the unmuted run, sound stayed on with no fallback to muted. Both re-checks opened `wk2-b2b`, but the feed moved on to the 5 s cockpit 360 reel before the hold, so they ran on that reel (`a1-look-video-recheck-0-02.jpg`, `a1-look-video-recheck-0-03.jpg`). A test page doing the same swap on iOS also resumed and played. The stall is likely the overloaded simulator decoding the sharper file in software. Not reproduced, so not fixed. Re-check on a real iPhone (phone checklist step 15). |
 
 **Bugs** (iPhone 17 unless noted; `reels.html` lines at `42d8a6e7`):
 
 | # | Sev. | Where | What | Status |
 |---|---|---|---|---|
-| 1.1 | Med | FOLLOW pill, `ui/assets/reels.html:733` | FOLLOW shows on your own posts (`a1-follow-on-own-post.jpg`). The script sets `hidden` correctly (`reels.html:5752`), but `.follow-pill { display: inline-flex }` beats the `hidden` attribute. | **Fixed** (`.follow-pill[hidden] { display: none; }`). |
+| 1.1 | Med | FOLLOW pill, `ui/assets/reels.html:733` | FOLLOW shows on your own posts (`a1-follow-on-own-post.jpg`). The script sets `hidden` correctly (`reels.html:5752`), but `.follow-pill { display: inline-flex }` beats the `hidden` attribute. | **Fixed** (`.follow-pill[hidden] { display: none; }`). Checked live on production as `test22` on an own post: `#followPill` and `#sideFollow` were `hidden` but computed `display: flex`. With the rule injected as the server scopes it (`#sxReelsRoot .follow-pill[hidden]`), both computed `display: none`. |
 | 1.2 | High | Comments drawer | After closing the keyboard with Safari's ✓, the page stopped reacting to taps until reload. Seen once, on the overloaded Mac. | Open (needs a device re-check). |
 | 1.3 | Med | Comments drawer, `reels.html:6620` | Opening comments focuses the input, so the keyboard covers most of the list and pushes the drawer header off screen. It also happens signed out, where the input cannot post (`a1-comments-autofocus-keyboard.jpg`). | Open (SMALL: skip the autofocus on touch). |
 | 1.4 | Med | Comment count | The rail showed 2 comments, the drawer 0 (`a1-rail-shows-2-comments.jpg`, `a1-drawer-shows-0-comments.jpg`). The rail uses the stored `post.comment_count`. The list drops deleted comments, inactive authors and blocked users (`server/social/services.py`, `server/routers/social.py`). | Open (BIG: the count must use the same filters). |
@@ -88,7 +89,7 @@ The simulator was driven with taps, swipes and touch paths, with a screenshot af
 
 | # | Sev. | Where | What | Status |
 |---|---|---|---|---|
-| 2.1 | Med | Hold to look around, `ui/assets/reels.html:51`, `:156` | The one hold that entered look-around also opened iOS's "Copy / Find Selection / Look Up" menu (`a2-se-look-text-callout.jpg`). The page-wide `user-select: none` has no `-webkit-` prefix, which Safari needs, and nothing sets `-webkit-touch-callout: none`. So the hold selects text under the finger. | **Fixed** (`#videoWrap` and its contents get `-webkit-user-select: none; -webkit-touch-callout: none`). Not re-checked on a device. |
+| 2.1 | Med | Hold to look around, `ui/assets/reels.html:51`, `:156` | The one hold that entered look-around also opened iOS's "Copy / Find Selection / Look Up" menu (`a2-se-look-text-callout.jpg`). The page-wide `user-select: none` has no `-webkit-` prefix, which Safari needs, and nothing sets `-webkit-touch-callout: none`. So the hold selects text under the finger. | **Fix attempted, not proven.** `#videoWrap` and its contents get `-webkit-user-select: none; -webkit-touch-callout: none`. The screenshot shows no selection highlight, so which element raised the menu is not known. The caption is outside `#videoWrap`, so a caption selection would not be covered. Re-check on a phone (checklist step 15). |
 | 2.2 | Med | Hold to look around on a 5 s clip | Only 1 of 5 holds entered. 3 ended on another reel (`a2-se-look-feed-moved.jpg`), and 1 stayed with LOOK AROUND off. The AUTO mode moves on when a clip ends, and the slow simulator gesture may have outlasted the clip. Not proven. | Open (re-check on a device with LOOP on; phone checklist step 15). |
 | 2.3 | Med | Comments drawer, `reels.html:8116` | With the drawer open, the reel underneath moved on when its clip ended. The drawer then showed the next post's comments (`a2-se-drawer-reel-advanced.jpg`). The `ended` handler and the photo timer ignore `drawerBlocksPlayer()` (`reels.html:8328`). | Open (SMALL). |
 | 2.4 | Low | Reel caption, `reels.html:891` | Words split mid-word ("immers / ive", `a2-se-caption-midword.jpg`). | **Fixed** (area 4 bug 4). |
@@ -271,6 +272,6 @@ Report back each failing step with a screenshot or screen recording.
 
 ## Tests
 
-- Web suites on the branch: node `tests/*.test.js` 843/843 pass. vitest 925/926 in the full run (02:35 ICT, Mac load average ~25 to 50). The failure was `ExplorePage.test.jsx` "gives a regular user search, tabs, density, shuffle and trending…", which passes alone (7/7). That code is untouched, and earlier full runs under load flaked on other untouched tests (`UploadPage.test.jsx` timeout, `webxr-earth.test.js`); each passed alone.
+- Web suites on the branch, final run at 02:52 ICT: vitest 926/926 and node `tests/*.test.js` 843/843. Earlier full runs under heavy Mac load each failed one untouched test: `ExplorePage.test.jsx`, `UploadPage.test.jsx` (timeout) or `webxr-earth.test.js`. Each passed alone.
 - New tests: `web/tests/reels-a11y.test.js`, `web/src/components/messaging/MessageDock.test.jsx`, `web/src/components/messaging/MessageContent.test.jsx`, `web/src/pages/NotFoundPage.test.jsx`, plus new cases in `useDocumentTitle.test.js`, `HeaderBar.test.jsx` and `ModerationPage.test.jsx`. The HeaderBar and MessageDock tests were checked to fail without their fix.
 - **Not checked on a running build:** the fixes were not run in a browser on a deployed build. Area 4 fixes 1 and 3 were checked live by injecting the same CSS on production. The rest are checked by tests only. Check them on SIT after merging.

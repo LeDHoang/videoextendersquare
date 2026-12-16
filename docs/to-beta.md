@@ -38,7 +38,7 @@ Ranked view of what is still open in this file and in the other docs it names; t
     - Signed-in Safari passes its core flows on an iPhone 17 simulator, hold-to-look included.
     - The iPhone SE simulator was checked at 375 px.
     - Screen-reader basics pass: axe and Chrome's accessibility tree on 18 pages, plus Tab walks.
-  - **Fixed on `claude/a11y-pass-2026-12-17`, not merged:** 17 small fixes.
+  - **Fixed on `claude/a11y-pass-2026-12-17`, not merged:** 17 small fixes; the iOS callout one is not proven.
   - **Left:**
     - Real iPhone and Android phones, VoiceOver and TalkBack (owner checklist, 15 steps).
     - Android in general (no emulator).

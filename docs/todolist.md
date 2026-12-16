@@ -78,7 +78,7 @@ Ranked by priority (2026-12-13). Registration has been open to everyone since 20
 - [x] VR controller guide: the smallest text about 10% bigger (Quest C2). **Done 2026-12-15 (`874a1e61`), checked on a Quest 3S 2026-12-16.**
 - [x] VR dock: try about 10% smaller (Quest C3). **Done 2026-12-15 (`74e579d3`), checked on a Quest 3S 2026-12-16.**
 - [x] VR shell nav bar: same border radius as the dock (Quest C4). **Done 2026-12-15 (`524837ab`), checked on a Quest 3S 2026-12-16.**
-- [ ] Reels: the FOLLOW pill shows on the viewer's own reel, though `/api/reels?post=<id>` returns `viewer_state.can_edit: true` and `creator.is_me: true` (two-browser bug 1, `ui/assets/reels.html:5735-5745`). **Cause found 2026-12-17:** the script hides it, but `.follow-pill { display: inline-flex }` beats `hidden`. Fix `b8a9f7f9` on `claude/a11y-pass-2026-12-17`, not merged.
+- [ ] Reels: the FOLLOW pill shows on the viewer's own reel, though `/api/reels?post=<id>` returns `viewer_state.can_edit: true` and `creator.is_me: true` (two-browser bug 1, `ui/assets/reels.html:5735-5745`). **Cause found 2026-12-17:** the script hides it, but `.follow-pill { display: inline-flex }` beats `hidden`. Fix `b8a9f7f9` on `claude/a11y-pass-2026-12-17`, checked by injecting it on production; not merged.
 - [ ] Profile: a new post shows in `/api/users/<handle>/posts` about 20 s after publish (two-browser bug 3; check whether a cache is meant to delay it).
 - [x] Moderation: the report card and Content tab offer RESTORE CONTENT for a post its owner deleted (two-browser bug 4). **Fixed 2026-12-17:** the API gives `removed_by` (`staff`, `author`, `account`) and `restorable`; RESTORE shows only for a staff removal that was not purged, and the card says DELETED BY AUTHOR or ACCOUNT DELETED otherwise.
 - [ ] Earth: the client requests the `labels` tile layer although it is off on production, one 404 console error per tile (Quest observation; low priority).
@@ -101,7 +101,7 @@ Ranked by priority (2026-12-13). Registration has been open to everyone since 20
   - minimised dock at 320 px
   - comment jump and shared-reel autoplay respect reduced motion
   - FOLLOW hidden on own posts
-  - no iOS Copy / Look Up callout on hold-to-look
+  - an attempt to stop iOS's Copy / Look Up menu on hold-to-look (cause not proven; re-check on a phone)
 
   Check them on SIT after merging.
 - [ ] Owner's phone checklist (report, area 2): one real iPhone and one Android phone, 15 steps, including VoiceOver/TalkBack and hold-to-look (step 15).
