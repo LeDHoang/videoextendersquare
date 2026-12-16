@@ -1778,6 +1778,11 @@
 
   /* Coarse-pointer touch target expansion (WCAG 2.5.5 / 2.5.8 target size) */
   @media (pointer: coarse) {
+    /* The creator name is one 13 px line; pad it to a thumb-sized target without moving the layout. */
+    .meta-creator {
+      padding: 12px 0;
+      margin: -12px 0;
+    }
     .comment-time-btn {
       min-height: 36px;
       padding: 6px 10px;
@@ -3811,7 +3816,8 @@
         stopSlideProgress();
         renderSlideProgress();
         finishViewTracking('complete');
-        if (isAutoNext) nextVideo('autoplay');
+        // An open comments drawer holds the post, as the video 'ended' handler does.
+        if (isAutoNext && !drawerBlocksPlayer()) nextVideo('autoplay');
         else {
           // LOOP replays the post from its first image.
           startViewTracking(videoData[idx]);
@@ -6624,6 +6630,13 @@
     }
 
     let drawerOpener = null;
+    // Opening the drawer on a phone must not raise the keyboard over the list
+    // it just opened, and signed out the input cannot post: there focus goes
+    // to the drawer's close button, so a screen reader still lands inside it.
+    function drawerFocusTarget() {
+      const touch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+      return (currentUser && !touch) ? commentInput : (closeDrawerBtn || commentInput);
+    }
     function toggleDrawer(open) {
       if (!commentsDrawer) return;
       if (isDocked) {
@@ -6648,7 +6661,10 @@
         commentBtn.classList.add('active');
         commentBtn.setAttribute('aria-expanded', 'true');
         renderDrawerComments();
-        setTimeout(() => commentInput && commentInput.focus(), 150);
+        setTimeout(() => {
+          const target = drawerFocusTarget();
+          try { if (target) target.focus({ preventScroll: true }); } catch (focusError) {}
+        }, 150);
       } else {
         commentsDrawer.classList.remove('open');
         commentBtn.classList.remove('active');
@@ -8147,8 +8163,9 @@
     video.addEventListener('ended', () => {
       // The replay is not tracked: the first end already counted the view.
       finishViewTracking('complete');
-      // Look-around replays the clip instead of moving on.
-      if (isAutoNext && !look.on) {
+      // Look-around replays the clip instead of moving on, and so does an open
+      // comments drawer: moving on would swap the comments being read.
+      if (isAutoNext && !look.on && !drawerBlocksPlayer()) {
         if (replayBeforeAutoNext()) return;
         nextVideo('autoplay');
       } else {

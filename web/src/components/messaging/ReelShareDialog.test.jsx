@@ -59,6 +59,8 @@ describe('ReelShareDialog copy link', () => {
     fireEvent.click(screen.getByRole('button', { name: 'COPY LINK' }));
     expect(await screen.findByText('Link copied.')).toBeInTheDocument();
     expect(writeText).toHaveBeenCalledWith(LINK);
+    // Feedback also shows on the button, which stays in view when the dialog scrolls on a phone.
+    expect(screen.getByRole('button', { name: 'COPIED ✓' })).toBeInTheDocument();
   });
 
   it('copies the canonical link for a single reel too', async () => {

@@ -41,7 +41,7 @@ function fakeElement() {
 }
 
 // Runs the real slideshow engine from reels.html against a manual clock.
-function loadPlayer(items, { autoNext = true, presenting = false, blobs = {} } = {}) {
+function loadPlayer(items, { autoNext = true, presenting = false, blobs = {}, drawerOpen = false } = {}) {
   let now = 0;
   let timerId = 0;
   const timers = new Map();
@@ -101,6 +101,7 @@ function loadPlayer(items, { autoNext = true, presenting = false, blobs = {} } =
     finishViewTracking: (reason) => calls.finished.push(reason),
     startViewTracking: () => { calls.started += 1; },
     nextVideo: (reason) => calls.next.push(reason),
+    drawerBlocksPlayer: () => drawerOpen,
   };
   vm.createContext(context);
   vm.runInContext(`${block('reels-stereo')}\n${block('reels-2d-fit')}\n${block('reels-image-state')}\n${block('reels-image-slides')}
@@ -158,6 +159,16 @@ test('a 3-image post splits the 15s dwell evenly, then auto-advances', () => {
   advance(5000);
   assert.deepEqual(calls.next, ['autoplay']);
   assert.deepEqual(calls.finished, ['complete']);
+});
+
+test('an open comments drawer holds the post at the end instead of moving on', () => {
+  const { player, advance, calls } = loadPlayer([post(3)], { drawerOpen: true });
+  player.start(post(3));
+  advance(15000);
+  assert.deepEqual(calls.next, []);
+  assert.deepEqual(calls.finished, ['complete']);
+  // It loops from the first image, as LOOP does.
+  assert.equal(player.slide(), 0);
 });
 
 test('a single-image post holds 15s and has no slides to step', () => {

@@ -27,8 +27,8 @@
       accent: '#c2250e', accentHi: '#a81f0b', onAccent: '#faf7f0', onMedia: '#ffffff',
       spot: '#f3d34a', onSpot: '#17140f', success: '#146638', danger: '#be123c' },
     rgba: { mediaScrim: 'rgba(12, 10, 8, 0.72)' },
-    font: { display: "'Fraunces', Georgia, 'Times New Roman', serif",
-      sans: "'Instrument Sans', ui-sans-serif, system-ui, -apple-system, sans-serif",
+    font: { display: "'Fraunces', 'SX Symbols', Georgia, 'Times New Roman', serif",
+      sans: "'Instrument Sans', 'SX Symbols', ui-sans-serif, system-ui, -apple-system, sans-serif",
       mono: "'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace", brand: "'Fraunces', Georgia, serif" },
     radiusPx: 8,
   };

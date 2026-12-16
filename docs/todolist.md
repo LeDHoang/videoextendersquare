@@ -112,8 +112,8 @@ Ranked by priority (2026-12-13). Registration has been open to everyone since 20
 - [ ] `/reels` on phones: 11 of 25 Tab stops are hidden controls (the closed drawer; the pills and search under the player, `web/src/pages/ReelsPage.jsx:324-370`). Use `inert`. BIG.
 - [ ] Explore, profile and pack tiles: `<article role="button">` with buttons inside, axe nested-interactive on 49 nodes (`web/src/components/explore/ExploreTile.jsx:189`, `web/src/components/packs/PackTile.jsx:125`). BIG.
 - [ ] Comment count: the rail showed 2 while the drawer listed 0. The rail count must use the drawer's filters: deleted comments, inactive authors, blocked users (`server/social/services.py`, `server/routers/social.py`). BIG.
-- [ ] Comments drawer: opening it focuses the input, so on phones the keyboard covers the list, signed out too (`ui/assets/reels.html:6620`). SMALL.
-- [ ] Comments drawer: the reel underneath moves on when its clip ends, and the drawer swaps to the next post's comments (`ui/assets/reels.html:8116`; `drawerBlocksPlayer()` at `:8328`). SMALL.
+- [x] Comments drawer: opening it focuses the input, so on phones the keyboard covers the list, signed out too (`ui/assets/reels.html:6620`). SMALL. **Fixed on the branch** (report area 6, M1): touch screens and signed-out visitors get focus on Close instead. Checked on the SE and iPhone 17 simulators.
+- [x] Comments drawer: the reel underneath moves on when its clip ends, and the drawer swaps to the next post's comments (`ui/assets/reels.html:8116`; `drawerBlocksPlayer()` at `:8328`). SMALL. **Fixed on the branch** (area 6, M2): a video replays and an image post loops while the drawer is open. Image hold seen in the iPhone 17 simulator; the video path is test only.
 - [ ] Comments drawer on iPhone: the page stopped reacting after the keyboard was closed with Safari's ✓. Seen once in the simulator; re-check on a phone.
 - [ ] Hold-to-look on the iPhone SE simulator: 1 of 5 holds entered, and 3 ended on another reel. The first iPhone 17 run also stalled the video, which did not reproduce at lower Mac load. Re-check on a phone (checklist step 15).
 - [ ] Tap targets under 24 px (WCAG 2.5.8): the seek bar is 6 px tall (`ui/assets/reels.html:928`).
@@ -122,12 +122,15 @@ Ranked by priority (2026-12-13). Registration has been open to everyone since 20
 - [ ] Contrast: ENTER VR is 3.95:1 (`web/src/styles/global.css:4730`, brand colour); `.drawer-title-count` 3.16:1 (`ui/assets/reels.html:1207`); `#syncTimeToggle` 4.45:1.
 - [ ] Reduced motion switched on mid-session is ignored until reload (`SonarMaze.jsx:41`, `AnimatedEchoLogo.jsx:115`, `ui/assets/webxr_vr.js:93`). SMALL.
 - [ ] Standalone `/api/reels/player` lacks the reduced-motion catch-all (`server/routers/reels.py:3219`). SMALL.
-- [ ] Share dialog: "Link copied." shows off screen at the bottom of the scrolling dialog (`web/src/components/messaging/ReelShareDialog.jsx:88`). SMALL.
+- [x] Share dialog: "Link copied." shows off screen at the bottom of the scrolling dialog (`web/src/components/messaging/ReelShareDialog.jsx:88`). SMALL. **Fixed on the branch** (area 6, M5): the button reads COPIED ✓.
 - [ ] Profile grid: the owner edit/delete buttons cover the media-kind badge (`web/src/styles/global.css:6004`). SMALL.
-- [ ] Header search: add `autoCapitalize="none"` and `autoCorrect="off"` (`web/src/components/layout/HeaderBar.jsx:389`). SMALL.
+- [x] Header search: add `autoCapitalize="none"` and `autoCorrect="off"` (`web/src/components/layout/HeaderBar.jsx:389`). SMALL. **Fixed on the branch** (area 6, M4), on the Reels and Explore search too.
 - [ ] Comment input at 320 px: the placeholder is cut to "Add a comment at 0:" (`ui/assets/reels.html:2652`). SMALL.
 - [ ] Reel caption: a long title is cut with no ellipsis. SMALL.
 - [ ] Explore tile preview showed an uncropped side-by-side frame once on the iPhone SE (`web/src/components/explore/ExploreTile.jsx:183`). Re-check.
+- [x] Mobile UX pass in the iOS Simulator (report area 6), on the branch, each with a test, **not merged into `dev`**: iOS showed a [?] box for ⌕ ✕ ⇄ ↵ ─ ═ ▦ ▶ ☺ ⚡ ➔ in sans and serif text (search bar, SHUFFLE, ✕ buttons, the ▶ on search results), now drawn from Menlo through a local `@font-face` (`web/src/styles/tokens.css:8`); creator name on the player padded to a thumb-sized target (`ui/assets/reels.html:1783`); footer links padded on phones (`web/src/styles/global.css:2010`).
+- [ ] Phone review signed in (Upload, Messages, Wallet, Settings, the comment composer above the keyboard): the area 6 pass was signed out only.
+- [ ] iOS: the player's emoji-style symbols (⏩ ⏪ ⏱ ⏸ ⬇, `ui/assets/reels.html:2443`, `:6357`, `:7319`, `:7338`) and the pack editor's ⠿ drag handle (`web/src/pages/PackEditorPage.jsx:291`) show a [?] box in the simulator, which has no emoji font. Check on a real iPhone (checklist step 15); swap for SVG if they fail there.
 - [ ] Comments: deleting has no confirm or undo (product call).
 - [ ] `/login`: the ASCII art runs over the "MEMBER ACCESS" label on a 375 px phone (cosmetic).
 

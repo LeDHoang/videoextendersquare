@@ -2003,6 +2003,13 @@ button:hover .sx-sidebar-hero-logo,
 
   .sx-footer-brand {
     justify-self: center;
+    padding: 11px 0;
+  }
+
+  /* inline footer links are one 18 px text line; give each a thumb-sized box on phones */
+  .sx-footer-link {
+    display: inline-block;
+    padding: 10px 4px;
   }
 
   .sx-footer-legal {

@@ -412,6 +412,10 @@ export default function ExplorePage() {
                 className="sx-input"
                 style={{ paddingRight: search ? '28px' : undefined }}
                 placeholder="Search titles, creators, places, or tags…"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                enterKeyHint="search"
                 aria-label="Search titles, creators, places, or tags"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}

@@ -395,6 +395,10 @@ export default function HeaderBar({ onToggleSidebar, sidebarOpen = false, hidden
               type="text"
               className="sx-command-input"
               placeholder="SEARCH PEOPLE, TAGS, REELS…"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              enterKeyHint="search"
               value={searchVal}
               onChange={(event) => {
                 setSearchVal(event.target.value);
@@ -457,6 +461,10 @@ export default function HeaderBar({ onToggleSidebar, sidebarOpen = false, hidden
                 type="text"
                 className="sx-command-input"
                 placeholder="SEARCH PEOPLE, TAGS, REELS…"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                enterKeyHint="search"
                 value={searchVal}
                 onChange={(event) => {
                   setSearchVal(event.target.value);

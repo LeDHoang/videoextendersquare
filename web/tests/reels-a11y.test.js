@@ -93,3 +93,49 @@ test('a hidden follow pill stays hidden despite its display rule', () => {
 test('holding the picture starts no iOS text selection or callout', () => {
   assert.match(html, /\n  #videoWrap, #videoWrap \* \{ -webkit-user-select: none; -webkit-touch-callout: none; \}/);
 });
+
+// Mobile UX pass in the iOS Simulator (2026-12-17, iPhone SE / 17 / 17 Pro Max).
+test('opening comments on a phone or signed out does not raise the keyboard', () => {
+  const fn = html.match(/    function drawerFocusTarget\(\) \{[\s\S]*?\n    \}\n/);
+  assert.ok(fn, 'drawerFocusTarget present');
+  const run = (coarse, user) => vm.runInNewContext(`${fn[0]}\ndrawerFocusTarget();`, {
+    window: { matchMedia: () => ({ matches: coarse }) },
+    currentUser: user,
+    commentInput: 'input',
+    closeDrawerBtn: 'close',
+  });
+  assert.equal(run(false, { username: 'a' }), 'input');
+  assert.equal(run(true, { username: 'a' }), 'close');
+  assert.equal(run(false, null), 'close');
+  assert.match(html, /const target = drawerFocusTarget\(\);/);
+  assert.doesNotMatch(html, /setTimeout\(\(\) => commentInput && commentInput\.focus\(\), 150\)/);
+});
+
+test('a reel ending with the comments drawer open replays instead of moving on', () => {
+  assert.match(html, /if \(isAutoNext && !look\.on && !drawerBlocksPlayer\(\)\) \{/);
+  // Image posts end on a timer, not 'ended'; they hold too.
+  assert.match(html, /if \(isAutoNext && !drawerBlocksPlayer\(\)\) nextVideo\('autoplay'\);/);
+});
+
+test('the creator name gets a thumb-sized target on touch screens', () => {
+  const coarse = html.match(/@media \(pointer: coarse\) \{\n[\s\S]*?\.meta-creator \{([^}]*)\}/);
+  assert.ok(coarse, 'coarse .meta-creator rule present');
+  assert.match(coarse[1], /padding: 12px 0;/);
+  assert.match(coarse[1], /margin: -12px 0;/);
+});
+
+test('footer links are padded to a tap target on phones', () => {
+  assert.match(globalCss, /\.sx-footer-link \{\n    display: inline-block;\n    padding: 10px 4px;\n  \}/);
+});
+
+test('sans text falls back to Menlo for the symbols iOS sans fonts lack', () => {
+  const tokens = readFileSync(join(here, '..', 'src', 'styles', 'tokens.css'), 'utf-8');
+  const face = tokens.match(/@font-face \{\n  font-family: 'SX Symbols';([^}]*)\}/);
+  assert.ok(face, 'SX Symbols face present');
+  assert.match(face[1], /src: local\('Menlo-Regular'\), local\('Menlo'\);/);
+  // Only the listed symbols: letters and other scripts must keep Instrument Sans / the system font.
+  assert.match(face[1], /unicode-range: U\+21B5, U\+21C4, U\+2315, U\+2500, U\+2550, U\+25A6, U\+25B6, U\+263A, U\+26A1, U\+2715, U\+2794;/);
+  assert.match(tokens, /--sx-font-sans: 'Instrument Sans', 'SX Symbols', ui-sans-serif/);
+  // Serif labels (search result marks, the menu's close button) need the same fallback.
+  assert.match(tokens, /--sx-font-display: 'Fraunces', 'SX Symbols', Georgia/);
+});

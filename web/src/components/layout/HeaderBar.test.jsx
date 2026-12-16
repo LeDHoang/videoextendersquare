@@ -51,6 +51,21 @@ describe('HeaderBar responsive behavior', () => {
     expect(screen.queryByText('Upload')).not.toBeInTheDocument();
   });
 
+  it('keeps the phone keyboard from capitalising or autocorrecting search queries', () => {
+    render(
+      <MemoryRouter>
+        <HeaderBar onToggleSidebar={vi.fn()} />
+      </MemoryRouter>
+    );
+
+    for (const input of screen.getAllByRole('combobox', { hidden: true })) {
+      expect(input).toHaveAttribute('autocapitalize', 'none');
+      expect(input).toHaveAttribute('autocorrect', 'off');
+      expect(input).toHaveAttribute('spellcheck', 'false');
+      expect(input).toHaveAttribute('enterkeyhint', 'search');
+    }
+  });
+
   it('opens the sign-in page, keeping the current page as next, when SIGN IN is pressed', async () => {
     const user = userEvent.setup();
     render(

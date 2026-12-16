@@ -2,10 +2,10 @@
 
 The open "Browsers and accessibility" check from `docs/to-beta.md` → "Open items by priority" group 2: signed-in Safari, real iOS and Android, screen readers, 375 px width and reduced motion.
 
-- **When:** 2026-12-17, 00:40 to 02:55 ICT.
+- **When:** 2026-12-17, 00:40 to 02:55 ICT; the phone pass in area 6 ran 03:00 to 04:15 ICT.
 - **Where:** production `https://echomultiverse.com` (read-only checks, signed in as `test22`) and SIT `https://sit.echomultiverse.com` (writes, signed in as `test222`). Production and `origin/dev` were both at `42d8a6e7` when the pass started.
 - **How:** one subagent per area, merged here. The browser areas (3 to 5) drove a separate Chrome 158 window through the Chrome DevTools Protocol. That window used a fresh temporary profile; the owner signed in to it. The iOS areas (1 and 2) drove Safari in the Xcode iOS Simulator (iOS 26.3): iPhone 17 on SIT signed in as `test222`, iPhone SE on production signed out. Signed-out pages were checked in a throwaway browser context, so the test22 session was never touched.
-- **Fixes:** the small fixes are on branch `claude/a11y-pass-2026-12-17` (commits `445c3e90`, `350a9d54`, `b8a9f7f9`), each with a test. They are not merged into `dev` and not deployed. Every finding below describes production as it was.
+- **Fixes:** the small fixes are on branch `claude/a11y-pass-2026-12-17` (commits `445c3e90`, `350a9d54`, `b8a9f7f9`), each with a test. The area 6 phone fixes are in a later commit on the same branch. They are not merged into `dev` and not deployed. Every finding below describes production as it was.
 - **Screenshots:** `browsers-a11y/` next to this file. The prefix is the area number (`a1-…` to `a5-…`).
 
 ## Summary
@@ -17,6 +17,7 @@ The open "Browsers and accessibility" check from `docs/to-beta.md` → "Open ite
 | 3. Screen readers | FAIL: basics pass, player dialogs and tiles fail | 12 confirmed, 5 guesses | 7 |
 | 4. 375 px width | FAIL: no page scrolls sideways, but dialogs and tap targets fail | 8 | 5 (one of them is area 3 bug 2) |
 | 5. Reduced motion | PASS on every page; small gaps | 4 confirmed in code or live, 3 latent | 2 |
+| 6. Phone pass on the branch (iOS Simulator) | 7 phone fixes, signed out only | 7 | 7 |
 
 ## 1. Signed-in Safari
 
@@ -256,12 +257,36 @@ Report back each failing step with a screenshot or screen recording.
 - Animated GIFs in messages cannot be stopped by CSS. GIFs are off on production.
 - The admin dashboard uses a smooth scroll (`web/src/components/moderation/OverviewDashboard.jsx:433`).
 
+## 6. Mobile UX pass in the iOS Simulator (03:00 to 04:15 ICT)
+
+The branch ran locally (backend on port 8000 with a copy of the dev database, Vite on 5173) and was opened in Safari on the iPhone SE (3rd gen, 375 × 667) and iPhone 17 (402 × 874) simulators. The iPhone 17 Pro Max simulator needs the owner's OK in the Claude app's simulator panel, and nobody was there to give it, so it was shut down again. Its 440 px width was covered by Chrome instead: a headless layout check of 15 pages (`/`, `/reels`, `/explore`, a tag, `/login`, `/signup`, `/forgot-password`, a profile, a pack, `/about`, `/pricing`, `/support`, `/terms`, plus `/upload` and `/messages`, which send signed-out visitors to `/login`) at 320, 375, 402 and 440 px wide.
+
+**Layout check:** no page scrolls sideways and no text is cut off at any of the four widths. What it did find were small tap targets, listed below.
+
+| # | What a phone user met | Fix | Checked |
+|---|---|---|---|
+| M1 | Opening comments raised the keyboard at once. On the SE it hid the whole list, and signed out it did so for an input that cannot post (`m-se-comments-keyboard-before.jpg`). | On touch screens, and when signed out, focus goes to the drawer's Close button instead (`ui/assets/reels.html:6635`). On a desktop, signed in, the input still gets focus. Screen readers still land inside the drawer. | SE and iPhone 17: the list shows with no keyboard (`m-se-comments-no-keyboard-after.jpg`, `m-17-comments-no-keyboard-after.jpg`). |
+| M2 | With comments open, the reel ended and moved on, so the drawer swapped to another post's comments mid-read (todo item from area 1). | `ended` replays the reel while the drawer covers the player (`ui/assets/reels.html:8168`). Image posts end on their own timer, which now holds too: the post loops from its first image (`:3820`). | iPhone 17: a temporary log of every `nextVideo` call showed none while comments were open for 27 s on an image post; posts moved on only while the drawer was closed. Video `ended` is test only: the simulator cannot play the local clips. |
+| M3 | iOS has no sans font with ⌕ ✕ ⇄ ↵ ─ ═ ▦ ☺ ⚡ ➔, so Safari drew a [?] box. This hit the search bar (both ends), Explore SHUFFLE and the search ✕ clear buttons (`m-17-search-glyphs-before.jpg`, `m-17-shuffle-glyph-before.jpg`; table of every symbol the app uses: `m-17-ios-glyph-table.jpg`). | A local `@font-face` "SX Symbols" maps just those 10 code points to Menlo, which ships on iOS and macOS. It sits second in `--sx-font-sans` (`web/src/styles/tokens.css:9`, `:246`), so letters and Vietnamese keep Instrument Sans. The VR canvas copy of the tokens follows (`ui/assets/vr_ui_canvas.js:2624`; on Quest there is no Menlo, so nothing changes there). A fallback placed after `sans-serif` did nothing in WebKit, and Plex Mono alone did not cover them. The serif stack (`--sx-font-display`, `:245`) lacked them too: search results showed ▶ as [?] (`m-17-result-mark-before.jpg`), so it gets the same fallback, and ▶ (U+25B6) joins the range. | iPhone 17: the search bar, ✕ and SHUFFLE draw correctly (`m-17-search-glyphs-after.jpg`, `m-17-shuffle-glyph-after.jpg`), and so do the result ▶ (`m-17-result-mark-after.jpg`) and the menu's ✕. Desktop Chrome on the Mac looks unchanged. |
+| M4 | Search inputs capitalised the first letter and autocorrected names and tags. | `autoCapitalize="none"`, `autoCorrect="off"`, `spellCheck={false}`, `enterKeyHint="search"` on the header search (both copies), Reels search and Explore search (`HeaderBar.jsx:398`, `:464`, `ReelsPage.jsx:364`, `ExplorePage.jsx:415`). | Test (attributes). The simulator types through a hardware keyboard, so autocapitalisation itself could not be seen. |
+| M5 | "Link copied." showed at the foot of the share dialog, below the fold on a phone (area 1 bug 1.5). | The button itself reads COPIED ✓ after a copy (`ReelShareDialog.jsx:182`). The status line stays for screen readers. | Test. |
+| M6 | The creator name on the player is one 13 px line (15.6 px tall). | Touch screens pad it to about 40 px with no layout shift (`padding: 12px 0; margin: -12px 0`, `ui/assets/reels.html:1783`). | iPhone 17: a tap 10 pt under the name opens the profile. |
+| M7 | Footer links are 18 px tall inline text, close together. | At phone width each link is an inline-block with `10px 4px` padding, about 38 px tall (`web/src/styles/global.css:2010`). | Seen in the simulator: wider spacing, nothing wraps badly. |
+
+**Left as is:**
+
+- The seek bar is 6 px tall, but its tap area is the 26 px wrapper (`.reels-progress-wrap` takes the click). The bar's own number is what the WCAG checker counts.
+- The player's own emoji-style symbols (⏩ ⏪ ⏱ ⏸ ⬇) and the ⠿ drag handle on the pack editor show as [?] in the simulator in every font. The simulator has no emoji font, so whether real iPhones draw them is still open. Checklist step 15 on a real phone covers it.
+- The login header's ASCII art crowds MEMBER ACCESS at 402 px. That is decoration only.
+
 ## Not checked, and why
 
 - **Real iPhone and Android phones:** none were connected. Every iOS result is from the Xcode iOS Simulator. The owner's checklist (area 2) covers the real phones.
 - **Android:** no emulator is installed on this Mac.
 - **VoiceOver and TalkBack:** the iOS 26.3 Simulator has no VoiceOver. Its Accessibility settings list only Hover Text, Display & Text Size, Motion and Spoken Content. The screen-reader checks (area 3) used axe and Chrome's accessibility tree instead. Checklist step 12 covers a real screen reader.
-- **Real emoji and the ⌕ glyph on iOS:** this simulator has no emoji font.
+- **Real emoji on iOS:** this simulator has no emoji font (see area 6). The ⌕ glyph is fixed (area 6, M3).
+- **iPhone 17 Pro Max simulator:** needs the owner's OK in the Claude app. Its width was checked in Chrome only.
+- **Signed-in screens in area 6:** the phone pass was signed out. Upload, Messages, Wallet, Settings and the comment composer above the keyboard were not reviewed on a phone, and M1's signed-in touch path is test only.
 - **The comments-drawer freeze (bug 1.2), the hold-to-look stall (area 1) and the 1-in-5 hold rate on the SE (bug 2.2):** all were seen while the Mac's load average was 50 to 200. They need a real phone (checklist step 15).
 - **Messages composer above the iOS keyboard:** `test222` has no conversation, and no message was sent just to test it.
 - **Staff dialogs:** `test22` is not staff.
@@ -272,6 +297,8 @@ Report back each failing step with a screenshot or screen recording.
 
 ## Tests
 
+- Area 6, at 04:16 ICT: node `tests/*.test.js` 849/849. The full vitest run (03:45 ICT) gave 905/927: the 22 failures were timeouts in 7 untouched files (MessagingPanel, extendPlus, AuthPage, ModerationPage, PackPage, UploadPage, WalletPage) while the simulator and both dev servers ran. Each file passed alone (330/330), and so did the two changed files (HeaderBar, ReelShareDialog: 31/31).
+- Area 6 tests: new cases in `web/tests/reels-a11y.test.js`, `web/tests/reels-image-slides.test.js` (the drawer holds an image post), `HeaderBar.test.jsx` and `ReelShareDialog.test.jsx`; `reels-auto-next.test.js` follows the new `ended` condition.
 - Web suites on the branch, final run at 02:52 ICT: vitest 926/926 and node `tests/*.test.js` 843/843. Earlier full runs under heavy Mac load each failed one untouched test: `ExplorePage.test.jsx`, `UploadPage.test.jsx` (timeout) or `webxr-earth.test.js`. Each passed alone.
 - New tests: `web/tests/reels-a11y.test.js`, `web/src/components/messaging/MessageDock.test.jsx`, `web/src/components/messaging/MessageContent.test.jsx`, `web/src/pages/NotFoundPage.test.jsx`, plus new cases in `useDocumentTitle.test.js`, `HeaderBar.test.jsx` and `ModerationPage.test.jsx`. The HeaderBar and MessageDock tests were checked to fail without their fix.
 - **Not checked on a running build:** the fixes were not run in a browser on a deployed build. Area 4 fixes 1 and 3 were checked live by injecting the same CSS on production. The rest are checked by tests only. Check them on SIT after merging.
