@@ -1,0 +1,28 @@
+=== before 2026-12-16T16:34:13Z
+release 0cb262b3 2026-12-16 23:06:09 +0700
+/echo-app-1 started 2026-12-16T16:31:42.648887328Z restarts 0
+/echo-app-read-1 started 2026-12-16T16:31:59.364056699Z restarts 0
+/echo-proxy-1 started 2026-12-15T18:32:26.570762457Z restarts 0
+/echo-postgres-1 started 2026-12-09T20:00:13.907625146Z restarts 0
+/echo-media-worker-1 started 2026-12-16T16:31:59.538364936Z restarts 0
+wal 70979564 5935409 34 GB
+rows posts 279 101 632 kB
+rows engagement_events 50699 8295 56 MB
+rows rate_limit_events 3 4 12 MB
+rows recommendation_sessions 21938 2983 156 MB
+rows recommendation_requests 21938 3002 68 MB
+rows recommendation_impressions 263059 35974 1440 MB
+=== after 2026-12-16T16:41:58Z
+release 0cb262b3 2026-12-16 23:06:09 +0700
+/echo-app-1 started 2026-12-16T16:31:42.648887328Z restarts 0
+/echo-app-read-1 started 2026-12-16T16:31:59.364056699Z restarts 0
+/echo-proxy-1 started 2026-12-15T18:32:26.570762457Z restarts 0
+/echo-postgres-1 started 2026-12-09T20:00:13.907625146Z restarts 0
+/echo-media-worker-1 started 2026-12-16T16:31:59.538364936Z restarts 0
+wal 72501484 5990648 34 GB
+rows posts 279 101 632 kB
+rows engagement_events 50699 8295 56 MB
+rows rate_limit_events 9363 0 13 MB
+rows recommendation_sessions 31298 0 156 MB
+rows recommendation_requests 31298 0 68 MB
+rows recommendation_impressions 377446 0 1440 MB
