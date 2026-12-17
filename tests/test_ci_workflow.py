@@ -110,6 +110,12 @@ def _run_deploy(tmp_path, *, head="refs/heads/main", env=None, dotenv=None, imag
     (tmp_path / "tags.txt").write_text(image_tags)
     if dotenv is not None:
         (tmp_path / ".env").write_text(dotenv)
+    # deploy.sh runs compose through the checkout's deploy/ecompose; with no
+    # Doppler token under HOME it falls through to plain `docker compose`.
+    (tmp_path / "deploy").mkdir()
+    ecompose = tmp_path / "deploy/ecompose"
+    ecompose.write_text((ROOT / "deploy/ecompose").read_text())
+    ecompose.chmod(0o755)
     stubs = {
         "docker": (
             'cat > /dev/null\necho "docker $*" >> "$CALLS"\n'
