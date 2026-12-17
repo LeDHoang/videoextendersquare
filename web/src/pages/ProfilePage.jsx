@@ -223,6 +223,37 @@ export default function ProfilePage() {
     loadPosts();
   }, [profile?.id, tab, savedPacks, sort, loadPosts]);
 
+  // A video post stays hidden until the media worker has made its copies. While
+  // one is getting ready, ask every few seconds; once it is live, its tile joins
+  // the grid and the post count updates, with no reload.
+  const gettingReady = pending.some((post) => post.processing);
+  const postsTab = !packGrid && tab !== 'saved';
+  useEffect(() => {
+    if (!gettingReady || !postsTab || !profile?.username) return undefined;
+    let alive = true;
+    const timer = setInterval(async () => {
+      try {
+        const result = await api.get('/api/users/' + encodeURIComponent(profile.username) + '/posts', {
+          media: tab, sort, cursor: null, limit: 24,
+        });
+        if (!alive) return;
+        const nextPending = result.pending || [];
+        setPending(nextPending);
+        const waiting = new Set(nextPending.map((post) => post.id));
+        if (pending.some((post) => post.processing && !waiting.has(post.id))) {
+          const fresh = result.items || [];
+          const ids = new Set(fresh.map((item) => item.id));
+          setItems((current) => fresh.concat(current.filter((item) => !ids.has(item.id))));
+          const updated = await api.get('/api/users/' + encodeURIComponent(profile.username));
+          if (alive) setProfile(updated.user);
+        }
+      } catch {
+        // Try again on the next tick.
+      }
+    }, 3000);
+    return () => { alive = false; clearInterval(timer); };
+  }, [gettingReady, postsTab, profile?.username, tab, sort, pending]);
+
   // Reel Packs double as the profile "highlights" strip.
   useEffect(() => {
     if (!profile?.id || !(packDiscoveryEnabled || profile.is_me)) {
