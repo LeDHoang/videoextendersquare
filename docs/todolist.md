@@ -148,6 +148,29 @@ Ranked by priority (2026-12-13). Registration has been open to everyone since 20
   - **Dock aim:** laser hover and trigger presses land on the right button in every dock (reels, pack, image, static card, Earth). This includes buttons near the edges: exit, LOCK and AUDIO, NORTH UP and the seek bar ends. Check both locked and unlocked modes, and in unlocked mode after grip-dragging the screen.
   - **Controller guide redesign:** the guide (now 440×1124) shows a header, the cropped controller photo at full panel width with readable callouts and no visible box edge, and a control table with all six controls. The table text is readable from the normal seat without leaning in. The taller panel does not clip or overlap the screen edge in locked or unlocked mode, and B still shows and hides it with the dock.
 
+**Audit 2026-12-17: code and product bugs** (read-only audits on `dev` at `513c34c7`; ops and verification items are in `docs/to-beta.md`, "Open items by priority" group 7):
+
+- [ ] Staff actions notify nobody: a staff removal looks like the owner's own delete, a suspended user is only signed out, and the reporter never hears the outcome (`server/social/staff.py:87-154`, `server/routers/account_safety.py:943-1000`; no notification model or email template). The Terms promise "we tell the person who posted it" (`web/src/pages/TermsPage.jsx:143`).
+- [ ] Unpaged `GET /api/reels` (no `limit`, deprecated, `server/routers/reels.py:2295`) is public and allowed in `robots.txt`; one anonymous request builds the whole catalogue with every comment. No client uses it: remove it or default `limit` to a page.
+- [ ] Any `/api/auth/me` failure (502 during a deploy, 429, network blip) signs the user out on the client and `RequireAuth` sends them to `/login` (`web/src/hooks/AuthContext.jsx:15`).
+- [ ] Reels and Explore show "NO REELS FOUND" / "NO CONTENT MATCHES" / "REEL NOT AVAILABLE" when the API fails, 429 included, with no error or retry (`web/src/pages/ReelsPage.jsx:141-149`, `ExplorePage.jsx:154`).
+- [ ] Moderation and support queues show only the oldest 100 items, with no paging (`account_safety.py:594-596`, `support.py:213`, `ModerationPage.jsx:128`).
+- [ ] For You grid pages can repeat or skip reels across reader processes: `_grid_cache` is per process and the cursor is a rank in that process's order (`server/social/recommendations/service.py:905-930`, `reels.py:2348-2387`).
+- [ ] Other open reports on the same target stay open after a staff action; each needs its own RESOLVE (`account_safety.py:969-976`, `admin.py:628-643`).
+- [ ] Support has no reply path, and a signed-in requester who leaves the email blank shows only as @username to staff, while the page promises a reply (`support.py:117`, `SupportPage.jsx:111`). The support card prints the raw ISO date (`ModerationPage.jsx:283`).
+- [ ] Users cannot change their email; no "password changed" email; no list of active sessions (`social.py:906-924`, `:809-826`).
+- [ ] `TERMS_VERSION` is stored at sign-up but never read; no notice or re-accept when the Terms change (`social.py:107`, `TermsPage.jsx:281`).
+- [ ] An upload or Extend+ tile spins for ever when its job id 404s after a restart (`useSSE.js`, `JobWatcher.jsx:33-46`).
+- [ ] Creators cannot delete comments on their own posts or turn comments off (`social.py:1533`); comments, tag feeds and place feeds have no paging (`social.py:1438-1466`, `reels.py:2498-2547`).
+- [ ] With rewards off the reels player still sends a claim that answers 503 (Sentry `VIDEOEXTENDERSQUARE-SERVER-3`, 73 events), counted by the 5xx watchdog; read `reel_rewards_enabled` from the catalog (`ui/assets/reels.html:5304`, `server/routers/rewards.py:54`).
+- [ ] Email does nothing, with no log line, when `SX_SMTP_HOST` or `SX_SMTP_FROM` is unset, and production config checks do not cover SMTP (`server/social/email.py:147-151`).
+- [ ] `reinstate_user` records the suspending moderator, not the admin who reinstated (`docs/moderation-runbook.md:220-222`).
+- [ ] Extend+ auto-pause can be cleared only through `PUT /api/admin/extend-plus`; no UI and no way to read the pause state (`dispatcher.py:84-95`, `admin.py:488-516`).
+- [ ] Errors shown as empty lists: followers and following dialog, blocked accounts, and the player's "REPORT FAILED" hides the server's reason (`ProfilePage.jsx:80`, `ProfileSettingsPage.jsx:112`, `reels.html:6021`). The Following feed has no empty state of its own (`ReelsPage.jsx:455-466`).
+- [ ] Share profile: cancelling the native share sheet opens `window.prompt`, then says "Link copied." though nothing was copied (`ProfilePage.jsx:254-263`).
+- [ ] JPS stereo layout byte order is a guess, never checked against a camera file (`server/stage_convert.py:618-626`).
+- [ ] Leftover code: the `/vr-video-path-ab` diagnostic route and page, about 15 `webxr_vr.js` URL switches from the black-square investigation, unused `_generate_seed_comments`, and the client-less `GET /api/feed`, `/api/recommendations/creators` and legacy `/api/reels/comments|like|unlike|view`.
+
 **Feedback to triage (2026-11-23):**
 
 Ordered by estimated time, shortest first. The estimates exclude on-Quest checks. **Status 2026-11-29:** ten are done on `main` and deployed 2026-11-29 in `024716f`; the VR items were checked on a Quest 3S on 2026-12-14 (`docs/verify-2026-12-14/quest.md`): all pass except the Earth full-globe drag. Still open: the dock scale-down decision and the condensed comment panels.
