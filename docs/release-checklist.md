@@ -2,6 +2,8 @@
 
 Use this list for every promotion of a `dev` commit to `main`, hotfixes included. A push to `main` deploys to `echomultiverse.com` (`docs/deploy-runbook.md`, "Automatic deploy from CI").
 
+Commands on the VPS run in `/opt/echo`. Use `deploy/ecompose` wherever plain `docker compose` would go: it adds the secrets from Doppler (`docs/deploy-runbook.md` section 7).
+
 Related docs:
 - `docs/sit-runbook.md`: SIT, where every `dev` push deploys first, and "Backfill after promotion".
 - `docs/incident-response.md`: rollback, migrations and the pre-deploy dump.
@@ -34,8 +36,8 @@ If the gate refuses a commit that did pass on `dev` (for example, the `dev` run 
    git diff --stat origin/main <sha> -- migrations/ deploy/ compose.yaml
    ```
    - **Migrations.** `deploy.sh` takes a pre-deploy dump by itself when `migrations/` changed. Read each new migration: does it rewrite or delete data, lock a big table, or need a backfill afterwards (`docs/sit-runbook.md`, "Backfill after promotion")? Does it have a working `downgrade()`? If it cannot be undone, write down how you would fix forward.
-   - **`.env`.** Compare `deploy/env.example`. Set any new required value in `/opt/echo/.env` **before** promoting, or the boot check stops the app. A changed value needs `docker compose up -d app app-read` after the deploy (a restart does not reload `.env`).
-   - **`deploy/Caddyfile`.** Run `docker compose restart proxy` after the deploy (`docs/deploy-runbook.md` §6).
+   - **Settings and secrets.** Compare `deploy/env.example`. Set any new required setting in `/opt/echo/.env`, and any new secret in Doppler's `prd` config (`docs/deploy-runbook.md` section 7), **before** promoting, or the boot check stops the app. A changed value needs `deploy/ecompose up -d app app-read` after the deploy (a restart does not reload the environment).
+   - **`deploy/Caddyfile`.** Run `deploy/ecompose restart proxy` after the deploy (`docs/deploy-runbook.md` §6).
 4. **Pick a quiet moment.** A deploy restarts the app and drops running jobs and staged uploads. Check the job queue in the Operations block of the `/moderation` Overview (admin only), or wait until it is empty.
 5. **Write down the rollback point:** the production commit (`git rev-parse origin/main`) and, on the VPS, its image tag (`docker images echo-app`). The current schema revision is `EXPECTED_SCHEMA_REVISION` in `server/social/database.py` at that commit.
 6. **Promote** with a fast-forward. Never force-push `main`:
@@ -49,12 +51,12 @@ If the gate refuses a commit that did pass on `dev` (for example, the `dev` run 
 Do these within 15 minutes of `deployed`.
 
 1. **Readiness.** `curl -fsS https://echomultiverse.com/api/readyz` returns 200 and `{"ok":true}`. It is 503 when the database, the schema revision, the output directory or the disk is not right; the reason is in the app log.
-2. **The right build.** On the VPS: `docker compose ps` shows `app`, `app-read`, `proxy`, `postgres` and `cloudflared` up, `app` healthy. `docker compose exec app printenv GIT_SHA` prints the promoted commit.
+2. **The right build.** On the VPS: `deploy/ecompose ps` shows `app`, `app-read`, `proxy`, `postgres` and `cloudflared` up, `app` healthy. `deploy/ecompose exec app printenv GIT_SHA` prints the promoted commit.
 3. **Sentry.** In project `videoextendersquare-server`, filter environment `production` and the new release (the commit SHA). Expect no new issue. The uptime monitor "ECHO production readyz" stays up.
-4. **App log.** `docker compose logs --since 15m app app-read | grep -iE 'error|traceback'` shows nothing new.
+4. **App log.** `deploy/ecompose logs --since 15m app app-read | grep -iE 'error|traceback'` shows nothing new.
 5. **Key pages**, signed out, in a private window: `/`, `/reels` (a reel plays, the next one follows), `/explore`, one `/reels?post=<id>` share link, `/login`, `/support`. No console errors; media loads from `media.echomultiverse.com`.
 6. **Signed in**: the feed shows your likes and follows, `/upload` opens, and one message sends. Publish a test post only if the release touched upload or publish, then delete it.
-7. **Migrations**, if any: `docker compose exec app alembic current` shows the new head. Start the backfill checks if the migration needs one.
+7. **Migrations**, if any: `deploy/ecompose exec app alembic current` shows the new head. Start the backfill checks if the migration needs one.
 8. **Record it**: the commit and the time (ICT) in the deploy state line at the top of `docs/to-beta.md`.
 
 ## Rollback
@@ -64,14 +66,14 @@ Prefer fixing forward: a new commit on `dev`, through SIT, then promoted. Roll b
 1. **No new migration** in the bad release (`git diff --stat <previous-sha> <bad-sha> -- migrations/` is empty). On the VPS, in `/opt/echo`:
    ```bash
    docker tag echo-app:<previous-short-sha> echo-app:latest
-   docker compose --profile tunnel up -d --no-build
+   deploy/ecompose --profile tunnel up -d --no-build
    ```
    Add `--profile extend-plus` when Extend+ is on.
 2. **With a new migration**: downgrade first, **while the new image still runs**, then switch images:
    ```bash
-   docker compose exec app alembic downgrade <previous-revision>
+   deploy/ecompose exec app alembic downgrade <previous-revision>
    docker tag echo-app:<previous-short-sha> echo-app:latest
-   docker compose --profile tunnel up -d --no-build
+   deploy/ecompose --profile tunnel up -d --no-build
    ```
    A downgrade drops the tables and columns the migration added, with their data. If the downgrade fails or the data matters, restore the pre-deploy dump (`~/pre-deploy-<time>.dump`) instead (`docs/incident-response.md`, "Interrupted migration").
 3. **Check** the rollback with smoke checks 1 to 5.
