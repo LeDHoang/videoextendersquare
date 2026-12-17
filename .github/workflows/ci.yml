@@ -64,7 +64,13 @@ jobs:
       - name: Install web deps
         run: npm ci --no-audit --no-fund
         working-directory: web
+      - name: Fetch main for the previous-release migration test
+        # tests/test_migrations.py builds the schema production runs from
+        # origin/main's own migrations, then upgrades it to this commit's head.
+        run: git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
       - name: make test
+        env:
+          SX_MIGRATION_BASE_REQUIRED: "1"
         run: make test
 
   postgres:
@@ -100,6 +106,10 @@ jobs:
         run: |
           python -m venv .venv
           .venv/bin/pip install -r requirements-dev.txt
+      - name: Fetch main for the previous-release migration test
+        # tests/test_migrations.py builds the schema production runs from
+        # origin/main's own migrations, then upgrades it to this commit's head.
+        run: git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
       - name: alembic upgrade head
         env:
           DATABASE_URL: postgresql+psycopg://echo:echo@localhost:5432/echo
@@ -122,6 +132,15 @@ jobs:
         env:
           SX_TEST_POSTGRES_URL: postgresql+psycopg://echo:echo@localhost:5432/pool_test
         run: .venv/bin/python -m pytest -q tests/test_rate_limiter.py -k shared
+      - name: Migration tests on PostgreSQL
+        # Release gate (docs/release-checklist.md): empty database to head,
+        # head to base and back, the previous release's schema with rows to
+        # head, and no autogenerate diff against the models; plus each
+        # migration's own test. Serial: each test drops pool_test's schema.
+        env:
+          SX_TEST_POSTGRES_URL: postgresql+psycopg://echo:echo@localhost:5432/pool_test
+          SX_MIGRATION_BASE_REQUIRED: "1"
+        run: .venv/bin/python -m pytest -q tests/test_migrations.py tests/test_migration_*.py
 
   docker:
     name: image build + contents check
@@ -209,11 +228,30 @@ jobs:
           tar xzf "$f" gitleaks
           ./gitleaks git . --no-banner --redact --config .gitleaks.toml
 
+  promotion-gate:
+    name: promoted commit passed CI on dev
+    # Release gate (docs/release-checklist.md). main moves by fast-forward to a
+    # dev commit; this refuses the deploy unless CI already passed for this
+    # exact commit on a push to dev, which includes the SIT deploy and probe.
+    # It refuses the deploy, not the push: the ref still moves.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check the dev CI run for this commit
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/check_promotion.py "$GITHUB_SHA"
+
   deploy:
     name: deploy to the VPS
-    # Pushes to main only, and only once every check above has passed. dev and
-    # pull requests get the checks without a deploy.
-    needs: [test, postgres, docker, scans]
+    # Pushes to main only, once every check above has passed and the commit
+    # passed CI on dev. dev and pull requests get the checks without a deploy.
+    needs: [promotion-gate, test, postgres, docker, scans]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15

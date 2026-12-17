@@ -34,6 +34,13 @@ branch="${DEPLOY_BRANCH:-main}"
 # deploy rather than ship something CI never tested.
 [[ "$(git symbolic-ref -q HEAD || true)" == "refs/heads/$branch" ]] \
     || { echo "checkout is not on $branch; not deploying" >&2; exit 1; }
+# The image is built from the working tree, so a local edit to a tracked file
+# would ship code CI never tested. Untracked files (.env) are fine.
+if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
+    echo "checkout has local changes to tracked files; not deploying:" >&2
+    git status --short --untracked-files=no >&2
+    exit 1
+fi
 old="$(git rev-parse HEAD)"
 git fetch --quiet origin "$branch"
 git merge --ff-only "$SHA"

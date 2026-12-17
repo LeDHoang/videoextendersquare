@@ -8,6 +8,7 @@ Related docs:
 - `docs/manual-beta-checks.md`: the manual checks to run before inviting users.
 - `docs/to-beta.md`: release blockers and infrastructure verdicts.
 - `docs/sit-runbook.md`: SIT (`sit.echomultiverse.com`), where every `dev` push deploys before promotion to `main`.
+- `docs/release-checklist.md`: what to check before promoting `dev` to `main`, the smoke checks after the deploy, and the rollback steps.
 
 ## 1. One-time dashboard checklist
 
@@ -222,7 +223,9 @@ To turn it off, set `SX_EXTEND_PLUS_ENABLED=0` (no new jobs), let open jobs fini
 
 ### Automatic deploy from CI
 
-A push to `main` runs the CI checks, and when all four pass the `deploy` job in `.github/workflows/ci.yml` SSHes to the VPS and runs `deploy/deploy.sh` for that commit. It does the steps above, takes the pre-deploy dump when `migrations/` changed, and waits for `/api/readyz`. A push to `dev`, or a pull request, runs the same checks and never deploys. The script refuses to run if the VPS checkout is not on `main`.
+A push to `main` runs the CI checks and the `promotion-gate` job. When all of them pass, the `deploy` job in `.github/workflows/ci.yml` SSHes to the VPS and runs `deploy/deploy.sh` for that commit. It does the steps above, takes the pre-deploy dump when `migrations/` changed, and waits for `/api/readyz`. A push to `dev` runs the same checks and deploys to SIT (`docs/sit-runbook.md`); a pull request runs the checks only. The script refuses to run if the VPS checkout is not on `main` or has local changes to tracked files.
+
+`promotion-gate` (`scripts/check_promotion.py`) refuses the deploy unless CI already passed for the same commit on a push to `dev`, SIT deploy and probe included. Follow `docs/release-checklist.md` for every promotion.
 
 One-time setup:
 

@@ -101,6 +101,11 @@ A restart drops jobs in flight. Queued jobs are cancelled and refunded during th
 shutdown drain (`SX_SHUTDOWN_DRAIN_S`), and missing previews and posters are
 re-encoded at the next boot.
 
+After a rollback, leave `main` where it is: never force-push it back. The VPS
+checkout only fast-forwards, and the CI key only deploys commits on
+`origin/main`. Fix forward through `dev` and SIT, then promote
+(`docs/release-checklist.md`).
+
 ## Migrations
 
 Migrations only go forward in normal operation. The entrypoint runs

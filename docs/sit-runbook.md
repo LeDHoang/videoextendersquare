@@ -272,10 +272,10 @@ Mirrors `docs/deploy-runbook.md` §Cloudflare.
 1. Merge feature branches into `dev`, as today. CI deploys SIT and runs the probe.
 2. Test by hand on `https://sit.echomultiverse.com`, including on the Quest.
 3. Fast-forward `main` to the tested `dev` commit, with `git push origin <sha>:main`, or with `git merge --ff-only` and a push. Never move `main` to a SHA whose `deploy-sit` job is not green.
-4. The prod deploy job runs as today, on the same SHA, rebuilt on the VPS.
+4. The prod deploy job runs on the same SHA, rebuilt on the VPS. Its `promotion-gate` job refuses the deploy unless that SHA's `dev` run passed, `deploy-sit` included.
 5. Hotfixes take the same path: into `dev`, through SIT, then onto `main`. Nothing is pushed straight to `main`, so the fast-forward always works.
 
-This is a convention; GitHub does not enforce it.
+GitHub does not stop the push itself: `main` still moves, but the deploy is refused. Branch protection with required checks on `main` would refuse the push too; it is not set. The full list: `docs/release-checklist.md`.
 
 ## Backfill after promotion
 
