@@ -1,4 +1,5 @@
-window.ReelsFeedState = window.ReelsFeedState || (function () {
+// An older copy kept by a long-lived window lacks fetchNewItems: replace it.
+window.ReelsFeedState = (window.ReelsFeedState && window.ReelsFeedState.fetchNewItems) || (function () {
   'use strict';
 
   function capture(state) {

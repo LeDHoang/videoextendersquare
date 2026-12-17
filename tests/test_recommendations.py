@@ -705,6 +705,32 @@ def test_replay_has_more_turns_false_when_the_rest_is_ineligible(app):
         assert replay.has_more is False and replay.next_cursor is None
 
 
+def test_next_page_ranks_again_when_a_refill_took_one_of_its_reels(app):
+    """A refill of an earlier page can commit a reel the next page was about to
+    write; that page then has no request yet, so it is ranked again, not a 500."""
+    from server.social.recommendations import actor_identity
+
+    seed_catalog(app, creators=4, posts_per_creator=3)
+    actor = actor_identity(None, "refill-vs-next-page-probe")
+    real = service._materialize_reel_page
+    calls = []
+
+    def collides_once(db, **kwargs):
+        calls.append(kwargs["page_index"])
+        if len(calls) == 1:
+            raise service.IntegrityError("INSERT", {}, Exception("uq_recommendation_impression_session_post"))
+        return real(db, **kwargs)
+
+    with app.state.testing_session() as db:
+        first = _reel_pages(db, actor, 4)
+        service._materialize_reel_page = collides_once
+        try:
+            second = _reel_pages(db, actor, 4, first.next_cursor)
+        finally:
+            service._materialize_reel_page = real
+    assert calls == [1, 1]
+    assert len(second.items) == 4
+
 @BOTH_DIALECTS
 def test_concurrent_replays_refill_a_page_once(app):
     from server.social.recommendations import actor_identity

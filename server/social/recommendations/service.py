@@ -1042,53 +1042,59 @@ def get_reel_page(
             pool_only=pool_only,
             extra_post_ids=extra_post_ids,
         )
-    try:
-        return _materialize_reel_page(
-            db,
-            actor=actor,
-            session=session,
-            surface=surface,
-            seed_post_id=seed_post_id,
-            allowed_post_ids=allowed_post_ids,
-            manual_order=manual_order,
-            scope_order=scope_order,
-            page_index=page_index,
-            restarted=restarted,
-            limit=limit,
-            started=started,
-            pool_only=pool_only,
-            extra_post_ids=extra_post_ids,
-            # No cursor, or a restart, means _resolve_session built this session just now.
-            fresh_session=not cursor or restarted,
-            fresh_actor=fresh_actor,
-        )
-    except IntegrityError:
-        db.rollback()
-        existing = None
-        for _ in range(5):
-            existing = db.query(RecommendationRequest).filter(
-                RecommendationRequest.session_id == session.id,
-                RecommendationRequest.page_index == page_index,
-            ).first()
-            if existing is not None:
-                break
-            time.sleep(0.02)
-        if existing is None:
-            raise
-        return _replay_reel_page(
-            db,
-            actor=actor,
-            session=session,
-            page_index=page_index,
-            restarted=restarted,
-            allowed_post_ids=allowed_post_ids,
-            surface=surface,
-            seed_post_id=seed_post_id,
-            manual_order=manual_order,
-            scope_order=scope_order,
-            pool_only=pool_only,
-            extra_post_ids=extra_post_ids,
-        )
+    for attempt in range(2):
+        try:
+            return _materialize_reel_page(
+                db,
+                actor=actor,
+                session=session,
+                surface=surface,
+                seed_post_id=seed_post_id,
+                allowed_post_ids=allowed_post_ids,
+                manual_order=manual_order,
+                scope_order=scope_order,
+                page_index=page_index,
+                restarted=restarted,
+                limit=limit,
+                started=started,
+                pool_only=pool_only,
+                extra_post_ids=extra_post_ids,
+                # No cursor, or a restart, means _resolve_session built this session just now.
+                fresh_session=not cursor or restarted,
+                fresh_actor=fresh_actor,
+            )
+        except IntegrityError:
+            db.rollback()
+            existing = None
+            for _ in range(5):
+                existing = db.query(RecommendationRequest).filter(
+                    RecommendationRequest.session_id == session.id,
+                    RecommendationRequest.page_index == page_index,
+                ).first()
+                if existing is not None:
+                    break
+                time.sleep(0.02)
+            if existing is None:
+                # No other request made this page: a replay refilling an earlier
+                # page took one of its reels first. Rank again without it.
+                if attempt == 0:
+                    continue
+                raise
+            break
+    return _replay_reel_page(
+        db,
+        actor=actor,
+        session=session,
+        page_index=page_index,
+        restarted=restarted,
+        allowed_post_ids=allowed_post_ids,
+        surface=surface,
+        seed_post_id=seed_post_id,
+        manual_order=manual_order,
+        scope_order=scope_order,
+        pool_only=pool_only,
+        extra_post_ids=extra_post_ids,
+    )
 
 
 def _replay_reel_page(
