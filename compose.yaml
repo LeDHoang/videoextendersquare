@@ -12,6 +12,14 @@
 # image for the anonymous read routes only, and proxy splits requests between
 # the two (deploy/Caddyfile, server/read_routes.py).
 
+# Settings come from .env (.env.staging locally); on the VPS the secrets come
+# from Doppler: deploy/ecompose downloads them into a private tmpfs file and
+# names it in SX_SECRETS_FILE (single-quoted values, so compose takes `$` as
+# is). Later files win, so a secret in Doppler beats a leftover copy in .env.
+x-env-files: &env-files
+  - ${SX_ENV_FILE:-.env}
+  - ${SX_SECRETS_FILE:-/dev/null}
+
 x-logging: &default-logging
   driver: json-file
   options:
@@ -32,11 +40,11 @@ services:
     init: true
     # .env in production; local staging points this at .env.staging
     # (docs/local-staging.md).
-    env_file: ${SX_ENV_FILE:-.env}
+    env_file: *env-files
     environment:
       # Built from the POSTGRES_* values in .env so the two can never drift.
       # Overrides any DATABASE_URL line in .env.
-      DATABASE_URL: &database-url postgresql+psycopg://${POSTGRES_USER:-echo}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-echo}
+      DATABASE_URL: &database-url postgresql+psycopg://${POSTGRES_USER:-echo}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD (run deploy/ecompose, or set it in .env)}@postgres:5432/${POSTGRES_DB:-echo}
     ports:
       # Loopback only: public traffic arrives through cloudflared on the
       # compose network, never on a host port.
@@ -65,7 +73,7 @@ services:
     image: echo-app:latest
     restart: unless-stopped
     init: true
-    env_file: ${SX_ENV_FILE:-.env}
+    env_file: *env-files
     environment:
       DATABASE_URL: *database-url
       SX_ROLE: reader
@@ -99,7 +107,7 @@ services:
     image: echo-app:latest
     restart: unless-stopped
     init: true
-    env_file: ${SX_ENV_FILE:-.env}
+    env_file: *env-files
     environment:
       DATABASE_URL: *database-url
       SX_ROLE: media-worker
@@ -129,7 +137,7 @@ services:
     profiles: [extend-plus]
     restart: unless-stopped
     init: true
-    env_file: ${SX_ENV_FILE:-.env}
+    env_file: *env-files
     environment:
       DATABASE_URL: *database-url
       SX_ROLE: gpu-dispatcher
@@ -167,7 +175,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-echo}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD (run deploy/ecompose, or set it in .env)}
       POSTGRES_DB: ${POSTGRES_DB:-echo}
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -186,7 +194,7 @@ services:
     restart: unless-stopped
     command: tunnel --no-autoupdate run
     environment:
-      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?set TUNNEL_TOKEN in .env}
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?set TUNNEL_TOKEN (run deploy/ecompose, or set it in .env)}
     depends_on:
       - proxy
     logging: *default-logging

@@ -222,6 +222,7 @@ docker compose --profile tunnel up -d              # start SIT's cloudflared
 
 `.env` notes:
 - `COMPOSE_FILE` in it adds `deploy/compose.sit.yaml`, so plain `docker compose` commands pick up the override.
+- SIT's secrets live in Doppler config `sit` (loaded 2026-12-17); once the cut-over is checked, `.env` holds settings only. The read-only service token is `~/.config/echo/doppler-token` (mode 600). Run every compose command as `deploy/ecompose ...`; plain `docker compose` stops on the missing `POSTGRES_PASSWORD`. Adding, rotating and restoring: `docs/deploy-runbook.md` section 7.
 - Generate fresh secrets with `openssl rand`, as for prod. Never reuse prod's.
 - The R2 keys are SIT's own bucket token (Cloudflare checklist below).
 
@@ -306,6 +307,8 @@ The first promotion that carries migration `20261206_0033` marks every live vide
 5. **Only when `pending` and `failed` are both 0** may the branch that removes the old readers (`feat/drop-legacy-readers`) go to `dev`. Until then the feed still serves the old `-preview.mp4` files, and a `failed` post may have nothing else a browser without HEVC can play. Fix and requeue each `failed` post until it is `ready`, or delete it.
 
 ## Day-to-day
+
+In `~/echo-sit` as `echosit`, `docker compose` below means `deploy/ecompose` (secrets come from Doppler; `docs/deploy-runbook.md` section 7).
 
 - Stop SIT and free its RAM: `docker compose stop` as `echosit` in `~/echo-sit`. The next `dev` deploy starts it again (`up -d`).
 - Logs: `docker compose logs --tail 100 app` as `echosit` in `~/echo-sit`.
