@@ -143,7 +143,9 @@ function Shell() {
       </div>
       {showBottomNav ? <MobileBottomNav /> : null}
       {!immersive && !location.pathname.startsWith('/messages') ? <MessageDock /> : null}
-      {!immersive ? <ReelShareDialog /> : null}
+      {/* Phones open the player in CSS fullscreen, which counts as immersive; the dialog stays so Share
+          still opens. Only VR drops it: the headset shell shows its own share sheet. */}
+      {!isVrActive ? <ReelShareDialog /> : null}
     </>
   );
 }

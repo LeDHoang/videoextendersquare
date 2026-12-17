@@ -128,9 +128,18 @@ test('the reel creator shows @handle and display name on two lines on phones', (
   assert.match(html, /handle\.className = 'meta-creator-handle';\n\s*handle\.textContent = '@' \+ creator\.username;/);
   assert.match(html, /name\.className = 'meta-creator-name';\n\s*name\.textContent = creator\.display_name;/);
   assert.match(html, /\.meta-creator-name::before \{\n    content: ' · ';/);
-  const phone = html.match(/@media \(max-width: 480px\) \{\n    \/\* @handle on one line[\s\S]*?\.meta-creator-name::before \{\n      content: none;/);
+  const phone = html.match(/@media \(max-width: 480px\) \{\n[\s\S]*?    \/\* @handle on one line[\s\S]*?\.meta-creator-name::before \{\n      content: none;/);
   assert.ok(phone, 'phone rule splits the creator onto two lines');
   assert.match(phone[0], /\.meta-creator-handle,\n    \.meta-creator-name \{\n      display: block;/);
+});
+
+test('signed-in Safari pass fixes: opaque toggled keys, no repeated name, card clear of the rail', () => {
+  assert.match(html, /\.action-btn\.active \{\n    \/\*[\s\S]*?\*\/\n    background: color-mix\(in srgb, var\(--sx-accent\) 14%, var\(--sx-surface-2\)\);/);
+  assert.doesNotMatch(html, /\.action-btn(\.active|:hover) \{\n    background: color-mix\(in srgb, var\(--sx-accent\) 14%, transparent\);/);
+  assert.match(html, /creator\.display_name\.toLowerCase\(\) !== creator\.username\.toLowerCase\(\)/);
+  assert.match(html, /currentUser && currentUser\.role === 'admin'\n\s*\? "Your browser can't play this reel's format\. Choose PLAYS EVERYWHERE/);
+  assert.match(html, /: "Your browser can't play this reel's format\. Skip to the next reel\."\);/);
+  assert.match(html, /@media \(max-width: 480px\) \{\n    \/\* The card's text stays clear of the rail[\s\S]*?\.video-error-overlay \{\n      padding-left: 72px;\n      padding-right: 72px;/);
 });
 
 test('the player overlay shows no file size: it means nothing to a viewer', () => {

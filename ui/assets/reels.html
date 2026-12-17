@@ -639,7 +639,7 @@
     text-decoration: none;
   }
   .action-btn:hover {
-    background: color-mix(in srgb, var(--sx-accent) 14%, transparent);
+    background: color-mix(in srgb, var(--sx-accent) 14%, var(--sx-surface-2));
     color: var(--sx-accent);
     border-color: var(--sx-accent);
   }
@@ -691,7 +691,9 @@
   /* Toggled-on state (sound on or comments open): vermilion text and ring.
      The old rule painted the label dark on a dark button. */
   .action-btn.active {
-    background: color-mix(in srgb, var(--sx-accent) 14%, transparent);
+    /* Mixed with the key's own fill, not transparent: on phones the rail has no panel behind
+       it, and a liked key showed the picture through its red heart and count. */
+    background: color-mix(in srgb, var(--sx-accent) 14%, var(--sx-surface-2));
     color: var(--sx-accent);
     border-color: var(--sx-accent);
     box-shadow: 0 0 12px color-mix(in srgb, var(--sx-accent) 25%, transparent);
@@ -1794,6 +1796,12 @@
   /* Phones: keep 44px touch targets (the rail scrolls if it must) and park
      the bulk-cache utility (auto-preload keeps working). */
   @media (max-width: 480px) {
+    /* The card's text stays clear of the rail on the right (46px keys, 12px from the edge);
+       the same padding on the left keeps it centred. */
+    .video-error-overlay {
+      padding-left: 72px;
+      padding-right: 72px;
+    }
     /* @handle on one line, the display name under it: the pair no longer crowds the FOLLOW pill. */
     .meta-creator-handle,
     .meta-creator-name {
@@ -5839,7 +5847,8 @@
           handle.className = 'meta-creator-handle';
           handle.textContent = '@' + creator.username;
           metaCreator.replaceChildren(handle);
-          if (creator.display_name) {
+          // A display name that only repeats the handle ("echo_archive", "Kira_VR") adds nothing.
+          if (creator.display_name && creator.display_name.toLowerCase() !== creator.username.toLowerCase()) {
             const name = document.createElement('span');
             name.className = 'meta-creator-name';
             name.textContent = creator.display_name;
@@ -7367,7 +7376,10 @@
           } else if (status >= 200 && status < 300 && hasCopies) {
             showError("This reel couldn't be played on this device. Skip to the next one.");
           } else if (status >= 200 && status < 300) {
-            showError("Your browser can't play this reel's format. Choose PLAYS EVERYWHERE in the format filter, or skip to the next reel.");
+            // Only admins have the format filter, so only they are pointed at it.
+            showError(currentUser && currentUser.role === 'admin'
+              ? "Your browser can't play this reel's format. Choose PLAYS EVERYWHERE in the format filter, or skip to the next reel."
+              : "Your browser can't play this reel's format. Skip to the next reel.");
           } else {
             showError("This reel couldn't be loaded. It may have been removed, or your browser may not support its format.");
           }
