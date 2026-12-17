@@ -599,6 +599,149 @@ def test_materialized_creator_page_reapplies_hard_exclusions(app):
         }
 
 
+def _feed_ids(body: dict) -> list[str]:
+    return [item["post_id"] for item in body["items"]]
+
+
+def test_replayed_page_refills_after_an_item_turns_ineligible(app):
+    """Asking for a page again after one of its reels was dismissed gives a full
+    page (the gap filled with an undelivered reel), the same page on every later
+    replay, and a feed that still pages to a clean end."""
+    seed_catalog(app, creators=4, posts_per_creator=3)
+    params = {"folder": "ALL FOLDERS", "sort": "for_you", "limit": 4}
+    with TestClient(app) as client:
+        first = client.get("/api/reels/feed", params=params).json()
+        cursor = first["next_cursor"]
+        second = client.get("/api/reels/feed", params={**params, "cursor": cursor}).json()
+        assert len(second["items"]) == 4
+        target = second["items"][1]
+        dismissed = client.post(
+            "/api/recommendations/feedback",
+            json={
+                "action": "not_interested",
+                "post_id": target["post_id"],
+                "recommendation_impression_id": target["recommendation"]["impression_id"],
+                "client_event_id": "dismiss-on-a-materialized-page",
+            },
+        )
+        assert dismissed.status_code == 200, dismissed.text
+
+        replay = client.get("/api/reels/feed", params={**params, "cursor": cursor}).json()
+        ids = _feed_ids(replay)
+        assert len(ids) == 4
+        assert target["post_id"] not in ids
+        kept = [post_id for post_id in _feed_ids(second) if post_id != target["post_id"]]
+        assert [post_id for post_id in ids if post_id in kept] == kept
+        assert set(ids).isdisjoint(_feed_ids(first))
+        assert replay["has_more"] is True and replay["next_cursor"]
+        positions = [item["recommendation"]["position"] for item in replay["items"]]
+        assert positions == [item["recommendation"]["position"] for item in second["items"]]
+
+        again = client.get("/api/reels/feed", params={**params, "cursor": cursor}).json()
+        assert _feed_ids(again) == ids
+
+        seen = _feed_ids(first) + ids
+        body = replay
+        while body["has_more"]:
+            body = client.get("/api/reels/feed", params={**params, "cursor": body["next_cursor"]}).json()
+            assert body["items"], "has_more promised a page with items"
+            seen.extend(_feed_ids(body))
+    assert len(seen) == len(set(seen)) == 11
+    assert body["next_cursor"] is None
+
+
+def _reel_pages(db, actor, limit: int, cursor: str | None = None):
+    from server.social.recommendations import get_reel_page
+
+    return get_reel_page(
+        db,
+        actor=actor,
+        surface="for_you",
+        filters={"folder": "ALL FOLDERS", "limit": limit},
+        cursor=cursor,
+        limit=limit,
+    )
+
+
+def _dismiss(db, actor, post_ids) -> None:
+    for post_id in post_ids:
+        service.dismiss_recommendation(db, actor=actor, action="not_interested", post=db.get(Post, post_id))
+    db.commit()
+
+
+def test_replayed_last_page_stays_short_and_ends(app):
+    from server.social.recommendations import actor_identity
+
+    seed_catalog(app, creators=4, posts_per_creator=3)
+    actor = actor_identity(None, "last-page-probe")
+    with app.state.testing_session() as db:
+        page = _reel_pages(db, actor, 5)
+        cursors = []
+        while page.has_more:
+            cursors.append(page.next_cursor)
+            page = _reel_pages(db, actor, 5, page.next_cursor)
+        assert len(page.items) == 2 and page.next_cursor is None
+        _dismiss(db, actor, [page.items[0].target_id])
+
+        replay = _reel_pages(db, actor, 5, cursors[-1])
+        assert [item.target_id for item in replay.items] == [page.items[1].target_id]
+        assert replay.has_more is False and replay.next_cursor is None
+
+
+def test_replay_has_more_turns_false_when_the_rest_is_ineligible(app):
+    from server.social.recommendations import actor_identity
+
+    posts = seed_catalog(app, creators=4, posts_per_creator=3)
+    actor = actor_identity(None, "stale-has-more-probe")
+    with app.state.testing_session() as db:
+        first = _reel_pages(db, actor, 4)
+        second = _reel_pages(db, actor, 4, first.next_cursor)
+        assert second.has_more is True
+        delivered = {item.target_id for item in [*first.items, *second.items]}
+        _dismiss(db, actor, [post.id for post in posts if post.id not in delivered])
+
+        replay = _reel_pages(db, actor, 4, first.next_cursor)
+        assert [item.target_id for item in replay.items] == [item.target_id for item in second.items]
+        assert replay.has_more is False and replay.next_cursor is None
+
+
+@BOTH_DIALECTS
+def test_concurrent_replays_refill_a_page_once(app):
+    from server.social.recommendations import actor_identity
+
+    seed_catalog(app, creators=4, posts_per_creator=3)
+    actor = actor_identity(None, "refill-race-probe")
+    with app.state.testing_session() as db:
+        first = _reel_pages(db, actor, 4)
+        cursor = first.next_cursor
+        second = _reel_pages(db, actor, 4, cursor)
+        _dismiss(db, actor, [second.items[0].target_id, second.items[2].target_id])
+
+    results, errors = [], []
+
+    def worker():
+        db = app.state.testing_session()
+        try:
+            page = _reel_pages(db, actor, 4, cursor)
+            results.append(tuple(item.target_id for item in page.items))
+        except Exception as exc:  # noqa: BLE001 — collected, asserted below
+            errors.append(repr(exc))
+        finally:
+            db.close()
+
+    threads = [threading.Thread(target=worker) for _ in range(5)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert not errors, errors
+    assert len(results) == 5 and len(set(results)) == 1
+    assert len(results[0]) == 4
+    with app.state.testing_session() as db:
+        # Two refill reels; the two dismissed rows keep their impressions.
+        assert db.query(RecommendationImpression).count() == 10
+
+
 @BOTH_DIALECTS
 def test_concurrent_page_materialization_replays_winner(app):
     """Same unmaterialized cursor from N threads: all succeed, identical page."""
