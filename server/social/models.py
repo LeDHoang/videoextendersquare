@@ -1065,7 +1065,7 @@ class CreditLedgerEntry(Base):
     balance_reserved = Column(Integer, nullable=False)
     reference_type = Column(String(32), nullable=True, index=True)
     reference_id = Column(String(128), nullable=True, index=True)
-    idempotency_key = Column(String(160), nullable=False, unique=True, index=True)
+    idempotency_key = Column(String(160), nullable=False, index=True)
     details = Column(JSON, nullable=False, default=dict)
     created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, index=True)
 
@@ -1074,6 +1074,7 @@ class CreditLedgerEntry(Base):
             "delta_available != 0 OR delta_reserved != 0",
             name="ck_credit_ledger_nonzero_delta",
         ),
+        UniqueConstraint("idempotency_key", name="uq_credit_ledger_entries_idempotency_key"),
     )
 
 
@@ -1116,7 +1117,7 @@ class CloudGenerationBilling(Base):
     __tablename__ = "cloud_generation_billings"
 
     id = Column(String(36), primary_key=True, default=uuid4_string)
-    job_id = Column(String(32), nullable=False, unique=True, index=True)
+    job_id = Column(String(32), nullable=False, index=True)
     user_id = Column(String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True)
     quote_id = Column(String(36), ForeignKey("billing_quotes.id", ondelete="RESTRICT"), nullable=True, unique=True)
     kind = Column(String(16), nullable=False, index=True)
@@ -1135,6 +1136,7 @@ class CloudGenerationBilling(Base):
         CheckConstraint("captured_credits >= 0", name="ck_cloud_billing_captured_nonnegative"),
         CheckConstraint("released_credits >= 0", name="ck_cloud_billing_released_nonnegative"),
         Index("ix_cloud_generation_user_created", "user_id", "created_at"),
+        UniqueConstraint("job_id", name="uq_cloud_generation_billings_job_id"),
     )
 
 
@@ -1153,7 +1155,7 @@ class CloudGenerationStage(Base):
     reserved_credits = Column(Integer, nullable=False)
     captured_credits = Column(Integer, nullable=False, default=0)
     released_credits = Column(Integer, nullable=False, default=0)
-    fal_request_id = Column(String(160), nullable=True, unique=True, index=True)
+    fal_request_id = Column(String(160), nullable=True, index=True)
     provider = Column(String(16), nullable=False, default="fal", server_default="fal")
     submitted_at = Column(DateTime(timezone=True), nullable=True)
     settled_at = Column(DateTime(timezone=True), nullable=True)
@@ -1165,6 +1167,7 @@ class CloudGenerationStage(Base):
         CheckConstraint("reserved_credits >= 0", name="ck_cloud_stage_reserved_nonnegative"),
         CheckConstraint("captured_credits >= 0", name="ck_cloud_stage_captured_nonnegative"),
         CheckConstraint("released_credits >= 0", name="ck_cloud_stage_released_nonnegative"),
+        UniqueConstraint("fal_request_id", name="uq_cloud_generation_stages_fal_request_id"),
     )
 
 
@@ -1208,8 +1211,8 @@ class StripePurchase(Base):
     user_id = Column(String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True)
     pack_id = Column(String(32), nullable=False)
     stripe_price_id = Column(String(128), nullable=False)
-    checkout_session_id = Column(String(128), nullable=False, unique=True, index=True)
-    payment_intent_id = Column(String(128), nullable=True, unique=True, index=True)
+    checkout_session_id = Column(String(128), nullable=False, index=True)
+    payment_intent_id = Column(String(128), nullable=True, index=True)
     amount_total_cents = Column(Integer, nullable=False)
     currency = Column(String(3), nullable=False, default="usd")
     credits = Column(Integer, nullable=False)
@@ -1219,6 +1222,11 @@ class StripePurchase(Base):
     created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
     fulfilled_at = Column(DateTime(timezone=True), nullable=True)
     reversed_at = Column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("checkout_session_id", name="uq_stripe_purchases_checkout_session_id"),
+        UniqueConstraint("payment_intent_id", name="uq_stripe_purchases_payment_intent_id"),
+    )
 
 
 class StripeEvent(Base):

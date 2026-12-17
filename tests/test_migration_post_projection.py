@@ -79,7 +79,9 @@ def _required_row(connection, table: sa.Table, row: dict) -> dict:
         elif python_type is list:
             row[column.name] = []
         else:
-            row[column.name] = str(uuid.uuid4()) if column.name.endswith("id") else "x"
+            value = str(uuid.uuid4()) if column.name.endswith("id") else "x"
+            # PostgreSQL enforces VARCHAR lengths (job_id is 32); SQLite does not.
+            row[column.name] = value[: getattr(column.type, "length", None) or None]
     return row
 
 
