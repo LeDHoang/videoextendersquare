@@ -185,6 +185,8 @@ export default function PackTile({ pack, onOpen, onShare, onChanged, ownerAction
             navigate('/profile/' + encodeURIComponent(pack.creator.username));
           }}
           title={'Open @' + pack.creator.username}
+          // Phones hide the @handle, which left only the initial (or nothing, with a photo) as the name.
+          aria-label={'Open @' + pack.creator.username}
         >
           {pack.creator.avatar_url ? (
             <img src={pack.creator.avatar_url} alt="" />

@@ -51,3 +51,13 @@ describe('PackTile 3D covers', () => {
     expect(img.className).toBe('sx-explore-poster');
   });
 });
+
+describe('PackTile creator button', () => {
+  beforeEach(() => { vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} }); });
+  afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+  it('names the creator button by the handle, which phones hide', () => {
+    const { getByRole } = renderPack([member({ poster_url: '/p.jpg' })], { creator: { username: 'kira_vr', avatar_url: '/k.jpg' } });
+    expect(getByRole('button', { name: 'Open @kira_vr' })).toBeInTheDocument();
+  });
+});

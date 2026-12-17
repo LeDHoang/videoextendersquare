@@ -258,3 +258,16 @@ test('Explore on phones: SHUFFLE is a 44px icon key, filters stay in view in one
 test('small phones drop the header credits pill; the balance is in the account menu', () => {
   assert.match(globalCss, /@media \(max-width: 480px\) \{\n    \.sx-top-credits-pill \{\n      display: none;/);
 });
+
+test('Settings head with only its title has no rule or padding above the first panel', () => {
+  assert.match(globalCss, /\.sx-ps-head--title-only \{\n  padding-bottom: 0;\n  border-bottom: 0;\n\}/);
+});
+
+test('the Settings avatar shows CHANGE and lifts only where a pointer hovers', () => {
+  const hoverBlock = globalCss.match(/@media \(hover: hover\) \{\n  \.sx-ps-avatar-dock:hover:not\(:disabled\) \{[\s\S]*?\n\}\n/);
+  assert.ok(hoverBlock, 'avatar hover rules sit in @media (hover: hover)');
+  assert.match(hoverBlock[0], /\.sx-ps-avatar-dock:hover \.sx-ps-avatar-overlay \{\n    opacity: 1;/);
+  assert.match(hoverBlock[0], /\.sx-ps-avatar-badge \{ transform: rotate\(-12deg\) scale\(1\.12\); \}/);
+  const outside = globalCss.replace(hoverBlock[0], '').replace(/@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?\n\}/g, '');
+  assert.doesNotMatch(outside, /\.sx-ps-avatar-dock:hover/);
+});

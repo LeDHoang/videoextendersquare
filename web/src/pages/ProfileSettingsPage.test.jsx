@@ -61,6 +61,14 @@ describe('ProfileSettingsPage', () => {
     expect(mocks.api.get).not.toHaveBeenCalled();
   });
 
+  it('heads the page with the title alone: no "signed in as" line or VIEW PROFILE key', () => {
+    renderPage();
+    expect(screen.getByRole('heading', { level: 1, name: 'Profile settings' })).toBeInTheDocument();
+    expect(screen.queryByText(/SIGNED IN AS/)).toBeNull();
+    expect(screen.queryByRole('link', { name: /view profile/i })).toBeNull();
+    expect(screen.getByRole('heading', { level: 1 }).closest('header')).toHaveClass('sx-ps-head--title-only');
+  });
+
   it('only edits the signed-in account, with the username locked', async () => {
     renderPage();
     const username = screen.getByLabelText('USERNAME');

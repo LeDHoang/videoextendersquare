@@ -259,3 +259,13 @@ describe('ExploreTile private posts', () => {
     expect(container).not.toHaveTextContent('PRIVATE');
   });
 });
+
+describe('ExploreTile creator button', () => {
+  beforeEach(() => { vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} }); });
+  afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+  it('names the creator button by the handle, which phones hide', () => {
+    const { getByRole } = renderTile({ video: video({ creator: { username: 'auravibe', avatar_url: '/a.jpg' } }) });
+    expect(getByRole('button', { name: 'Open @auravibe' })).toBeInTheDocument();
+  });
+});

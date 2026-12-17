@@ -19,6 +19,7 @@ The open "Browsers and accessibility" check from `docs/to-beta.md` → "Open ite
 | 5. Reduced motion | PASS on every page; small gaps | 4 confirmed in code or live, 3 latent | 2 |
 | 6. Phone pass on the branch (iOS Simulator) | 7 phone fixes, signed out only | 7 | 7 |
 | 6b. Second phone round, signed in (iOS Simulator) | 21 layout and size fixes | 21 | 21 |
+| 6c. Signed-in Safari on the merged `dev` build, and screen-reader names | FAIL then fixed: Share did nothing on phones; names and layout gaps | 9 | 8 |
 
 ## 1. Signed-in Safari
 
@@ -319,6 +320,49 @@ The owner asked for a review of button sizes on phones and of what covers too mu
 - Tile chips and own-post edit and delete keys are 24 px to look at; on touch screens their tap area is already 44 px through `::before`.
 - The pencil on the Settings avatar is small. Not changed.
 
+## 6c. Signed-in Safari on the merged `dev` build, and screen-reader names (15:00 to 16:00 ICT)
+
+Asked by the parent session: Safari on the iPhone 17 and SE simulators against the local dev server running the merge of this branch into `dev` (`022f5fb6`, then `8d914347` with the later `origin/dev`), signed in, with screenshots; then VoiceOver in desktop Safari and Accessibility Inspector on the simulator pages.
+
+- **Sign-in:** a session for the local seed user `testuser` was created in the local SQLite database and set as a cookie. No password was typed and no account was made. The sign-in form itself was not used.
+- **Setup:** the branch was fast-forwarded to `8d914347`, so the servers ran this worktree. The Mac's load average was 400 to 700 from other sessions; API calls took 5 to 38 s, so every step below was slow, and slowness is not reported as a bug.
+- **SE (375 × 667), checked:** Reels play, swipe, like and unlike, comment (posted, then deleted), share (copy link, QR, send in ECHO), the unplayable-reel card; Explore; Upload up to its box; Messages; the account menu; Wallet; Settings.
+- **iPhone 17 (402 × 874), checked:** Reels, share (`s3-17-share-after.jpg`), and Explore from the player, which now opens at the top (`s3-17-explore-top.jpg`).
+
+| # | What happened | Fix | Checked |
+|---|---|---|---|
+| S1 | **Share did nothing on phones.** Phones open the player in CSS fullscreen; `AppShell` counted that as immersive and unmounted `ReelShareDialog`, so the share event had no listener. Share worked only on wide screens. | The dialog stays mounted unless the headset is in VR, where the shell shows its own share sheet (`web/src/components/layout/AppShell.jsx`). | SE and iPhone 17 (`s3-se-share-after.jpg`, `s3-17-share-after.jpg`); test (`AppShell.test.jsx`). |
+| S2 | A liked key (and any toggled key) mixed its red tint with `transparent`. Since 6b dropped the rail's panel, the picture showed through the key, under its red heart and count (`s3-se-liked-before.jpg`). | The tint mixes with the key's own fill (`ui/assets/reels.html`, `.action-btn.active` and `:hover`). | SE (`s3-se-liked-after.jpg`); test. |
+| S3 | The two-line creator from 6b repeated the handle when the display name was the same word ("@echo_archive / echo_archive", "@kira_vr / Kira_VR"). | The second line is skipped when the display name matches the handle, ignoring case. | SE; test. |
+| S4 | The unplayable-reel card's text ran under the phone rail ("in the", "nex" cut off, `s3-se-unplayable-before.jpg`), and it told every viewer to "Choose PLAYS EVERYWHERE in the format filter", which only admins have. | At ≤ 480 px the card keeps 72 px clear on each side. Viewers read "Your browser can't play this reel's format. Skip to the next reel."; admins keep the filter hint. | Test. No unplayable reel came up again on the SE after the fix. |
+| S5 | **Every page opened at the last page's scroll.** The app never scrolled to the top on navigation, so Explore then Upload opened Upload mid-way, title off screen (`s3-se-upload-scroll-before.jpg`). | A new page scrolls to the top; Back and Forward keep the browser's own restore (`AppShell.jsx`). The player's own reveal scroll runs later in a timeout, so it still applies. | SE: Messages from a scrolled Upload opens at the top (`s3-se-messages-top-after.jpg`), Settings too (`s3-se-settings.jpg`); test. |
+| S6 | Screen readers: the creator button on every Explore, tag, profile and pack tile was named "A" (its initial) on phones, or had no name at all when the creator has a photo. Phones hide the @handle, and the `title` only becomes the description. | `aria-label="Open @handle"` (`ExploreTile.jsx`, `PackTile.jsx`). | Chromium at 375 px; tests. |
+| S8 | Settings opened with "SIGNED IN AS @testuser" and a VIEW PROFILE key above the form (`s3-se-settings.jpg`). The preview right below shows the handle, and the account menu links to the profile. | Both removed at every width, on the owner's call (`web/src/pages/ProfileSettingsPage.jsx`). The rule and 24 px padding under the title then framed nothing and left a wide gap, so a title-only head drops them (`.sx-ps-head--title-only`); the title now sits 32 px above the first panel. | SE (`s3-se-settings-after.jpg`); tests. |
+| S9 | After a tap landed on the Settings avatar, iOS kept its hover state: the avatar stayed lifted with CHANGE over it (`s3-se-settings-sticky-change-before.jpg`). | The lift, the CHANGE overlay and the badge turn apply only under `@media (hover: hover)`; keyboard focus still shows CHANGE. | SE (`s3-se-settings-after.jpg`); test. |
+| S7 | Deleting a comment is one tap, with no confirm and no undo (same as bug 1.8). | Not changed: a product call. | SE. |
+
+**Passed on the SE:** like and unlike, comment post and delete (no zoom on focus), swipe to the next reel, the share dialog (focus on Close, QR, close), Explore tiles and the trending row, the account menu, Wallet, Settings, Messages. **Data, not a bug:** a raw filename showed as a reel title on one seed post.
+
+**Screen readers.** Real VoiceOver could not be run here, and neither could Accessibility Inspector on the simulator:
+
+- Turning VoiceOver on is a system setting, and computer use only reads Safari, it cannot click or type in it.
+- Accessibility Inspector opened, but its target picker runs in a helper (`axAuditService`) that computer use cannot be granted, so it could not be pointed at the simulator. Inspector was closed again.
+
+Instead, the same markup WebKit hands to VoiceOver was read in Chromium at 375 × 812 with touch emulation, signed in as `testuser`, on Reels, Explore, Upload, Messages, Profile and Settings:
+
+| Check | Result |
+|---|---|
+| Headings | One `h1` per page. Settings has `h2` per section. |
+| Landmarks | banner, main and contentinfo on every page; Reels adds `region "Reels player"` and `nav "Main navigation"`; Messages adds `complementary "Conversations"`; Profile adds named sections for the creator and the highlighted packs. |
+| Button and link names | None empty, after S6. The Reels rail reads "Sound", "Like reel, 0 likes", "Comments, 0", "Share reel", "More actions", with `aria-pressed` on Sound and Like. |
+| Form labels | Every field has a label, on all six pages. |
+| Images | No `<img>` without `alt`. |
+| Share dialog | Native modal, `:modal` true, named by the reel title. Focus starts on Close, Shift+Tab from it wraps to the last field, Escape closes, and focus returns to the Share key. |
+| Toasts and status | A permanent `aria-live="polite"` region on every page; Reels adds `role="status"` and `role="alert"`. |
+| Touch targets | Nothing under 24 × 24 except hidden file inputs whose visible box is the target. Under 44: the header keys (38 × 38; all but ENTER VR have a 48 px hit area, area 4 bug 7), the ALL / REELS / PACKS tabs (34 px tall, from 6b), and the tile creator chips (24 × 24, with a 44 px `::before` on touch, from 6b). |
+
+Real VoiceOver (rotor headings and landmarks, the order it reads things, how the toasts sound) and Accessibility Inspector's traits stay on the owner's checklist, step 12.
+
 ## Not checked, and why
 
 - **Real iPhone and Android phones:** none were connected. Every iOS result is from the Xcode iOS Simulator. The owner's checklist (area 2) covers the real phones.
@@ -339,6 +383,7 @@ The owner asked for a review of button sizes on phones and of what covers too mu
 
 ## Tests
 
+- Area 6c, at 15:50 ICT: node `tests/*.test.js` 862/862 on Node 20, and vitest 947/947 (`--testTimeout=30000`, Mac load 150 to 700). Both started before the last Settings change; after it, `reels-a11y.test.js` (31/31) and `ProfileSettingsPage.test.jsx` (26/26) were re-run. New cases: `AppShell.test.jsx` (new: Share stays mounted in phone fullscreen, dropped in VR; scroll to top on navigation, not on Back), `ExploreTile.test.jsx` and `PackTile.test.jsx` (creator button name), `ProfileSettingsPage.test.jsx` (title-only head), `reels-a11y.test.js` (toggled key fill, repeated name, error card, Settings head, avatar hover).
 - Area 6b, at 09:45 ICT: node `tests/*.test.js` 856/856 on Node 20, and vitest 929/929. A first node run took the shell's Node 18, where `t.mock.timers.enable({ apis })` does not exist; it failed 3 tests in the untouched `vr-paper-ink.test.js`. New cases: `web/tests/reels-a11y.test.js` (rail, header keys, tap focus, one SIGN IN, two-column Explore and its overlays, profile header, touch sizes, 16 px fields), `UploadZone.test.jsx`, `HeaderBar.test.jsx`, `ExploreTile.test.jsx`.
 - Area 6, at 04:16 ICT: node `tests/*.test.js` 849/849. The full vitest run (03:45 ICT) gave 905/927: the 22 failures were timeouts in 7 untouched files (MessagingPanel, extendPlus, AuthPage, ModerationPage, PackPage, UploadPage, WalletPage) while the simulator and both dev servers ran. Each file passed alone (330/330), and so did the two changed files (HeaderBar, ReelShareDialog: 31/31).
 - Area 6 tests: new cases in `web/tests/reels-a11y.test.js`, `web/tests/reels-image-slides.test.js` (the drawer holds an image post), `HeaderBar.test.jsx` and `ReelShareDialog.test.jsx`; `reels-auto-next.test.js` follows the new `ended` condition.

@@ -9244,6 +9244,13 @@ body:has(.sx-message-launcher) .sx-shell { padding-bottom: 64px; }
   color: var(--sx-ink);
 }
 
+/* A head with only its title (Settings): no rule and no padding under it, which left a lone
+   line and a wide gap above the first panel. */
+.sx-ps-head--title-only {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
 .sx-ps-kicker {
   margin-top: var(--sx-2);
   color: var(--sx-ink-3);
@@ -9338,9 +9345,19 @@ body:has(.sx-message-launcher) .sx-shell { padding-bottom: 64px; }
 
 /* Hover lifts the avatar and shows CHANGE over it; a press sinks it. The pencil
    badge stays visible so touch screens, which have no hover, still see it. */
-.sx-ps-avatar-dock:hover:not(:disabled) {
-  transform: translateY(-2px) scale(1.03);
-  box-shadow: 0 6px 22px var(--sx-accent-glow);
+/* Hover effects only where a pointer hovers: iOS keeps :hover after a tap, which left CHANGE
+   and the lift showing on the avatar after a tap landed there. */
+@media (hover: hover) {
+  .sx-ps-avatar-dock:hover:not(:disabled) {
+    transform: translateY(-2px) scale(1.03);
+    box-shadow: 0 6px 22px var(--sx-accent-glow);
+  }
+
+  .sx-ps-avatar-dock:hover .sx-ps-avatar-overlay {
+    opacity: 1;
+  }
+
+  .sx-ps-avatar-dock:hover:not(:disabled) .sx-ps-avatar-badge { transform: rotate(-12deg) scale(1.12); }
 }
 
 .sx-ps-avatar-dock:active:not(:disabled) {
@@ -9372,7 +9389,6 @@ body:has(.sx-message-launcher) .sx-shell { padding-bottom: 64px; }
   pointer-events: none;
 }
 
-.sx-ps-avatar-dock:hover .sx-ps-avatar-overlay,
 .sx-ps-avatar-dock:focus-visible .sx-ps-avatar-overlay,
 .sx-ps-avatar-dock.is-busy .sx-ps-avatar-overlay {
   opacity: 1;
@@ -9404,8 +9420,6 @@ body:has(.sx-message-launcher) .sx-shell { padding-bottom: 64px; }
   --sx-icon-accent: currentColor;
   transition: transform 0.18s ease;
 }
-
-.sx-ps-avatar-dock:hover:not(:disabled) .sx-ps-avatar-badge { transform: rotate(-12deg) scale(1.12); }
 
 .sx-ps-avatar-icon {
   width: 16px;

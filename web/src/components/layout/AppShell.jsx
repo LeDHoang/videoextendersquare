@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Outlet, useLocation } from 'react-router-dom';
+import { Outlet, useLocation, useNavigationType } from 'react-router-dom';
 import HeaderBar from './HeaderBar.jsx';
 import Sidebar from './Sidebar.jsx';
 import Footer from './Footer.jsx';
@@ -16,6 +16,7 @@ function Shell() {
   const health = useHealthContext();
   const { config, setModels } = useConfigContext();
   const location = useLocation();
+  const navigationType = useNavigationType();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [isVrActive, setIsVrActive] = useState(false);
   const [isFsActive, setIsFsActive] = useState(false);
@@ -93,6 +94,12 @@ function Shell() {
       body.classList.remove('sx-vr-active');
     }
   }, [immersive]);
+
+  // A new page opens at the top; without this it kept the last page's scroll and opened mid-way down.
+  // Back and Forward (POP) leave the browser's own scroll restoration alone.
+  useEffect(() => {
+    if (navigationType !== 'POP') window.scrollTo(0, 0);
+  }, [location.pathname, navigationType]);
 
   // Close immersive chrome when navigating away from /reels while fullscreen
   useEffect(() => {

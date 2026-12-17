@@ -269,6 +269,8 @@ export default function ExploreTile({ video, onOpen, contextTag = '', onEdit, on
             navigate('/profile/' + video.creator.username);
           }}
           title={'Open @' + video.creator.username}
+          // Phones hide the @handle, which left only the initial (or nothing, with a photo) as the name.
+          aria-label={'Open @' + video.creator.username}
         >
           {video.creator.avatar_url ? <img src={video.creator.avatar_url} alt="" /> : <span style={{ backgroundColor: video.creator.avatar_color }}>{(video.creator.display_name || video.creator.username).slice(0, 1).toUpperCase()}</span>}
           <strong>@{video.creator.username}</strong>

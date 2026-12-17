@@ -295,12 +295,10 @@ export default function ProfileSettingsPage() {
 
   return (
     <div className="sx-ps">
-      <header className="sx-ps-head">
-        <div>
-          <h1 className="sx-ps-title">Profile settings</h1>
-          <div className="sx-ps-kicker">SIGNED IN AS @{user.username}</div>
-        </div>
-        <Link to={'/profile/' + user.username} className="sx-ps-btn sx-ps-btn--small sx-ps-btn--quiet">View profile</Link>
+      {/* No "signed in as" line or VIEW PROFILE key: the preview below shows the handle,
+          and the account menu links to the profile. */}
+      <header className="sx-ps-head sx-ps-head--title-only">
+        <h1 className="sx-ps-title">Profile settings</h1>
       </header>
 
       <div className="sx-ps-grid">

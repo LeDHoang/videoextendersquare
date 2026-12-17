@@ -1,5 +1,5 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('./HeaderBar.jsx', () => ({ default: () => null }));
@@ -45,5 +45,29 @@ describe('AppShell share dialog', () => {
     renderAt('/reels');
     act(() => { window.dispatchEvent(new Event('echo:vr-enter')); });
     expect(screen.queryByTestId('share-dialog')).toBeNull();
+  });
+});
+
+describe('AppShell scroll on navigation', () => {
+  it('opens a new page at the top instead of at the last page\'s scroll', () => {
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    let go;
+    const Grab = () => { go = useNavigate(); return null; };
+    render(
+      <MemoryRouter initialEntries={['/explore']}>
+        <Routes>
+          <Route element={<AppShell />}>
+            <Route path="*" element={<Grab />} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+    scrollTo.mockClear();
+    act(() => { go('/upload'); });
+    expect(scrollTo).toHaveBeenCalledWith(0, 0);
+    scrollTo.mockClear();
+    act(() => { go(-1); });
+    expect(scrollTo).not.toHaveBeenCalled();
+    scrollTo.mockRestore();
   });
 });
