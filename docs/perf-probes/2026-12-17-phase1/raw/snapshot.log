@@ -1,0 +1,30 @@
+=== before 2026-12-16T18:11:10Z
+release 42d8a6e7 2026-12-17 00:40:33 +0700
+/echo-app-1 started 2026-12-16T18:06:40.954601739Z restarts 0
+/echo-app-read-1 started 2026-12-16T18:06:57.801346953Z restarts 0
+/echo-proxy-1 started 2026-12-16T18:08:00.299801319Z restarts 0
+/echo-postgres-1 started 2026-12-09T20:00:13.907625146Z restarts 0
+wal 73037604 6034560 35 GB
+rows auth_sessions 125 6 224 kB
+rows rate_limit_events 2984 0 14 MB
+rows recommendation_sessions 34277 2 156 MB
+rows recommendation_requests 34279 0 68 MB
+rows recommendation_impressions 412972 112 1440 MB
+probe accounts disabled 100
+connections active 1
+connections idle 10
+=== after 2026-12-16T18:22:19Z
+release 42d8a6e7 2026-12-17 00:40:33 +0700
+/echo-app-1 started 2026-12-16T18:06:40.954601739Z restarts 0
+/echo-app-read-1 started 2026-12-16T18:06:57.801346953Z restarts 0
+/echo-proxy-1 started 2026-12-16T18:08:00.299801319Z restarts 0
+/echo-postgres-1 started 2026-12-09T20:00:13.907625146Z restarts 0
+wal 74288852 6094018 35 GB
+rows auth_sessions 225 125 288 kB
+rows rate_limit_events 7693 0 13 MB
+rows recommendation_sessions 41878 3 156 MB
+rows recommendation_requests 41878 0 68 MB
+rows recommendation_impressions 500936 224 1440 MB
+probe accounts disabled 100
+connections active 1
+connections idle 21
