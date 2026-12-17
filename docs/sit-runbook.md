@@ -222,6 +222,7 @@ docker compose --profile tunnel up -d              # start SIT's cloudflared
 
 `.env` notes:
 - `COMPOSE_FILE` in it adds `deploy/compose.sit.yaml`, so plain `docker compose` commands pick up the override.
+- Since 2026-12-17 SIT's secrets live in Doppler config `sit`, and `.env` holds settings only. The read-only service token is `~/.config/echo/doppler-token` (mode 600). Run every compose command as `deploy/ecompose ...`; plain `docker compose` stops on the missing `POSTGRES_PASSWORD`. Adding, rotating and restoring: `docs/deploy-runbook.md` section 7.
 - Generate fresh secrets with `openssl rand`, as for prod. Never reuse prod's.
 - The R2 keys are SIT's own bucket token (Cloudflare checklist below).
 
@@ -271,10 +272,10 @@ Mirrors `docs/deploy-runbook.md` §Cloudflare.
 1. Merge feature branches into `dev`, as today. CI deploys SIT and runs the probe.
 2. Test by hand on `https://sit.echomultiverse.com`, including on the Quest.
 3. Fast-forward `main` to the tested `dev` commit, with `git push origin <sha>:main`, or with `git merge --ff-only` and a push. Never move `main` to a SHA whose `deploy-sit` job is not green.
-4. The prod deploy job runs as today, on the same SHA, rebuilt on the VPS.
+4. The prod deploy job runs on the same SHA, rebuilt on the VPS. Its `promotion-gate` job refuses the deploy unless that SHA's `dev` run passed, `deploy-sit` included.
 5. Hotfixes take the same path: into `dev`, through SIT, then onto `main`. Nothing is pushed straight to `main`, so the fast-forward always works.
 
-This is a convention; GitHub does not enforce it.
+GitHub does not stop the push itself: `main` still moves, but the deploy is refused. Branch protection with required checks on `main` would refuse the push too; it is not set. The full list: `docs/release-checklist.md`.
 
 ## Backfill after promotion
 
@@ -306,6 +307,8 @@ The first promotion that carries migration `20261206_0033` marks every live vide
 5. **Only when `pending` and `failed` are both 0** may the branch that removes the old readers (`feat/drop-legacy-readers`) go to `dev`. Until then the feed still serves the old `-preview.mp4` files, and a `failed` post may have nothing else a browser without HEVC can play. Fix and requeue each `failed` post until it is `ready`, or delete it.
 
 ## Day-to-day
+
+In `~/echo-sit` as `echosit`, `docker compose` below means `deploy/ecompose` (secrets come from Doppler; `docs/deploy-runbook.md` section 7).
 
 - Stop SIT and free its RAM: `docker compose stop` as `echosit` in `~/echo-sit`. The next `dev` deploy starts it again (`up -d`).
 - Logs: `docker compose logs --tail 100 app` as `echosit` in `~/echo-sit`.

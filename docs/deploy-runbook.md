@@ -3,11 +3,12 @@
 One OVHcloud VPS (VPS-2 in Hillsboro, Oregon: 4 vCPU / 8 GB / 75 GB) runs `compose.yaml`: the app (`app`), its read-only processes (`app-read`), the proxy that splits requests between them (`proxy`), `postgres:16` and `cloudflared`. Nothing listens on a public port. Traffic arrives through a Cloudflare Tunnel, and public media is served from a Cloudflare R2 bucket on `media.<domain>`.
 
 Related docs:
-- `deploy/env.example`: the production `.env` template.
+- `deploy/env.example`: the production `.env` template. Secrets themselves come from Doppler through `deploy/ecompose` (section 7).
 - `docs/backup-restore-runbook.md`: nightly backups and the restore drill.
 - `docs/manual-beta-checks.md`: the manual checks to run before inviting users.
 - `docs/to-beta.md`: release blockers and infrastructure verdicts.
 - `docs/sit-runbook.md`: SIT (`sit.echomultiverse.com`), where every `dev` push deploys before promotion to `main`.
+- `docs/release-checklist.md`: what to check before promoting `dev` to `main`, the smoke checks after the deploy, and the rollback steps.
 
 ## 1. One-time dashboard checklist
 
@@ -157,7 +158,7 @@ Complete each item once per environment. Tick it in your own copy of this list.
 
 ### Secret escrow
 
-Store these in a password manager **outside the VPS** before the first user signs up:
+Store these in a password manager **outside the VPS** before the first user signs up. Doppler (section 7) is where the box reads them; this escrow is the copy that survives losing Doppler:
 
 - [x] `SX_SECURITY_SECRET`
 - [x] `SX_MESSAGE_ENCRYPTION_KEY`. Losing it makes every DM and all report evidence unreadable.
@@ -222,7 +223,9 @@ To turn it off, set `SX_EXTEND_PLUS_ENABLED=0` (no new jobs), let open jobs fini
 
 ### Automatic deploy from CI
 
-A push to `main` runs the CI checks, and when all four pass the `deploy` job in `.github/workflows/ci.yml` SSHes to the VPS and runs `deploy/deploy.sh` for that commit. It does the steps above, takes the pre-deploy dump when `migrations/` changed, and waits for `/api/readyz`. A push to `dev`, or a pull request, runs the same checks and never deploys. The script refuses to run if the VPS checkout is not on `main`.
+A push to `main` runs the CI checks and the `promotion-gate` job. When all of them pass, the `deploy` job in `.github/workflows/ci.yml` SSHes to the VPS and runs `deploy/deploy.sh` for that commit. It does the steps above, takes the pre-deploy dump when `migrations/` changed, and waits for `/api/readyz`. A push to `dev` runs the same checks and deploys to SIT (`docs/sit-runbook.md`); a pull request runs the checks only. The script refuses to run if the VPS checkout is not on `main` or has local changes to tracked files.
+
+`promotion-gate` (`scripts/check_promotion.py`) refuses the deploy unless CI already passed for the same commit on a push to `dev`, SIT deploy and probe included. Follow `docs/release-checklist.md` for every promotion.
 
 One-time setup:
 
@@ -317,3 +320,62 @@ A reader refuses any other request with 404 `NOT_ON_READER`, so a mistake in the
 **Adding a route to the readers.** Add the path to `READ_PATHS` in `server/read_routes.py` and to the `@read` matcher in `deploy/Caddyfile` (a test keeps the two equal). The route must be a GET with no other method on the same path, must keep nothing in process memory that another process needs, and any rate limit it checks must pass `shared=True`.
 
 **Deploying a Caddyfile change.** `docker compose up -d` (`deploy/deploy.sh`) does not recreate `proxy` when only `deploy/Caddyfile` changed: the file is a bind mount and Caddy runs with `admin off`, so it never reloads by itself. After the deploy has replaced `app-read`, run `docker compose restart proxy`. Do not restart the proxy before the new readers are up: an old reader answers a new path with 404 `NOT_ON_READER`, and `lb_policy first` does not fall back to the writer on a 404.
+
+## 7. Secrets (Doppler)
+
+Secrets live in Doppler (Developer plan, free), project `echo`: config `prd` for production, `sit` for SIT. `.env` keeps only settings (flags, URLs, limits, `SX_APP_PORT`, `COMPOSE_FILE` on SIT), because `deploy.sh` greps it and compose reads it. Decided 2026-12-17 (`docs/to-beta.md`, Secrets section).
+
+**How a box gets them.** Each box holds one read-only Doppler service token for its own config, in `~/.config/echo/doppler-token` (mode 600) of the deploying user: `debian` on production, `echosit` on SIT. `deploy/ecompose` wraps `docker compose`. On each run it:
+- downloads the config's secrets once (`curl`, token on stdin, never on a command line);
+- writes them single-quoted to a mode-600 file in tmpfs (`$XDG_RUNTIME_DIR`, else `/dev/shm`);
+- names that file in `SX_SECRETS_FILE`, the second `env_file` of every app service in `compose.yaml`, which wins over `.env`;
+- exports them for compose's own `${POSTGRES_PASSWORD}` and `${TUNNEL_TOKEN}`;
+- runs compose, then removes the file.
+
+`deploy.sh` and `backup.sh` call compose only through it.
+
+- **Always use `deploy/ecompose`** on a box with a token, wherever the runbooks say `docker compose` (from the checkout: `deploy/ecompose logs -f app`). Plain `docker compose` there stops with `required variable POSTGRES_PASSWORD is missing a value`.
+- A box with no token file falls back to plain `docker compose`, with secrets from `.env`. Production runs that way until its cut-over.
+- **Doppler down.** If the download fails, `ecompose` exits non-zero and runs nothing, so running containers are untouched. Reboots do not need Doppler, because Docker keeps each container's environment and restarts it as is. A deploy, a recreate and the nightly backup do need Doppler, and they fail loudly when it is down: the CI log, or the Sentry cron monitor for backups. Retry when it is back.
+- Every secret value must be one line without a single quote. `ecompose` refuses anything else, and compose never runs.
+- Anyone in the `docker` group can read a running container's environment (`docker inspect`). That was true with `.env` too. Do not run `docker compose config` or `docker inspect` in a shared screen or log: both print the values.
+
+**Add a secret.**
+1. In Doppler, add it to `sit`, then deploy `dev` (push, or re-run the SIT deploy job).
+2. Check SIT.
+3. Add it to `prd`. The next production deploy picks it up, or run `deploy/ecompose up -d app app-read media-worker` in `/opt/echo`.
+4. Add the name, with an empty or placeholder value, to `deploy/env.example` so the template stays complete. Never commit a value.
+
+**Rotate a secret.** Change the value in Doppler, then recreate the services that read it: `deploy/ecompose up -d <services>`. `restart` does not reload the environment. Then revoke the old value at its provider. Every secret falls in one of three classes:
+
+| Class | Secrets | Notes |
+|---|---|---|
+| Rotate freely | `TUNNEL_TOKEN`, `R2_*`, `FAL_KEY`, `MODAL_TOKEN_*`, `SX_TURNSTILE_SECRET`, `SX_SMTP_PASSWORD`, `SENTRY_AUTH_TOKEN`, `STRIPE_*`, `SX_TENOR_API_KEY`, `SX_INDEXNOW_KEY` | Make the new key at the provider, put it in Doppler, recreate, then revoke the old key. `TUNNEL_TOKEN` also needs `cloudflared`: `deploy/ecompose --profile tunnel up -d cloudflared`. |
+| Rotate with side effects | `SX_SECURITY_SECRET`, `POSTGRES_PASSWORD` | `SX_SECURITY_SECRET` signs sessions and the anonymous and device cookies, so everyone is signed out. `POSTGRES_PASSWORD` is read by Postgres only when the volume is created: first run `deploy/ecompose exec postgres psql -U echo echo -c "ALTER USER echo PASSWORD '<new>'"`, then change it in Doppler and recreate `app app-read media-worker`. |
+| Never rotate without a migration | `SX_MESSAGE_ENCRYPTION_KEY`, `SX_FAL_KEY_ENCRYPTION_KEY` | Stored DMs, report evidence and saved fal keys are encrypted with them. A new value makes them unreadable. Rotating needs a re-encrypt migration first. |
+
+**Rotate the Doppler service token itself.**
+1. Generate a new read-only service token on the same config.
+2. On the box, as the deploying user, run `umask 077; cat > ~/.config/echo/doppler-token`, paste the token, then press Ctrl-D.
+3. Check with `deploy/ecompose ps`.
+4. Revoke the old token in Doppler.
+
+**Restore after losing the VPS.** Doppler holds every secret, so nothing on the box is needed:
+1. Set up the new box as in section 2, but use `deploy/env.example` only for the settings (no secret lines).
+2. Generate a new read-only service token for `prd` and revoke the lost box's token in Doppler.
+3. Save the new token as `~/.config/echo/doppler-token` (mode 600).
+4. Build and start with `deploy/ecompose`.
+5. For the database, follow `docs/backup-restore-runbook.md`.
+
+The backup age private key is not in Doppler on purpose. It stays only in the password manager (section 1, "Secret escrow").
+
+**If Doppler itself is lost** (account locked, vendor gone), the escrow copies in the password manager are the fallback. They are needed above all for the three keys a backup cannot be read without (section 1). `doppler secrets download --no-file --format env` (or the dashboard's export) gives a plain copy at any time. Keep that copy only in the password manager.
+
+**Moving a box onto Doppler** (SIT done 2026-12-17; production waits for the owner's go-ahead):
+1. Make a one-day Read/Write service token for the box's config. On the box, upload the non-empty secrets from `.env` with it, never printing values.
+2. Check that each name downloads equal to `.env` with the read token, which must get 403 on a write.
+3. Put the read token in place.
+4. Deploy with `ecompose` and check `/api/readyz`.
+5. Remove the secret lines from `.env`. Delete `.env.bak-*` copies that hold secrets.
+6. Recreate once more with `deploy/ecompose up -d` and check again.
+7. Revoke the import token.

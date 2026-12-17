@@ -2,6 +2,7 @@
 
 One operator is on call for the beta. This page is what to do when something breaks.
 Commands run on the VPS in `/opt/echo` (`docs/deploy-runbook.md`).
+Once the box has a Doppler token (`docs/deploy-runbook.md` section 7), run `deploy/ecompose` wherever this page says `docker compose`.
 
 ## Alerts
 
@@ -99,6 +100,11 @@ the branch with `git checkout -` afterwards.
 A restart drops jobs in flight. Queued jobs are cancelled and refunded during the
 shutdown drain (`SX_SHUTDOWN_DRAIN_S`), and missing previews and posters are
 re-encoded at the next boot.
+
+After a rollback, leave `main` where it is: never force-push it back. The VPS
+checkout only fast-forwards, and the CI key only deploys commits on
+`origin/main`. Fix forward through `dev` and SIT, then promote
+(`docs/release-checklist.md`).
 
 ## Migrations
 

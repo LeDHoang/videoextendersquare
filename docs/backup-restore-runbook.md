@@ -65,9 +65,14 @@ Run the drill on a **second, throwaway VM** before inviting users, and again aft
 git clone <repo-url> /opt/echo && cd /opt/echo
 git checkout <same commit as production>          # schema must match the dump
 cp deploy/env.example .env && chmod 600 .env
-# Fill .env with the ESCROWED SX_SECURITY_SECRET, SX_MESSAGE_ENCRYPTION_KEY,
-# SX_FAL_KEY_ENCRYPTION_KEY (not new ones). For a drill, point R2_* at a
-# staging bucket or leave the public-bucket token read-only.
+# Settings only in .env. Secrets come from Doppler (docs/deploy-runbook.md
+# section 7): save a read-only token for config prd as
+# ~/.config/echo/doppler-token, and use deploy/ecompose wherever this runbook
+# says docker compose. They must be the SAME SX_SECURITY_SECRET,
+# SX_MESSAGE_ENCRYPTION_KEY and SX_FAL_KEY_ENCRYPTION_KEY as production (Doppler,
+# or the password-manager escrow), not new ones. For a drill, use a Doppler
+# config of its own that points R2_* at a staging bucket, or keep the
+# public-bucket token read-only.
 docker compose build --build-arg GIT_SHA="$(git rev-parse HEAD)"
 docker compose up -d postgres
 # age (apt-get install -y age) and the backup private key from the password
