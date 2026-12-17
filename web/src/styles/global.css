@@ -9102,17 +9102,24 @@ body:has(.sx-message-launcher) .sx-shell { padding-bottom: 64px; }
   }
 
   /* Avatar beside the name, as phone profiles do: stacked, the 88px avatar pushed the
-     first post below the fold on a 402pt iPhone. */
+     first post below the fold on a 402pt iPhone. It is 76px, the size of a highlighted pack
+     tile, and sits at the top: a long bio no longer leaves it floating mid-block. */
   .sx-pf-hero-main {
-    align-items: center;
+    align-items: flex-start;
     gap: var(--sx-3);
   }
 
   .sx-pf-hero-main .sx-profile-avatar--large {
     flex: 0 0 auto;
-    width: 64px;
-    height: 64px;
-    font-size: 1.3rem;
+    width: 76px;
+    height: 76px;
+    font-size: 1.5rem;
+  }
+
+  /* The name column takes the rest of the row: shrink-to-fit put each bio tag on its own line. */
+  .sx-pf-hero-main .sx-pf-identity {
+    flex: 1 1 auto;
+    min-width: 0;
   }
 
   /* All five tabs fit 375pt (SAVED was cut off at the edge). */
@@ -9124,11 +9131,18 @@ body:has(.sx-message-launcher) .sx-shell { padding-bottom: 64px; }
   /* Less air in the hero: the first posts start about 50pt higher on an SE. Two classes beat
      editorial.css's 32px top padding, which loads later. */
   .sx-wide-page .sx-pf-hero {
-    padding-top: var(--sx-4);
+    /* 24px clears the 33px display name's ascenders from the double rule. */
+    padding-top: var(--sx-5);
     padding-bottom: var(--sx-3);
     /* The tabs' own 12px padding is the gap to the rule; a margin on top read as a hole. */
     margin-bottom: 0;
     row-gap: var(--sx-3);
+  }
+
+  /* The highlights heading has no padding of its own: without this it touched the rule. */
+  .sx-pf-hero + .sx-pf-highlights {
+    margin-top: var(--sx-4);
+    margin-bottom: var(--sx-3);
   }
 
   /* Four stats on one 309px line at 375: tighter gaps and label tracking. */

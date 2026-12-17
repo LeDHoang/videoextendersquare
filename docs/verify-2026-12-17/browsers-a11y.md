@@ -18,7 +18,7 @@ The open "Browsers and accessibility" check from `docs/to-beta.md` → "Open ite
 | 4. 375 px width | FAIL: no page scrolls sideways, but dialogs and tap targets fail | 8 | 5 (one of them is area 3 bug 2) |
 | 5. Reduced motion | PASS on every page; small gaps | 4 confirmed in code or live, 3 latent | 2 |
 | 6. Phone pass on the branch (iOS Simulator) | 7 phone fixes, signed out only | 7 | 7 |
-| 6b. Second phone round, signed in (iOS Simulator) | 20 layout and size fixes | 20 | 20 |
+| 6b. Second phone round, signed in (iOS Simulator) | 21 layout and size fixes | 21 | 21 |
 
 ## 1. Signed-in Safari
 
@@ -308,6 +308,7 @@ The owner asked for a review of button sizes on phones and of what covers too mu
 | P18 | The reel player put "@handle · Display Name" on one line beside FOLLOW; on phones it crowded the pill. | At ≤ 480 px the @handle and the display name are two lines (the name lighter); wider screens keep one line with the dot. | SE (`m2-se-reel-creator.jpg`); test. |
 | P19 | The reel player showed the file size ("1.9 MB") under the title, which means nothing to a viewer. | Removed from the player overlay at every width (the desktop side panel's specs are unchanged). | SE; test. |
 | P20 | Another user's profile on a phone put REPORT and BLOCK on a second row of keys, and the hero had a lot of air (`m2-se-profile-before.jpg`). | At ≤ 480 px REPORT and BLOCK sit behind a More key (house icon, `aria-expanded`), so FOLLOW, MESSAGE, share and More fit one row; the hero and stats padding is tighter, and the hero's bottom margin is gone so the tabs sit right under the rule. The first post starts 80 px higher at 375. Wide screens keep REPORT and BLOCK inline. | SE and iPhone 17 (`m2-se-profile-after.jpg`); desktop checked; test. |
+| P21 | After P20, on a profile with highlighted packs the HIGHLIGHTED REEL PACKS heading touched the hero rule, the display name sat close to the top rule, the bio column shrank to its content (184 px at 375), and the 64 px avatar floated mid-block beside a long bio. | At ≤ 480 px: 16 px above the highlights heading, 24 px hero top padding, the name column takes the rest of the row, and the avatar is 76 px (the size of a highlighted pack tile) and sits at the top. Line breaks typed in a bio are kept, as before. | SE (`m2-se-profile-bio.jpg`); 375 measured: avatar and tile both 76 px, no sideways overflow; test. |
 
 **Pages reviewed on the iPhone 17, signed in:** reels with the rail and comments drawer, Explore, a tag page, own profile, Upload, Messages, Wallet, Settings, the side menu, header search, Pricing. Upload, Messages, Wallet and Settings had nothing beyond P8 to P10. The layout check at 320 and 375 px covered Explore, a tag page, a profile, Upload, Messages, Wallet, Settings, Pricing, About, Support and the pack editor: no page scrolls sideways and nothing is cut off at the right edge.
 

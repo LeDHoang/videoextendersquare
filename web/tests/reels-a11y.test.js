@@ -141,7 +141,11 @@ test('the player overlay shows no file size: it means nothing to a viewer', () =
 test('profile on phones: REPORT and BLOCK behind a More key, less air in the hero', () => {
   assert.match(globalCss, /\.sx-pf-actions \.sx-pf-more-toggle \{\n  display: none;/);
   assert.match(globalCss, /@media \(max-width: 480px\) \{\n  \.sx-pf-actions \.sx-pf-more-toggle \{\n    display: inline-flex;\n  \}\n\n  \.sx-pf-more:not\(\.sx-open\) \{\n    display: none;/);
-  assert.match(globalCss, /\.sx-wide-page \.sx-pf-hero \{\n    padding-top: var\(--sx-4\);/);
+  assert.match(globalCss, /\.sx-wide-page \.sx-pf-hero \{\n    \/\* 24px clears[^*]*\*\/\n    padding-top: var\(--sx-5\);/);
+  // Avatar the size of a highlighted pack tile (76px), and the highlights heading clear of the rule.
+  assert.match(globalCss, /\.sx-pf-hero-main \.sx-profile-avatar--large \{\n    flex: 0 0 auto;\n    width: 76px;\n    height: 76px;/);
+  assert.match(globalCss, /\.sx-pf-hero \+ \.sx-pf-highlights \{\n    margin-top: var\(--sx-4\);/);
+  assert.match(globalCss, /\.sx-pf-hero-main \.sx-pf-identity \{\n    flex: 1 1 auto;\n    min-width: 0;/);
 });
 
 test('footer links are padded to a tap target on phones', () => {
@@ -208,7 +212,7 @@ test('explore shows two tiles per row on phones, with no chip collisions', () =>
 });
 
 test('profile header puts the avatar beside the name on phones', () => {
-  assert.match(globalCss, /\.sx-pf-hero-main \.sx-profile-avatar--large \{\n    flex: 0 0 auto;\n    width: 64px;/);
+  assert.match(globalCss, /\.sx-pf-hero-main \.sx-profile-avatar--large \{\n    flex: 0 0 auto;\n    width: 76px;/);
   assert.doesNotMatch(globalCss, /\.sx-pf-hero-main \{\n    flex-direction: column;/);
 });
 
