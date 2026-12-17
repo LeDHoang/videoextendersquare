@@ -248,6 +248,32 @@
     right: max(102px, calc(94px + env(safe-area-inset-right)));
   }
 
+  /* Phones always play in this fullscreen layout. The 1.2x scale above is for big screens:
+     on a phone it made 53 px keys and a rail 84 px wide and 347 px tall over the picture.
+     Keep the 44 px keys at their own size and give the freed width back to the text. */
+  @media (max-width: 480px) {
+    .reels-phone-frame:fullscreen .reels-actions,
+    .reels-phone-frame:-webkit-full-screen .reels-actions,
+    .reels-phone-frame.sx-pseudo-fullscreen .reels-actions,
+    .reels-phone-frame.sx-fs-active .reels-actions {
+      transform: none !important;
+      max-height: calc(100% - 120px) !important;
+    }
+    .reels-phone-frame:fullscreen .reels-meta,
+    .reels-phone-frame:-webkit-full-screen .reels-meta,
+    .reels-phone-frame.sx-pseudo-fullscreen .reels-meta,
+    .reels-phone-frame:fullscreen .reels-twitch-ticker,
+    .reels-phone-frame:-webkit-full-screen .reels-twitch-ticker,
+    .reels-phone-frame.sx-pseudo-fullscreen .reels-twitch-ticker {
+      right: max(66px, calc(58px + env(safe-area-inset-right))) !important;
+    }
+    .reels-phone-frame:fullscreen .reels-captions,
+    .reels-phone-frame:-webkit-full-screen .reels-captions,
+    .reels-phone-frame.sx-pseudo-fullscreen .reels-captions {
+      right: max(66px, calc(58px + env(safe-area-inset-right)));
+    }
+  }
+
   /* Dynamic 2D Ambient Glow Backdrop */
   .reels-ambient-glow {
     position: absolute;
@@ -1417,6 +1443,8 @@
     white-space: nowrap;
   }
   .account-btn:hover { border-color: var(--sx-accent); background: var(--sx-surface-3); }
+  /* Signed out, the SIGN IN send key already asks; a second SIGN IN chip only took a row. */
+  .account-btn[hidden] { display: none; }
   .account-btn img {
     width: 20px;
     height: 20px;
@@ -1765,8 +1793,23 @@
   @media (max-width: 480px) {
     .action-btn .btn-icon,
     .action-btn .btn-icon svg {
-      width: 14px;
-      height: 14px;
+      width: 18px;
+      height: 18px;
+    }
+    /* No panel behind the keys: each key keeps its own fill and border, so the
+       picture shows between them. A divider becomes a wider gap between groups. */
+    .reels-cluster,
+    #railPrimary {
+      background: transparent;
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+      border-color: transparent;
+      box-shadow: none;
+      padding: 0;
+      gap: 8px;
+    }
+    .reels-cluster-divider {
+      height: 0;
     }
     #preloadBtn {
       display: none;
@@ -1804,7 +1847,10 @@
       position: absolute;
       inset: -6px;
     }
-    .drawer-close-btn {
+    /* Both header keys at 44 px, matching the rail keys: the close key already set the row
+       height, so the filter grows at no cost and the two line up. */
+    .drawer-close-btn,
+    .drawer-sync-filter {
       min-width: 44px;
       min-height: 44px;
       position: relative;
@@ -5671,11 +5717,13 @@
         }
         accountName.textContent = '@' + currentUser.username;
         accountBtn.title = 'Open your profile';
+        accountBtn.hidden = false;
         if (commentSubmitBtn) commentSubmitBtn.textContent = 'SEND';
       } else {
         accountAvatar.textContent = '?';
         accountName.textContent = 'SIGN IN';
         accountBtn.title = 'Sign in to interact';
+        accountBtn.hidden = true;
         if (commentSubmitBtn) commentSubmitBtn.textContent = 'SIGN IN';
       }
     }
@@ -6663,7 +6711,10 @@
         renderDrawerComments();
         setTimeout(() => {
           const target = drawerFocusTarget();
-          try { if (target) target.focus({ preventScroll: true }); } catch (focusError) {}
+          // On a touch screen the drawer opened from a tap: move focus (screen readers follow it)
+          // but draw no ring, which made the close key look a size bigger than its neighbour.
+          const touchOpen = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+          try { if (target) target.focus(touchOpen ? { preventScroll: true, focusVisible: false } : { preventScroll: true }); } catch (focusError) {}
         }, 150);
       } else {
         commentsDrawer.classList.remove('open');

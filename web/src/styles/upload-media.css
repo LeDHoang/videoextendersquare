@@ -39,6 +39,13 @@
   transition: background-color var(--sx-duration-fast) var(--sx-ease-out);
 }
 
+/* Touch: 44px tabs, like every other touch control. */
+@media (pointer: coarse) {
+  .sx-media-tabs button {
+    min-height: var(--sx-control-h-lg, 44px);
+  }
+}
+
 .sx-media-tabs button:hover:not(.sx-active) {
   border-color: var(--sx-ink);
   color: var(--sx-ink);

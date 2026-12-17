@@ -291,6 +291,31 @@ describe('HeaderBar beta navigation', () => {
     expect(await searchFor('compare')).toBe('/explore?search=compare');
   });
 
+  it('says 1 FOLLOWER, not 1 FOLLOWERS, in people results', async () => {
+    const get = vi.spyOn(api, 'get').mockImplementation(async (_path, params) => ({
+      users: params.q ? [
+        { id: 'u1', username: 'ana', display_name: 'Ana', follower_count: 1 },
+        { id: 'u2', username: 'bo', display_name: 'Bo', follower_count: 2 },
+      ] : [],
+      tags: [],
+      locations: [],
+      posts: [],
+    }));
+    try {
+      const user = userEvent.setup();
+      render(
+        <MemoryRouter initialEntries={['/explore']}>
+          <HeaderBar onToggleSidebar={vi.fn()} />
+        </MemoryRouter>
+      );
+      await user.type(screen.getByRole('combobox', { name: 'Search people, tags, and reels' }), 'a');
+      expect(await screen.findByText('Ana · 1 FOLLOWER')).toBeInTheDocument();
+      expect(screen.getByText('Bo · 2 FOLLOWERS')).toBeInTheDocument();
+    } finally {
+      get.mockRestore();
+    }
+  });
+
   it('opens a reel from the search at its own address', async () => {
     const get = vi.spyOn(api, 'get').mockImplementation(async (_path, params) => ({
       users: [],

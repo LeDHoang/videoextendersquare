@@ -139,3 +139,68 @@ test('sans text falls back to Menlo for the symbols iOS sans fonts lack', () => 
   // Serif labels (search result marks, the menu's close button) need the same fallback.
   assert.match(tokens, /--sx-font-display: 'Fraunces', 'SX Symbols', Georgia/);
 });
+
+// Phone layout review in the iOS Simulator (2026-12-17, second round).
+const editorialCss = readFileSync(join(here, '..', 'src', 'styles', 'editorial.css'), 'utf-8');
+
+test('phones keep the rail keys at 44px: no 1.2x fullscreen scale and no card behind them', () => {
+  const phone = html.match(/@media \(max-width: 480px\) \{\n    \.reels-phone-frame:fullscreen \.reels-actions,[\s\S]*?\n  \}\n\n/);
+  assert.ok(phone, 'phone fullscreen rail rule present');
+  assert.match(phone[0], /transform: none !important;/);
+  assert.match(phone[0], /right: max\(66px, calc\(58px \+ env\(safe-area-inset-right\)\)\) !important;/);
+  assert.match(html, /\.reels-cluster,\n    #railPrimary \{\n      background: transparent;/);
+  // The paper theme draws its own card; phones drop that too.
+  assert.match(editorialCss, /@media \(max-width: 480px\) \{\n  :root:not\(\[data-theme='dark'\]\) #sxReelsRoot#sxReelsRoot \.reels-cluster \{\n    background: transparent;/);
+});
+
+test('the comments header keys are the same 44px on touch screens', () => {
+  assert.match(html, /\.drawer-close-btn,\n    \.drawer-sync-filter \{\n      min-width: 44px;\n      min-height: 44px;/);
+});
+
+test('opening comments from a tap moves focus without drawing a ring', () => {
+  assert.match(html, /target\.focus\(touchOpen \? \{ preventScroll: true, focusVisible: false \} : \{ preventScroll: true \}\)/);
+});
+
+test('signed out, the comments footer shows one SIGN IN, not two', () => {
+  const fn = html.match(/    function refreshAccountUI\(\) \{[\s\S]*?\n    \}\n/);
+  assert.ok(fn, 'refreshAccountUI present');
+  const el = () => ({ textContent: '', title: '', hidden: false, appendChild() {} });
+  const ctx = { accountBtn: el(), accountAvatar: el(), accountName: el(), commentSubmitBtn: el(), currentUser: null, document: { createElement: el } };
+  vm.runInNewContext(`${fn[0]}\nrefreshAccountUI();`, ctx);
+  assert.equal(ctx.accountBtn.hidden, true);
+  assert.equal(ctx.commentSubmitBtn.textContent, 'SIGN IN');
+  ctx.currentUser = { username: 'a' };
+  vm.runInNewContext(`${fn[0]}\nrefreshAccountUI();`, ctx);
+  assert.equal(ctx.accountBtn.hidden, false);
+  assert.match(html, /\.account-btn\[hidden\] \{ display: none; \}/);
+});
+
+test('explore shows two tiles per row on phones, with no chip collisions', () => {
+  const phone = globalCss.match(/@media \(max-width: 719px\) \{\n  \.sx-explore-grid:not\(\.sx-explore-grid--stack\) \{[\s\S]*?\n\}\n/);
+  assert.ok(phone, 'phone explore grid rule present');
+  assert.match(phone[0], /grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
+  assert.match(phone[0], /\.sx-explore-share \{\n    display: none;/);
+  // One overlay row on top: avatar only, then the badge; your own posts drop the chip.
+  assert.match(phone[0], /\.sx-explore-creator strong,\n[^{]*:has\(\.sx-explore-owner-actions\) \.sx-explore-creator,\n[^{]*\.sx-explore-stats > span:nth-child\(3\),[\s\S]*?\.sx-explore-kind\[data-context-only\] \{\n    display: none;/);
+  assert.match(phone[0], /\.sx-explore-kind \{\n    top: 8px;\n    right: auto;\n    left: 8px;/);
+  assert.match(phone[0], /:not\(:has\(\.sx-explore-owner-actions\)\) \.sx-explore-kind \{\n    left: calc\(8px \+ var\(--sx-chip\) \+ 6px\);/);
+  assert.match(globalCss, /\.sx-explore-tile:has\(\.sx-explore-owner-actions\) \.sx-explore-kind \{\n  top: calc\(8px \+ var\(--sx-chip\) \+ 6px\);/);
+});
+
+test('profile header puts the avatar beside the name on phones', () => {
+  assert.match(globalCss, /\.sx-pf-hero-main \.sx-profile-avatar--large \{\n    flex: 0 0 auto;\n    width: 64px;/);
+  assert.doesNotMatch(globalCss, /\.sx-pf-hero-main \{\n    flex-direction: column;/);
+});
+
+test('touch controls reach 44px and phone fields never trigger iOS zoom', () => {
+  const coarse = globalCss.match(/@media \(pointer: coarse\) \{\n  \.sx-btn,\n  \.sx-seg button,[\s\S]*?\}\n\}/);
+  assert.ok(coarse, 'coarse min-height rule present');
+  for (const sel of ['.sx-ps-btn', '.sx-cr-switch button', '.sx-pf-select', '.sx-pf-more-btn']) {
+    assert.ok(coarse[0].includes(sel), `${sel} in the 44px list`);
+  }
+  // These are drawn in later stylesheets, so their touch size lives there.
+  assert.match(editorialCss, /@media \(pointer: coarse\) \{\n  \.sx-xh-tab,\n  \.sx-xh-chip \{\n    min-height: var\(--sx-control-h-lg, 44px\);/);
+  const uploadCss = readFileSync(join(here, '..', 'src', 'styles', 'upload-media.css'), 'utf-8');
+  assert.match(uploadCss, /@media \(pointer: coarse\) \{\n  \.sx-media-tabs button \{\n    min-height: var\(--sx-control-h-lg, 44px\);/);
+  assert.match(globalCss, /textarea\.sx-ps-input,\n  select\.sx-pf-select,\n  textarea\.sx-textarea \{\n    font-size: max\(16px, 1em\);/);
+});

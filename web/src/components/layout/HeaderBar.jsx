@@ -277,7 +277,7 @@ export default function HeaderBar({ onToggleSidebar, sidebarOpen = false, hidden
             <AccountAvatar user={person} />
             <span className="sx-command-result-copy">
               <strong>@{person.username}</strong>
-              <small>{person.display_name + ' · ' + compactCount(person.follower_count) + ' FOLLOWERS'}</small>
+              <small>{person.display_name + ' · ' + compactCount(person.follower_count) + (person.follower_count === 1 ? ' FOLLOWER' : ' FOLLOWERS')}</small>
             </span>
             <span className="sx-command-result-arrow" aria-hidden="true">↗</span>
           </button>

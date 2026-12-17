@@ -329,6 +329,13 @@ h1, h2, h3, h4, h5, h6 {
   background: var(--sx-ink);
   color: var(--sx-surface);
 }
+/* Touch: the tag and location page tabs and tag chips measured 38 and 34px on an iPhone. */
+@media (pointer: coarse) {
+  .sx-xh-tab,
+  .sx-xh-chip {
+    min-height: var(--sx-control-h-lg, 44px);
+  }
+}
 .sx-xh-seg {
   border-radius: var(--sx-radius);
 }
@@ -598,6 +605,17 @@ button.sx-explore-loc-link:hover {
   background: color-mix(in srgb, var(--sx-bg) 94%, transparent);
   border-color: var(--sx-rule-strong);
   box-shadow: var(--sx-shadow-reels-cluster-paper);
+}
+/* Phones drop the card behind the rail (see reels.html): each paper key carries its own shadow. */
+@media (max-width: 480px) {
+  :root:not([data-theme='dark']) #sxReelsRoot#sxReelsRoot .reels-cluster {
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+  }
+  :root:not([data-theme='dark']) #sxReelsRoot#sxReelsRoot .action-btn {
+    box-shadow: var(--sx-shadow-reels-float-paper);
+  }
 }
 :root:not([data-theme='dark']) #sxReelsRoot#sxReelsRoot .action-btn,
 :root:not([data-theme='dark']) #sxReelsRoot#sxReelsRoot .edge-chevron {

@@ -123,13 +123,15 @@ Ranked by priority (2026-12-13). Registration has been open to everyone since 20
 - [ ] Reduced motion switched on mid-session is ignored until reload (`SonarMaze.jsx:41`, `AnimatedEchoLogo.jsx:115`, `ui/assets/webxr_vr.js:93`). SMALL.
 - [ ] Standalone `/api/reels/player` lacks the reduced-motion catch-all (`server/routers/reels.py:3219`). SMALL.
 - [x] Share dialog: "Link copied." shows off screen at the bottom of the scrolling dialog (`web/src/components/messaging/ReelShareDialog.jsx:88`). SMALL. **Fixed on the branch** (area 6, M5): the button reads COPIED ✓.
-- [ ] Profile grid: the owner edit/delete buttons cover the media-kind badge (`web/src/styles/global.css:6004`). SMALL.
+- [x] Profile grid: the owner edit/delete buttons cover the media-kind badge (`web/src/styles/global.css:6004`). SMALL. **Fixed on the branch** (area 6b, P6): the badge drops one row.
 - [x] Header search: add `autoCapitalize="none"` and `autoCorrect="off"` (`web/src/components/layout/HeaderBar.jsx:389`). SMALL. **Fixed on the branch** (area 6, M4), on the Reels and Explore search too.
 - [ ] Comment input at 320 px: the placeholder is cut to "Add a comment at 0:" (`ui/assets/reels.html:2652`). SMALL.
 - [ ] Reel caption: a long title is cut with no ellipsis. SMALL.
 - [ ] Explore tile preview showed an uncropped side-by-side frame once on the iPhone SE (`web/src/components/explore/ExploreTile.jsx:183`). Re-check.
 - [x] Mobile UX pass in the iOS Simulator (report area 6), on the branch, each with a test, **not merged into `dev`**: iOS showed a [?] box for ⌕ ✕ ⇄ ↵ ─ ═ ▦ ▶ ☺ ⚡ ➔ in sans and serif text (search bar, SHUFFLE, ✕ buttons, the ▶ on search results), now drawn from Menlo through a local `@font-face` (`web/src/styles/tokens.css:8`); creator name on the player padded to a thumb-sized target (`ui/assets/reels.html:1783`); footer links padded on phones (`web/src/styles/global.css:2010`).
-- [ ] Phone review signed in (Upload, Messages, Wallet, Settings, the comment composer above the keyboard): the area 6 pass was signed out only.
+- [x] Phone review signed in (Upload, Messages, Wallet, Settings): done in area 6b on the iPhone 17 simulator. The comment composer above the keyboard is still not tried.
+- [x] Second phone round, signed in (report area 6b), on the branch, each with a test, **not merged into `dev`**: the reel action rail drops its 1.2× scale and card on phones (74 × 347 to 46 × 262 px); comments header keys both 44 px on touch, with no focus ring after a tap; one SIGN IN in the signed-out comments footer; Explore two tiles per row under 720 px; half-width tiles show one overlay row (avatar, kind badge; edit and delete on your own) and drop the name, the comment count and a badge that only repeats the page's tag; compact profile header with all five tabs visible; 44 px touch size for Wallet, Settings, Upload and tag-page buttons and tabs; 16 px phone fields so iOS stops zooming; touch wording on the upload box; "1 FOLLOWER".
+- [ ] Explore header on phones: CREATE PACK, SHUFFLE and FILTER wrap to two rows (area 6b). Design call.
 - [ ] iOS: the player's emoji-style symbols (⏩ ⏪ ⏱ ⏸ ⬇, `ui/assets/reels.html:2443`, `:6357`, `:7319`, `:7338`) and the pack editor's ⠿ drag handle (`web/src/pages/PackEditorPage.jsx:291`) show a [?] box in the simulator, which has no emoji font. Check on a real iPhone (checklist step 15); swap for SVG if they fail there.
 - [ ] Comments: deleting has no confirm or undo (product call).
 - [ ] `/login`: the ASCII art runs over the "MEMBER ACCESS" label on a 375 px phone (cosmetic).

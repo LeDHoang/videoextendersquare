@@ -17,4 +17,19 @@ describe('UploadZone', () => {
     expect(onFiles).toHaveBeenCalledWith([file]);
     expect(outer).not.toHaveBeenCalled();
   });
+
+  it('asks a touch screen to tap, and a mouse to drop or click', () => {
+    const original = window.matchMedia;
+    try {
+      window.matchMedia = (query) => ({ matches: query === '(pointer: coarse)' });
+      render(<UploadZone onFiles={() => {}} />);
+      expect(screen.getByText('TAP TO CHOOSE A VIDEO OR IMAGES')).toBeTruthy();
+      cleanup();
+      window.matchMedia = () => ({ matches: false });
+      render(<UploadZone onFiles={() => {}} />);
+      expect(screen.getByText('DROP A VIDEO OR IMAGES, OR CLICK TO BROWSE')).toBeTruthy();
+    } finally {
+      window.matchMedia = original;
+    }
+  });
 });

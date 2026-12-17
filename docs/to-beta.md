@@ -38,12 +38,12 @@ Ranked view of what is still open in this file and in the other docs it names; t
     - Signed-in Safari passes its core flows on an iPhone 17 simulator, hold-to-look included.
     - The iPhone SE simulator was checked at 375 px.
     - Screen-reader basics pass: axe and Chrome's accessibility tree on 18 pages, plus Tab walks.
-  - **Fixed on `claude/a11y-pass-2026-12-17`, not merged:** 17 small fixes; the iOS callout one is not proven. Then 7 phone fixes from a mobile pass in the iOS Simulator (report area 6): comments open without the keyboard, iOS [?] symbol boxes, search keyboard, tap targets.
+  - **Fixed on `claude/a11y-pass-2026-12-17`, not merged:** 17 small fixes; the iOS callout one is not proven. Then 7 phone fixes from a mobile pass in the iOS Simulator (report area 6): comments open without the keyboard, iOS [?] symbol boxes, search keyboard, tap targets. Then 11 more from a signed-in second round (area 6b): a smaller reel action rail, 44 px touch controls, two Explore tiles per row, no iOS zoom on form fields.
   - **Left:**
     - Real iPhone and Android phones, VoiceOver and TalkBack (owner checklist, 15 steps).
     - Android in general (no emulator).
     - The BIG items in `docs/todolist.md` ("Browser and accessibility pass 2026-12-17"): the Save-dialog Tab trap, the comments sheet as a modal, `inert` behind the player, nested buttons in tiles, the comment count.
-    - Tap targets.
+    - Tap targets on a real phone (the simulator and 320/375 px checks pass after area 6b).
 
 **3. Before paid features (`SX_STRIPE_ENABLED`, credits, rewards, Extend+):**
 - `feat/stripe-ready-pricing`, `extend-plus`, `fix/extend-plus-queue` and the other feature branches are on production since 2026-12-14 (`04f0daf`), switched off: `SX_STRIPE_ENABLED=0`, `SX_CREDITS_ENABLED=0`, `SX_EXTEND_PLUS_ENABLED` unset (off by default). Checked in the VPS `.env` 2026-12-14. Their docs (`docs/stripe-setup.md`, `docs/stripe-payments.md`, `docs/stripe-pricing-review.md`, `docs/credits-review-extend-plus.md`, `docs/extend-plus-gpu-inference.md`) are on `dev`.

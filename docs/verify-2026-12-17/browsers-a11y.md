@@ -2,11 +2,11 @@
 
 The open "Browsers and accessibility" check from `docs/to-beta.md` → "Open items by priority" group 2: signed-in Safari, real iOS and Android, screen readers, 375 px width and reduced motion.
 
-- **When:** 2026-12-17, 00:40 to 02:55 ICT; the phone pass in area 6 ran 03:00 to 04:15 ICT.
+- **When:** 2026-12-17, 00:40 to 02:55 ICT; the phone pass in area 6 ran 03:00 to 04:15 ICT, and its second round (area 6b) ended 09:40 ICT.
 - **Where:** production `https://echomultiverse.com` (read-only checks, signed in as `test22`) and SIT `https://sit.echomultiverse.com` (writes, signed in as `test222`). Production and `origin/dev` were both at `42d8a6e7` when the pass started.
 - **How:** one subagent per area, merged here. The browser areas (3 to 5) drove a separate Chrome 158 window through the Chrome DevTools Protocol. That window used a fresh temporary profile; the owner signed in to it. The iOS areas (1 and 2) drove Safari in the Xcode iOS Simulator (iOS 26.3): iPhone 17 on SIT signed in as `test222`, iPhone SE on production signed out. Signed-out pages were checked in a throwaway browser context, so the test22 session was never touched.
-- **Fixes:** the small fixes are on branch `claude/a11y-pass-2026-12-17` (commits `445c3e90`, `350a9d54`, `b8a9f7f9`), each with a test. The area 6 phone fixes are in a later commit on the same branch. They are not merged into `dev` and not deployed. Every finding below describes production as it was.
-- **Screenshots:** `browsers-a11y/` next to this file. The prefix is the area number (`a1-…` to `a5-…`).
+- **Fixes:** the small fixes are on branch `claude/a11y-pass-2026-12-17` (commits `445c3e90`, `350a9d54`, `b8a9f7f9`), each with a test. The area 6 phone fixes are in a later commit on the same branch, and the area 6b ones in the commit after it. They are not merged into `dev` and not deployed. Every finding below describes production as it was.
+- **Screenshots:** `browsers-a11y/` next to this file. The prefix is the area number (`a1-…` to `a5-…`); area 6 uses `m-…` and area 6b `m2-…`. Area 6b has after shots only: the before shots are the two the owner sent with the request.
 
 ## Summary
 
@@ -18,6 +18,7 @@ The open "Browsers and accessibility" check from `docs/to-beta.md` → "Open ite
 | 4. 375 px width | FAIL: no page scrolls sideways, but dialogs and tap targets fail | 8 | 5 (one of them is area 3 bug 2) |
 | 5. Reduced motion | PASS on every page; small gaps | 4 confirmed in code or live, 3 latent | 2 |
 | 6. Phone pass on the branch (iOS Simulator) | 7 phone fixes, signed out only | 7 | 7 |
+| 6b. Second phone round, signed in (iOS Simulator) | 11 layout and size fixes | 11 | 11 |
 
 ## 1. Signed-in Safari
 
@@ -279,6 +280,36 @@ The branch ran locally (backend on port 8000 with a copy of the dev database, Vi
 - The player's own emoji-style symbols (⏩ ⏪ ⏱ ⏸ ⬇) and the ⠿ drag handle on the pack editor show as [?] in the simulator in every font. The simulator has no emoji font, so whether real iPhones draw them is still open. Checklist step 15 on a real phone covers it.
 - The login header's ASCII art crowds MEMBER ACCESS at 402 px. That is decoration only.
 
+## 6b. Second phone round, signed in (ended 09:40 ICT)
+
+The owner asked for a review of button sizes on phones and of what covers too much of the screen, with two examples: the comments header keys had different heights, and the reel action rail was too big. Then every page got the same review. Same local setup as area 6, now signed in as the local seed user `testuser`, on the iPhone 17 simulator (402 × 874). The iPhone SE simulator needs the owner's OK again, so 320 and 375 px were checked in the Claude browser pane instead (320 × 568 for the player).
+
+**Why 44 px for both comment header keys.** Close was already 44 px on touch screens and the time-sync filter was 32 px, so the row was 44 px tall either way. Raising the filter costs no space. 44 pt is Apple's minimum tap size, and the rail keys beside the drawer are 44 px too. People aim at the box they see, so the visible box should be the tap area, not a hidden `::after`. Desktop keeps 32/32. The close key also looked bigger because the drawer drew a focus ring on it when it opened from a tap; a tap now moves focus with `focusVisible: false`, so the ring shows only for keyboard users.
+
+| # | What a phone user met | Fix | Checked |
+|---|---|---|---|
+| P1 | The reel action rail was 74 × 347 px: the fullscreen rule scaled it by 1.2 and drew a card behind it, 84 px in from the right edge. It covered the picture and pushed the creator line left. | At ≤ 480 px the rail keeps its 44 px keys with no scale and no card (`ui/assets/reels.html`, phone block before "Dynamic 2D Ambient Glow Backdrop"; the paper theme's own card is dropped in `web/src/styles/editorial.css`). Icons go from 14 to 18 px so the bare keys still read. Meta, ticker and captions stop at `max(66px, 58px + safe area)` from the right, 24 px wider than before. | iPhone 17: 46 × 262 px, no panel (`m2-17-rail-after.jpg`); 320 × 568: fits with no scrolling. |
+| P2 | Comments header: filter 32 px, close 44 px. | Both 44 px on touch (`ui/assets/reels.html`, coarse block). | iPhone 17 (`m2-17-comments-header-after.jpg`). |
+| P3 | A focus ring on Close after opening comments by tap made it look like a third size. | `focus({ focusVisible: false })` when the pointer is coarse. | iPhone 17. |
+| P4 | Signed out, the comments footer showed SIGN IN twice (the account chip and the submit key). | The account chip hides when signed out (`.account-btn[hidden]`). | Test; iPhone 17 signed out. |
+| P5 | Explore showed one tile per row on phones; a 402 px screen fit about one and a half tiles of content. | Two tiles per row under 720 px; the share key on each tile hides there (sharing stays on the player) (`web/src/styles/global.css`, `@media (max-width: 719px)`). | iPhone 17, Explore and a tag page (`m2-17-tag-grid-after.jpg`). |
+| P6 | Half-width tiles had too many overlays: the creator chip ran into the kind badge, the edit and delete keys covered it on your own posts, and the owner sent two screenshots of the clutter and the badges sitting at uneven heights. | On half-width tiles (≤ 719 px) each overlay gets one place. Top row, from the left: the creator's avatar (no name; the name is in the player), then the kind badge, on the same line and height. Edit and delete stay top right. On your own posts the creator chip goes, since it only repeated your name. Stats keep likes and views; the comment count goes. On a tag or location page a badge that only repeats the page's tag goes (`data-context-only`, set in `ExploreTile.jsx`). | iPhone 17: Explore (`m2-17-explore-grid-after.jpg`), a tag page (`m2-17-tag-grid-after.jpg`), own profile (`m2-17-profile-after.jpg`). |
+| P7 | The profile header stacked a 120 px avatar above the name, so the post grid started below the fold. | At ≤ 480 px the avatar is 64 px and sits beside the name; the tabs' side padding drops to 10 px so all five tabs (ALL POSTS to SAVED) fit. | iPhone 17 (`m2-17-profile-after.jpg`). |
+| P8 | Wallet buttons were 28 px (small) and its tabs 36 px; Settings buttons 38 px; Upload tabs, tag-page tabs, tag chips and LOAD MORE 34 to 38 px. | Touch screens give these 44 px (`.sx-btn`, `.sx-seg button`, `.sx-select`, `.sx-ps-btn`, `.sx-cr-switch button`, `.sx-pf-select`, `.sx-message-new`, `.sx-pf-more-btn` in `global.css`; `.sx-xh-tab`, `.sx-xh-chip` in `editorial.css`; `.sx-media-tabs button` in `upload-media.css`, since later stylesheets set their size). | Layout check in the Claude browser pane at 320 and 375 px (touch emulated) on the final CSS: none of these under 40 px. Not checked on the simulator. |
+| P9 | The profile bio, profile sort, support form and pack description fields were 12 to 15 px, so iOS zoomed the page when they took focus. Class rules outranked the 16 px phone rule. | The phone rule names those classes too. | Layout check at 320 and 375 px: every field 16 px or more. |
+| P10 | The upload box said "drop a video or images, or click to browse" on a phone. | Touch screens read TAP TO CHOOSE A VIDEO OR IMAGES. | Test; iPhone 17. |
+| P11 | Header search listed "1 FOLLOWERS". | 1 FOLLOWER. | Test. |
+
+**Pages reviewed on the iPhone 17, signed in:** reels with the rail and comments drawer, Explore, a tag page, own profile, Upload, Messages, Wallet, Settings, the side menu, header search, Pricing. Upload, Messages, Wallet and Settings had nothing beyond P8 to P10. The layout check at 320 and 375 px covered Explore, a tag page, a profile, Upload, Messages, Wallet, Settings, Pricing, About, Support and the pack editor: no page scrolls sideways and nothing is cut off at the right edge.
+
+**Left as is:**
+
+- Inline text links (breadcrumbs, links inside paragraphs, the Wallet "No Fal key" link) are under 40 px. WCAG exempts inline links, and padding them would break the text lines.
+- The profile FOLLOWERS and FOLLOWING counts are 36 px tall but sit in a row with no close neighbour above or below.
+- Tile chips and own-post edit and delete keys are 24 px to look at; on touch screens their tap area is already 44 px through `::before`.
+- Explore's header keys (CREATE PACK, SHUFFLE, FILTER) wrap to two rows on phones. A design call for the owner.
+- The pencil on the Settings avatar is small. Not changed.
+
 ## Not checked, and why
 
 - **Real iPhone and Android phones:** none were connected. Every iOS result is from the Xcode iOS Simulator. The owner's checklist (area 2) covers the real phones.
@@ -286,17 +317,20 @@ The branch ran locally (backend on port 8000 with a copy of the dev database, Vi
 - **VoiceOver and TalkBack:** the iOS 26.3 Simulator has no VoiceOver. Its Accessibility settings list only Hover Text, Display & Text Size, Motion and Spoken Content. The screen-reader checks (area 3) used axe and Chrome's accessibility tree instead. Checklist step 12 covers a real screen reader.
 - **Real emoji on iOS:** this simulator has no emoji font (see area 6). The ⌕ glyph is fixed (area 6, M3).
 - **iPhone 17 Pro Max simulator:** needs the owner's OK in the Claude app. Its width was checked in Chrome only.
-- **Signed-in screens in area 6:** the phone pass was signed out. Upload, Messages, Wallet, Settings and the comment composer above the keyboard were not reviewed on a phone, and M1's signed-in touch path is test only.
+- **Signed-in screens in area 6:** the first phone pass was signed out. Area 6b reviewed Upload, Messages, Wallet and Settings signed in on the iPhone 17 simulator. The comment composer above the keyboard and sending a message were still not tried.
+- **iPhone SE simulator in area 6b:** it needs the owner's OK in the Claude app again; 320 and 375 px were checked in the Claude browser pane.
 - **The comments-drawer freeze (bug 1.2), the hold-to-look stall (area 1) and the 1-in-5 hold rate on the SE (bug 2.2):** all were seen while the Mac's load average was 50 to 200. They need a real phone (checklist step 15).
 - **Messages composer above the iOS keyboard:** `test222` has no conversation, and no message was sent just to test it.
 - **Staff dialogs:** `test22` is not staff.
 - **Playing reels on production signed in:** PLAY on production records a view, so motion during playback (the ambient glow) was judged from the code.
 - **The fixes on a deployed build:** see Tests below.
+- **Area 6b after the tile change:** the full suites ran before the last half-width tile change (P6). After it, the affected files were re-run: the CSS-reading node tests (89/89) and the Explore, ExploreTile, UploadZone and HeaderBar vitest files (73/73).
 - **Whether `wk2-real-classic` on SIT was liked before:** see area 1, "Writes on SIT".
 - **The cause of the 01:45 ICT production 502:** server logs were not read; the pass was read-only.
 
 ## Tests
 
+- Area 6b, at 09:45 ICT: node `tests/*.test.js` 856/856 on Node 20, and vitest 929/929. A first node run took the shell's Node 18, where `t.mock.timers.enable({ apis })` does not exist; it failed 3 tests in the untouched `vr-paper-ink.test.js`. New cases: `web/tests/reels-a11y.test.js` (rail, header keys, tap focus, one SIGN IN, two-column Explore and its overlays, profile header, touch sizes, 16 px fields), `UploadZone.test.jsx`, `HeaderBar.test.jsx`, `ExploreTile.test.jsx`.
 - Area 6, at 04:16 ICT: node `tests/*.test.js` 849/849. The full vitest run (03:45 ICT) gave 905/927: the 22 failures were timeouts in 7 untouched files (MessagingPanel, extendPlus, AuthPage, ModerationPage, PackPage, UploadPage, WalletPage) while the simulator and both dev servers ran. Each file passed alone (330/330), and so did the two changed files (HeaderBar, ReelShareDialog: 31/31).
 - Area 6 tests: new cases in `web/tests/reels-a11y.test.js`, `web/tests/reels-image-slides.test.js` (the drawer holds an image post), `HeaderBar.test.jsx` and `ReelShareDialog.test.jsx`; `reels-auto-next.test.js` follows the new `ended` condition.
 - Web suites on the branch, final run at 02:52 ICT: vitest 926/926 and node `tests/*.test.js` 843/843. Earlier full runs under heavy Mac load each failed one untouched test: `ExplorePage.test.jsx`, `UploadPage.test.jsx` (timeout) or `webxr-earth.test.js`. Each passed alone.

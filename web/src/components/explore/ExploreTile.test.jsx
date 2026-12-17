@@ -41,6 +41,15 @@ describe('ExploreTile image kind chip', () => {
     expect(container.querySelector('.sx-explore-kind')).toHaveTextContent(/^3$/);
     expect(container.querySelector('.sx-explore-kind [aria-label="3 images"] .sx-explore-kind-icon')).not.toBeNull();
   });
+
+  it('marks a badge that only repeats the page tag, so phones can drop it', () => {
+    const { container } = renderTile({ contextTag: 'cinematic' });
+    expect(container.querySelector('.sx-explore-kind')).toHaveTextContent('#cinematic');
+    expect(container.querySelector('.sx-explore-kind').hasAttribute('data-context-only')).toBe(true);
+    cleanup();
+    const stereo = renderTile({ contextTag: 'cinematic', video: video({ stereo_layout: 'sbs', stereo_crop: false }) });
+    expect(stereo.container.querySelector('.sx-explore-kind').hasAttribute('data-context-only')).toBe(false);
+  });
 });
 
 describe('ExploreTile autoplay', () => {

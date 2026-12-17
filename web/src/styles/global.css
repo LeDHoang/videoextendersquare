@@ -5107,6 +5107,47 @@ body.sx-vr-active .sx-reels-mount,
   }
 }
 
+/* Phones: the 340px minimum left one tile per row, the same as "Large tiles". The
+   compact grid shows two per row so a screen holds more posts. */
+@media (max-width: 719px) {
+  .sx-explore-grid:not(.sx-explore-grid--stack) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  /* On a half-width tile the 24px share key sat where a thumb lands to open the post.
+     Sharing stays one tap away in the player. */
+  .sx-explore-grid:not(.sx-explore-grid--stack) .sx-explore-share {
+    display: none;
+  }
+  /* A half-width tile keeps one overlay per corner. Top row, from the left: the
+     creator's avatar (the name is in the player), then the kind badge; edit and
+     delete stay top right. On your own posts the creator chip only repeated your
+     name, so it goes. The stats keep likes and views; comments are in the player. */
+  .sx-explore-grid:not(.sx-explore-grid--stack) .sx-explore-creator {
+    padding: 4px;
+  }
+  .sx-explore-grid:not(.sx-explore-grid--stack) .sx-explore-creator strong,
+  .sx-explore-grid:not(.sx-explore-grid--stack) .sx-explore-tile:has(.sx-explore-owner-actions) .sx-explore-creator,
+  .sx-explore-grid:not(.sx-explore-grid--stack) .sx-explore-stats > span:nth-child(3),
+  /* On a tag or location page a badge with only that tag repeats the page title. */
+  .sx-explore-grid:not(.sx-explore-grid--stack) .sx-explore-kind[data-context-only] {
+    display: none;
+  }
+  .sx-explore-grid:not(.sx-explore-grid--stack) .sx-explore-kind,
+  .sx-explore-grid:not(.sx-explore-grid--stack) .sx-explore-tile:has(.sx-explore-owner-actions) .sx-explore-kind {
+    top: 8px;
+    right: auto;
+    left: 8px;
+    max-width: calc(100% - 16px - 2 * var(--sx-chip) - 12px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sx-explore-grid:not(.sx-explore-grid--stack) .sx-explore-tile:has(.sx-explore-creator):not(:has(.sx-explore-owner-actions)) .sx-explore-kind {
+    left: calc(8px + var(--sx-chip) + 6px);
+    max-width: calc(100% - 22px - var(--sx-chip) - 8px);
+  }
+}
+
 /* A reel tile takes its post's shape (--tile-aspect, set by ExploreTile from
    tileAspect); pack tiles and skeletons fall back to a square. useMasonry
    places tiles in columns. The tile is a size container for the short-tile
@@ -6037,6 +6078,12 @@ button.sx-explore-loc-link:hover {
 
 .sx-explore-owner-actions button:last-child {
   color: var(--sx-accent-hi);
+}
+
+/* The owner keys and the media-kind badge both sit top-right: on your own posts the
+   badge drops one row so the two never overlap. */
+.sx-explore-tile:has(.sx-explore-owner-actions) .sx-explore-kind {
+  top: calc(8px + var(--sx-chip) + 6px);
 }
 
 .sx-explore-share {
@@ -8886,8 +8933,24 @@ body:has(.sx-message-launcher) .sx-shell { padding-bottom: 64px; }
 }
 
 @media (max-width: 480px) {
+  /* Avatar beside the name, as phone profiles do: stacked, the 88px avatar pushed the
+     first post below the fold on a 402pt iPhone. */
   .sx-pf-hero-main {
-    flex-direction: column;
+    align-items: center;
+    gap: var(--sx-3);
+  }
+
+  .sx-pf-hero-main .sx-profile-avatar--large {
+    flex: 0 0 auto;
+    width: 64px;
+    height: 64px;
+    font-size: 1.3rem;
+  }
+
+  /* All five tabs fit 375pt (SAVED was cut off at the edge). */
+  .sx-pf-tabs button {
+    padding-left: 10px;
+    padding-right: 10px;
   }
 
   /* Four stats on one 309px line at 375: tighter gaps and label tracking. */
@@ -12335,7 +12398,13 @@ button.sx-au-linkbtn:disabled { opacity: 0.5; cursor: default; }
 @media (pointer: coarse) {
   .sx-btn,
   .sx-seg button,
-  .sx-select {
+  .sx-select,
+  /* Wallet, settings and profile controls measured 28-38px tall on an iPhone. */
+  .sx-ps-btn,
+  .sx-cr-switch button,
+  .sx-pf-select,
+  .sx-message-new,
+  .sx-pf-more-btn {
     min-height: var(--sx-control-h-lg, 44px);
   }
 }
@@ -12343,7 +12412,13 @@ button.sx-au-linkbtn:disabled { opacity: 0.5; cursor: default; }
 @media (max-width: 640px) {
   input:not([type='checkbox']):not([type='radio']):not([type='range']),
   select,
-  textarea {
+  textarea,
+  /* Class rules set these smaller and outranked the bare selects and textareas above,
+     so iOS zoomed the page when the bio, sort or support fields took focus. */
+  select.sx-ps-input,
+  textarea.sx-ps-input,
+  select.sx-pf-select,
+  textarea.sx-textarea {
     font-size: max(16px, 1em);
   }
 }
