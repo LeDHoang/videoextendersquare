@@ -196,7 +196,7 @@ The entrypoint runs `alembic upgrade head` on every start. It then starts **one*
 
 ```bash
 cd /opt/echo && git pull
-git diff --stat HEAD@{1} HEAD -- migrations/      # non-empty: take a pre-deploy dump first
+git diff --stat HEAD@{1} HEAD -- migrations/      # non-empty: take an encrypted pre-deploy dump first (docs/incident-response.md, "Migrations")
 docker compose build --build-arg GIT_SHA="$(git rev-parse HEAD)"
 docker tag echo-app:latest "echo-app:$(git rev-parse --short=12 HEAD)"   # kept for rollback
 docker compose --profile tunnel up -d             # add --profile extend-plus when Extend+ is on
@@ -250,15 +250,30 @@ A restart drops in-flight jobs and staged uploads, because both live in containe
 
 Logs rotate at 10 MB × 5 files per service (json-file driver).
 
-Resource caps:
-- app: 3 CPUs, 6 GB memory. ffmpeg also runs under `nice 10`.
-- app-read: 3 CPUs, 2 GB memory, for `SX_READ_WORKERS` processes (default 3).
-- postgres: 1.5 CPUs.
+Resource caps (since 2026-12-18; peaks from `docker stats` in the production probes under `docs/perf-probes/`, 2026-11-22 to 2026-12-17):
 
-The caps add up to more than the 4 vCPUs. Each is a ceiling, not a reservation: the readers use what the writer and encodes leave idle. Encodes cannot starve the database.
+| Service | CPUs | Memory | Measured peak | Why this limit |
+|---|---|---|---|---|
+| app | 3 | 2560m | 1.23 GB (2026-12-14, after days of uptime; 0.4 GB after a restart) | the peak, plus upload detection (up to 0.5 GB on 8K, `docs/sit-runbook.md`) and one video job. Was 6g, sized for MAKE 3D, which stays off |
+| app-read | 3 | 1g | 541 MiB for 3 processes (2026-12-17 load probe) | about 2x; add 300m per extra `SX_READ_WORKERS` |
+| media-worker | 2 | 2g | 1.38 GB on 8K 10-bit HEVC | unchanged; 1792m is the lowest tested (`docs/sit-runbook.md`, "Media worker memory") |
+| gpu-dispatcher | 0.5 | 512m | not measured (off on production) | unchanged |
+| postgres | 1.5 | 1g | 515 MiB, page cache included | about 2x; `shared_buffers` stays at the image's 128 MB, the rest is cache |
+| proxy | — | 256m | 80 MiB | about 3x |
+| cloudflared | — | 256m | 60 MiB | about 4x |
+
+ffmpeg also runs under `nice 10`. The CPU caps add up to more than the 4 vCPUs. Each is a ceiling, not a reservation: the readers use what the writer and encodes leave idle. Encodes cannot starve the database.
+
+Memory: the box has 7.7 GB and SIT's slice may take up to 3 GB of it (`deploy/sit/echosit-slice.conf`). The production limits add up to 7.5 GB (7 GB without `gpu-dispatcher`), so together with SIT the limits can exceed RAM; they cannot all be full at once on this box. What they do: each one is about twice its measured peak, so a leak or an oversized decode is killed inside its own container. What fits is the measured load: production about 3.8 GB at its peaks, SIT at most 3 GB, the host about 0.5 GB. If the host still runs out, the kernel picks by `oom_score_adj`: SIT's containers (500, its media worker 1000) first, then production's media worker (200, its post goes back to the queue), then the app, readers, proxy and tunnel (0), and Postgres (-500) last. To make the limits fit strictly, lower `MemoryMax` in SIT's slice (an owner step on the box, `docs/sit-runbook.md`) or stop SIT during production work. Re-measure with `docker stats` during a load probe and a 4K upload, and change a limit when its peak passes half of it.
+
+A change to a service's limits recreates its container on the next deploy. For `postgres` that is a few seconds of database restart: the app's pool reconnects.
 
 Health checks:
-- The Docker HEALTHCHECK calls `/api/healthz` every 30 s, with a 10 s timeout and 3 retries. After about 90 s with no answer, the container is marked unhealthy. `restart: unless-stopped` restarts the app only when it exits, not when it is unhealthy.
+- The Docker HEALTHCHECK (`deploy/healthcheck.sh`, in the image as `sx-healthcheck`) calls `/api/healthz` every 30 s, with a 10 s timeout and 3 retries. After about 90 s with no answer, the container is marked unhealthy.
+- `restart: unless-stopped` restarts a container only when it exits, and an unhealthy one does not exit. So the same script restarts a hung `app` or `app-read`: once the container has answered at least once, the third missed check in a row SIGKILLs every process but PID 1. PID 1 is tini (`init: true`), which then exits, and Docker restarts the container. Misses before the first answer (startup, a long migration) are only reported, so a slow start is never killed. The entrypoint clears the count at each start. `SX_HEALTH_RESTART_AFTER` in `.env` sets the number of misses (default 3); `0` turns the restart off, for example to attach a debugger to a hung process. The script writes one line to the container log when it acts: `docker compose logs app | grep sx-healthcheck`.
+- A restart of the writer costs what a deploy costs: jobs in flight are lost and SSE streams reconnect. That is the price of not leaving a hung writer up until someone notices.
+- Why not an autoheal container: it restarts unhealthy containers through the Docker socket, and the socket is root on the host. On production that container would sit next to containers that parse untrusted uploads. A host cron job that runs `docker restart` would avoid the socket mount, but it needs setup on each box. The in-container restart needs neither.
+- `proxy`: `wget` of a loopback-only port that Caddy answers itself (`:8090` in `deploy/Caddyfile`), so an app outage does not mark the proxy unhealthy. `cloudflared`: `cloudflared tunnel ready` against its metrics port (`127.0.0.1:20241`, loopback only); it fails while the tunnel has no connection to Cloudflare's edge. Both report status only (`docker compose ps`); they are not restarted by it.
 - `/api/healthz` is async and does no I/O, so it stays fast when sync handlers fill the threadpool. Under 100 load-test users before this change, it waited for a threadpool slot: p95 2.2 s, max 3.3 s, against the old 4 s probe timeout. After the change: p95 0.2 s, max 0.4 s (1.1 s p95 right after a restart).
 - `/api/readyz` checks the DB and storage. It still runs in the threadpool and uses a pool connection, so it slows down under load. It is for humans and scripts, not the HEALTHCHECK.
 - `/api/health` (ffmpeg probes, cached 60 s) rebuilds in one request at a time. Other polls get the previous snapshot meanwhile.

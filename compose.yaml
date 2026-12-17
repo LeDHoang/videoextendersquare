@@ -20,6 +20,18 @@ x-env-files: &env-files
   - ${SX_ENV_FILE:-.env}
   - ${SX_SECRETS_FILE:-/dev/null}
 
+# Memory on the 8 GB box (7.7 GB usable), shared with SIT, whose systemd slice
+# caps it at 3 GB (deploy/sit/echosit-slice.conf). Each limit below is about
+# twice the peak measured on production in docs/perf-probes/ (docker stats,
+# 2026-11-22 to 2026-12-17), so a leak or an oversized decode is killed inside
+# its own container instead of tipping the host into a global OOM. The limits
+# are ceilings and add up to 7.5 GB (7 GB without gpu-dispatcher), so with SIT
+# they can exceed RAM; what fits is the measured peaks: prod about 3.8 GB, SIT
+# at most 3 GB, the host about 0.5 GB. If memory still runs out, the kernel
+# kills by oom_score_adj: SIT (500 and up) first, then prod's media-worker
+# (200, its job is retried), then the rest, Postgres (-500) last.
+# Sizing and how to re-measure: docs/deploy-runbook.md, "Resource caps".
+
 x-logging: &default-logging
   driver: json-file
   options:
@@ -58,7 +70,10 @@ services:
     # Cap the app (web + SSE + ffmpeg) so encodes can never starve Postgres
     # on the 4 vCPU box; ffmpeg additionally runs under nice (SX_FFMPEG_NICE).
     cpus: 3
-    mem_limit: 6g
+    # Peak 1.23 GB in the 2026-12-14 probe after days of uptime (0.4 GB after
+    # a restart), plus upload detection (up to 0.5 GB on 8K) and one video
+    # job. Was 6g, sized for MAKE 3D, which production keeps off.
+    mem_limit: 2560m
     # Sequential on SIGTERM: uvicorn waits up to 20 s for open connections
     # (SSE streams), then the lifespan drains workers for up to
     # SX_SHUTDOWN_DRAIN_S (15 s). Leave headroom before SIGKILL.
@@ -94,7 +109,8 @@ services:
     # 2026-12-16: with the player scripts at the edge the writer idles during
     # opens and the readers hit their cap (docs/perf-probes/2026-12-16).
     cpus: 3
-    mem_limit: 2g
+    # Peak 541 MiB for 3 processes under the 2026-12-17 load probe.
+    mem_limit: 1g
     stop_grace_period: 30s
     logging: *default-logging
 
@@ -119,7 +135,11 @@ services:
       app:
         condition: service_healthy
     cpus: 2
+    # Peak 1.38 GB on an 8K 10-bit HEVC source (docs/sit-runbook.md, "Media
+    # worker memory"); nothing below 1792m was tested. Killed before the app
+    # when the host runs out: the post goes back to the queue.
     mem_limit: 2g
+    oom_score_adj: 200
     # The image's healthcheck polls the web port, which the worker never opens.
     healthcheck:
       disable: true
@@ -168,6 +188,17 @@ services:
       - "127.0.0.1:${SX_PROXY_PORT:-8080}:8000"
     depends_on:
       - app
+    # Caddy answers this itself on a loopback-only port (deploy/Caddyfile), so
+    # an app outage does not mark the proxy unhealthy. Status only: a hung
+    # proxy is not restarted by itself.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8090/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    # Peak 80 MiB.
+    mem_limit: 256m
     logging: *default-logging
 
   postgres:
@@ -186,17 +217,34 @@ services:
       retries: 6
       start_period: 20s
     cpus: 1.5
+    # Peak 515 MiB, page cache included. shared_buffers stays at the image's
+    # 128 MB: the database is small and the rest of the limit is cache.
+    mem_limit: 1g
+    # Never the kernel's first choice: an OOM kill of a backend restarts
+    # every connection. SIT overrides this (rootless Docker cannot go below 0).
+    oom_score_adj: -500
     logging: *default-logging
 
   cloudflared:
     image: cloudflare/cloudflared:2026.12.0@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
     profiles: [tunnel]
     restart: unless-stopped
-    command: tunnel --no-autoupdate run
+    # Metrics on loopback only: the default is 0.0.0.0, the compose network.
+    command: tunnel --no-autoupdate --metrics 127.0.0.1:20241 run
     environment:
       TUNNEL_TOKEN: ${TUNNEL_TOKEN:?set TUNNEL_TOKEN (run deploy/ecompose, or set it in .env)}
     depends_on:
       - proxy
+    # The image has no shell; `tunnel ready` exits 0 once at least one
+    # connection to Cloudflare's edge is up. Status only, like the proxy.
+    healthcheck:
+      test: ["CMD", "cloudflared", "tunnel", "--metrics", "127.0.0.1:20241", "ready"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    # Peak 60 MiB.
+    mem_limit: 256m
     logging: *default-logging
 
 volumes:

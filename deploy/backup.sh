@@ -77,6 +77,10 @@ deploy/ecompose exec -T app sh -c 'mkdir -p /app/data/avatars && tar -C /app/dat
     | rclone rcat "${BACKUP_REMOTE}/${day}/${avatars_name}.partial"
 publish "$avatars_name"
 
+# deploy/deploy.sh leaves encrypted pre-deploy dumps in the deploy user's home.
+# None outlives these backups' 30-day rule, even with no deploy for a month.
+find "$HOME" -maxdepth 1 -name 'pre-deploy-*.dump.age' -mtime +30 -exec rm -f {} +
+
 ping ""
 checkin ok
 echo "backup: done ${stamp}"

@@ -42,3 +42,10 @@
 		reverse_proxy app:8000
 	}
 }
+
+# Liveness for the compose healthcheck (compose.yaml, proxy). Caddy answers
+# it itself, on loopback inside the container, never published.
+:8090 {
+	bind 127.0.0.1
+	respond "ok" 200
+}
