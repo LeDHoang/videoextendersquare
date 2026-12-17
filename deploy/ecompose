@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# docker compose with this box's secrets taken from Doppler. Use it in place
+# of `docker compose` on the VPS, from the checkout that holds compose.yaml:
+#
+#   deploy/ecompose ps
+#   deploy/ecompose up -d app app-read
+#
+# The box keeps one read-only Doppler service token, scoped to its own config
+# (prd for production, sit for SIT), in ECHO_DOPPLER_TOKEN_FILE (default
+# ~/.config/echo/doppler-token, mode 0600). Each run downloads that config's
+# secrets once, writes them to a private file in tmpfs that compose reads as
+# its second env_file (SX_SECRETS_FILE in compose.yaml; values single-quoted,
+# so compose takes `$` as it is), exports them for compose's own ${...}
+# interpolation (POSTGRES_PASSWORD, TUNNEL_TOKEN), runs docker compose and
+# removes the file. Non-secret settings stay in .env.
+#
+# No token file: plain `docker compose`, secrets from .env (a box not yet cut
+# over). Token file present but the download fails: exits non-zero without
+# running compose, so running containers are untouched.
+#
+# Runbook: docs/deploy-runbook.md, "Secrets (Doppler)".
+set -euo pipefail
+umask 077
+
+token_file="${ECHO_DOPPLER_TOKEN_FILE:-$HOME/.config/echo/doppler-token}"
+if [[ ! -f "$token_file" ]]; then
+    echo "ecompose: no Doppler token at $token_file; secrets come from .env" >&2
+    exec docker compose "$@"
+fi
+
+token="$(tr -d '[:space:]' < "$token_file")"
+[[ -n "$token" ]] || { echo "ecompose: $token_file is empty" >&2; exit 1; }
+
+dir="$(mktemp -d "${ECHO_SECRETS_TMPDIR:-${XDG_RUNTIME_DIR:-/dev/shm}}/echo-secrets.XXXXXX")"
+trap 'rm -rf "$dir"' EXIT
+
+# The token goes to curl on stdin (-K -), never on its command line.
+api="${ECHO_DOPPLER_API:-https://api.doppler.com}"
+if ! printf 'header = "Authorization: Bearer %s"\n' "$token" \
+    | curl -fsS --max-time 20 --retry 3 -K - \
+        "$api/v3/configs/config/secrets/download?format=json" > "$dir/secrets.json"; then
+    echo "ecompose: could not download secrets from Doppler; nothing changed" >&2
+    exit 1
+fi
+
+# One KEY=value line per secret. Doppler adds DOPPLER_PROJECT, DOPPLER_CONFIG
+# and DOPPLER_ENVIRONMENT; those are metadata, not app settings.
+python3 - "$dir/secrets.json" "$dir/secrets.env" "$dir/secrets.raw" <<'PY'
+import json
+import re
+import sys
+
+src, env_path, raw_path = sys.argv[1:4]
+try:
+    data = json.load(open(src))
+except ValueError:
+    sys.exit("ecompose: Doppler did not answer with JSON")
+env_lines, raw_lines = [], []
+for name, value in sorted(data.items()):
+    if name.startswith("DOPPLER_"):
+        continue
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
+        sys.exit(f"ecompose: bad secret name {name!r}")
+    # Single quotes make compose take the value literally; a value cannot
+    # hold one, nor a line break.
+    if not isinstance(value, str) or any(c in value for c in "'\n\r"):
+        sys.exit(f"ecompose: {name}: value must be one line without a single quote")
+    env_lines.append(f"{name}='{value}'\n")
+    raw_lines.append(f"{name}={value}\n")
+if not env_lines:
+    sys.exit("ecompose: Doppler returned no secrets")
+open(env_path, "w").writelines(env_lines)
+open(raw_path, "w").writelines(raw_lines)
+PY
+
+while IFS= read -r line; do
+    export "${line?}"
+done < "$dir/secrets.raw"
+export SX_SECRETS_FILE="$dir/secrets.env"
+
+# Not exec: the trap must remove the file when compose returns.
+docker compose "$@"

@@ -17,6 +17,8 @@
 #   DOCKER_HOST    passed through to docker; SIT points it at its rootless daemon.
 #
 # The readiness check polls SX_APP_PORT from $ECHO_DIR/.env (default 8000).
+# Every compose call goes through deploy/ecompose, which takes the secrets
+# from Doppler when the box has a token (docs/deploy-runbook.md, "Secrets").
 # SIT setup: docs/sit-runbook.md
 set -euo pipefail
 
@@ -41,11 +43,11 @@ git merge --ff-only "$SHA"
 if [[ "$branch" == main ]] && ! git diff --quiet "$old" HEAD -- migrations/; then
     dump="$HOME/pre-deploy-$(date -u +%Y%m%dT%H%M).dump"
     echo "migrations changed: dumping the database to $dump"
-    docker compose exec -T postgres sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' < /dev/null > "$dump"
+    deploy/ecompose exec -T postgres sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' < /dev/null > "$dump"
 fi
 
 short="$(git rev-parse --short=12 HEAD)"
-docker compose build --build-arg GIT_SHA="$(git rev-parse HEAD)"
+deploy/ecompose build --build-arg GIT_SHA="$(git rev-parse HEAD)"
 docker tag echo-app:latest "echo-app:$short"   # kept for rollback
 
 # SIT shares the prod disk: keep its newest 3 rollback tags ($short included)
@@ -67,7 +69,7 @@ profiles=(--profile tunnel)
 if [[ -f .env ]] && [[ -n "$(sed -n 's/^SX_EXTEND_PLUS_BACKEND=//p' .env | tail -n 1 | tr -d "\"'[:space:]")" ]]; then
     profiles+=(--profile extend-plus)
 fi
-docker compose "${profiles[@]}" up -d
+deploy/ecompose "${profiles[@]}" up -d
 
 # The app listens on 127.0.0.1:${SX_APP_PORT:-8000} only (compose.yaml).
 port=""
@@ -83,6 +85,6 @@ for _ in $(seq 1 30); do
     sleep 4
 done
 echo "app not ready after 120s; last logs:" >&2
-docker compose logs --tail 50 app >&2
+deploy/ecompose logs --tail 50 app >&2
 exit 1
 }

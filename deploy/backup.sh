@@ -65,14 +65,14 @@ checkin in_progress
 
 # Database: custom format so pg_restore can --clean / pick objects.
 db_name="echo-${stamp}.dump.age"
-docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' \
+deploy/ecompose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' \
     | age -r "$BACKUP_AGE_RECIPIENT" \
     | rclone rcat "${BACKUP_REMOTE}/${day}/${db_name}.partial"
 publish "$db_name"
 
 # Avatars are the only user files kept on the VPS volume (media is in R2).
 avatars_name="avatars-${stamp}.tar.gz.age"
-docker compose exec -T app sh -c 'mkdir -p /app/data/avatars && tar -C /app/data -czf - avatars' \
+deploy/ecompose exec -T app sh -c 'mkdir -p /app/data/avatars && tar -C /app/data -czf - avatars' \
     | age -r "$BACKUP_AGE_RECIPIENT" \
     | rclone rcat "${BACKUP_REMOTE}/${day}/${avatars_name}.partial"
 publish "$avatars_name"
