@@ -19,8 +19,26 @@ def test_checks_run_on_pushes_to_main_and_dev():
 
 def test_deploy_waits_for_every_check_and_runs_only_for_main_pushes():
     deploy = WORKFLOW["jobs"]["deploy"]
-    assert set(deploy["needs"]) == CHECK_JOBS
+    assert set(deploy["needs"]) == CHECK_JOBS | {"promotion-gate"}
     assert deploy["if"] == "github.event_name == 'push' && github.ref == 'refs/heads/main'"
+
+
+def test_prod_deploy_needs_the_commit_to_have_passed_ci_on_dev():
+    gate = WORKFLOW["jobs"]["promotion-gate"]
+    assert gate["if"] == "github.event_name == 'push' && github.ref == 'refs/heads/main'"
+    assert gate["permissions"] == {"actions": "read", "contents": "read"}
+    text = "\n".join(str(step.get("run", "")) for step in gate["steps"])
+    assert 'scripts/check_promotion.py "$GITHUB_SHA"' in text
+
+
+def test_migration_tests_run_on_postgres_and_need_the_previous_release():
+    steps = WORKFLOW["jobs"]["postgres"]["steps"]
+    step = next(s for s in steps if s.get("name") == "Migration tests on PostgreSQL")
+    assert "tests/test_migrations.py" in step["run"] and "tests/test_migration_*.py" in step["run"]
+    assert step["env"]["SX_MIGRATION_BASE_REQUIRED"] == "1"
+    for job in ("test", "postgres"):
+        runs = "\n".join(str(s.get("run", "")) for s in WORKFLOW["jobs"][job]["steps"])
+        assert "origin main:refs/remotes/origin/main" in runs, job
 
 
 def test_deploys_queue_instead_of_cancelling_each_other():
@@ -105,6 +123,7 @@ def _run_deploy(tmp_path, *, head="refs/heads/main", env=None, dotenv=None, imag
             f'  "symbolic-ref -q HEAD") echo {head} ;;\n'
             "  rev-parse*) echo 0123456789abcdef ;;\n"
             "  diff*) exit 1 ;;\n"  # migrations/ changed, so the dump runs
+            '  status*) printf "%s" "$DIRTY" ;;\n'
             "esac\n"
         ),
     }
@@ -170,6 +189,13 @@ def test_deploy_refuses_branch_mismatch(tmp_path):
     assert result.returncode != 0
     assert "checkout is not on dev" in result.stderr
     assert "docker compose build" not in ran
+
+
+def test_deploy_refuses_local_changes_to_tracked_files(tmp_path):
+    result, ran = _run_deploy(tmp_path, env={"DIRTY": " M server/app.py\n"})
+    assert result.returncode != 0
+    assert "local changes to tracked files" in result.stderr
+    assert "git merge" not in ran and "docker compose build" not in ran
 
 
 def test_sit_deploy_prunes_old_rollback_tags_keeping_three(tmp_path):
