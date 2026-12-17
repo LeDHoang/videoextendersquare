@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import NamedTuple
 
-from sqlalchemy import and_, insert, or_
+from sqlalchemy import and_, bindparam, insert, or_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
@@ -960,8 +960,8 @@ def _page_from_request(
     rows: list[RecommendationImpression],
     *,
     restarted: bool,
+    has_more: bool,
 ) -> RecommendationPage:
-    has_more = bool((request.diagnostics or {}).get("has_more"))
     results = tuple(
         MaterializedResult(
             target_id=row.post_id or row.creator_id or "",
@@ -1036,49 +1036,65 @@ def get_reel_page(
             restarted=restarted,
             allowed_post_ids=allowed_post_ids,
             surface=surface,
-        )
-    try:
-        return _materialize_reel_page(
-            db,
-            actor=actor,
-            session=session,
-            surface=surface,
             seed_post_id=seed_post_id,
-            allowed_post_ids=allowed_post_ids,
             manual_order=manual_order,
             scope_order=scope_order,
-            page_index=page_index,
-            restarted=restarted,
-            limit=limit,
-            started=started,
             pool_only=pool_only,
             extra_post_ids=extra_post_ids,
-            # No cursor, or a restart, means _resolve_session built this session just now.
-            fresh_session=not cursor or restarted,
-            fresh_actor=fresh_actor,
         )
-    except IntegrityError:
-        db.rollback()
-        existing = None
-        for _ in range(5):
-            existing = db.query(RecommendationRequest).filter(
-                RecommendationRequest.session_id == session.id,
-                RecommendationRequest.page_index == page_index,
-            ).first()
-            if existing is not None:
-                break
-            time.sleep(0.02)
-        if existing is None:
-            raise
-        return _replay_reel_page(
-            db,
-            actor=actor,
-            session=session,
-            page_index=page_index,
-            restarted=restarted,
-            allowed_post_ids=allowed_post_ids,
-            surface=surface,
-        )
+    for attempt in range(2):
+        try:
+            return _materialize_reel_page(
+                db,
+                actor=actor,
+                session=session,
+                surface=surface,
+                seed_post_id=seed_post_id,
+                allowed_post_ids=allowed_post_ids,
+                manual_order=manual_order,
+                scope_order=scope_order,
+                page_index=page_index,
+                restarted=restarted,
+                limit=limit,
+                started=started,
+                pool_only=pool_only,
+                extra_post_ids=extra_post_ids,
+                # No cursor, or a restart, means _resolve_session built this session just now.
+                fresh_session=not cursor or restarted,
+                fresh_actor=fresh_actor,
+            )
+        except IntegrityError:
+            db.rollback()
+            existing = None
+            for _ in range(5):
+                existing = db.query(RecommendationRequest).filter(
+                    RecommendationRequest.session_id == session.id,
+                    RecommendationRequest.page_index == page_index,
+                ).first()
+                if existing is not None:
+                    break
+                time.sleep(0.02)
+            if existing is None:
+                # No other request made this page: a replay refilling an earlier
+                # page took one of its reels first. Rank again without it.
+                if attempt == 0:
+                    continue
+                raise
+            break
+    return _replay_reel_page(
+        db,
+        actor=actor,
+        session=session,
+        page_index=page_index,
+        restarted=restarted,
+        allowed_post_ids=allowed_post_ids,
+        surface=surface,
+        seed_post_id=seed_post_id,
+        manual_order=manual_order,
+        scope_order=scope_order,
+        pool_only=pool_only,
+        extra_post_ids=extra_post_ids,
+    )
 
 
 def _replay_reel_page(
@@ -1090,7 +1106,22 @@ def _replay_reel_page(
     restarted: bool,
     allowed_post_ids: set[str] | None,
     surface: str,
+    seed_post_id: str | None = None,
+    manual_order: list[str] | None = None,
+    scope_order: list[str] | None = None,
+    pool_only: bool = False,
+    extra_post_ids: frozenset[str] = frozenset(),
+    attempts: int = 3,
 ) -> RecommendationPage:
+    """A page asked for again: its stored reels, without those no longer eligible.
+
+    A reel dismissed, blocked, made private or deleted since the page was made
+    leaves a gap. The gap is filled with reels the session has not shown yet,
+    at the same positions, so the page stays full unless the feed has run out;
+    the dropped row keeps its impression (reward claims point at it) and moves
+    to a negative position, outside every page. has_more is worked out again:
+    true only while a later page or an unshown reel is still eligible.
+    """
     existing = db.query(RecommendationRequest).filter(
         RecommendationRequest.session_id == session.id,
         RecommendationRequest.page_index == page_index,
@@ -1099,19 +1130,171 @@ def _replay_reel_page(
         raise RecommendationCursorError("Recommendation page no longer exists.")
     rows = db.query(RecommendationImpression).filter(
         RecommendationImpression.request_id == existing.id,
-        RecommendationImpression.post_id.is_not(None),
+        RecommendationImpression.position >= 0,
     ).all()
+    shown = db.query(RecommendationImpression.post_id, RecommendationImpression.position).filter(
+        RecommendationImpression.session_id == session.id,
+    ).all()
+    start = page_index * existing.requested_count
+    end = start + existing.requested_count
+    page_ids = {row.post_id for row in rows if row.post_id}
+    # Reels of earlier pages, and dropped rows, are behind the viewer: they never count as more.
+    behind = {post_id for post_id, position in shown if post_id and position < start}
+    later = {post_id for post_id, position in shown if post_id and position >= end}
     eligible = _catalog(
         db,
         actor=actor,
         allowed_post_ids=allowed_post_ids,
-        excluded_post_ids=set(),
+        excluded_post_ids=behind,
         surface=surface,
-        extra_post_ids=frozenset(row.post_id for row in rows),
+        extra_post_ids=frozenset(page_ids),
     )
-    rows = [row for row in rows if row.post_id in eligible]
+    live = [row for row in rows if row.post_id in eligible]
+    dropped = [row for row in rows if row.post_id not in eligible]
+    ahead = set(eligible) - page_ids
+    if dropped and ahead - later:
+        try:
+            refill = _refill_page(
+                db,
+                actor=actor,
+                session=session,
+                request_id=existing.id,
+                dropped=dropped,
+                lowest_position=min((position for _, position in shown), default=0),
+                surface=surface,
+                seed_post_id=seed_post_id,
+                allowed_post_ids=allowed_post_ids,
+                manual_order=manual_order,
+                scope_order=scope_order,
+                pool_only=pool_only,
+                extra_post_ids=extra_post_ids,
+            )
+        except IntegrityError:
+            # A concurrent replay refilled the same gap first: replay its page.
+            db.rollback()
+            if attempts <= 1:
+                raise
+            return _replay_reel_page(
+                db,
+                actor=actor,
+                session=session,
+                page_index=page_index,
+                restarted=restarted,
+                allowed_post_ids=allowed_post_ids,
+                surface=surface,
+                seed_post_id=seed_post_id,
+                manual_order=manual_order,
+                scope_order=scope_order,
+                pool_only=pool_only,
+                extra_post_ids=extra_post_ids,
+                attempts=attempts - 1,
+            )
+        live.extend(refill)
+        ahead -= {row.post_id for row in refill}
     db.commit()
-    return _page_from_request(session, existing, rows, restarted=restarted)
+    return _page_from_request(session, existing, live, restarted=restarted, has_more=bool(ahead))
+
+
+def _refill_page(
+    db: Session,
+    *,
+    actor: ActorIdentity,
+    session: RecommendationSession,
+    request_id: str,
+    dropped: list[RecommendationImpression],
+    lowest_position: int,
+    surface: str,
+    seed_post_id: str | None,
+    allowed_post_ids: set[str] | None,
+    manual_order: list[str] | None,
+    scope_order: list[str] | None,
+    pool_only: bool,
+    extra_post_ids: frozenset[str],
+) -> list[SimpleNamespace]:
+    """Rank the reels this session has not shown and put the best into the dropped rows' places."""
+    context = _pipeline_context(
+        db,
+        actor=actor,
+        session=session,
+        surface=surface,
+        seed_post_id=seed_post_id,
+        allowed_post_ids=allowed_post_ids,
+        manual_order=manual_order,
+        scope_order=scope_order,
+        pool_only=pool_only,
+        capped=not pool_only,
+        extra_post_ids=extra_post_ids,
+    )
+    ranked = rank_candidates(context, gather_source_hits(context))
+    picked = _select_candidates(context, ranked, len(dropped), surface=surface, seed_post_id=seed_post_id)
+    if not picked:
+        return []
+    table = RecommendationImpression.__table__
+    # Two dropped rows can never share a position: each gets its own below the lowest one.
+    below = min(lowest_position, 0)
+    db.execute(
+        update(table).where(table.c.id == bindparam("row_id")).values(position=bindparam("new_position")),
+        [{"row_id": row.id, "new_position": below - 1 - index} for index, row in enumerate(dropped)],
+    )
+    now = utcnow()
+    positions = sorted(row.position for row in dropped)
+    rows = [
+        _impression_row(candidate, request_id=request_id, session_id=session.id, position=position, now=now)
+        for candidate, position in zip(picked, positions)
+    ]
+    db.execute(insert(table), [vars(row) for row in rows])
+    return rows
+
+
+def _select_candidates(
+    context: PipelineContext,
+    ranked: list,
+    limit: int,
+    *,
+    surface: str,
+    seed_post_id: str | None,
+    pinned=None,
+) -> list:
+    seed_owner = None
+    if surface == "related" and seed_post_id:
+        # The seed may already be delivered (pages 1+), so resolve it from the seed items.
+        seed_owner = next(
+            (item.owner_id for item, _ in context.seed_items if item.post_id == seed_post_id), None
+        )
+    explore = not context.pool_only and surface != "following"
+    # Unwatched reels fill the page first; the watched ones only top it up.
+    head = [pinned] if pinned else []
+    unwatched = [c for c in ranked if c is not pinned and c.item.post_id not in context.watched_post_ids]
+    watched = [c for c in ranked if c is not pinned and c.item.post_id in context.watched_post_ids]
+    first = rerank_page(unwatched, limit - len(head), explore=explore, preselected=head, seed_owner=seed_owner)
+    rest = rerank_page(
+        watched,
+        limit - len(head) - len(first),
+        explore=False,
+        preselected=[*head, *first],
+        seed_owner=seed_owner,
+    )
+    return [*head, *first, *rest]
+
+
+def _impression_row(candidate, *, request_id: str, session_id: str, position: int, now: datetime) -> SimpleNamespace:
+    primary_hit = candidate.hits.get(candidate.primary_source)
+    return SimpleNamespace(
+        id=uuid4_string(),
+        request_id=request_id,
+        session_id=session_id,
+        post_id=candidate.item.post_id,
+        creator_id=None,
+        position=position,
+        primary_source=candidate.primary_source,
+        source_rank=primary_hit.rank if primary_hit else None,
+        retrieval_score=candidate.retrieval_score,
+        final_score=candidate.final_score,
+        reason_key=candidate.reason_key,
+        provenance=_provenance(candidate),
+        delivered_at=now,
+        first_visible_at=None,
+    )
 
 
 def _materialize_reel_page(
@@ -1153,26 +1336,9 @@ def _materialize_reel_page(
     pinned = None
     if page_index == 0 and seed_post_id:
         pinned = next((candidate for candidate in ranked if candidate.item.post_id == seed_post_id), None)
-    seed_owner = None
-    if surface == "related" and seed_post_id:
-        # The seed may already be delivered (pages 1+), so resolve it from the seed items.
-        seed_owner = next(
-            (item.owner_id for item, _ in context.seed_items if item.post_id == seed_post_id), None
-        )
-    explore = not context.pool_only and surface != "following"
-    # Unwatched reels fill the page first; the watched ones only top it up.
-    head = [pinned] if pinned else []
-    unwatched = [c for c in ranked if c is not pinned and c.item.post_id not in context.watched_post_ids]
-    watched = [c for c in ranked if c is not pinned and c.item.post_id in context.watched_post_ids]
-    first = rerank_page(unwatched, limit - len(head), explore=explore, preselected=head, seed_owner=seed_owner)
-    rest = rerank_page(
-        watched,
-        limit - len(head) - len(first),
-        explore=False,
-        preselected=[*head, *first],
-        seed_owner=seed_owner,
+    selected = _select_candidates(
+        context, ranked, limit, surface=surface, seed_post_id=seed_post_id, pinned=pinned
     )
-    selected = [*head, *first, *rest]
     has_more = len(ranked) > len(selected)
     # One INSERT for the request and one for its impressions, as plain rows:
     # the ORM's per-object bookkeeping cost more CPU than the statements
@@ -1198,29 +1364,14 @@ def _materialize_reel_page(
     )
     db.execute(insert(RecommendationRequest.__table__), [vars(request)])
     base_position = page_index * limit
-    rows = []
-    for offset, candidate in enumerate(selected):
-        primary_hit = candidate.hits.get(candidate.primary_source)
-        rows.append(SimpleNamespace(
-            id=uuid4_string(),
-            request_id=request.id,
-            session_id=session.id,
-            post_id=candidate.item.post_id,
-            creator_id=None,
-            position=base_position + offset,
-            primary_source=candidate.primary_source,
-            source_rank=primary_hit.rank if primary_hit else None,
-            retrieval_score=candidate.retrieval_score,
-            final_score=candidate.final_score,
-            reason_key=candidate.reason_key,
-            provenance=_provenance(candidate),
-            delivered_at=now,
-            first_visible_at=None,
-        ))
+    rows = [
+        _impression_row(candidate, request_id=request.id, session_id=session.id, position=base_position + offset, now=now)
+        for offset, candidate in enumerate(selected)
+    ]
     if rows:
         db.execute(insert(RecommendationImpression.__table__), [vars(row) for row in rows])
     db.commit()
-    return _page_from_request(session, request, rows, restarted=restarted)
+    return _page_from_request(session, request, rows, restarted=restarted, has_more=has_more)
 
 
 def dismiss_recommendation(
@@ -1383,7 +1534,10 @@ def _replay_creator_page(
     }
     valid_rows = [row for row in rows if row.creator_id in users]
     db.commit()
-    page = _page_from_request(session, existing, valid_rows, restarted=restarted)
+    page = _page_from_request(
+        session, existing, valid_rows, restarted=restarted,
+        has_more=bool((existing.diagnostics or {}).get("has_more")),
+    )
     return page, [public_user(users[row.creator_id], actor.user_id, False) for row in valid_rows]
 
 
@@ -1525,4 +1679,4 @@ def _materialize_creator_page(
         serialized.append(public_user(user, actor.user_id, False))
     db.flush()
     db.commit()
-    return _page_from_request(session, request, rows, restarted=restarted), serialized
+    return _page_from_request(session, request, rows, restarted=restarted, has_more=has_more), serialized

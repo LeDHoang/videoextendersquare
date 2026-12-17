@@ -120,3 +120,32 @@ test('a failed comment fetch is not retried on every redraw', async () => {
   assert.equal(calls, 1);
   assert.equal(item.comments, undefined);
 });
+
+test('fetchNewItems asks again when a page adds nothing new, and stops at the end', async () => {
+  const state = loadFeedState();
+  const pages = {
+    c1: { items: [{ post_id: 'a' }, { post_id: 'b' }], next_cursor: 'c2', has_more: true },
+    c2: { items: [{ post_id: 'b' }, { post_id: 'c' }], next_cursor: null, has_more: false },
+  };
+  const asked = [];
+  const request = async (cursor) => { asked.push(cursor); return pages[cursor]; };
+
+  const first = await state.fetchNewItems(request, 'c1', new Set(['a', 'b']), 3);
+  assert.deepEqual(asked, ['c1', 'c2']);
+  assert.deepEqual([...first.additions.map((item) => item.post_id)], ['c']);
+  assert.equal(first.cursor, null);
+  assert.equal(first.hasMore, false);
+
+  const ended = await state.fetchNewItems(request, null, new Set(), 3);
+  assert.deepEqual(JSON.parse(JSON.stringify(ended)), { additions: [], cursor: null, hasMore: false });
+});
+
+test('fetchNewItems gives up after maxPages pages that add nothing', async () => {
+  const state = loadFeedState();
+  let calls = 0;
+  const request = async () => { calls += 1; return { items: [{ post_id: 'a' }], next_cursor: 'again', has_more: true }; };
+  const result = await state.fetchNewItems(request, 'c1', new Set(['a']), 3);
+  assert.equal(calls, 3);
+  assert.equal(result.additions.length, 0);
+  assert.equal(result.hasMore, true);
+});
