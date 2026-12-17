@@ -17,7 +17,8 @@ vi.mock('../../hooks/ConfigContext.jsx', () => ({
   useConfigContext: () => ({ config: {}, setModels: () => {} }),
 }));
 vi.mock('../../hooks/MessagingContext.jsx', () => ({ MessagingProvider: ({ children }) => children }));
-vi.mock('../../hooks/AuthContext.jsx', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }));
+const authState = vi.hoisted(() => ({ value: { user: { id: 'u1' } } }));
+vi.mock('../../hooks/AuthContext.jsx', () => ({ useAuth: () => authState.value }));
 
 import AppShell from './AppShell.jsx';
 
@@ -33,6 +34,21 @@ const renderAt = (path) =>
       </Routes>
     </MemoryRouter>,
   );
+
+describe('AppShell when ECHO cannot be reached', () => {
+  afterEach(() => { authState.value = { user: { id: 'u1' } }; });
+
+  it('shows a quiet note while the account check keeps retrying', () => {
+    authState.value = { user: { id: 'u1' }, unreachable: true };
+    renderAt('/explore');
+    expect(screen.getByRole('status')).toHaveTextContent('CAN’T REACH ECHO · RETRYING');
+  });
+
+  it('shows nothing while ECHO answers', () => {
+    renderAt('/explore');
+    expect(screen.queryByText(/CAN’T REACH ECHO/)).toBeNull();
+  });
+});
 
 describe('AppShell share dialog', () => {
   it('keeps the share dialog in the phone CSS fullscreen player, so Share still opens', () => {

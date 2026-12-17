@@ -392,3 +392,24 @@ describe('HeaderBar beta navigation', () => {
     }
   });
 });
+
+describe('HeaderBar search failure', () => {
+  afterEach(cleanup);
+
+  it('says the search failed instead of NO PEOPLE, PLACES, TAGS, OR POSTS FOUND', async () => {
+    const get = vi.spyOn(api, 'get').mockRejectedValue(Object.assign(new Error('Too many requests'), { status: 429 }));
+    try {
+      const user = userEvent.setup();
+      render(
+        <MemoryRouter initialEntries={['/reels']}>
+          <HeaderBar onToggleSidebar={vi.fn()} />
+        </MemoryRouter>
+      );
+      await user.type(screen.getByRole('combobox', { name: 'Search people, tags, and reels' }), 'neon');
+      expect(await screen.findByText('SEARCH FAILED — TRY AGAIN')).toBeInTheDocument();
+      expect(screen.queryByText('NO PEOPLE, PLACES, TAGS, OR POSTS FOUND')).toBeNull();
+    } finally {
+      get.mockRestore();
+    }
+  });
+});

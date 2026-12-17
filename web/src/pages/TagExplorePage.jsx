@@ -19,6 +19,7 @@ import { ShuffleIcon } from '../components/icons/index.jsx';
 import { Button } from '../components/ui/controls.jsx';
 import { EmptyState, Mono } from '../components/ui/primitives.jsx';
 import { ExploreGridSkeleton } from '../components/ui/Skeleton.jsx';
+import LoadFailed from '../components/ui/LoadFailed.jsx';
 import useExplorePreviews from '../hooks/useExplorePreviews.js';
 import { useMessaging } from '../hooks/MessagingContext.jsx';
 import { useAuth } from '../hooks/AuthContext.jsx';
@@ -74,7 +75,9 @@ export default function TagExplorePage() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [data, setData] = useState(null);
   const [packData, setPackData] = useState(null);
-  const [error, setError] = useState('');
+  // RETRY after a failed feed: a new request, not the rescan and shuffle that refreshKey asks for.
+  const [retryKey, setRetryKey] = useState(0);
+  const [error, setError] = useState(null);
   const [packError, setPackError] = useState('');
   const { items: videos, previewMessage } = useExplorePreviews(data?.videos);
   const masonryRef = useMasonry(videos.map((video) => ({ key: video.path, aspect: tileAspect(video) })), density);
@@ -82,7 +85,7 @@ export default function TagExplorePage() {
   useEffect(() => {
     let alive = true;
     setData(null);
-    setError('');
+    setError(null);
 
     api
       .get('/api/reels/tags/' + encodeURIComponent(requestedTag), {
@@ -99,7 +102,7 @@ export default function TagExplorePage() {
       })
       .catch((requestError) => {
         if (!alive) return;
-        setError(String(requestError.message || requestError));
+        setError(requestError || new Error('Request failed'));
         setData({
           tag: { name: requestedTag, slug: requestedTag, reel_count: 0, views: 0, likes: 0 },
           related_tags: [],
@@ -111,7 +114,7 @@ export default function TagExplorePage() {
     return () => {
       alive = false;
     };
-  }, [requestedTag, codec, sort, refreshKey]);
+  }, [requestedTag, codec, sort, refreshKey, retryKey]);
 
   useEffect(() => {
     let alive = true;
@@ -242,7 +245,6 @@ export default function TagExplorePage() {
       </div>
 
       {previewMessage ? <Mono>{previewMessage}</Mono> : null}
-      {error ? <div className="sx-error-box" role="alert">{'TAG FEED ERROR · ' + error}</div> : null}
       {packError ? (
         <div className="sx-error-box" role="alert">
           <span>{'PACK DISCOVERY ERROR · ' + packError}</span>
@@ -250,7 +252,9 @@ export default function TagExplorePage() {
         </div>
       ) : null}
 
-      {loading ? (
+      {error ? (
+        <LoadFailed title="CAN’T LOAD THIS TAG" error={error} onRetry={() => setRetryKey((key) => key + 1)} />
+      ) : loading ? (
         <ExploreGridSkeleton label={'Loading #' + displayTag + ' reels and packs'} />
       ) : !videos.length && !packs.length ? (
         <EmptyState

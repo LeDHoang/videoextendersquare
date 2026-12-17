@@ -5,8 +5,8 @@ import vm from 'node:vm';
 
 const source = readFileSync(new URL('../../ui/assets/reels_rewards.js', import.meta.url), 'utf8');
 
-function loadRewards() {
-  const window = {};
+function loadRewards(globals = {}) {
+  const window = { ...globals };
   const context = vm.createContext({ window, globalThis: window, Number, String, Math });
   vm.runInContext(source, context, { filename: 'reels_rewards.js' });
   return window.ReelsRewards;
@@ -42,4 +42,13 @@ test('reward messages announce jackpots with their amount', () => {
     rewards.progressMessage({ credit_awarded: true, credits_earned_today: 1, credits_awarded_amount: 1, jackpot: null }),
     /^\+1 ECHO CREDIT/,
   );
+});
+
+test('no reward threshold while the app reports reel rewards off, so the player sends no claim', () => {
+  const off = loadRewards({ ECHO_REEL_REWARDS: false });
+  assert.equal(off.thresholdMs('image', null), null);
+  assert.equal(off.thresholdMs('video', 12000), null);
+  // Unknown (the standalone player, or config not loaded yet): unchanged.
+  const unknown = loadRewards();
+  assert.equal(unknown.thresholdMs('video', 12000), 6000);
 });

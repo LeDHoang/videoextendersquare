@@ -319,6 +319,33 @@ describe('JobWatcher for Extend+', () => {
     expect(calls.settled[0].message).toBe('Extend+ could not finish this clip. Your credits were returned.');
   });
 
+  it('settles a job the server no longer knows (404 three times) as lost, and stops polling', async () => {
+    vi.useFakeTimers();
+    const gone = Object.assign(new Error('Not found'), { status: 404 });
+    mocks.get.mockImplementation(async (path) => { if (path === PATH) throw gone; return {}; });
+    const calls = setup();
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(calls.settled).toHaveLength(0);
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(calls.settled).toHaveLength(1);
+    expect(calls.settled[0]).toMatchObject({ status: 'failed', lost: true, message: 'ECHO lost track of this job. Make it again.' });
+    const polls = mocks.get.mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(20000); });
+    expect(mocks.get.mock.calls.length).toBe(polls);
+  });
+
+  it('keeps polling through server errors: only a 404 means lost', async () => {
+    vi.useFakeTimers();
+    mocks.get.mockImplementation(async (path) => {
+      if (path === PATH) throw Object.assign(new Error('Bad Gateway'), { status: 502 });
+      return {};
+    });
+    const calls = setup();
+    await act(async () => { await vi.advanceTimersByTimeAsync(30000); });
+    expect(calls.settled).toHaveLength(0);
+  });
+
   it('shows_queue_position_text', async () => {
     vi.useFakeTimers();
     const calls = setup();

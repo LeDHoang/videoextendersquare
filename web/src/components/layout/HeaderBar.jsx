@@ -85,6 +85,7 @@ export default function HeaderBar({ onToggleSidebar, sidebarOpen = false, hidden
   const [placeSuggestions, setPlaceSuggestions] = useState([]);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchBusy, setSearchBusy] = useState(false);
+  const [searchFailed, setSearchFailed] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [accountOpen, setAccountOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
@@ -158,6 +159,7 @@ export default function HeaderBar({ onToggleSidebar, sidebarOpen = false, hidden
       api.get('/api/search/suggestions', { q: query, limit: 6 })
         .then((response) => {
           if (sequence !== requestSequence.current) return;
+          setSearchFailed(false);
           setTagSuggestions(response.tags || []);
           setUserSuggestions(response.users || []);
           setPostSuggestions(response.posts || []);
@@ -165,6 +167,7 @@ export default function HeaderBar({ onToggleSidebar, sidebarOpen = false, hidden
         })
         .catch(() => {
           if (sequence === requestSequence.current) {
+            setSearchFailed(true);
             setTagSuggestions([]);
             setUserSuggestions([]);
             setPostSuggestions([]);
@@ -358,7 +361,11 @@ export default function HeaderBar({ onToggleSidebar, sidebarOpen = false, hidden
           );
         })}
       </div>
-      {!searchBusy && searchVal.trim() && !resultCount ? <div className="sx-command-empty">NO PEOPLE, PLACES, TAGS, OR POSTS FOUND</div> : null}
+      {!searchBusy && searchVal.trim() && !resultCount ? (
+        searchFailed
+          ? <div className="sx-command-empty" role="alert">SEARCH FAILED — TRY AGAIN</div>
+          : <div className="sx-command-empty">NO PEOPLE, PLACES, TAGS, OR POSTS FOUND</div>
+      ) : null}
       {searchVal.trim() ? (
         <button type="button" className="sx-command-search-all" onMouseDown={(event) => event.preventDefault()} onClick={runContentSearch}>
           <span>⌕ SEARCH ALL POSTS</span>

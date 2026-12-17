@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../hooks/AuthContext.jsx';
 import { useMessaging } from '../../hooks/MessagingContext.jsx';
+import { useConfigContext } from '../../hooks/ConfigContext.jsx';
 import { ReelsPlayerSkeleton } from './Skeleton.jsx';
 import { revealScrollTarget } from '../../utils/revealPlayer.js';
 import { runScripts } from '../../utils/playerScripts.js';
@@ -23,6 +24,12 @@ export default function ReelsPlayer({
   const navigate = useNavigate();
   const location = useLocation();
   const { user, setUser } = useAuth();
+  const rewardsOn = useConfigContext()?.config?.features?.reel_rewards;
+
+  // Read by the player (ui/assets/reels_rewards.js): no reward claims while rewards are off.
+  useEffect(() => {
+    if (typeof rewardsOn === 'boolean') window.ECHO_REEL_REWARDS = rewardsOn;
+  }, [rewardsOn]);
   const messaging = useMessaging();
   const [data, setData] = useState(null);
   const [err, setErr] = useState('');

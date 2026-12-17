@@ -282,3 +282,33 @@ describe('ExplorePage beta controls', () => {
     );
   });
 });
+
+describe('ExplorePage when the list fails', () => {
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', memoryStorage());
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('says the reels could not load, with RETRY, instead of NO CONTENT MATCHES', async () => {
+    let fail = true;
+    mocks.api.get.mockImplementation(async (path) => {
+      if (path === '/api/packs') return { total: 0, items: [], next_offset: null };
+      if (fail) throw Object.assign(new Error('Too many requests'), { status: 429 });
+      return reels;
+    });
+    renderPage();
+    expect(await screen.findByText('CAN’T LOAD EXPLORE')).toBeInTheDocument();
+    expect(screen.getByText(/ECHO is busy right now/)).toBeInTheDocument();
+    expect(screen.queryByText('NO CONTENT MATCHES CURRENT FILTERS')).toBeNull();
+    fail = false;
+    fireEvent.click(screen.getByRole('button', { name: 'RETRY' }));
+    expect(await screen.findByText('Reel A')).toBeInTheDocument();
+    const reelCalls = mocks.api.get.mock.calls.filter(([path]) => path === '/api/reels');
+    expect(reelCalls.at(-1)[1].refresh).toBe(false);
+  });
+});

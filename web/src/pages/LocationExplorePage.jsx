@@ -19,6 +19,7 @@ import { ShuffleIcon } from '../components/icons/index.jsx';
 import { Button } from '../components/ui/controls.jsx';
 import { EmptyState, Mono } from '../components/ui/primitives.jsx';
 import { ExploreGridSkeleton } from '../components/ui/Skeleton.jsx';
+import LoadFailed from '../components/ui/LoadFailed.jsx';
 import useExplorePreviews from '../hooks/useExplorePreviews.js';
 import { useMessaging } from '../hooks/MessagingContext.jsx';
 import { useAuth } from '../hooks/AuthContext.jsx';
@@ -72,7 +73,9 @@ export default function LocationExplorePage() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [data, setData] = useState(null);
   const [packData, setPackData] = useState(null);
-  const [error, setError] = useState('');
+  // RETRY after a failed feed: a new request, not the rescan and shuffle that refreshKey asks for.
+  const [retryKey, setRetryKey] = useState(0);
+  const [error, setError] = useState(null);
   const [packError, setPackError] = useState('');
   const { items: videos, previewMessage } = useExplorePreviews(data?.videos);
   const masonryRef = useMasonry(videos.map((video) => ({ key: video.path, aspect: tileAspect(video) })), density);
@@ -80,7 +83,7 @@ export default function LocationExplorePage() {
   useEffect(() => {
     let alive = true;
     setData(null);
-    setError('');
+    setError(null);
 
     api
       .get('/api/reels/locations/' + encodeURIComponent(requestedKey), {
@@ -97,7 +100,7 @@ export default function LocationExplorePage() {
       })
       .catch((requestError) => {
         if (!alive) return;
-        setError(String(requestError.message || requestError));
+        setError(requestError || new Error('Request failed'));
         setData({
           location: { name: requestedKey, slug: requestedKey, reel_count: 0, views: 0, likes: 0 },
           related_locations: [],
@@ -109,7 +112,7 @@ export default function LocationExplorePage() {
     return () => {
       alive = false;
     };
-  }, [requestedKey, codec, sort, refreshKey]);
+  }, [requestedKey, codec, sort, refreshKey, retryKey]);
 
   useEffect(() => {
     let alive = true;
@@ -248,7 +251,6 @@ export default function LocationExplorePage() {
       </div>
 
       {previewMessage ? <Mono>{previewMessage}</Mono> : null}
-      {error ? <div className="sx-error-box" role="alert">{'LOCATION FEED ERROR · ' + error}</div> : null}
       {packError ? (
         <div className="sx-error-box" role="alert">
           <span>{'PACK DISCOVERY ERROR · ' + packError}</span>
@@ -256,7 +258,9 @@ export default function LocationExplorePage() {
         </div>
       ) : null}
 
-      {loading ? (
+      {error ? (
+        <LoadFailed title="CAN’T LOAD THIS PLACE" error={error} onRetry={() => setRetryKey((key) => key + 1)} />
+      ) : loading ? (
         <ExploreGridSkeleton label={'Loading ' + displayName + ' reels and packs'} />
       ) : !videos.length && !packs.length ? (
         <EmptyState
