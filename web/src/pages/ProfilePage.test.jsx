@@ -338,4 +338,50 @@ describe('ProfilePage posts not published yet', () => {
     expect(mocks.api.delete).toHaveBeenCalledWith('/api/posts/p-fail');
     expect(screen.getByText('Canon trip')).toBeInTheDocument();
   });
+
+  // Two-browser pass 2026-12-14, bug 3: the post went live while the owner
+  // was on their profile, which kept saying GETTING READY until a reload.
+  it('turns a post getting ready into a tile once it goes live, without a reload', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const live = { ...converting, status: undefined, processing: undefined, url: '/m/canon.mp4', created_at: '2026-12-14T15:53:58Z' };
+      let published = false;
+      mocks.api.get.mockImplementation(async (url) => {
+        if (url === '/api/users/maker') return { user: { ...profile, is_me: true, post_count: published ? 1 : 0 } };
+        if (url === '/api/users/maker/posts') {
+          return published
+            ? { items: [live], next_cursor: null, pending: [] }
+            : { items: [], next_cursor: null, pending: [converting] };
+        }
+        return { items: [], next_cursor: null };
+      });
+      renderPage();
+      await screen.findByRole('list', { name: 'Not published yet' });
+      published = true;
+      await vi.advanceTimersByTimeAsync(3000);
+      await waitFor(() => expect(screen.queryByRole('list', { name: 'Not published yet' })).not.toBeInTheDocument());
+      expect(screen.getByText('Canon trip')).toBeInTheDocument();
+      expect(screen.queryByText(/^Getting ready…/)).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('stops asking once nothing is getting ready', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      mocks.api.get.mockImplementation(async (url) => {
+        if (url === '/api/users/maker') return { user: { ...profile, is_me: true } };
+        if (url === '/api/users/maker/posts') return { items: [], next_cursor: null, pending: [failed] };
+        return { items: [], next_cursor: null };
+      });
+      renderPage();
+      await screen.findByRole('list', { name: 'Not published yet' });
+      const calls = mocks.api.get.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(10000);
+      expect(mocks.api.get.mock.calls.length).toBe(calls);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
