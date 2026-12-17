@@ -222,7 +222,7 @@ docker compose --profile tunnel up -d              # start SIT's cloudflared
 
 `.env` notes:
 - `COMPOSE_FILE` in it adds `deploy/compose.sit.yaml`, so plain `docker compose` commands pick up the override.
-- SIT's secrets live in Doppler config `sit` (loaded 2026-12-17); once the cut-over is checked, `.env` holds settings only. The read-only service token is `~/.config/echo/doppler-token` (mode 600). Run every compose command as `deploy/ecompose ...`; plain `docker compose` stops on the missing `POSTGRES_PASSWORD`. Adding, rotating and restoring: `docs/deploy-runbook.md` section 7.
+- Since 2026-12-17 SIT's secrets live in Doppler config `sit`, and `.env` holds settings only. The read-only service token is `~/.config/echo/doppler-token` (mode 600). Run every compose command as `deploy/ecompose ...`; plain `docker compose` stops on the missing `POSTGRES_PASSWORD`. Adding, rotating and restoring: `docs/deploy-runbook.md` section 7.
 - Generate fresh secrets with `openssl rand`, as for prod. Never reuse prod's.
 - The R2 keys are SIT's own bucket token (Cloudflare checklist below).
 

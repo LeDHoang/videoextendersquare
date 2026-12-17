@@ -368,7 +368,7 @@ The backup age private key is not in Doppler on purpose. It stays only in the pa
 
 **If Doppler itself is lost** (account locked, vendor gone), the escrow copies in the password manager are the fallback. They are needed above all for the three keys a backup cannot be read without (section 1). `doppler secrets download --no-file --format env` (or the dashboard's export) gives a plain copy at any time. Keep that copy only in the password manager.
 
-**Moving a box onto Doppler** (SIT: steps 1 to 3 done 2026-12-17, the rest after the branch is on `dev`; production waits for the owner's go-ahead):
+**Moving a box onto Doppler** (SIT done 2026-12-17; production waits for the owner's go-ahead):
 1. Make a one-day Read/Write service token for the box's config. On the box, upload the non-empty secrets from `.env` with it, never printing values.
 2. Check that each name downloads equal to `.env` with the read token, which must get 403 on a write.
 3. Put the read token in place.
