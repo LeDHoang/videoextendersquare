@@ -30,7 +30,10 @@ function Avatar({ user }) {
   );
 }
 
-function MessageContent({ message }) {
+const prefersReducedMotion = () =>
+  typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+export function MessageContent({ message }) {
   if (message.deleted) return <em>Message deleted</em>;
   if (message.encryption_unavailable) return <em>{message.text}</em>;
   if (message.kind === 'gif') {
@@ -63,7 +66,8 @@ function MessageContent({ message }) {
               muted
               loop
               playsInline
-              autoPlay
+              // Reduced motion: show the poster; the link opens the reel.
+              autoPlay={!prefersReducedMotion()}
               preload="metadata"
               disablePictureInPicture
             />

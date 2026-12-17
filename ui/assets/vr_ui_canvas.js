@@ -2620,8 +2620,8 @@
   // apart. Frozen and side-effect free so the module still loads in a bare VM.
   // radius mirrors --sx-radius (CSS px); radiusPx is the canvas-pixel corner, tune in QA.
   const TOKEN_FONT = Object.freeze({
-    display: "'Fraunces', Georgia, 'Times New Roman', serif",
-    sans: "'Instrument Sans', ui-sans-serif, system-ui, -apple-system, sans-serif",
+    display: "'Fraunces', 'SX Symbols', Georgia, 'Times New Roman', serif",
+    sans: "'Instrument Sans', 'SX Symbols', ui-sans-serif, system-ui, -apple-system, sans-serif",
     mono: "'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace",
     brand: "'Fraunces', Georgia, serif",
   });

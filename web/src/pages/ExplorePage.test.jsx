@@ -72,15 +72,20 @@ describe('ExplorePage beta controls', () => {
     mocks.auth = { user: null };
   });
 
-  it('gives a regular user search, tabs, density, shuffle and trending, with unchanged list params', async () => {
+  it('gives a regular user tabs, density, shuffle and trending, with unchanged list params', async () => {
     mocks.auth = { user: { id: 1, role: 'user' } };
     const { container } = renderPage();
     await screen.findByTestId('tile');
 
-    expect(screen.getByLabelText('Search titles, creators, places, or tags')).toBeInTheDocument();
+    // The header search is the only search box; Explore has no second one and no FILTER toggle.
+    expect(screen.queryByLabelText('Search titles, creators, places, or tags')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /FILTER/ })).not.toBeInTheDocument();
     expect(screen.getByRole('radiogroup', { name: 'Content type' })).toBeInTheDocument();
     expect(screen.getByLabelText('Compact grid')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /SHUFFLE/ })).toBeInTheDocument();
+    // Phones show SHUFFLE as a house icon; the word stays as its name.
+    const shuffle = screen.getByRole('button', { name: /SHUFFLE/ });
+    expect(shuffle).toHaveClass('sx-xh-btn--icon-phone');
+    expect(shuffle.querySelector('.sx-xh-btn-icon svg')).not.toBeNull();
     expect(screen.getByText('MOST TRENDING:')).toBeInTheDocument();
 
     expect(container.querySelectorAll('[aria-haspopup="listbox"]')).toHaveLength(0);
@@ -94,6 +99,24 @@ describe('ExplorePage beta controls', () => {
       folder: 'ALL FOLDERS',
       codec: 'hevc',
     })));
+  });
+
+  it('shows a search sent from the header and clears it from the address', async () => {
+    function Where() {
+      const location = useLocation();
+      return <output data-testid="where">{location.pathname + location.search}</output>;
+    }
+    render(
+      <MemoryRouter initialEntries={['/explore?search=city']}>
+        <ExplorePage />
+        <Where />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('RESULTS FOR “city”')).toBeInTheDocument();
+    await waitFor(() => expect(mocks.api.get).toHaveBeenCalledWith('/api/reels', expect.objectContaining({ search: 'city' })));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+    expect(screen.getByTestId('where').textContent).toBe('/explore');
+    expect(screen.queryByText('RESULTS FOR “city”')).not.toBeInTheDocument();
   });
 
   it('keeps the folder, codec, refresh and stats for an admin', async () => {

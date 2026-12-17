@@ -1,6 +1,16 @@
 /* Square Extender 2K — Design Tokens
    Bold editorial precision theme: Archivo Black, JetBrains Mono, matte-black surfaces, vivid vermilion accents.
 */
+
+/* iOS has no system sans or serif font with these symbols, so a label showed a [?] box for them
+   (search ⌕, clear ✕, shuffle ⇄, ▦, search result ▶ …). Draw just these code points from Menlo,
+   which iOS and macOS ship; letters and every other script keep their usual fonts. */
+@font-face {
+  font-family: 'SX Symbols';
+  src: local('Menlo-Regular'), local('Menlo');
+  unicode-range: U+21B5, U+21C4, U+2315, U+2500, U+2550, U+25A6, U+25B6, U+263A, U+26A1, U+2715, U+2794;
+}
+
 :root {
   /* Tell the UA this is a dark UI so native form controls, scrollbars,
      and autofill never fall back to a white default. */
@@ -232,8 +242,8 @@
   --sx-info-border: rgba(29, 102, 128, 0.4);
 
   /* Fraunces for headlines, Instrument Sans for reading and controls, Plex Mono for captions. */
-  --sx-font-display: 'Fraunces', Georgia, 'Times New Roman', serif;
-  --sx-font-sans: 'Instrument Sans', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --sx-font-display: 'Fraunces', 'SX Symbols', Georgia, 'Times New Roman', serif;
+  --sx-font-sans: 'Instrument Sans', 'SX Symbols', ui-sans-serif, system-ui, -apple-system, sans-serif;
   --sx-font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
   --sx-font-brand: 'Fraunces', Georgia, serif;
 

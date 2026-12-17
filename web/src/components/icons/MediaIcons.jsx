@@ -19,6 +19,8 @@ import alertRaw from './svg/media-alert.svg?raw';
 import sendRaw from './svg/media-send.svg?raw';
 import noneRaw from './svg/media-none.svg?raw';
 import domeRaw from './svg/media-dome.svg?raw';
+import shuffleRaw from './svg/media-shuffle.svg?raw';
+import moreRaw from './svg/more.svg?raw';
 
 const icon = (src) => function MediaIcon({ className = 'sx-media-icon', ...props }) {
   return <RawIcon src={src} className={className} {...props} />;
@@ -42,3 +44,5 @@ export const AlertIcon = icon(alertRaw);
 export const SendIcon = icon(sendRaw);
 export const NoneIcon = icon(noneRaw);
 export const DomeIcon = icon(domeRaw);
+export const ShuffleIcon = icon(shuffleRaw);
+export const MoreIcon = icon(moreRaw);

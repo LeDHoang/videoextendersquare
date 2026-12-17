@@ -31,7 +31,19 @@ Ranked view of what is still open in this file and in the other docs it names; t
 - Load: the 1.5 s p95 target is still missed at 50 users, and the beta concurrency target is not decided. **Re-measured 2026-12-15 on `04f0daf`** (`docs/perf-probes/2026-12-14/README.md`): the `/reels` open p95 is 1306 ms at 10 players opening at once, 1879 ms at 12 and 2311 ms at 15 (1 s holds to about 5 players, as on 2026-11-22); at 50 connections p95 is 2029 ms on `session_spa` and 2629 ms on `player_inline`; 0 errors in 152,311 requests. Routes are 4 to 12% slower than the 2026-11-24 run. The README proposes a beta target and the causes. Earlier runs: 2026-11-22 (`docs/perf-probes/2026-11-22/README.md`) and 2026-11-24.
 - [x] The Cache Rule for anonymous list responses (`docs/deploy-runbook.md`, Cloudflare section). **Verified 2026-12-14** (`docs/verify-2026-12-14/cache-rule.md`): already live (date unknown) and as in the runbook; signed-in requests are never cached; warm TTFB from Vietnam about 650 ms from the origin, about 65 ms from the edge; a deleted post left the edge 7 s after the origin.
 - Release gates: `make build` from the tested commit, migration tests, release checklist (Build section).
-- Browser and accessibility gaps: signed-in Safari, real iOS and Android devices, screen readers, 375 px, reduced motion on every page.
+- Browser and accessibility gaps. **Pass run 2026-12-17 on production `42d8a6e7`** (`docs/verify-2026-12-17/browsers-a11y.md`).
+  - **Verified:**
+    - Reduced motion passes on every page.
+    - No page scrolls sideways at 375 or 320 px.
+    - Signed-in Safari passes its core flows on an iPhone 17 simulator, hold-to-look included.
+    - The iPhone SE simulator was checked at 375 px.
+    - Screen-reader basics pass: axe and Chrome's accessibility tree on 18 pages, plus Tab walks.
+  - **Fixed on `claude/a11y-pass-2026-12-17`, not merged:** 17 small fixes; the iOS callout one is not proven. Then 7 phone fixes from a mobile pass in the iOS Simulator (report area 6): comments open without the keyboard, iOS [?] symbol boxes, search keyboard, tap targets. Then 21 more from a signed-in second round (area 6b): a smaller reel action rail, 44 px touch controls, two Explore tiles per row, no iOS zoom on form fields.
+  - **Left:**
+    - Real iPhone and Android phones, VoiceOver and TalkBack (owner checklist, 15 steps).
+    - Android in general (no emulator).
+    - The BIG items in `docs/todolist.md` ("Browser and accessibility pass 2026-12-17"): the Save-dialog Tab trap, the comments sheet as a modal, `inert` behind the player, nested buttons in tiles, the comment count.
+    - Tap targets on a real phone (the simulator and 320/375 px checks pass after area 6b).
 
 **3. Before paid features (`SX_STRIPE_ENABLED`, credits, rewards, Extend+):**
 - `feat/stripe-ready-pricing`, `extend-plus`, `fix/extend-plus-queue` and the other feature branches are on production since 2026-12-14 (`04f0daf`), switched off: `SX_STRIPE_ENABLED=0`, `SX_CREDITS_ENABLED=0`, `SX_EXTEND_PLUS_ENABLED` unset (off by default). Checked in the VPS `.env` 2026-12-14. Their docs (`docs/stripe-setup.md`, `docs/stripe-payments.md`, `docs/stripe-pricing-review.md`, `docs/credits-review-extend-plus.md`, `docs/extend-plus-gpu-inference.md`) are on `dev`.

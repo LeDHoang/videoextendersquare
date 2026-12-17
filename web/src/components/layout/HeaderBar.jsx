@@ -267,6 +267,7 @@ export default function HeaderBar({ onToggleSidebar, sidebarOpen = false, hidden
             id={'sx-search-result-' + index}
             key={'user-' + person.id}
             role="option"
+            tabIndex={-1}
             aria-selected={index === activeIndex}
             className={'sx-command-result ' + (index === activeIndex ? 'sx-active' : '')}
             onMouseDown={(event) => event.preventDefault()}
@@ -276,7 +277,7 @@ export default function HeaderBar({ onToggleSidebar, sidebarOpen = false, hidden
             <AccountAvatar user={person} />
             <span className="sx-command-result-copy">
               <strong>@{person.username}</strong>
-              <small>{person.display_name + ' · ' + compactCount(person.follower_count) + ' FOLLOWERS'}</small>
+              <small>{person.display_name + ' · ' + compactCount(person.follower_count) + (person.follower_count === 1 ? ' FOLLOWER' : ' FOLLOWERS')}</small>
             </span>
             <span className="sx-command-result-arrow" aria-hidden="true">↗</span>
           </button>
@@ -290,6 +291,7 @@ export default function HeaderBar({ onToggleSidebar, sidebarOpen = false, hidden
               id={'sx-search-result-' + index}
               key={'place-' + place.slug}
               role="option"
+              tabIndex={-1}
               aria-selected={index === activeIndex}
               className={'sx-command-result ' + (index === activeIndex ? 'sx-active' : '')}
               onMouseDown={(event) => event.preventDefault()}
@@ -314,6 +316,7 @@ export default function HeaderBar({ onToggleSidebar, sidebarOpen = false, hidden
               id={'sx-search-result-' + index}
               key={'tag-' + tag.slug}
               role="option"
+              tabIndex={-1}
               aria-selected={index === activeIndex}
               className={'sx-command-result ' + (index === activeIndex ? 'sx-active' : '')}
               onMouseDown={(event) => event.preventDefault()}
@@ -338,6 +341,7 @@ export default function HeaderBar({ onToggleSidebar, sidebarOpen = false, hidden
               id={'sx-search-result-' + index}
               key={'post-' + post.id}
               role="option"
+              tabIndex={-1}
               aria-selected={index === activeIndex}
               className={'sx-command-result ' + (index === activeIndex ? 'sx-active' : '')}
               onMouseDown={(event) => event.preventDefault()}
@@ -391,6 +395,10 @@ export default function HeaderBar({ onToggleSidebar, sidebarOpen = false, hidden
               type="text"
               className="sx-command-input"
               placeholder="SEARCH PEOPLE, TAGS, REELS…"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              enterKeyHint="search"
               value={searchVal}
               onChange={(event) => {
                 setSearchVal(event.target.value);
@@ -453,6 +461,10 @@ export default function HeaderBar({ onToggleSidebar, sidebarOpen = false, hidden
                 type="text"
                 className="sx-command-input"
                 placeholder="SEARCH PEOPLE, TAGS, REELS…"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                enterKeyHint="search"
                 value={searchVal}
                 onChange={(event) => {
                   setSearchVal(event.target.value);

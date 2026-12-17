@@ -66,6 +66,22 @@ describe.each(PAGES)('$name explore page beta controls', (page) => {
     expect(screen.queryByRole('radiogroup', { name: 'FORMAT:' })).not.toBeInTheDocument();
   });
 
+  it('uses the Explore phone layout: SHUFFLE icon key, filters in one strip, VIEWS and LIKES kept', async () => {
+    const { container } = renderPage(page);
+    await waitFor(() => expect(mocks.api.get).toHaveBeenCalledWith(page.feed, expect.anything()));
+
+    const shuffle = screen.getByRole('button', { name: /SHUFFLE/ });
+    expect(shuffle).toHaveClass('sx-xh-btn--icon-phone');
+    expect(shuffle.querySelector('.sx-xh-btn-icon svg')).not.toBeNull();
+    const filters = container.querySelector('.sx-explore-filters');
+    expect(filters.querySelector('.sx-xh-stats')).not.toBeNull();
+    expect(filters.querySelector('.sx-xh-toolbar')).not.toBeNull();
+    const phoneStats = [...filters.querySelectorAll('.sx-xh-stat--phone .sx-xh-stat-label')].map((label) => label.textContent);
+    expect(phoneStats).toEqual(['VIEWS', 'LIKES']);
+    // No kicker line under the title.
+    expect(container.querySelector('.sx-xh-kicker')).toBeNull();
+  });
+
   it('shows RANK and FORMAT to an admin', async () => {
     mocks.auth = { user: { id: 1, role: 'admin' } };
     renderPage(page);

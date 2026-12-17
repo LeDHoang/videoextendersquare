@@ -152,7 +152,7 @@ export default function ModerationPage() {
 
   if (loading) return <SectionSkeleton label="Loading moderation queue" />;
   if (!user) return <Navigate to={'/login?next=' + encodeURIComponent('/moderation')} replace />;
-  if (!user.can_moderate) return <EmptyState title="ACCESS DENIED" text="Moderator access is required." />;
+  if (!user.can_moderate) return <EmptyState title="ACCESS DENIED" titleAs="h1" text="Moderator access is required." />;
 
   const setNote = (id) => (value) => setNotes((current) => ({ ...current, [id]: value }));
   const switchTab = (value) => {

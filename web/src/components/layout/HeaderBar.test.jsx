@@ -51,6 +51,21 @@ describe('HeaderBar responsive behavior', () => {
     expect(screen.queryByText('Upload')).not.toBeInTheDocument();
   });
 
+  it('keeps the phone keyboard from capitalising or autocorrecting search queries', () => {
+    render(
+      <MemoryRouter>
+        <HeaderBar onToggleSidebar={vi.fn()} />
+      </MemoryRouter>
+    );
+
+    for (const input of screen.getAllByRole('combobox', { hidden: true })) {
+      expect(input).toHaveAttribute('autocapitalize', 'none');
+      expect(input).toHaveAttribute('autocorrect', 'off');
+      expect(input).toHaveAttribute('spellcheck', 'false');
+      expect(input).toHaveAttribute('enterkeyhint', 'search');
+    }
+  });
+
   it('opens the sign-in page, keeping the current page as next, when SIGN IN is pressed', async () => {
     const user = userEvent.setup();
     render(
@@ -276,6 +291,31 @@ describe('HeaderBar beta navigation', () => {
     expect(await searchFor('compare')).toBe('/explore?search=compare');
   });
 
+  it('says 1 FOLLOWER, not 1 FOLLOWERS, in people results', async () => {
+    const get = vi.spyOn(api, 'get').mockImplementation(async (_path, params) => ({
+      users: params.q ? [
+        { id: 'u1', username: 'ana', display_name: 'Ana', follower_count: 1 },
+        { id: 'u2', username: 'bo', display_name: 'Bo', follower_count: 2 },
+      ] : [],
+      tags: [],
+      locations: [],
+      posts: [],
+    }));
+    try {
+      const user = userEvent.setup();
+      render(
+        <MemoryRouter initialEntries={['/explore']}>
+          <HeaderBar onToggleSidebar={vi.fn()} />
+        </MemoryRouter>
+      );
+      await user.type(screen.getByRole('combobox', { name: 'Search people, tags, and reels' }), 'a');
+      expect(await screen.findByText('Ana · 1 FOLLOWER')).toBeInTheDocument();
+      expect(screen.getByText('Bo · 2 FOLLOWERS')).toBeInTheDocument();
+    } finally {
+      get.mockRestore();
+    }
+  });
+
   it('opens a reel from the search at its own address', async () => {
     const get = vi.spyOn(api, 'get').mockImplementation(async (_path, params) => ({
       users: [],
@@ -294,6 +334,32 @@ describe('HeaderBar beta navigation', () => {
       await user.type(screen.getByRole('combobox', { name: 'Search people, tags, and reels' }), 'harbour');
       await user.click(await screen.findByRole('option', { name: /Harbour run/ }));
       expect(screen.getByTestId('where').textContent).toBe('/reels/p9');
+    } finally {
+      get.mockRestore();
+    }
+  });
+
+  it('keeps search results out of the Tab order and points the combobox at the active one', async () => {
+    const get = vi.spyOn(api, 'get').mockImplementation(async (_path, params) => ({
+      users: [],
+      tags: [],
+      locations: params.q ? [{ name: 'Harbour, Norway', slug: 'harbour--norway', reel_count: 2, views: 10 }] : [],
+      posts: params.q ? [{ id: 'p9', title: 'Harbour run', path: 'uploads/harbour.mp4', creator: { username: 'ana' } }] : [],
+    }));
+    try {
+      const user = userEvent.setup();
+      render(
+        <MemoryRouter initialEntries={['/explore']}>
+          <HeaderBar onToggleSidebar={vi.fn()} />
+        </MemoryRouter>
+      );
+      const box = screen.getByRole('combobox', { name: 'Search people, tags, and reels' });
+      await user.type(box, 'harbour');
+      const options = await screen.findAllByRole('option');
+      expect(options.length).toBeGreaterThanOrEqual(2);
+      for (const option of options) expect(option).toHaveAttribute('tabindex', '-1');
+      await user.keyboard('{ArrowDown}');
+      expect(box).toHaveAttribute('aria-activedescendant', options[0].id);
     } finally {
       get.mockRestore();
     }

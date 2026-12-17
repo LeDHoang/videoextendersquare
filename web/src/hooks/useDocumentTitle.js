@@ -57,7 +57,9 @@ let serverTitle = null;
 
 function readServerTitle() {
   if (serverTitle === null) {
-    serverTitle = document.querySelector('link[rel="canonical"]') ? document.title : '';
+    // A bare brand title (noindex pages: login, upload, settings...) names no page; use the route title.
+    const title = document.querySelector('link[rel="canonical"]') ? document.title : '';
+    serverTitle = title.trim() === BASE ? '' : title;
   }
   return serverTitle;
 }

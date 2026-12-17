@@ -321,7 +321,7 @@ export default function ExploreTile({ video, onOpen, contextTag = '', onEdit, on
           {video.title}
         </span>
       ) : null}
-      {badge.length ? <span className="sx-explore-kind">{joinChip(badge)}</span> : null}
+      {badge.length ? <span className="sx-explore-kind" data-context-only={contextTag && badge.length === 1 ? '' : undefined}>{joinChip(badge)}</span> : null}
       {place ? (
         placeKey ? (
           <button

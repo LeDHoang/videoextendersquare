@@ -18,7 +18,7 @@ const LEGACY_IDS = [
   'reelsFrame', 'reelsVideo', 'videoWrap', 'soundBtn', 'modeBtn', 'likeBtn', 'likeCount', 'commentBtn', 'commentBadge',
   'shareBtn', 'fullBtn', 'vrBtn', 'vrBtnWrap', 'moreBtn', 'railPrimary', 'railMore', 'railBackBtn', 'saveBtn', 'reportBtn',
   'notInterestedBtn', 'hideCreatorBtn', 'preloadBtn', 'preloadLabel', 'edgeNav', 'edgePrevBtn', 'edgeNextBtn', 'reelsMeta',
-  'metaFolder', 'metaCreator', 'followPill', 'followPillLabel', 'metaTitle', 'metaSize', 'metaViews', 'progressWrap',
+  'metaFolder', 'metaCreator', 'followPill', 'followPillLabel', 'metaTitle', 'metaViews', 'progressWrap',
   'progressBar', 'progressFill', 'timeDisplay', 'commentMarkers', 'commentsDrawer', 'drawerTitle', 'closeDrawerBtn',
   'commentsList', 'syncFilterBtn', 'accountBtn', 'accountAvatar', 'accountName', 'syncTimeToggle',
   'syncTimeDisplay', 'commentForm', 'commentInput', 'commentSubmitBtn', 'twitchCommentTicker', 'centerFlash', 'errorOverlay',

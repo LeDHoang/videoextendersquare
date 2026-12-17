@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Emoji from '../ui/Emoji.jsx';
 import { onRovingKeyDown, tabStop } from '../ui/roving.js';
@@ -59,11 +59,13 @@ export function HeaderButton({ primary = false, icon, children, ...props }) {
   );
 }
 
+/* stats: [{ label, value, accent?, phone? }] — phones show only the stats marked phone, in one
+   short line; the rest repeat the tab counts or the chip row. */
 export function StatStrip({ stats }) {
   return (
     <div className="sx-xh-stats" role="group" aria-label="Summary statistics">
-      {stats.map(({ label, value, accent }) => (
-        <div className="sx-xh-stat" key={label}>
+      {stats.map(({ label, value, accent, phone }) => (
+        <div className={'sx-xh-stat' + (phone ? ' sx-xh-stat--phone' : '')} key={label}>
           <div className="sx-xh-stat-label">{label}</div>
           <div className={'sx-xh-stat-value' + (accent ? ' sx-xh-stat-value--accent' : '')}>{value}</div>
         </div>
@@ -73,34 +75,25 @@ export function StatStrip({ stats }) {
 }
 
 /* chips: [{ key, to, label, count, hint, prefix? }] — a chip's own prefix overrides the row default.
-   Chips that don't fully fit the available width are hidden (never half-clipped);
-   the row re-measures whenever it is resized. */
+   The row scrolls sideways: a swipe on a phone, and on a laptop or in a headset an up or down
+   wheel turn moves it left or right until it reaches an end, then the page scrolls on. */
 export function ChipRow({ label, chips, prefix = '#' }) {
   const listRef = useRef(null);
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     const list = listRef.current;
     if (!list) return undefined;
-    const fit = () => {
-      const items = Array.from(list.children);
-      items.forEach((item) => { item.hidden = false; });
-      const gap = parseFloat(getComputedStyle(list).columnGap) || 0;
-      const available = list.clientWidth;
-      let used = 0;
-      let full = false;
-      items.forEach((item, index) => {
-        used += item.offsetWidth + (index ? gap : 0);
-        if (full || used > available) {
-          full = true;
-          item.hidden = true;
-        }
-      });
+    const onWheel = (event) => {
+      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+      const max = list.scrollWidth - list.clientWidth;
+      if (max <= 0) return;
+      const next = Math.min(max, Math.max(0, list.scrollLeft + event.deltaY));
+      if (next === list.scrollLeft) return;
+      event.preventDefault();
+      list.scrollLeft = next;
     };
-    fit();
-    if (typeof ResizeObserver === 'undefined') return undefined;
-    const observer = new ResizeObserver(fit);
-    observer.observe(list);
-    return () => observer.disconnect();
+    list.addEventListener('wheel', onWheel, { passive: false });
+    return () => list.removeEventListener('wheel', onWheel);
   }, [chips]);
 
   if (!chips.length) return null;

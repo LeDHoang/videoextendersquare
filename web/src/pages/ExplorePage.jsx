@@ -16,7 +16,7 @@ import {
 } from '../components/explore/ExploreChrome.jsx';
 import { ExploreGridSkeleton } from '../components/ui/Skeleton.jsx';
 import ExploreTile, { locationKey } from '../components/explore/ExploreTile.jsx';
-import { LocationIcon } from '../components/icons/index.jsx';
+import { CloseIcon, LocationIcon, ShuffleIcon } from '../components/icons/index.jsx';
 import PackTile from '../components/packs/PackTile.jsx';
 import useExplorePreviews from '../hooks/useExplorePreviews.js';
 import { useMessaging } from '../hooks/MessagingContext.jsx';
@@ -91,8 +91,6 @@ export default function ExplorePage() {
   const requestedType = searchParams.get('type') || 'all';
   const [contentType, setContentType] = useState(CONTENT_OPTS.some((row) => row.value === requestedType) ? requestedType : 'all');
   const [data, setData] = useState(null);
-  // Phones lead with the grid: stats, tags and filters sit behind a FILTER toggle (CSS shows them on wider screens).
-  const [filtersOpen, setFiltersOpen] = useState(false);
   const [packData, setPackData] = useState(null);
   const [packLoadingMore, setPackLoadingMore] = useState(false);
   const [reelsLoadingMore, setReelsLoadingMore] = useState(false);
@@ -102,16 +100,11 @@ export default function ExplorePage() {
   const [packError, setPackError] = useState('');
   const [folder, setFolder] = useState('ALL FOLDERS');
   const [codec, setCodec] = useState(CODEC_DEFAULT);
-  const [search, setSearch] = useState(routeSearch);
-  const [debouncedSearch, setDebouncedSearch] = useState(routeSearch);
+  // The header search is the one search box; it sends its query here as ?search=.
+  const activeSearch = routeSearch;
   const [refreshKey, setRefreshKey] = useState(0);
   const [density, setDensity] = useGridDensity();
   const { items: order, setItems: setOrder, previewMessage } = useExplorePreviews(data?.videos);
-
-  useEffect(() => {
-    setSearch(routeSearch);
-    setDebouncedSearch(routeSearch);
-  }, [routeSearch]);
 
   useEffect(() => {
     if (CONTENT_OPTS.some((row) => row.value === requestedType) && requestedType !== contentType) {
@@ -127,11 +120,6 @@ export default function ExplorePage() {
     setSearchParams(next, { replace: true });
   }, [contentType, packDiscoveryEnabled, searchParams, setSearchParams]);
 
-  useEffect(() => {
-    const timer = setTimeout(() => setDebouncedSearch(search), 250);
-    return () => clearTimeout(timer);
-  }, [search]);
-
   const codecParam =
     codec === 'ALL CODECS' ? 'all' : codec === 'H264 (Browser/VR)' ? 'h264' : 'hevc';
 
@@ -146,7 +134,7 @@ export default function ExplorePage() {
       api.get('/api/reels', {
         folder,
         codec: codecParam,
-        search: debouncedSearch,
+        search: activeSearch,
         sort: 'for_you',
         refresh: refreshKey > 0,
         limit: REEL_PAGE_SIZE,
@@ -154,7 +142,7 @@ export default function ExplorePage() {
       }).catch(() => ({ total: 0, count: 0, folders: [], videos: [], next_cursor: null })),
       packDiscoveryEnabled
         ? api.get('/api/packs', {
-            search: debouncedSearch,
+            search: activeSearch,
             offset: 0,
             // ALL takes its packs from /api/reels; there this call only gives the total.
             limit: contentType === 'packs' ? PACK_PAGE_SIZE : 1,
@@ -172,7 +160,7 @@ export default function ExplorePage() {
       }
     });
     return () => { alive = false; };
-  }, [folder, codecParam, debouncedSearch, refreshKey, contentType, packDiscoveryEnabled]);
+  }, [folder, codecParam, activeSearch, refreshKey, contentType, packDiscoveryEnabled]);
 
   const folderOptions = useMemo(
     () => [
@@ -230,6 +218,12 @@ export default function ExplorePage() {
     return mixed;
   }, [data]);
 
+  const clearSearch = () => {
+    const next = new URLSearchParams(searchParams);
+    next.delete('search');
+    setSearchParams(next, { replace: true });
+  };
+
   const setType = (value) => {
     setContentType(value);
     const next = new URLSearchParams(searchParams);
@@ -246,7 +240,7 @@ export default function ExplorePage() {
       const query = new URLSearchParams();
       if (folder !== 'ALL FOLDERS') query.set('folder', folder);
       if (codecParam !== 'hevc') query.set('codec', codecParam);
-      if (debouncedSearch) query.set('search', debouncedSearch);
+      if (activeSearch) query.set('search', activeSearch);
       navigate(reelPath(video.post_id, query));
       return;
     }
@@ -256,7 +250,7 @@ export default function ExplorePage() {
       sort: 'for_you',
       play: video.path,
     });
-    if (debouncedSearch) query.set('search', debouncedSearch);
+    if (activeSearch) query.set('search', activeSearch);
     navigate('/reels?' + query.toString());
   };
 
@@ -280,7 +274,7 @@ export default function ExplorePage() {
       const next = await api.get('/api/reels', {
         folder,
         codec: codecParam,
-        search: debouncedSearch,
+        search: activeSearch,
         sort: 'for_you',
         limit: REEL_PAGE_SIZE,
         packs: packDiscoveryEnabled,
@@ -312,7 +306,7 @@ export default function ExplorePage() {
     setPackError('');
     try {
       const next = await api.get('/api/packs', {
-        search: debouncedSearch,
+        search: activeSearch,
         offset: nextOffset,
         limit: PACK_PAGE_SIZE,
       });
@@ -360,24 +354,19 @@ export default function ExplorePage() {
               <HeaderButton primary icon="+" onClick={() => navigate('/packs/new')}>CREATE PACK</HeaderButton>
             ) : null}
             {contentType !== 'packs' ? (
-              <HeaderButton icon="⇄" onClick={() => setOrder((current) => shuffled(current))} title="Re-randomize gallery order">
+              <HeaderButton
+                className="sx-xh-btn sx-xh-btn--icon-phone"
+                icon={<ShuffleIcon className="sx-pf-icon" />}
+                onClick={() => setOrder((current) => shuffled(current))}
+                title="Re-randomize gallery order"
+              >
                 SHUFFLE
               </HeaderButton>
             ) : null}
-            <button
-              type="button"
-              className="sx-xh-btn sx-explore-filter-toggle"
-              aria-expanded={filtersOpen}
-              aria-controls="sx-explore-filters"
-              onClick={() => setFiltersOpen((open) => !open)}
-            >
-              <span className="sx-xh-btn-icon" aria-hidden="true">{filtersOpen ? '▴' : '▾'}</span>
-              <span>FILTER</span>
-            </button>
           </>
         )}
       />
-      <div id="sx-explore-filters" className={'sx-explore-filters' + (filtersOpen ? ' sx-open' : '')}>
+      <div className="sx-explore-filters">
       <StatStrip
         stats={[
           { label: 'TOTAL REELS', value: data ? reelCount : '—' },
@@ -397,9 +386,9 @@ export default function ExplorePage() {
       ) : null}
 
       <Toolbar
-        filters={(
+        filters={isAdmin ? (
           <>
-            {contentType !== 'packs' && isAdmin ? (
+            {contentType !== 'packs' ? (
               <>
                 <div style={{ flex: '1 1 150px', minWidth: 0, maxWidth: 260 }}>
                   <Dropdown value={folder} options={folderOptions} onChange={setFolder} placeholder="Target folder…" />
@@ -407,22 +396,9 @@ export default function ExplorePage() {
                 <Pills options={CODEC_OPTS} value={codec} onChange={setCodec} ariaLabel="Format" />
               </>
             ) : null}
-            <div style={{ flex: '2 1 200px', minWidth: 0, position: 'relative' }}>
-              <input
-                className="sx-input"
-                style={{ paddingRight: search ? '28px' : undefined }}
-                placeholder="Search titles, creators, places, or tags…"
-                aria-label="Search titles, creators, places, or tags"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-              {search ? (
-                <button type="button" className="sx-search-clear" onClick={() => setSearch('')} aria-label="Clear search filter">✕</button>
-              ) : null}
-            </div>
-            {isAdmin ? <Button onClick={() => setRefreshKey((key) => key + 1)} title="Refresh discovery">↻</Button> : null}
+            <Button onClick={() => setRefreshKey((key) => key + 1)} title="Refresh discovery">↻</Button>
           </>
-        )}
+        ) : null}
       >
         <TabGroup
           tabs={contentOptions.map((row) => ({
@@ -443,6 +419,14 @@ export default function ExplorePage() {
       </Toolbar>
       </div>
 
+      {activeSearch ? (
+        <div className="sx-explore-searching" role="status">
+          <Mono>{'RESULTS FOR “' + activeSearch + '”'}</Mono>
+          <button type="button" className="sx-explore-searching-clear" onClick={clearSearch} aria-label="Clear search">
+            <CloseIcon className="sx-pf-icon" />
+          </button>
+        </div>
+      ) : null}
       {previewMessage && reelsVisible ? <Mono>{previewMessage}</Mono> : null}
       {packError && packsVisible ? (
         <div className="sx-error-box" role="alert">
@@ -457,7 +441,7 @@ export default function ExplorePage() {
         <EmptyState
           title="NO CONTENT MATCHES CURRENT FILTERS"
           text="Try another title, creator, place, or tag, or publish new reels and packs."
-          hint={debouncedSearch ? 'Searched for “' + debouncedSearch + '”' : ''}
+          hint={activeSearch ? 'Searched for “' + activeSearch + '”' : ''}
         />
       ) : (
         <>

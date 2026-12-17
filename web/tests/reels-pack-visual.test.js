@@ -45,7 +45,7 @@ test('Message pack card avoids overflow and tiny targets', () => {
 test('Explore packs surface is labeled, retryable, and URL-synced', () => {
   const src = read('web/src/pages/ExplorePage.jsx');
   assert.match(src, /ariaLabel="Content type"/);
-  assert.match(src, /aria-label="Search titles, creators, places, or tags"/);
+  assert.match(src, /aria-label="Clear search"/);
   assert.match(src, /role="alert"/);
   assert.match(src, /RETRY/);
   assert.match(src, /requestedType/);

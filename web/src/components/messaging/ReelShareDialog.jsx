@@ -178,7 +178,8 @@ export default function ReelShareDialog() {
 
         <div className="sx-share-link-row">
           <input ref={linkRef} readOnly value={metadata?.canonical_url || ''} aria-label={`Canonical ${kind === 'pack' ? 'Reel Pack' : 'reel'} link`} placeholder={metadata ? undefined : 'Preparing link…'} onFocus={(event) => event.target.select()} />
-          <button type="button" onClick={copyLink} disabled={!metadata}>COPY LINK</button>
+          {/* The status line sits at the foot of a dialog that scrolls on phones; the button itself confirms the copy. */}
+          <button type="button" onClick={copyLink} disabled={!metadata}>{status === 'Link copied.' ? 'COPIED ✓' : 'COPY LINK'}</button>
           {navigator.share ? <button type="button" onClick={nativeShare} disabled={!metadata}>SHARE</button> : null}
         </div>
 

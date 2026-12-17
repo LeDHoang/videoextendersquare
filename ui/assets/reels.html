@@ -248,6 +248,32 @@
     right: max(102px, calc(94px + env(safe-area-inset-right)));
   }
 
+  /* Phones always play in this fullscreen layout. The 1.2x scale above is for big screens:
+     on a phone it made 53 px keys and a rail 84 px wide and 347 px tall over the picture.
+     Keep the 44 px keys at their own size and give the freed width back to the text. */
+  @media (max-width: 480px) {
+    .reels-phone-frame:fullscreen .reels-actions,
+    .reels-phone-frame:-webkit-full-screen .reels-actions,
+    .reels-phone-frame.sx-pseudo-fullscreen .reels-actions,
+    .reels-phone-frame.sx-fs-active .reels-actions {
+      transform: none !important;
+      max-height: calc(100% - 120px) !important;
+    }
+    .reels-phone-frame:fullscreen .reels-meta,
+    .reels-phone-frame:-webkit-full-screen .reels-meta,
+    .reels-phone-frame.sx-pseudo-fullscreen .reels-meta,
+    .reels-phone-frame:fullscreen .reels-twitch-ticker,
+    .reels-phone-frame:-webkit-full-screen .reels-twitch-ticker,
+    .reels-phone-frame.sx-pseudo-fullscreen .reels-twitch-ticker {
+      right: max(66px, calc(58px + env(safe-area-inset-right))) !important;
+    }
+    .reels-phone-frame:fullscreen .reels-captions,
+    .reels-phone-frame:-webkit-full-screen .reels-captions,
+    .reels-phone-frame.sx-pseudo-fullscreen .reels-captions {
+      right: max(66px, calc(58px + env(safe-area-inset-right)));
+    }
+  }
+
   /* Dynamic 2D Ambient Glow Backdrop */
   .reels-ambient-glow {
     position: absolute;
@@ -440,6 +466,9 @@
     touch-action: none;
   }
   .reels-look-canvas.dragging { cursor: grabbing; }
+  /* A press held on the picture enters look-around; iOS must not start a text selection or its
+     Copy / Look Up callout under that finger (the page-wide user-select above is unprefixed). */
+  #videoWrap, #videoWrap * { -webkit-user-select: none; -webkit-touch-callout: none; }
   .reels-video-wrap.slides-multi:hover .reels-slide-nav,
   .reels-slide-nav:focus-visible { opacity: 1; }
   .reels-slide-nav:hover { border-color: var(--sx-accent); color: var(--sx-accent); }
@@ -745,6 +774,8 @@
     cursor: pointer;
     pointer-events: auto;
   }
+  /* display above would otherwise beat the hidden attribute (own posts, signed out). */
+  .follow-pill[hidden] { display: none; }
   .follow-pill .follow-pill-icon {
     display: inline-flex;
     width: 13px;
@@ -846,6 +877,9 @@
     text-align: left;
   }
   .meta-creator:hover { color: var(--sx-accent); text-decoration: underline; }
+  .meta-creator-name::before {
+    content: ' · ';
+  }
 
   .reels-meta {
     position: absolute;
@@ -888,7 +922,8 @@
     font-weight: 700;
     color: var(--sx-ink);
     line-height: 1.3;
-    word-break: break-all;
+    word-break: normal;
+    overflow-wrap: anywhere;
     text-shadow: 0 2px 8px rgba(0, 0, 0, 0.9);
   }
   .meta-sub {
@@ -1282,12 +1317,14 @@
   }
   .comment-item-head {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
     margin-bottom: 8px;
   }
-  .comment-item-head-left { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+  /* Keeps its content width so the actions wrap to a second line on narrow phones instead of covering the name. */
+  .comment-item-head-left { display: flex; align-items: center; gap: 8px; min-width: auto; flex: 1 1 auto; }
   /* Replies sit indented under the comment they answer. */
   .comment-item.comment-reply { margin-left: 28px; }
   .comment-avatar {
@@ -1409,6 +1446,8 @@
     white-space: nowrap;
   }
   .account-btn:hover { border-color: var(--sx-accent); background: var(--sx-surface-3); }
+  /* Signed out, the SIGN IN send key already asks; a second SIGN IN chip only took a row. */
+  .account-btn[hidden] { display: none; }
   .account-btn img {
     width: 20px;
     height: 20px;
@@ -1583,6 +1622,16 @@
     opacity: 1;
     transform: translate(-50%, -50%) scale(1);
   }
+  /* Screen-reader-only status; /player loads without the SPA's global.css. */
+  #playerStatus {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
 
   .reward-toast {
     position: absolute;
@@ -1620,12 +1669,16 @@
     text-align: center;
     z-index: 35;
     opacity: 0;
+    /* visibility (not just opacity) keeps the hidden alert and its button out of screen readers and the Tab order. */
+    visibility: hidden;
     pointer-events: none;
-    transition: opacity 0.2s;
+    transition: opacity 0.2s, visibility 0s 0.2s;
   }
   .video-error-overlay.show {
     opacity: 1;
+    visibility: visible;
     pointer-events: auto;
+    transition: opacity 0.2s;
   }
 
   /* Empty state */
@@ -1741,10 +1794,40 @@
   /* Phones: keep 44px touch targets (the rail scrolls if it must) and park
      the bulk-cache utility (auto-preload keeps working). */
   @media (max-width: 480px) {
+    /* @handle on one line, the display name under it: the pair no longer crowds the FOLLOW pill. */
+    .meta-creator-handle,
+    .meta-creator-name {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .meta-creator-name {
+      margin-top: 2px;
+      font-weight: 500;
+      opacity: 0.85;
+    }
+    .meta-creator-name::before {
+      content: none;
+    }
     .action-btn .btn-icon,
     .action-btn .btn-icon svg {
-      width: 14px;
-      height: 14px;
+      width: 18px;
+      height: 18px;
+    }
+    /* No panel behind the keys: each key keeps its own fill and border, so the
+       picture shows between them. A divider becomes a wider gap between groups. */
+    .reels-cluster,
+    #railPrimary {
+      background: transparent;
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+      border-color: transparent;
+      box-shadow: none;
+      padding: 0;
+      gap: 8px;
+    }
+    .reels-cluster-divider {
+      height: 0;
     }
     #preloadBtn {
       display: none;
@@ -1756,6 +1839,11 @@
 
   /* Coarse-pointer touch target expansion (WCAG 2.5.5 / 2.5.8 target size) */
   @media (pointer: coarse) {
+    /* The creator name is one 13 px line; pad it to a thumb-sized target without moving the layout. */
+    .meta-creator {
+      padding: 12px 0;
+      margin: -12px 0;
+    }
     .comment-time-btn {
       min-height: 36px;
       padding: 6px 10px;
@@ -1777,7 +1865,10 @@
       position: absolute;
       inset: -6px;
     }
-    .drawer-close-btn {
+    /* Both header keys at 44 px, matching the rail keys: the close key already set the row
+       height, so the filter grows at no cost and the two line up. */
+    .drawer-close-btn,
+    .drawer-sync-filter {
       min-width: 44px;
       min-height: 44px;
       position: relative;
@@ -1865,7 +1956,7 @@
   .reels-collect-backdrop { position:absolute; inset:0; z-index:90; background:rgba(3,5,9,.78); backdrop-filter:blur(3px); }
   .reels-collect-dialog { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); z-index:91; width:min(560px,94%); max-height:calc(100% - 48px); display:flex; flex-direction:column; min-height:0; overflow:hidden; border:1px solid var(--sx-rule); border-top:3px solid var(--sx-accent); background:rgba(13,14,16,.98); color:var(--sx-ink); box-shadow:0 24px 90px rgba(0,0,0,.75); }
   .reels-collect-dialog[hidden], .reels-collect-backdrop[hidden] { display:none !important; }
-  .reels-report-dialog { width:min(440px,94vw); max-height:calc(100vh - 48px); padding:0; overflow:auto; border:1px solid var(--sx-rule-strong); border-top:3px solid var(--sx-accent); background:rgba(13,14,16,.98); color:var(--sx-ink); box-shadow:0 24px 90px rgba(0,0,0,.75); }
+  .reels-report-dialog { margin:auto; width:min(440px,94vw); max-height:calc(100vh - 48px); padding:0; overflow:auto; border:1px solid var(--sx-rule-strong); border-top:3px solid var(--sx-accent); background:rgba(13,14,16,.98); color:var(--sx-ink); box-shadow:0 24px 90px rgba(0,0,0,.75); }
   .reels-report-dialog::backdrop { background:rgba(3,5,9,.78); }
   .reels-report-dialog form { display:flex; flex-direction:column; gap:14px; padding:16px; }
   .reels-report-dialog h2 { margin:0; font:800 13px/1 "JetBrains Mono",monospace; letter-spacing:.08em; }
@@ -2344,7 +2435,7 @@
 </head>
 <body>
 
-<div class="reels-phone-frame" id="reelsFrame" tabindex="0">
+<div class="reels-phone-frame" id="reelsFrame" tabindex="0" role="region" aria-label="Reels player">
   <i class="reels-reticle tl" aria-hidden="true"></i><i class="reels-reticle tr" aria-hidden="true"></i><i class="reels-reticle bl" aria-hidden="true"></i><i class="reels-reticle br" aria-hidden="true"></i>
   <div class="reels-ambient-glow" id="reelsAmbientGlow"></div>
   <div class="reels-top-bar">
@@ -2396,6 +2487,7 @@
       </div>
     </section>
     <div class="center-flash" id="centerFlash">▶</div>
+    <div class="sx-sr-only" id="playerStatus" role="status" aria-live="polite"></div>
     <button class="motion-play-btn" id="motionPlayBtn" type="button" hidden>▶ PLAY</button>
     <div class="reward-toast" id="rewardToast" role="status" aria-live="polite"></div>
     
@@ -2608,7 +2700,6 @@
     </div>
     <div class="meta-title" id="metaTitle">Loading video…</div>
     <div class="meta-sub" id="metaSub">
-      <span id="metaSize">-- MB</span>
       <span id="metaViews" title="Views"></span>
     </div>
   </div>
@@ -2876,7 +2967,6 @@
     const metaFolder = document.getElementById('metaFolder');
     const metaTitle = document.getElementById('metaTitle');
     const metaSub = document.getElementById('metaSub');
-    const metaSize = document.getElementById('metaSize');
     const metaViews = document.getElementById('metaViews');
     const metaCreator = document.getElementById('metaCreator');
 
@@ -3788,7 +3878,8 @@
         stopSlideProgress();
         renderSlideProgress();
         finishViewTracking('complete');
-        if (isAutoNext) nextVideo('autoplay');
+        // An open comments drawer holds the post, as the video 'ended' handler does.
+        if (isAutoNext && !drawerBlocksPlayer()) nextVideo('autoplay');
         else {
           // LOOP replays the post from its first image.
           startViewTracking(videoData[idx]);
@@ -3862,6 +3953,9 @@
     }
 
     function showFlash(icon) {
+      // Words (REPORT SUBMITTED, ...) also go to a screen-reader status region; bare icons do not.
+      const playerStatus = document.getElementById('playerStatus');
+      if (playerStatus && /[A-Z]/i.test(icon)) playerStatus.textContent = icon;
       centerFlash.textContent = icon;
       centerFlash.classList.add('show');
       setTimeout(() => centerFlash.classList.remove('show'), 400);
@@ -5044,11 +5138,16 @@
 
     function closeCollectOverlay() {
       if (!collectOpen) return;
+      // Hiding the panel would drop focus to <body>; send it back to the opener if it was in the dialog.
+      const focusWasInDialog = !!collectMenuPanel && (collectMenuPanel.contains(document.activeElement) || document.activeElement === document.body);
       collectOpen = false;
       collectPostId = null;
       packVisualMode = '';
       if (collectMenuPanel) collectMenuPanel.hidden = true;
       if (collectMenuBackdrop) collectMenuBackdrop.hidden = true;
+      if (focusWasInDialog) {
+        try { if (saveBtn && !saveBtn.closest('[hidden]')) saveBtn.focus({ preventScroll: true }); else if (moreBtn) moreBtn.focus({ preventScroll: true }); } catch (focusError) {}
+      }
       if (frame) frame.classList.remove('sx-collect-open');
       document.body.classList.remove('sx-collect-open');
       hideCollectNewRow();
@@ -5634,11 +5733,13 @@
         }
         accountName.textContent = '@' + currentUser.username;
         accountBtn.title = 'Open your profile';
+        accountBtn.hidden = false;
         if (commentSubmitBtn) commentSubmitBtn.textContent = 'SEND';
       } else {
         accountAvatar.textContent = '?';
         accountName.textContent = 'SIGN IN';
         accountBtn.title = 'Sign in to interact';
+        accountBtn.hidden = true;
         if (commentSubmitBtn) commentSubmitBtn.textContent = 'SIGN IN';
       }
     }
@@ -5732,7 +5833,18 @@
       if (metaCreator) {
         if (creator && creator.username) {
           metaCreator.hidden = false;
-          metaCreator.textContent = '@' + creator.username + (creator.display_name ? ' · ' + creator.display_name : '');
+          // Handle and display name are two spans: one line with a dot between on wide screens,
+          // two lines on phones (CSS).
+          const handle = document.createElement('span');
+          handle.className = 'meta-creator-handle';
+          handle.textContent = '@' + creator.username;
+          metaCreator.replaceChildren(handle);
+          if (creator.display_name) {
+            const name = document.createElement('span');
+            name.className = 'meta-creator-name';
+            name.textContent = creator.display_name;
+            metaCreator.append(name);
+          }
           metaCreator.title = 'Open @' + creator.username + ' profile';
         } else {
           metaCreator.hidden = true;
@@ -6436,7 +6548,7 @@
         if (!commentsList) return;
         const target = commentsList.querySelector('#comment-' + commentId);
         if (target) {
-          target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          target.scrollIntoView({ block: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
           target.classList.remove('comment-highlight');
           // force reflow so the highlight animation restarts each jump
           void target.offsetWidth;
@@ -6593,6 +6705,13 @@
     }
 
     let drawerOpener = null;
+    // Opening the drawer on a phone must not raise the keyboard over the list
+    // it just opened, and signed out the input cannot post: there focus goes
+    // to the drawer's close button, so a screen reader still lands inside it.
+    function drawerFocusTarget() {
+      const touch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+      return (currentUser && !touch) ? commentInput : (closeDrawerBtn || commentInput);
+    }
     function toggleDrawer(open) {
       if (!commentsDrawer) return;
       if (isDocked) {
@@ -6617,7 +6736,13 @@
         commentBtn.classList.add('active');
         commentBtn.setAttribute('aria-expanded', 'true');
         renderDrawerComments();
-        setTimeout(() => commentInput && commentInput.focus(), 150);
+        setTimeout(() => {
+          const target = drawerFocusTarget();
+          // On a touch screen the drawer opened from a tap: move focus (screen readers follow it)
+          // but draw no ring, which made the close key look a size bigger than its neighbour.
+          const touchOpen = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+          try { if (target) target.focus(touchOpen ? { preventScroll: true, focusVisible: false } : { preventScroll: true }); } catch (focusError) {}
+        }, 150);
       } else {
         commentsDrawer.classList.remove('open');
         commentBtn.classList.remove('active');
@@ -7050,7 +7175,6 @@
           metaFolder.textContent = '▦ REEL PACK';
           metaTitle.textContent = 'Reel unavailable';
           metaTitle.removeAttribute('title');
-          metaSize.textContent = '';
           renderSidePanel();
           showPackStage('unavailable');
           persistPackProgress(true);
@@ -7066,7 +7190,6 @@
       try {
         metaTitle.title = item.title || item.filename;
       } catch (e) {}
-      metaSize.textContent = item.size || '';
       refreshEngagementUI();
       renderSidePanel();
       startViewTracking(item);
@@ -8116,8 +8239,9 @@
     video.addEventListener('ended', () => {
       // The replay is not tracked: the first end already counted the view.
       finishViewTracking('complete');
-      // Look-around replays the clip instead of moving on.
-      if (isAutoNext && !look.on) {
+      // Look-around replays the clip instead of moving on, and so does an open
+      // comments drawer: moving on would swap the comments being read.
+      if (isAutoNext && !look.on && !drawerBlocksPlayer()) {
         if (replayBeforeAutoNext()) return;
         nextVideo('autoplay');
       } else {

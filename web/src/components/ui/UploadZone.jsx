@@ -3,6 +3,8 @@ import { useRef, useState } from 'react';
 export default function UploadZone({ accept, multiple = true, onFiles, caption }) {
   const inputRef = useRef(null);
   const [dragging, setDragging] = useState(false);
+  // Phones and tablets cannot drop files or click: tell them to tap.
+  const touch = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)')?.matches;
 
   const handleFiles = (list) => {
     const files = Array.from(list || []);
@@ -52,7 +54,7 @@ export default function UploadZone({ accept, multiple = true, onFiles, caption }
         ⇪
       </div>
       <div className="sx-upload-title">
-        DROP A VIDEO OR IMAGES, OR CLICK TO BROWSE
+        {touch ? 'TAP TO CHOOSE A VIDEO OR IMAGES' : 'DROP A VIDEO OR IMAGES, OR CLICK TO BROWSE'}
       </div>
       <div className="sx-upload-caption">{caption}</div>
     </div>
