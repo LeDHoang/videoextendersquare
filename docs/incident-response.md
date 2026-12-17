@@ -2,6 +2,7 @@
 
 One operator is on call for the beta. This page is what to do when something breaks.
 Commands run on the VPS in `/opt/echo` (`docs/deploy-runbook.md`).
+Once the box has a Doppler token (`docs/deploy-runbook.md` section 7), run `deploy/ecompose` wherever this page says `docker compose`.
 
 ## Alerts
 

@@ -44,7 +44,7 @@ Ranked view of what is still open in this file and in the other docs it names; t
 - Global FAL spend alerts and a spend limit on the fal dashboard (Processing section; `docs/deploy-runbook.md`). Credits are off on production, so jobs there run on each account's own Fal key.
 - Refund policy at the point of purchase and a dispute-evidence runbook (Privacy section).
 - Rewards economics ceiling and go/no-go (Registration section).
-- [~] Production secrets kept in the deployment secret manager, never taken from a public UI (Secrets section). **SIT done 2026-12-17; production cut-over waits for the owner's go-ahead.** Doppler (free Developer plan, project `echo`, configs `sit` and `prd`); `deploy/ecompose` fetches them at each compose run with a read-only token per box; runbook `docs/deploy-runbook.md` section 7.
+- [~] Production secrets kept in the deployment secret manager, never taken from a public UI (Secrets section). **SIT secrets loaded into Doppler and checked 2026-12-17; SIT still also holds them in `.env` until the branch is on `dev` and the stripped-`.env` recreate is checked; production cut-over waits for the owner's go-ahead.** Doppler (free Developer plan, project `echo`, configs `sit` and `prd`); `deploy/ecompose` fetches them at each compose run with a read-only token per box; runbook `docs/deploy-runbook.md` section 7.
 
 **4. Privacy completeness:**
 - DSAR export (no `GET /api/users/me/export` route on `dev`, checked 2026-12-09), retention periods (including removed posts' R2 media and expired drafts), the "Clear personalization" control, and the decision on merging anonymous history (Privacy and Database sections).
