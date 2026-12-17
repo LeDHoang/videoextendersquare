@@ -20,8 +20,9 @@ What a reader shares with the writer is the database. What it does not share:
   a person on the writer until the readers have caught up.
 - Rate-limit memory. The two limits these routes check are counted in the
   database instead (RateLimiter.check(shared=True) in server/social/auth.py).
-- Metrics. /admin Overview and the alert watchdog see the writer's requests
-  only, not the reads served here, signed in or out.
+- Metrics. Each reader process publishes its request window to the
+  process_metrics table every 15 s, and the writer merges it into /admin
+  Overview and the alert watchdog (server/metrics.py), up to 15 s late.
 """
 
 from __future__ import annotations
