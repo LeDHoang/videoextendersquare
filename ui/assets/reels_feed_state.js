@@ -78,5 +78,26 @@ window.ReelsFeedState = window.ReelsFeedState || (function () {
     return commentLoads.get(item);
   }
 
-  return { capture, locationParams, fromPage, restore, nextGeneration, isCurrent, loadComments };
+  // Asks for pages until one adds a reel not already queued, or the feed ends. A page can
+  // add none: a cursor whose session expired restarts the feed, so its first page repeats
+  // reels already queued. Gives up after maxPages, so a bad feed cannot loop.
+  async function fetchNewItems(request, cursor, seenKeys, maxPages) {
+    const additions = [];
+    let next = cursor || null;
+    let hasMore = !!next;
+    for (let page = 0; page < (maxPages || 3) && hasMore && !additions.length; page += 1) {
+      const body = (await request(next)) || {};
+      (Array.isArray(body.items) ? body.items : []).forEach((item) => {
+        const key = item && (item.post_id || item.path);
+        if (!key || seenKeys.has(key)) return;
+        seenKeys.add(key);
+        additions.push(item);
+      });
+      next = body.next_cursor || null;
+      hasMore = !!body.has_more && !!next;
+    }
+    return { additions, cursor: next, hasMore };
+  }
+
+  return { capture, locationParams, fromPage, restore, nextGeneration, isCurrent, loadComments, fetchNewItems };
 })();

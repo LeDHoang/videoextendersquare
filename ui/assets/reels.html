@@ -5462,20 +5462,19 @@
       feedRequestController = typeof AbortController !== 'undefined' ? new AbortController() : null;
       feedPromise = (async () => {
         try {
-          const page = await requestJson(feedRequestUrl(feedCursor), {
-            signal: feedRequestController ? feedRequestController.signal : undefined,
-          });
-          if (!FeedState.isCurrent(generation, feedGeneration)) return 0;
+          const signal = feedRequestController ? feedRequestController.signal : undefined;
           const seen = new Set(videoData.map((item) => item.post_id || item.path));
-          const additions = (page.items || []).filter((item) => {
-            const key = item.post_id || item.path;
-            if (!key || seen.has(key)) return false;
-            seen.add(key);
-            return true;
-          });
+          const result = await FeedState.fetchNewItems(
+            (cursor) => requestJson(feedRequestUrl(cursor), { signal }),
+            feedCursor,
+            seen,
+            3,
+          );
+          if (!FeedState.isCurrent(generation, feedGeneration)) return 0;
+          const additions = result.additions;
           videoData.push(...additions);
-          feedCursor = page.next_cursor || null;
-          feedHasMore = !!page.has_more && !!feedCursor;
+          feedCursor = result.cursor;
+          feedHasMore = result.hasMore;
           if (counter) counter.textContent = (idx + 1) + ' / ' + videoData.length + (feedHasMore ? '+' : '');
           if (additions.length) preloadNext(idx);
           return additions.length;
