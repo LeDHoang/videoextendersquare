@@ -18,7 +18,7 @@ The open "Browsers and accessibility" check from `docs/to-beta.md` → "Open ite
 | 4. 375 px width | FAIL: no page scrolls sideways, but dialogs and tap targets fail | 8 | 5 (one of them is area 3 bug 2) |
 | 5. Reduced motion | PASS on every page; small gaps | 4 confirmed in code or live, 3 latent | 2 |
 | 6. Phone pass on the branch (iOS Simulator) | 7 phone fixes, signed out only | 7 | 7 |
-| 6b. Second phone round, signed in (iOS Simulator) | 11 layout and size fixes | 11 | 11 |
+| 6b. Second phone round, signed in (iOS Simulator) | 20 layout and size fixes | 20 | 20 |
 
 ## 1. Signed-in Safari
 
@@ -299,6 +299,15 @@ The owner asked for a review of button sizes on phones and of what covers too mu
 | P9 | The profile bio, profile sort, support form and pack description fields were 12 to 15 px, so iOS zoomed the page when they took focus. Class rules outranked the 16 px phone rule. | The phone rule names those classes too. | Layout check at 320 and 375 px: every field 16 px or more. |
 | P10 | The upload box said "drop a video or images, or click to browse" on a phone. | Touch screens read TAP TO CHOOSE A VIDEO OR IMAGES. | Test; iPhone 17. |
 | P11 | Header search listed "1 FOLLOWERS". | 1 FOLLOWER. | Test. |
+| P12 | Explore's header keys (CREATE PACK, SHUFFLE, FILTER) wrapped to two rows on phones. | At ≤ 600 px SHUFFLE is a 44 px key with a new house-style shuffle icon (`web/src/components/icons/svg/media-shuffle.svg`); its word stays as the accessible name. | SE: one row (`m2-se-explore-after.jpg`). |
+| P13 | Phones hid Explore's stats, tags and tabs behind a FILTER toggle, and the page had a second search box under the header search (`m2-se-header-before.jpg`). | The FILTER toggle and the second search box are gone at every width. The header search is the one search: it sends `?search=`, and Explore shows RESULTS FOR "…" with a key that clears it. On phones the filters take one short strip: the stat cards hide (the ALL, REELS and PACKS tabs carry the same counts), three trending tags or places fit on one line under a small label (each at most 30% of the row, a long name ends in …), and ALL, REELS and PACKS are 34 px tabs. | SE (`m2-se-explore-after.jpg`); test. |
+| P14 | The phone header carried eight controls; on the SE the VR key touched the search key (`m2-se-header-before.jpg`). | At ≤ 480 px the credits pill hides; the balance is already in the account menu, with a link to the wallet. | SE (`m2-se-explore-after.jpg`). |
+| P15 | On iOS a tapped header key kept the dark hover fill. | The `.sx-xh-btn` hover fill applies only under `@media (hover: hover)`. | SE. |
+| P16 | The trending row on Explore, Tag and Location pages hid every tag that did not fit, so phones showed one or two of the twelve. | The row scrolls sideways instead: a swipe on touch, and an up or down wheel turn (mouse, or the Quest thumbstick in the browser) moves it left or right until it reaches an end, then the page scrolls on. The fourth tag peeks in at the edge to show there are more. The tile gap stays: a smaller gap still fits only two tiles on a phone. | SE swipe; desktop wheel (200 px turn moved the row 200 px); test (`ExploreChrome.test.jsx`). |
+| P17 | Tag and Location pages kept the old phone layout: SHUFFLE in words, five tall stat cards, full-size tabs. | They share Explore's phone layout: SHUFFLE is an icon key, the filters take one short strip, and ALL, REELS and PACKS are 34 px tabs. VIEWS and LIKES appear nowhere else, so on phones they stay as one short line; the other stats repeat the tab counts or the chip row and hide. The two-line kicker under the title ("TAG EXPLORE · EXACT MATCH FEED · …") is gone at every width, on the owner's call. | SE, tag and place (`m2-se-tag-after.jpg`); test (`TagExplorePage.test.jsx`, both pages). |
+| P18 | The reel player put "@handle · Display Name" on one line beside FOLLOW; on phones it crowded the pill. | At ≤ 480 px the @handle and the display name are two lines (the name lighter); wider screens keep one line with the dot. | SE (`m2-se-reel-creator.jpg`); test. |
+| P19 | The reel player showed the file size ("1.9 MB") under the title, which means nothing to a viewer. | Removed from the player overlay at every width (the desktop side panel's specs are unchanged). | SE; test. |
+| P20 | Another user's profile on a phone put REPORT and BLOCK on a second row of keys, and the hero had a lot of air (`m2-se-profile-before.jpg`). | At ≤ 480 px REPORT and BLOCK sit behind a More key (house icon, `aria-expanded`), so FOLLOW, MESSAGE, share and More fit one row; the hero and stats padding is tighter, and the hero's bottom margin is gone so the tabs sit right under the rule. The first post starts 80 px higher at 375. Wide screens keep REPORT and BLOCK inline. | SE and iPhone 17 (`m2-se-profile-after.jpg`); desktop checked; test. |
 
 **Pages reviewed on the iPhone 17, signed in:** reels with the rail and comments drawer, Explore, a tag page, own profile, Upload, Messages, Wallet, Settings, the side menu, header search, Pricing. Upload, Messages, Wallet and Settings had nothing beyond P8 to P10. The layout check at 320 and 375 px covered Explore, a tag page, a profile, Upload, Messages, Wallet, Settings, Pricing, About, Support and the pack editor: no page scrolls sideways and nothing is cut off at the right edge.
 
@@ -307,7 +316,6 @@ The owner asked for a review of button sizes on phones and of what covers too mu
 - Inline text links (breadcrumbs, links inside paragraphs, the Wallet "No Fal key" link) are under 40 px. WCAG exempts inline links, and padding them would break the text lines.
 - The profile FOLLOWERS and FOLLOWING counts are 36 px tall but sit in a row with no close neighbour above or below.
 - Tile chips and own-post edit and delete keys are 24 px to look at; on touch screens their tap area is already 44 px through `::before`.
-- Explore's header keys (CREATE PACK, SHUFFLE, FILTER) wrap to two rows on phones. A design call for the owner.
 - The pencil on the Settings avatar is small. Not changed.
 
 ## Not checked, and why
@@ -318,7 +326,7 @@ The owner asked for a review of button sizes on phones and of what covers too mu
 - **Real emoji on iOS:** this simulator has no emoji font (see area 6). The ⌕ glyph is fixed (area 6, M3).
 - **iPhone 17 Pro Max simulator:** needs the owner's OK in the Claude app. Its width was checked in Chrome only.
 - **Signed-in screens in area 6:** the first phone pass was signed out. Area 6b reviewed Upload, Messages, Wallet and Settings signed in on the iPhone 17 simulator. The comment composer above the keyboard and sending a message were still not tried.
-- **iPhone SE simulator in area 6b:** it needs the owner's OK in the Claude app again; 320 and 375 px were checked in the Claude browser pane.
+- **iPhone SE simulator in area 6b:** the owner granted it for P12 to P15, which were checked there. P1 to P11 were checked on the SE only at 320 and 375 px in the Claude browser pane.
 - **The comments-drawer freeze (bug 1.2), the hold-to-look stall (area 1) and the 1-in-5 hold rate on the SE (bug 2.2):** all were seen while the Mac's load average was 50 to 200. They need a real phone (checklist step 15).
 - **Messages composer above the iOS keyboard:** `test222` has no conversation, and no message was sent just to test it.
 - **Staff dialogs:** `test22` is not staff.

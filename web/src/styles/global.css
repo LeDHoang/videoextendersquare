@@ -4857,6 +4857,14 @@ body.sx-vr-active .sx-reels-mount,
     line-height: 1 !important;
   }
 
+  /* Small phones: eight controls crowded the bar. The balance already shows in the account
+     menu, with a link to the wallet, so the credits pill steps out. */
+  @media (max-width: 480px) {
+    .sx-top-credits-pill {
+      display: none;
+    }
+  }
+
   .sx-command-box--mobile-active {
     height: var(--sx-control-h) !important;
     min-height: var(--sx-control-h) !important;
@@ -8029,18 +8037,142 @@ body:has(.sx-message-launcher) .sx-shell { padding-bottom: 64px; }
   line-height: 1;
 }
 
-/* Explore on phones: the FILTER toggle hides stats, tags and filters so the grid comes first. */
-.sx-explore-filter-toggle {
-  display: none;
+/* A search sent from the header search shows above the grid, with a key to clear it. */
+.sx-explore-searching {
+  display: flex;
+  align-items: center;
+  gap: var(--sx-2);
+  margin-bottom: var(--sx-3);
 }
 
+.sx-explore-searching-clear {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--sx-rule-strong);
+  border-radius: var(--sx-radius);
+  background: var(--sx-surface);
+  color: var(--sx-ink);
+  cursor: pointer;
+}
+
+/* Explore on phones: the filters stay in view but take one short strip. The stat cards
+   repeat the counts already on the ALL, REELS and PACKS tabs, so they step out; the
+   trending tags sit on one line beside their label. */
 @media (max-width: 600px) {
-  .sx-explore-filter-toggle {
-    display: inline-flex;
+  /* SHUFFLE shrinks to a 44px icon key so the header keeps one row;
+     the label stays for screen readers. */
+  .sx-xh-btn--icon-phone {
+    width: 44px;
+    min-height: 44px;
+    padding: 0;
+    justify-content: center;
   }
 
-  .sx-explore-filters:not(.sx-open) {
+  .sx-xh-btn--icon-phone > span:not(.sx-xh-btn-icon) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
+
+  .sx-explore-filters .sx-xh-stats {
     display: none;
+  }
+
+  /* Tag and Location pages keep VIEWS and LIKES (marked phone) as one short line. */
+  .sx-explore-filters .sx-xh-stats:has(.sx-xh-stat--phone) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sx-4);
+    margin-top: var(--sx-2);
+    padding: 0 0 var(--sx-2);
+  }
+
+  .sx-explore-filters .sx-xh-stat:not(.sx-xh-stat--phone) {
+    display: none;
+  }
+
+  /* Three classes: beats editorial.css's .sx-xh-stat + .sx-xh-stat indent, which loads later. */
+  .sx-explore-filters .sx-xh-stats .sx-xh-stat--phone {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    padding: 0;
+    border: 0;
+  }
+
+  .sx-explore-filters .sx-xh-stat--phone .sx-xh-stat-value {
+    margin-top: 0;
+    font-size: 1rem;
+  }
+
+  /* Trending tags on one line under a small label: three fit, the fourth peeks in to show
+     the row scrolls, and a long name ends in an ellipsis. */
+  .sx-explore-filters .sx-xh-chips {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    margin: var(--sx-2) 0;
+  }
+
+  .sx-explore-filters .sx-xh-chips-label {
+    font-size: 0.65rem;
+    letter-spacing: 0.06em;
+  }
+
+  .sx-explore-filters .sx-xh-chips-list {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+    gap: 6px;
+  }
+
+  .sx-explore-filters .sx-xh-chips-list > :first-child {
+    margin-left: 0;
+  }
+
+  .sx-explore-filters .sx-xh-chip {
+    flex: 0 0 auto;
+    min-width: 0;
+    max-width: 30%;
+    min-height: 32px;
+    gap: 4px;
+    padding: 2px 8px;
+    font-size: 0.75rem;
+  }
+
+  .sx-explore-filters .sx-xh-chip-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .sx-explore-filters .sx-xh-chip-count {
+    flex: 0 0 auto;
+    padding: 0 5px;
+    font-size: 0.7rem;
+  }
+
+  .sx-explore-filters .sx-xh-toolbar {
+    margin-bottom: var(--sx-2);
+  }
+
+  /* ALL, REELS and PACKS as a compact row: 34px tall, still wider than a thumb. */
+  .sx-explore-filters .sx-xh-tab {
+    min-height: 34px;
+    padding: 4px 10px;
+    font-size: 0.75rem;
+  }
+
+  .sx-explore-filters .sx-xh-toolbar {
+    padding: 6px 0;
+    gap: 6px;
   }
 }
 
@@ -8107,15 +8239,27 @@ body:has(.sx-message-launcher) .sx-shell { padding-bottom: 64px; }
 .sx-xh-chips-list {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: flex-start;
   gap: var(--sx-2);
   flex: 1 1 0;
   min-width: 0;
-  overflow: hidden;
+  /* Scrolls sideways (ChipRow maps an up or down wheel turn to it). Room for focus rings. */
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  padding: 3px;
+  margin: -3px;
 }
 
-.sx-xh-chip[hidden] {
+.sx-xh-chips-list::-webkit-scrollbar {
   display: none;
+}
+
+/* Right-aligned while the chips fit; once they overflow the auto margin is 0, so every chip
+   stays reachable by scrolling. */
+.sx-xh-chips-list > :first-child {
+  margin-left: auto;
 }
 
 .sx-xh-chip {
@@ -8570,6 +8714,15 @@ body:has(.sx-message-launcher) .sx-shell { padding-bottom: 64px; }
   color: var(--sx-ink-3);
 }
 
+/* REPORT and BLOCK sit in the action row on wide screens; phones put them behind a More key. */
+.sx-pf-more {
+  display: contents;
+}
+
+.sx-pf-actions .sx-pf-more-toggle {
+  display: none;
+}
+
 .sx-pf-stats {
   grid-column: 1 / -1;
   display: flex;
@@ -8933,6 +9086,21 @@ body:has(.sx-message-launcher) .sx-shell { padding-bottom: 64px; }
 }
 
 @media (max-width: 480px) {
+  .sx-pf-actions .sx-pf-more-toggle {
+    display: inline-flex;
+  }
+
+  .sx-pf-more:not(.sx-open) {
+    display: none;
+  }
+
+  .sx-pf-more.sx-open {
+    display: flex;
+    flex-basis: 100%;
+    gap: var(--sx-2);
+    margin: 0;
+  }
+
   /* Avatar beside the name, as phone profiles do: stacked, the 88px avatar pushed the
      first post below the fold on a 402pt iPhone. */
   .sx-pf-hero-main {
@@ -8953,10 +9121,21 @@ body:has(.sx-message-launcher) .sx-shell { padding-bottom: 64px; }
     padding-right: 10px;
   }
 
+  /* Less air in the hero: the first posts start about 50pt higher on an SE. Two classes beat
+     editorial.css's 32px top padding, which loads later. */
+  .sx-wide-page .sx-pf-hero {
+    padding-top: var(--sx-4);
+    padding-bottom: var(--sx-3);
+    /* The tabs' own 12px padding is the gap to the rule; a margin on top read as a hole. */
+    margin-bottom: 0;
+    row-gap: var(--sx-3);
+  }
+
   /* Four stats on one 309px line at 375: tighter gaps and label tracking. */
   .sx-pf-stats {
     column-gap: var(--sx-2);
     justify-content: space-between;
+    padding-top: var(--sx-3);
   }
 
   .sx-pf-stat {

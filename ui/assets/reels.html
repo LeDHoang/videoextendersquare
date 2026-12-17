@@ -877,6 +877,9 @@
     text-align: left;
   }
   .meta-creator:hover { color: var(--sx-accent); text-decoration: underline; }
+  .meta-creator-name::before {
+    content: ' · ';
+  }
 
   .reels-meta {
     position: absolute;
@@ -1791,6 +1794,21 @@
   /* Phones: keep 44px touch targets (the rail scrolls if it must) and park
      the bulk-cache utility (auto-preload keeps working). */
   @media (max-width: 480px) {
+    /* @handle on one line, the display name under it: the pair no longer crowds the FOLLOW pill. */
+    .meta-creator-handle,
+    .meta-creator-name {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .meta-creator-name {
+      margin-top: 2px;
+      font-weight: 500;
+      opacity: 0.85;
+    }
+    .meta-creator-name::before {
+      content: none;
+    }
     .action-btn .btn-icon,
     .action-btn .btn-icon svg {
       width: 18px;
@@ -2682,7 +2700,6 @@
     </div>
     <div class="meta-title" id="metaTitle">Loading video…</div>
     <div class="meta-sub" id="metaSub">
-      <span id="metaSize">-- MB</span>
       <span id="metaViews" title="Views"></span>
     </div>
   </div>
@@ -2950,7 +2967,6 @@
     const metaFolder = document.getElementById('metaFolder');
     const metaTitle = document.getElementById('metaTitle');
     const metaSub = document.getElementById('metaSub');
-    const metaSize = document.getElementById('metaSize');
     const metaViews = document.getElementById('metaViews');
     const metaCreator = document.getElementById('metaCreator');
 
@@ -5817,7 +5833,18 @@
       if (metaCreator) {
         if (creator && creator.username) {
           metaCreator.hidden = false;
-          metaCreator.textContent = '@' + creator.username + (creator.display_name ? ' · ' + creator.display_name : '');
+          // Handle and display name are two spans: one line with a dot between on wide screens,
+          // two lines on phones (CSS).
+          const handle = document.createElement('span');
+          handle.className = 'meta-creator-handle';
+          handle.textContent = '@' + creator.username;
+          metaCreator.replaceChildren(handle);
+          if (creator.display_name) {
+            const name = document.createElement('span');
+            name.className = 'meta-creator-name';
+            name.textContent = creator.display_name;
+            metaCreator.append(name);
+          }
           metaCreator.title = 'Open @' + creator.username + ' profile';
         } else {
           metaCreator.hidden = true;
@@ -7148,7 +7175,6 @@
           metaFolder.textContent = '▦ REEL PACK';
           metaTitle.textContent = 'Reel unavailable';
           metaTitle.removeAttribute('title');
-          metaSize.textContent = '';
           renderSidePanel();
           showPackStage('unavailable');
           persistPackProgress(true);
@@ -7164,7 +7190,6 @@
       try {
         metaTitle.title = item.title || item.filename;
       } catch (e) {}
-      metaSize.textContent = item.size || '';
       refreshEngagementUI();
       renderSidePanel();
       startViewTracking(item);

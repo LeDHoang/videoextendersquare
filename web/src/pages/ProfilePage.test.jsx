@@ -74,6 +74,20 @@ describe('ProfilePage report', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
+  it('puts REPORT and BLOCK behind a More key that phones show (CSS keeps them inline on wide screens)', async () => {
+    renderPage();
+    const more = await screen.findByRole('button', { name: 'More actions' });
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+    expect(more).toHaveAttribute('aria-controls', 'sx-pf-more');
+    const panel = document.getElementById('sx-pf-more');
+    expect(within(panel).getByRole('button', { name: 'REPORT' })).toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: 'BLOCK' })).toBeInTheDocument();
+    expect(panel).not.toHaveClass('sx-open');
+    fireEvent.click(more);
+    expect(more).toHaveAttribute('aria-expanded', 'true');
+    expect(panel).toHaveClass('sx-open');
+  });
+
   it('sends signed-out visitors to login instead of opening the dialog', async () => {
     mocks.auth.user = null;
     renderPage();

@@ -15,6 +15,7 @@ import {
   gridClassName,
   useGridDensity,
 } from '../components/explore/ExploreChrome.jsx';
+import { ShuffleIcon } from '../components/icons/index.jsx';
 import { Button } from '../components/ui/controls.jsx';
 import { EmptyState, Mono } from '../components/ui/primitives.jsx';
 import { ExploreGridSkeleton } from '../components/ui/Skeleton.jsx';
@@ -181,8 +182,8 @@ export default function TagExplorePage() {
   const stats = [
     { label: 'TOTAL REELS', value: data ? videos.length : '—' },
     ...(packDiscoveryEnabled ? [{ label: 'CURATED PACKS', value: packData ? packData.total : '—' }] : []),
-    { label: 'VIEWS', value: tag ? formatCompactCount(tag.views) : '—', accent: true },
-    { label: 'LIKES', value: tag ? formatCompactCount(tag.likes) : '—' },
+    { label: 'VIEWS', value: tag ? formatCompactCount(tag.views) : '—', accent: true, phone: true },
+    { label: 'LIKES', value: tag ? formatCompactCount(tag.likes) : '—', phone: true },
     { label: 'RELATED TAGS', value: data ? relatedTags.length : '—' },
   ];
 
@@ -197,14 +198,14 @@ export default function TagExplorePage() {
       <ExploreHeader
         prefix="#"
         title={displayTag}
-        kicker="TAG EXPLORE · EXACT MATCH FEED · RELATED BY SHARED REEL TAGS"
         actions={(
           <>
             <HeaderButton primary icon="▶" disabled={!videos.length} onClick={playTagFeed}>
               PLAY TAG FEED
             </HeaderButton>
             <HeaderButton
-              icon="↻"
+              className="sx-xh-btn sx-xh-btn--icon-phone"
+              icon={<ShuffleIcon className="sx-pf-icon" />}
               onClick={() => setRefreshKey((key) => key + 1)}
               title="Rescan reel metadata and shuffle feed order"
             >
@@ -213,6 +214,7 @@ export default function TagExplorePage() {
           </>
         )}
       />
+      <div className="sx-explore-filters">
       <StatStrip stats={stats} />
       <ChipRow
         label="CO-OCCURRING TAGS:"
@@ -237,6 +239,7 @@ export default function TagExplorePage() {
           <DensityToggle value={density} onChange={setDensity} />
         </div>
       </Toolbar>
+      </div>
 
       {previewMessage ? <Mono>{previewMessage}</Mono> : null}
       {error ? <div className="sx-error-box" role="alert">{'TAG FEED ERROR · ' + error}</div> : null}

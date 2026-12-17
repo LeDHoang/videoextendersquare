@@ -124,6 +124,26 @@ test('the creator name gets a thumb-sized target on touch screens', () => {
   assert.match(coarse[1], /margin: -12px 0;/);
 });
 
+test('the reel creator shows @handle and display name on two lines on phones', () => {
+  assert.match(html, /handle\.className = 'meta-creator-handle';\n\s*handle\.textContent = '@' \+ creator\.username;/);
+  assert.match(html, /name\.className = 'meta-creator-name';\n\s*name\.textContent = creator\.display_name;/);
+  assert.match(html, /\.meta-creator-name::before \{\n    content: ' · ';/);
+  const phone = html.match(/@media \(max-width: 480px\) \{\n    \/\* @handle on one line[\s\S]*?\.meta-creator-name::before \{\n      content: none;/);
+  assert.ok(phone, 'phone rule splits the creator onto two lines');
+  assert.match(phone[0], /\.meta-creator-handle,\n    \.meta-creator-name \{\n      display: block;/);
+});
+
+test('the player overlay shows no file size: it means nothing to a viewer', () => {
+  assert.doesNotMatch(html, /id="metaSize"/);
+  assert.doesNotMatch(html, /metaSize/);
+});
+
+test('profile on phones: REPORT and BLOCK behind a More key, less air in the hero', () => {
+  assert.match(globalCss, /\.sx-pf-actions \.sx-pf-more-toggle \{\n  display: none;/);
+  assert.match(globalCss, /@media \(max-width: 480px\) \{\n  \.sx-pf-actions \.sx-pf-more-toggle \{\n    display: inline-flex;\n  \}\n\n  \.sx-pf-more:not\(\.sx-open\) \{\n    display: none;/);
+  assert.match(globalCss, /\.sx-wide-page \.sx-pf-hero \{\n    padding-top: var\(--sx-4\);/);
+});
+
 test('footer links are padded to a tap target on phones', () => {
   assert.match(globalCss, /\.sx-footer-link \{\n    display: inline-block;\n    padding: 10px 4px;\n  \}/);
 });
@@ -203,4 +223,25 @@ test('touch controls reach 44px and phone fields never trigger iOS zoom', () => 
   const uploadCss = readFileSync(join(here, '..', 'src', 'styles', 'upload-media.css'), 'utf-8');
   assert.match(uploadCss, /@media \(pointer: coarse\) \{\n  \.sx-media-tabs button \{\n    min-height: var\(--sx-control-h-lg, 44px\);/);
   assert.match(globalCss, /textarea\.sx-ps-input,\n  select\.sx-pf-select,\n  textarea\.sx-textarea \{\n    font-size: max\(16px, 1em\);/);
+});
+
+test('Explore on phones: SHUFFLE is a 44px icon key, filters stay in view in one short strip', () => {
+  const phone = globalCss.match(/@media \(max-width: 600px\) \{\n  \/\* SHUFFLE shrinks[\s\S]*?\n\}\n/);
+  assert.ok(phone, 'phone explore rule present');
+  assert.match(phone[0], /\.sx-xh-btn--icon-phone \{\n    width: 44px;\n    min-height: 44px;/);
+  assert.match(phone[0], /\.sx-xh-btn--icon-phone > span:not\(\.sx-xh-btn-icon\) \{\n    position: absolute;[\s\S]*?clip: rect\(0, 0, 0, 0\);/);
+  assert.match(phone[0], /\.sx-explore-filters \.sx-xh-stats \{\n    display: none;/);
+  assert.match(phone[0], /\.sx-explore-filters \.sx-xh-chip \{\n    flex: 0 0 auto;\n    min-width: 0;\n    max-width: 30%;/);
+  assert.match(globalCss, /\.sx-xh-chips-list \{[^}]*overflow-x: auto;/);
+  assert.match(phone[0], /\.sx-explore-filters \.sx-xh-tab \{\n    min-height: 34px;/);
+  assert.doesNotMatch(globalCss, /\.sx-explore-filters:not\(\.sx-open\)/);
+  // Tag and Location pages keep the stats marked phone (VIEWS, LIKES) as one line.
+  assert.match(phone[0], /\.sx-explore-filters \.sx-xh-stats:has\(\.sx-xh-stat--phone\) \{\n    display: flex;/);
+  assert.match(phone[0], /\.sx-explore-filters \.sx-xh-stat:not\(\.sx-xh-stat--phone\) \{\n    display: none;/);
+  // A tapped key must not keep the dark hover fill on iOS.
+  assert.match(editorialCss, /@media \(hover: hover\) \{\n  \.sx-xh-btn:hover:not\(:disabled\) \{/);
+});
+
+test('small phones drop the header credits pill; the balance is in the account menu', () => {
+  assert.match(globalCss, /@media \(max-width: 480px\) \{\n    \.sx-top-credits-pill \{\n      display: none;/);
 });

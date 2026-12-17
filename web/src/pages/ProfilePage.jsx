@@ -15,7 +15,7 @@ import VrViewPicker from '../components/ui/VrViewPicker.jsx';
 import { EmptyState, Mono } from '../components/ui/primitives.jsx';
 import { ExploreGridSkeleton } from '../components/ui/Skeleton.jsx';
 import { useToast } from '../components/ui/Toast.jsx';
-import { EditIcon, IndustrialCreditsIcon, ShareIcon } from '../components/icons/index.jsx';
+import { EditIcon, IndustrialCreditsIcon, MoreIcon, ShareIcon } from '../components/icons/index.jsx';
 import useExplorePreviews from '../hooks/useExplorePreviews.js';
 import { useAuth } from '../hooks/AuthContext.jsx';
 import { useMessaging } from '../hooks/MessagingContext.jsx';
@@ -143,6 +143,7 @@ export default function ProfilePage() {
   const [reportOpen, setReportOpen] = useState(false);
   const [dialog, setDialog] = useState('');
   const [followBusy, setFollowBusy] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [actionBusy, setActionBusy] = useState('');
   const [editing, setEditing] = useState(null);
   const [editForm, setEditForm] = useState({ title: '', caption: '', tags: '', visibility: 'public' });
@@ -465,8 +466,22 @@ export default function ProfilePage() {
                   <button type="button" className="sx-xh-btn sx-pf-icon-btn" onClick={shareProfile} aria-label="Share profile" title="Share profile">
                     <ShareIcon className="sx-pf-icon" />
                   </button>
-                  <button type="button" className="sx-xh-btn sx-pf-quiet" onClick={reportProfile}>REPORT</button>
-                  <button type="button" className="sx-xh-btn sx-pf-quiet" onClick={blockProfile}>BLOCK</button>
+                  {/* Phones keep one row of actions: REPORT and BLOCK sit behind a More key there (CSS). */}
+                  <button
+                    type="button"
+                    className="sx-xh-btn sx-pf-icon-btn sx-pf-more-toggle"
+                    aria-expanded={moreOpen}
+                    aria-controls="sx-pf-more"
+                    aria-label="More actions"
+                    title="More actions"
+                    onClick={() => setMoreOpen((open) => !open)}
+                  >
+                    <MoreIcon className="sx-pf-icon" />
+                  </button>
+                  <div id="sx-pf-more" className={'sx-pf-more' + (moreOpen ? ' sx-open' : '')}>
+                    <button type="button" className="sx-xh-btn sx-pf-quiet" onClick={reportProfile}>REPORT</button>
+                    <button type="button" className="sx-xh-btn sx-pf-quiet" onClick={blockProfile}>BLOCK</button>
+                  </div>
                 </>
               )}
             </div>

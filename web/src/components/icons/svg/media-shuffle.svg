@@ -1,0 +1,7 @@
+<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" stroke="currentColor" stroke-width="1.5" stroke-linejoin="bevel">
+  <!-- Two crossing tracks, the upper arrowhead in accent -->
+  <path d="M3 7H7L15 17H20"/>
+  <path d="M3 17H7L10 13.25M12 10.75L15 7H20"/>
+  <path d="M18 15L20 17L18 19"/>
+  <path d="M18 5L20 7L18 9" stroke="var(--sx-icon-accent, var(--sx-accent, #ff3b1f))"/>
+</svg>

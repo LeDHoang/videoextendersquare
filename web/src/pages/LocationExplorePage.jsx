@@ -15,6 +15,7 @@ import {
   gridClassName,
   useGridDensity,
 } from '../components/explore/ExploreChrome.jsx';
+import { ShuffleIcon } from '../components/icons/index.jsx';
 import { Button } from '../components/ui/controls.jsx';
 import { EmptyState, Mono } from '../components/ui/primitives.jsx';
 import { ExploreGridSkeleton } from '../components/ui/Skeleton.jsx';
@@ -181,8 +182,8 @@ export default function LocationExplorePage() {
   const stats = [
     { label: 'TOTAL REELS', value: data ? videos.length : '—' },
     ...(packDiscoveryEnabled ? [{ label: 'CURATED PACKS', value: packData ? packData.total : '—' }] : []),
-    { label: 'VIEWS', value: location ? formatCompactCount(location.views) : '—', accent: true },
-    { label: 'LIKES', value: location ? formatCompactCount(location.likes) : '—' },
+    { label: 'VIEWS', value: location ? formatCompactCount(location.views) : '—', accent: true, phone: true },
+    { label: 'LIKES', value: location ? formatCompactCount(location.likes) : '—', phone: true },
     { label: 'RELATED PLACES', value: data ? relatedLocations.length : '—' },
   ];
 
@@ -196,14 +197,14 @@ export default function LocationExplorePage() {
 
       <ExploreHeader
         title={displayName}
-        kicker="LOCATION EXPLORE · EXACT CITY MATCH · RELATED BY COUNTRY AND DISTANCE"
         actions={(
           <>
             <HeaderButton primary icon="▶" disabled={!videos.length} onClick={playLocationFeed}>
               PLAY LOCATION FEED
             </HeaderButton>
             <HeaderButton
-              icon="↻"
+              className="sx-xh-btn sx-xh-btn--icon-phone"
+              icon={<ShuffleIcon className="sx-pf-icon" />}
               onClick={() => setRefreshKey((key) => key + 1)}
               title="Rescan reel metadata and shuffle feed order"
             >
@@ -212,6 +213,7 @@ export default function LocationExplorePage() {
           </>
         )}
       />
+      <div className="sx-explore-filters">
       <StatStrip stats={stats} />
       <ChipRow
         label="RELATED PLACES:"
@@ -243,6 +245,7 @@ export default function LocationExplorePage() {
           <DensityToggle value={density} onChange={setDensity} />
         </div>
       </Toolbar>
+      </div>
 
       {previewMessage ? <Mono>{previewMessage}</Mono> : null}
       {error ? <div className="sx-error-box" role="alert">{'LOCATION FEED ERROR · ' + error}</div> : null}
