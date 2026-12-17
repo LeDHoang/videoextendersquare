@@ -98,7 +98,7 @@ Simplicity. Show every format correctly, move what can be moved to the viewer's 
 - **Raw two-lens files (decision 2):** refuse them and ask for an export from the Insta360 app or Studio. A join would need 2–6 GB, or would give headsets only the small copy.
 - **Copy sizes (decision 4):** two sizes from one pass, a headset copy and a 2D copy.
 - **Original not decodable on a headset (decision 3, my call):** the headset gets the headset copy. No extra encode.
-- **New video posts are hidden until ready (decision 6, user).**
+- **New video posts are hidden until ready (decision 6, user).** **Changed 2026-12-17 (owner):** a video whose original every browser plays goes live at publish and plays that original until its copies exist (`original_stands_in` in `server/routers/uploads.py`: H.264 in MP4 or MOV, flat 2D with no geometry labels, at most 4096×2304 and 20 Mbps). If its copies fail it stays live on the original. Every other video keeps the rule below.
   - They reuse today's owner-only `processing` status (`server/routers/uploads.py:1382-1385`, `server/social/services.py:1121`). The owner sees "Getting ready…".
   - New posts are claimed ahead of the backfill.
   - After 3 failed tries the post is marked failed. The owner sees "Couldn't prepare this video" and can upload again.

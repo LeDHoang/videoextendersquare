@@ -725,6 +725,30 @@ def staged_is_spatial(stage_id: str | None) -> bool:
     return bool(staged) and mvhevc.spatial_probe(staged[0]) is not None
 
 
+# A video goes live at publish, playing its original until the media worker's
+# copies exist, when every browser plays that original as it is: H.264 in an
+# MP4 or MOV, flat 2D with no geometry labels, no larger than the player's
+# H.264 limit (masterPlayable in ui/assets/reels.html) and light enough to
+# stream in a feed or an Explore tile. Owner's decision 2026-12-17.
+ORIGINAL_MAX_PIXELS = 4096 * 2304
+ORIGINAL_MAX_MBPS = 20.0
+_ORIGINAL_EXTS = {"mp4", "mov", "m4v"}
+
+
+def original_stands_in(post) -> bool:
+    """True when *post*'s original can play everywhere until its copies exist."""
+    info = (post.media_files or {}).get(post.media_path) or {}
+    width, height, size = info.get("width"), info.get("height"), info.get("bytes")
+    seconds = (post.duration_ms or 0) / 1000
+    if info.get("codec") != "h264" or Path(post.media_path).suffix.lstrip(".").lower() not in _ORIGINAL_EXTS:
+        return False
+    if (post.stereo_layout or "mono") != "mono" or (post.projection or "flat") != "flat" or post.geometry:
+        return False
+    if not (width and height and size and seconds > 0) or width * height > ORIGINAL_MAX_PIXELS:
+        return False
+    return size * 8 / seconds / 1_000_000 <= ORIGINAL_MAX_MBPS
+
+
 def staged_labels(stage_id: str | None, kind: str) -> dict:
     """The geometry labels the stage detected (server/stage_labels.py); {} when none."""
     from server.routers import image as image_router
@@ -1040,10 +1064,12 @@ def _publish_upload(
             # An Apple spatial video's frame is both views side by side (the worker stacks them).
             post.width *= 2
         if req.kind == "video":
-            # Hidden until the media worker has made its copies and poster:
-            # every reader shows published posts only.
-            post.status, post.copies_state, post.copies_attempts = "processing", "pending", 0
-            context.user.post_count = max(0, int(context.user.post_count or 0) - 1)
+            post.copies_state, post.copies_attempts = "pending", 0
+            if not original_stands_in(post):
+                # Hidden until the media worker has made its copies and poster:
+                # every reader shows published posts only.
+                post.status = "processing"
+                context.user.post_count = max(0, int(context.user.post_count or 0) - 1)
         db.commit()
         db.refresh(post)
     except Exception as ex:
