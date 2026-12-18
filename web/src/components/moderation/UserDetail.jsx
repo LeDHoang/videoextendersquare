@@ -61,7 +61,7 @@ export default function UserDetail({ userId, viewer, onBack }) {
   const actions = [];
   if (!isSelf && user.status === 'active' && user.role !== 'admin' && (isAdmin || !isStaff)) {
     actions.push(['SUSPEND', () => act(
-      { title: 'SUSPEND @' + user.username, text: 'Signs them out everywhere and hides their profile and content until reinstated.', confirmLabel: 'SUSPEND' },
+      { title: 'SUSPEND @' + user.username, text: 'Signs them out everywhere and hides their profile and content until reinstated. They get a notice and an email.', confirmLabel: 'SUSPEND', kind: 'rule', ruleAudience: 'ACCOUNT' },
       (values) => api.post(path + '/suspend', values),
     )]);
   }

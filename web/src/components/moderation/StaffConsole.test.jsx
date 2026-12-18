@@ -67,6 +67,16 @@ describe('UserDetail', () => {
     expect(screen.getByText(/USER.SUSPEND · spam wave/)).toBeTruthy();
   });
 
+  it('asks which rule a suspension is for', async () => {
+    mocks.api.get.mockResolvedValue(detail());
+    mocks.api.post.mockResolvedValue({ user: {} });
+    render(<UserDetail userId="u1" viewer={MOD} onBack={() => {}} />);
+    fireEvent.click(await screen.findByText('SUSPEND'));
+    fireEvent.change(screen.getByLabelText('Rule broken'), { target: { value: 'spam' } });
+    reasonAndSubmit('SUSPEND');
+    await waitFor(() => expect(mocks.api.post).toHaveBeenCalledWith('/api/admin/users/u1/suspend', { reason: 'test reason', rule: 'spam' }));
+  });
+
   it('gives a moderator no actions on another staff account', async () => {
     mocks.api.get.mockResolvedValue(detail({ role: 'moderator' }));
     render(<UserDetail userId="u1" viewer={MOD} onBack={() => {}} />);
@@ -150,6 +160,17 @@ describe('ContentPanel', () => {
     await waitFor(() => expect(mocks.api.post).toHaveBeenCalledWith('/api/admin/content/comment/c1/remove', { reason: 'test reason' }));
     await waitFor(() => expect(screen.getByText(/COMMENT · REMOVED/)).toBeTruthy());
     expect(screen.queryByText('RESTORE')).toBeNull();
+  });
+
+  it('sends the rule the author is told they broke, and leaves it out when none is picked', async () => {
+    mocks.api.get.mockResolvedValue({ items: [comment(false)], next_cursor: null });
+    mocks.api.post.mockResolvedValue({ item: comment(true) });
+    render(<ContentPanel viewer={MOD} onOpenUser={() => {}} />);
+    fireEvent.click(await screen.findByText('REMOVE'));
+    expect(screen.getByText(/TOLD TO THE AUTHOR/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Rule broken'), { target: { value: 'harassment' } });
+    reasonAndSubmit('REMOVE');
+    await waitFor(() => expect(mocks.api.post).toHaveBeenCalledWith('/api/admin/content/comment/c1/remove', { reason: 'test reason', rule: 'harassment' }));
   });
 
   it('offers restore to an admin, posts included', async () => {

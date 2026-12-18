@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client.js';
 import Turnstile from '../components/auth/Turnstile.jsx';
+import SupportInbox from '../components/support/SupportInbox.jsx';
 import useBotCheck from '../components/auth/useBotCheck.js';
 import FormField from '../components/ui/FormField.jsx';
 import { useAuth } from '../hooks/AuthContext.jsx';
@@ -172,6 +173,7 @@ export default function SupportPage() {
           </div>
         </form>
       )}
+      {user ? <SupportInbox /> : null}
     </article>
   );
 }

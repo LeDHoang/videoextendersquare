@@ -36,6 +36,7 @@ export default function ContentPanel({ viewer, onOpenUser }) {
       : verb === 'restore' && item.type === 'post' ? 'The post is published again with its original media.'
       : verb === 'restore' && item.type === 'pack' ? 'The pack comes back as a draft; its owner republishes it.' : '',
     confirmLabel: verb.toUpperCase(),
+    ...(verb === 'remove' ? { kind: 'rule', ruleAudience: 'AUTHOR' } : {}),
     onSubmit: async (values) => {
       const path = '/api/admin/content/' + item.type + '/' + encodeURIComponent(item.id) + '/' + verb;
       list.replace((await api.post(path, values)).item);

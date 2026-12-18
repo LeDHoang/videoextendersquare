@@ -4,6 +4,16 @@ import { Button } from '../ui/controls.jsx';
 
 const REASON_LIMIT = 500;
 const ROLES = ['user', 'moderator', 'admin'];
+// The rule a removal or suspension notice names (server/social/notice_texts.py RULES).
+const RULE_OPTIONS = [
+  ['', 'NONE IN PARTICULAR (THE NOTICE SAYS "COMMUNITY RULES")'],
+  ['illegal', 'ILLEGAL CONTENT'],
+  ['minors', 'SEXUAL CONTENT INVOLVING MINORS'],
+  ['non_consensual', 'NON-CONSENSUAL CONTENT'],
+  ['harassment', 'HARASSMENT'],
+  ['copyright', 'COPYRIGHT INFRINGEMENT'],
+  ['spam', 'SPAM'],
+];
 
 function newRequestId() {
   return globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
@@ -12,16 +22,18 @@ function newRequestId() {
 /**
  * Confirm a staff action. Every action needs a reason, which goes to the audit log.
  * `kind` adds a field: 'delete' (type the username), 'credits' (signed amount), 'role' (new role),
- * 'switch' (also cancel the jobs a pause no longer allows).
+ * 'switch' (also cancel the jobs a pause no longer allows), 'rule' (the rule the person is told they broke;
+ * the reason stays internal).
  * `onSubmit(values)` performs the request and throws on failure; the dialog then shows the
  * error and stays open, or closes after a successful submit.
  */
-export default function StaffActionDialog({ title, text, confirmLabel = 'CONFIRM', kind = '', username = '', role = 'user', onSubmit, onClose }) {
+export default function StaffActionDialog({ title, text, confirmLabel = 'CONFIRM', kind = '', username = '', role = 'user', ruleAudience = 'PERSON', onSubmit, onClose }) {
   const [reason, setReason] = useState('');
   const [confirmName, setConfirmName] = useState('');
   const [amount, setAmount] = useState('');
   const [nextRole, setNextRole] = useState(role);
   const [cancelRunning, setCancelRunning] = useState(false);
+  const [rule, setRule] = useState('');
   // One id per opened dialog: resubmitting after a lost response cannot move credits twice.
   const [requestId] = useState(newRequestId);
   const [busy, setBusy] = useState(false);
@@ -49,6 +61,7 @@ export default function StaffActionDialog({ title, text, confirmLabel = 'CONFIRM
     if (kind === 'credits') Object.assign(values, { amount: amountValue, request_id: requestId });
     if (kind === 'role') values.role = nextRole;
     if (kind === 'switch') values.cancel_running = cancelRunning;
+    if (kind === 'rule' && rule) values.rule = rule;
     try {
       await onSubmit(values);
     } catch (requestError) {
@@ -66,6 +79,14 @@ export default function StaffActionDialog({ title, text, confirmLabel = 'CONFIRM
     <Dialog title={title} onClose={onClose} busy={busy}>
       <form onSubmit={submit}>
         {text ? <p>{text}</p> : null}
+        {kind === 'rule' ? (
+          <label>
+            <span>RULE BROKEN (TOLD TO THE {ruleAudience})</span>
+            <select aria-label="Rule broken" value={rule} onChange={(event) => setRule(event.target.value)}>
+              {RULE_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+        ) : null}
         {kind === 'role' ? (
           <label>
             <span>NEW ROLE</span>
