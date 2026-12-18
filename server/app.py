@@ -174,6 +174,20 @@ async def _alert_loop():
             logger.exception("Alert check failed")
 
 
+async def _metrics_flush_loop():
+    """A reader's request window, to the process_metrics table every FLUSH_S, so the
+    writer's alert watchdog and /admin Overview see it (server/metrics.py)."""
+    from server import metrics
+
+    while True:
+        try:
+            await asyncio.to_thread(metrics.publish_summary)
+        except Exception as exc:
+            # A warning, not an error event every 15 s: the writer's reader_silent alert reports it.
+            logger.warning("Metrics flush failed: %s", exc)
+        await asyncio.sleep(metrics.FLUSH_S)
+
+
 def _fal_price_sync_s() -> int:
     """Seconds between fal price syncs (server/fal_prices.py); 0 turns the sync off."""
     return env_int("SX_FAL_PRICE_SYNC_S", 3600, minimum=0)
@@ -266,11 +280,19 @@ async def lifespan(app: FastAPI):
     if is_reader():
         # Jobs, encodes, staged uploads and every startup and periodic task
         # below belong to the one writer process (server/read_routes.py).
+        # A reader only publishes its request metrics for the writer's watchdog.
+        from server import metrics
+        flush_task = asyncio.create_task(_metrics_flush_loop())
         _freeze_startup_heap()
         try:
             yield
         finally:
             gc.unfreeze()
+            flush_task.cancel()
+            try:
+                await asyncio.to_thread(metrics.forget_summary)
+            except Exception:
+                logger.exception("Could not remove this reader's metrics row")
         return
     from server.social.turnstile import log_turnstile_status
     log_turnstile_status()

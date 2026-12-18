@@ -1274,3 +1274,16 @@ class ReelRewardClaim(Base):
         Index("ix_reel_reward_user_day", "user_id", "utc_date", "created_at"),
         Index("ix_reel_reward_ip_day", "ip_hash", "utc_date", "created_at"),
     )
+
+
+class ProcessMetrics(Base):
+    """Each reader process's request window, for the writer's alert watchdog and
+    /admin Overview (server/metrics.py). One row per process, replaced every
+    FLUSH_S (15 s); never per request."""
+
+    __tablename__ = "process_metrics"
+
+    process_key = Column(String(120), primary_key=True)
+    role = Column(String(16), nullable=False)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    payload = Column(JSON, nullable=False)
