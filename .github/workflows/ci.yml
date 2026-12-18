@@ -172,6 +172,10 @@ jobs:
           run 'ffmpeg -version | head -1 | grep -E "^ffmpeg version (7:)?7\."'
           run 'test "$(ls /app/ui)" = assets'
           run 'test "$(command -v ffmpeg)" = /usr/local/bin/ffmpeg'
+          # The healthcheck that restarts a hung app (deploy/healthcheck.sh).
+          run 'test -x /usr/local/bin/sx-healthcheck'
+          test "$(docker inspect --format '{{json .Config.Healthcheck.Test}}' echo-app:ci)" \
+            = '["CMD","/usr/local/bin/sx-healthcheck"]'
           echo "image contents OK"
       - name: Trivy image scan (fixable HIGH and CRITICAL)
         # Release binary pinned by sha256, not trivy-action or `latest`: Trivy

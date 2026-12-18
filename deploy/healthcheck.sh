@@ -11,7 +11,9 @@
 # (default 3, the same misses that mark it unhealthy: about 90 s) make this
 # script SIGKILL every process but PID 1. PID 1 is tini (compose `init: true`),
 # which then exits, and Docker restarts the container. 0 turns this off.
-# Before the first answer (startup, migrations) a miss is only reported.
+# Before the first answer (startup, migrations) a miss is only reported. A
+# probe that Docker itself kills at its 10 s timeout is not counted (it never
+# reaches the count), so the request timeout stays at 8 s.
 # Why not an autoheal container: it would need the Docker socket, which is
 # root on the host (docs/deploy-runbook.md, "Health checks").
 #

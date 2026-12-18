@@ -26,8 +26,9 @@ x-env-files: &env-files
 # 2026-11-22 to 2026-12-17), so a leak or an oversized decode is killed inside
 # its own container instead of tipping the host into a global OOM. The limits
 # are ceilings and add up to 7.5 GB (7 GB without gpu-dispatcher), so with SIT
-# they can exceed RAM; what fits is the measured peaks: prod about 3.8 GB, SIT
-# at most 3 GB, the host about 0.5 GB. If memory still runs out, the kernel
+# and a production image build (uncapped) they can exceed RAM; what fits is
+# the measured peaks: prod about 3.8 GB, SIT at most 3 GB, the host about
+# 0.5 GB. If memory still runs out, the kernel
 # kills by oom_score_adj: SIT (500 and up) first, then prod's media-worker
 # (200, its job is retried), then the rest, Postgres (-500) last.
 # Sizing and how to re-measure: docs/deploy-runbook.md, "Resource caps".
@@ -71,9 +72,10 @@ services:
     # on the 4 vCPU box; ffmpeg additionally runs under nice (SX_FFMPEG_NICE).
     cpus: 3
     # Peak 1.23 GB in the 2026-12-14 probe after days of uptime (0.4 GB after
-    # a restart), plus upload detection (up to 0.5 GB on 8K) and one video
-    # job. Was 6g, sized for MAKE 3D, which production keeps off.
-    mem_limit: 2560m
+    # a restart), plus upload detection (up to 0.5 GB on 8K) and one local
+    # ffmpeg video job (SX_VIDEO_WORKERS=1; assumed like the media worker's
+    # 1.4 GB, not measured in the app).
+    mem_limit: 3g
     # Sequential on SIGTERM: uvicorn waits up to 20 s for open connections
     # (SSE streams), then the lifespan drains workers for up to
     # SX_SHUTDOWN_DRAIN_S (15 s). Leave headroom before SIGKILL.
@@ -135,10 +137,11 @@ services:
       app:
         condition: service_healthy
     cpus: 2
-    # Peak 1.38 GB on an 8K 10-bit HEVC source (docs/sit-runbook.md, "Media
-    # worker memory"); nothing below 1792m was tested. Killed before the app
-    # when the host runs out: the post goes back to the queue.
-    mem_limit: 2g
+    # Peak 1.38 GB on an 8K 10-bit HEVC source; every sample, 4K and 8K,
+    # passed at 1792m (docs/sit-runbook.md, "Media worker memory"), and SIT
+    # runs at 1792m. Killed before the app when the host runs out: the post
+    # goes back to the queue.
+    mem_limit: 1792m
     oom_score_adj: 200
     # The image's healthcheck polls the web port, which the worker never opens.
     healthcheck:
@@ -197,8 +200,8 @@ services:
       timeout: 5s
       retries: 3
       start_period: 10s
-    # Peak 80 MiB.
-    mem_limit: 256m
+    # Peak 80 MiB; SIT runs at 128m. Bodies stream, uploads are not buffered.
+    mem_limit: 128m
     logging: *default-logging
 
   postgres:
@@ -217,7 +220,7 @@ services:
       retries: 6
       start_period: 20s
     cpus: 1.5
-    # Peak 515 MiB, page cache included. shared_buffers stays at the image's
+    # Peak 458 MiB, page cache included. shared_buffers stays at the image's
     # 128 MB: the database is small and the rest of the limit is cache.
     mem_limit: 1g
     # Never the kernel's first choice: an OOM kill of a backend restarts
@@ -243,8 +246,8 @@ services:
       timeout: 5s
       retries: 3
       start_period: 20s
-    # Peak 60 MiB.
-    mem_limit: 256m
+    # Peak 60 MiB; SIT runs at 128m.
+    mem_limit: 128m
     logging: *default-logging
 
 volumes:

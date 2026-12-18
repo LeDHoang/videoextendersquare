@@ -139,6 +139,7 @@ def _run_deploy(tmp_path, *, head="refs/heads/main", env=None, dotenv=None, imag
             '  "rev-parse --short=12 "*) echo 000000000000 ;;\n'  # the commit that ran before
             "  rev-parse*) echo 0123456789abcdef ;;\n"
             '  diff*) exit "${DIFF_RC:-1}" ;;\n'  # 1: migrations/ changed, so the dump runs
+            '  show*) cat "$ECOMPOSE_SRC" ;;\n'  # deploy/ecompose of the new commit
             '  status*) printf "%s" "$DIRTY" ;;\n'
             "esac\n"
         ),
@@ -156,7 +157,8 @@ def _run_deploy(tmp_path, *, head="refs/heads/main", env=None, dotenv=None, imag
         path.chmod(0o755)
     run_env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "HOME": str(tmp_path),
                "ECHO_DIR": str(tmp_path), "CALLS": str(calls), "TAGS": str(tmp_path / "tags.txt"),
-               "BACKUP_AGE_RECIPIENT": AGE_RECIPIENT, "BACKUP_ENV_FILE": str(tmp_path / "no-such-file")}
+               "BACKUP_AGE_RECIPIENT": AGE_RECIPIENT, "BACKUP_ENV_FILE": str(tmp_path / "no-such-file"),
+               "ECOMPOSE_SRC": str(ROOT / "deploy/ecompose")}
     for name in ("DEPLOY_BRANCH", "DIFF_RC", "DUMP_FAIL", "DIRTY"):
         run_env.pop(name, None)
     run_env.update(env or {})
@@ -242,7 +244,7 @@ def test_sit_deploy_prunes_old_rollback_tags_keeping_three(tmp_path):
     assert "docker builder prune -f --filter until=72h" in ran
 
 
-def test_prod_deploy_keeps_five_rollback_tags_and_its_build_cache(tmp_path):
+def test_prod_deploy_keeps_five_rollback_tags_and_a_month_of_build_cache(tmp_path):
     old = ["aaaaaaaaaaaa", "bbbbbbbbbbbb", "000000000000", "cccccccccccc", "dddddddddddd",
            "eeeeeeeeeeee"]  # newest first; 000… is the image that ran before
     tags = "\n".join(["latest", "111111111111", *old, "pre-hotfix"]) + "\n"
@@ -251,7 +253,7 @@ def test_prod_deploy_keeps_five_rollback_tags_and_its_build_cache(tmp_path):
     # latest and hand-made tags are never touched.
     assert _removed_tags(ran) == {"echo-app:dddddddddddd", "echo-app:eeeeeeeeeeee"}
     assert "docker image prune -f" in ran
-    assert "docker builder prune" not in ran
+    assert "docker builder prune -f --filter until=720h" in ran
 
 
 def test_old_images_are_pruned_only_after_the_new_one_is_ready(tmp_path):
@@ -298,8 +300,9 @@ def test_prod_dump_is_encrypted_on_the_way_to_disk(tmp_path):
     assert dump.read_text() == "AGE:PGDUMPDATA\n"
     assert dump.stat().st_mode & 0o077 == 0
     assert f"age -r {AGE_RECIPIENT}" in ran
-    # The dump comes before the build and the restart that migrate.
-    assert ran.index("compose exec -T postgres") < ran.index("compose build")
+    # The dump comes before the checkout moves, the build and the restart.
+    assert ran.index("compose exec -T postgres") < ran.index("git merge") < ran.index("compose build")
+    assert "git show 0123456789abcdef:deploy/ecompose" in ran
 
 
 def test_prod_dump_takes_the_recipient_line_from_the_backup_env_file(tmp_path):
@@ -325,12 +328,12 @@ def test_prod_deploy_without_migrations_needs_no_recipient(tmp_path):
     assert "compose exec" not in ran and _dumps(tmp_path) == []
 
 
-def test_failed_dump_resets_the_checkout_so_a_rerun_dumps_again(tmp_path):
+def test_failed_dump_leaves_the_checkout_where_it_was(tmp_path):
+    # The dump runs before the merge, so a rerun sees the migrations again.
     result, ran = _run_deploy(tmp_path, env={"DUMP_FAIL": "1"})
     assert result.returncode != 0
     assert "pre-deploy dump failed" in result.stderr
-    assert "git reset --quiet --keep 0123456789abcdef" in ran
-    assert "compose build" not in ran
+    assert "git merge" not in ran and "compose build" not in ran
     assert _dumps(tmp_path) == []  # no .partial left behind
 
 

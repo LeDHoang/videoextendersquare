@@ -68,8 +68,7 @@ if [[ "$branch" == main ]]; then
     shopt -s nullglob
     git diff --quiet HEAD "$SHA" -- migrations/ || need_dump=1
     plain=("$HOME"/pre-deploy-*.dump)
-    # Checked before the checkout moves, so a box without the key stops here
-    # and a rerun still sees the migrations.
+    # Checked before the checkout moves, so a box without the key stops here.
     if (( need_dump || ${#plain[@]} )); then
         [[ "$recipient" == age1* ]] \
             || { echo "no age recipient (BACKUP_AGE_RECIPIENT in $env_file); not deploying" >&2; exit 1; }
@@ -84,21 +83,18 @@ if [[ "$branch" == main ]]; then
         rm -f "$f"
         echo "encrypted the old pre-deploy dump to $f.age"
     done
-fi
-git merge --ff-only "$SHA"
-
-if [[ "$branch" == main ]]; then
+    # Taken before the checkout moves, so a failed or interrupted dump leaves
+    # the box as it was and a rerun dumps again. ecompose comes from the new
+    # commit: an older checkout may not have it. Written as .partial and
+    # renamed only when both ends of the pipe succeeded.
     if (( need_dump )); then
         dump="$HOME/pre-deploy-$(date -u +%Y%m%dT%H%M%SZ).dump.age"
         echo "migrations changed: dumping the database to $dump"
-        # Written as .partial and renamed only when both ends of the pipe
-        # succeeded. On failure the checkout goes back to $old, so a rerun
-        # sees the migrations again and takes the dump before migrating.
-        if ! (umask 077 && deploy/ecompose exec -T postgres sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' < /dev/null \
+        if ! (umask 077 && bash -c "$(git show "$SHA:deploy/ecompose")" ecompose \
+                exec -T postgres sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' < /dev/null \
                 | age -r "$recipient" > "$dump.partial" && mv "$dump.partial" "$dump"); then
             rm -f "$dump.partial"
-            git reset --quiet --keep "$old"
-            echo "pre-deploy dump failed; checkout reset to $old, not deploying" >&2
+            echo "pre-deploy dump failed; not deploying" >&2
             exit 1
         fi
     fi
@@ -111,6 +107,7 @@ if [[ "$branch" == main ]]; then
     find "$HOME" -maxdepth 1 -name 'pre-deploy-*.dump.age' -mtime +"$dump_max_days" -exec rm -f {} +
     shopt -u nullglob
 fi
+git merge --ff-only "$SHA"
 
 short="$(git rev-parse --short=12 HEAD)"
 old_short="$(git rev-parse --short=12 "$old")"
@@ -138,8 +135,10 @@ prune_images() {
             || echo "warning: could not remove old images: $stale" >&2
     fi
     docker image prune -f
-    # SIT only: production keeps its build cache so its builds stay fast.
-    [[ "$branch" == main ]] || docker builder prune -f --filter until=72h
+    # Production keeps a month of build cache, so its builds stay fast.
+    local cache_hours=720
+    [[ "$branch" == main ]] || cache_hours=72
+    docker builder prune -f --filter until="${cache_hours}h"
 }
 
 # gpu-dispatcher (profile extend-plus) only once .env names an Extend+ backend:
