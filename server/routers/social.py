@@ -58,6 +58,7 @@ from server.social.auth import (
 )
 from server.social.database import get_db
 from server.social.geometry import GeometryError, check_geometry, normalize_geometry
+from server.social.notices import unread_count as unread_notices
 from server.social.email import send_account_exists_email, send_verification_email, verification_ttl_minutes
 from server.social.models import (
     AuthSession,
@@ -802,8 +803,11 @@ def logout(
 
 
 @router.get("/api/auth/me")
-def me(context: AuthContext | None = Depends(get_optional_auth)):
-    return {"user": private_user(context.user) if isinstance(context, AuthContext) else None}
+def me(context: AuthContext | None = Depends(get_optional_auth), db: Session = Depends(get_db)):
+    if not isinstance(context, AuthContext):
+        return {"user": None}
+    # Unread staff notices (server.social.notices): the app shows a banner until they are read.
+    return {"user": {**private_user(context.user), "unread_notices": unread_notices(db, context.user.id)}}
 
 
 @router.patch("/api/auth/password")

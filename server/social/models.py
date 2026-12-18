@@ -865,6 +865,42 @@ class SupportRequest(Base):
     __table_args__ = (Index("ix_support_requests_status_created", "status", "created_at"),)
 
 
+class SupportReply(Base):
+    """A staff answer to a support request, shown to a signed-in requester and emailed."""
+
+    __tablename__ = "support_replies"
+
+    id = Column(String(36), primary_key=True, default=uuid4_string)
+    request_id = Column(String(36), ForeignKey("support_requests.id", ondelete="CASCADE"), nullable=False, index=True)
+    author_id = Column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    body = Column(String(4000), nullable=False)
+    # none (no address), off (SMTP not configured), queued, sent or failed.
+    email_status = Column(String(16), nullable=False, default="none")
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class Notice(Base):
+    """A message from ECHO to one account: a staff decision, a report outcome or a support reply.
+
+    The texts come from server.social.notice_texts; staff notes never go in them.
+    """
+
+    __tablename__ = "notices"
+
+    id = Column(String(36), primary_key=True, default=uuid4_string)
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    kind = Column(String(32), nullable=False)
+    title = Column(String(200), nullable=False)
+    body = Column(Text, nullable=False)
+    link = Column(String(500), nullable=False, default="")
+    # none (no address or not emailed), off (SMTP not configured), queued, sent or failed.
+    email_status = Column(String(16), nullable=False, default="none")
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    read_at = Column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (Index("ix_notices_user_created", "user_id", "created_at"),)
+
+
 class DataMigration(Base):
     __tablename__ = "data_migrations"
 

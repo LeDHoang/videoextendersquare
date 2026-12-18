@@ -11,6 +11,8 @@ from __future__ import annotations
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
+from server.social import notice_texts
+from server.social.notices import notify
 from server.social.models import (
     AuthSession,
     Comment,
@@ -20,6 +22,7 @@ from server.social.models import (
     MessageEvent,
     Post,
     ReelPack,
+    Report,
     StaffAction,
     User,
     utcnow,
@@ -35,6 +38,9 @@ CONTENT_MODELS = {
 }
 REMOVE_ACTION = "content.remove"
 PURGE_ACTION = "content.purge"
+# Audit action for an open report closed because staff acted on its target through another route.
+SIBLING_CLOSE_ACTION = "report.auto_resolve"
+STAFF_ROLES = ("moderator", "admin")
 
 
 def fail(status: int, code: str, message: str, field: str | None = None):
@@ -231,3 +237,104 @@ def restore_target(db: Session, target_type: str, target_id: str) -> list:
             post.comment_count = int(post.comment_count or 0) + 1
     row.deleted_at = None
     return media_files
+
+
+def close_sibling_reports(
+    db: Session, actor: User, target_type: str, target_id: str, *, action: str, via_report_id: str | None = None,
+) -> list[Report]:
+    """Resolve the other open reports on a target that staff removed or suspended, one audit row each.
+
+    Only removal and suspension close them: a dismissal or a plain resolve
+    answers one reporter, and another report on the same target may give a
+    graver reason (child safety), so those stay in the queue.
+    """
+    query = db.query(Report).filter(
+        Report.target_type == target_type, Report.target_id == str(target_id), Report.status == "open",
+    )
+    if via_report_id:
+        query = query.filter(Report.id != via_report_id)
+    resolution = f"Closed with {action} on the same target" + (f" (report {via_report_id})" if via_report_id else "")
+    closed = []
+    for report in query.order_by(Report.created_at, Report.id).all():
+        # Compare-and-swap, as for the report staff acted on.
+        changed = db.query(Report).filter(Report.id == report.id, Report.status == "open").update({
+            Report.status: "resolved",
+            Report.resolution: resolution[:500],
+            Report.moderator_id: actor.id,
+            Report.reviewed_at: utcnow(),
+        }, synchronize_session=False)
+        if changed:
+            record_action(
+                db, actor, SIBLING_CLOSE_ACTION, "report", report.id,
+                reason=resolution, report_id=report.id,
+                details={"action": action, "via_report": via_report_id},
+            )
+            closed.append(report)
+    return closed
+
+
+def content_label(target_type: str, row) -> str:
+    """The owner's own words for the item, so a notice says which one it was."""
+    if target_type == "post":
+        return row.title or row.caption or ""
+    if target_type == "pack":
+        return row.title or ""
+    if target_type == "comment":
+        return row.text or ""
+    return ""
+
+
+def notify_content_removed(db: Session, target_type: str, target_id: str, rule: str | None) -> None:
+    model, owner_field = CONTENT_MODELS[target_type]
+    row = db.get(model, target_id)
+    if not row:
+        return
+    notify(
+        db, db.get(User, getattr(row, owner_field)), "content_removed",
+        link=notice_texts.APPEAL_LINK,
+        thing=notice_texts.THINGS[target_type],
+        label=notice_texts.label_phrase(content_label(target_type, row)),
+        rule=notice_texts.rule_phrase(rule),
+    )
+
+
+def notify_content_restored(db: Session, target_type: str, target_id: str) -> None:
+    model, owner_field = CONTENT_MODELS[target_type]
+    row = db.get(model, target_id)
+    if not row:
+        return
+    notify(
+        db, db.get(User, getattr(row, owner_field)), "content_restored",
+        thing=notice_texts.THINGS[target_type],
+        label=notice_texts.label_phrase(content_label(target_type, row)),
+        draft=notice_texts.PACK_DRAFT if target_type == "pack" else "",
+    )
+
+
+def notify_suspended(db: Session, user: User, rule: str | None) -> None:
+    notify(
+        db, user, "account_suspended",
+        link=notice_texts.APPEAL_LINK, username=user.username, rule=notice_texts.rule_phrase(rule),
+    )
+
+
+def notify_reinstated(db: Session, user: User) -> None:
+    notify(db, user, "account_reinstated", username=user.username)
+
+
+def notify_reporters(db: Session, actor: User, reports: list[Report]) -> None:
+    """The same outcome-neutral text to each reporter, once per reporter.
+
+    Staff who filed a report (from the support inbox, or their own) see the
+    outcome in the queue and get nothing.
+    """
+    seen = set()
+    for report in reports:
+        reporter_id = report.reporter_id
+        if not reporter_id or reporter_id == actor.id or reporter_id in seen:
+            continue
+        seen.add(reporter_id)
+        reporter = db.get(User, reporter_id)
+        if reporter is None or reporter.role in STAFF_ROLES:
+            continue
+        notify(db, reporter, "report_reviewed", thing=notice_texts.THINGS.get(report.target_type, "post"))

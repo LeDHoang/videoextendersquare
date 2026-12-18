@@ -17,7 +17,8 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session
 
-from server.routers.account_safety import REPORT_REASONS, fail, file_report
+from server.routers.account_safety import REPORT_REASONS, fail, file_report, oldest_first_page
+from server.social import notice_texts
 from server.social.auth import (
     AuthContext,
     get_optional_auth,
@@ -25,6 +26,8 @@ from server.social.auth import (
     normalize_email,
     rate_limiter,
     request_identity,
+    require_auth,
+    require_auth_csrf,
     require_moderator,
     require_moderator_csrf,
     validate_csrf,
@@ -32,7 +35,15 @@ from server.social.auth import (
 )
 from server.social.database import get_db
 from server.social.email import send_support_notification, send_support_receipt
-from server.social.models import Post, ReelPack, Report, SupportRequest, User, utcnow
+from server.social.models import Notice, Post, ReelPack, Report, SupportReply, SupportRequest, User, utcnow
+from server.social.notices import (
+    can_receive,
+    notify,
+    queue_email,
+    send_queued_emails,
+    serialize_notice,
+    unread_count,
+)
 from server.social.staff import record_action
 from server.social.turnstile import verify_turnstile
 
@@ -62,6 +73,10 @@ class SupportCreateRequest(BaseModel):
 class SupportUpdateRequest(BaseModel):
     status: Literal["open", "in_progress", "closed"] | None = None
     note: str | None = Field(default=None, max_length=1000)
+
+
+class SupportReplyRequest(BaseModel):
+    body: str = Field(max_length=4000)
 
 
 def parse_target_link(db: Session, link: str) -> tuple[str, str] | None:
@@ -105,16 +120,43 @@ def report_reason(value: str) -> str:
     return reason if reason in REPORT_REASONS else "other"
 
 
+def support_replies(db: Session, request_id: str) -> list[SupportReply]:
+    return db.query(SupportReply).filter(SupportReply.request_id == request_id).order_by(
+        SupportReply.created_at.asc(), SupportReply.id.asc()
+    ).all()
+
+
+def reply_address(db: Session, row: SupportRequest) -> str | None:
+    """Where a reply is emailed: the address typed on the form, else the account's own."""
+    if row.email:
+        return row.email
+    user = db.get(User, row.user_id) if row.user_id else None
+    return user.email if user and user.status != "deleted" else None
+
+
 def serialize_support(db: Session, row: SupportRequest) -> dict:
     user = db.get(User, row.user_id) if row.user_id else None
     handler = db.get(User, row.handled_by_id) if row.handled_by_id else None
     report = db.get(Report, row.report_id) if row.report_id else None
+    replies = []
+    for reply in support_replies(db, row.id):
+        author = db.get(User, reply.author_id) if reply.author_id else None
+        replies.append({
+            "id": reply.id,
+            "author": author.username if author else None,
+            "body": reply.body,
+            "email_status": reply.email_status,
+            "created_at": reply.created_at.isoformat() if reply.created_at else None,
+        })
     return {
         "id": row.id,
         "category": row.category,
         "status": row.status,
         "username": user.username if user else None,
         "email": row.email,
+        # A signed-in requester who left the field blank is answered at the account's address.
+        "account_email": user.email if user and not row.email else None,
+        "replies": replies,
         "subject": row.subject,
         "body": row.body,
         "link": row.link,
@@ -202,17 +244,19 @@ def create_support_request(
 def list_support_requests(
     status: str = "open",
     limit: int = 50,
+    cursor: str | None = None,
     context: AuthContext = Depends(require_moderator),
     db: Session = Depends(get_db),
 ):
+    """Oldest first, paged by next_cursor."""
     del context
     query = db.query(SupportRequest)
     if status != "all":
         if status not in SUPPORT_STATUSES:
             fail(422, "INVALID_STATUS", "Choose a valid status.", "status")
         query = query.filter(SupportRequest.status == status)
-    rows = query.order_by(SupportRequest.created_at.asc()).limit(max(1, min(limit, 100))).all()
-    return {"requests": [serialize_support(db, row) for row in rows]}
+    rows, next_cursor = oldest_first_page(query, SupportRequest, cursor, limit)
+    return {"requests": [serialize_support(db, row) for row in rows], "next_cursor": next_cursor}
 
 
 def get_support_request(db: Session, request_id: str) -> SupportRequest:
@@ -267,3 +311,93 @@ def file_support_report(
     record_action(db, context.user, "support.file_report", "support", row.id, report_id=report.id)
     db.commit()
     return {"request": serialize_support(db, row), "report_id": report.id}
+
+
+@router.post("/api/moderation/support/{request_id}/reply")
+def reply_to_support_request(
+    request_id: str,
+    req: SupportReplyRequest,
+    background_tasks: BackgroundTasks,
+    context: AuthContext = Depends(require_moderator_csrf),
+    db: Session = Depends(get_db),
+):
+    """Answer a requester: in the app when the request came from an account, and by email."""
+    row = get_support_request(db, request_id)
+    body = req.body.strip()
+    if not body:
+        fail(422, "BODY_REQUIRED", "Write a reply.", "body")
+    user = db.get(User, row.user_id) if row.user_id else None
+    recipient = reply_address(db, row)
+    if not recipient and not can_receive(user):
+        fail(409, "NO_REPLY_PATH", "This request has no email address and no account to reply to.")
+    reply = SupportReply(id=str(uuid.uuid4()), request_id=row.id, author_id=context.user.id, body=body)
+    title, text = notice_texts.render("support_reply", reply=body, request_id=row.id)
+    if recipient:
+        reply.email_status = queue_email(
+            db, "support_reply", reply.id, recipient, title, text, "support_reply", notice_texts.SUPPORT_LINK,
+        )
+    db.add(reply)
+    # One email per reply: the in-app notice does not send its own.
+    notify(db, user, "support_reply", link=notice_texts.SUPPORT_LINK, email=False, reply=body, request_id=row.id)
+    if row.status == "open":
+        row.status = "in_progress"
+    row.handled_by_id = context.user.id
+    row.updated_at = utcnow()
+    record_action(
+        db, context.user, "support.reply", "support", row.id,
+        details={"reply_id": reply.id, "email_status": reply.email_status},
+    )
+    db.commit()
+    send_queued_emails(db, background_tasks)
+    return {"request": serialize_support(db, row)}
+
+
+@router.get("/api/support/mine")
+def my_support_requests(
+    context: AuthContext = Depends(require_auth),
+    db: Session = Depends(get_db),
+):
+    """The signed-in person's own requests, newest first, with staff replies. Staff notes stay out."""
+    rows = db.query(SupportRequest).filter(SupportRequest.user_id == context.user.id).order_by(
+        SupportRequest.created_at.desc(), SupportRequest.id.desc()
+    ).limit(50).all()
+    return {
+        "requests": [
+            {
+                "id": row.id,
+                "category": row.category,
+                "status": row.status,
+                "subject": row.subject,
+                "created_at": row.created_at.isoformat() if row.created_at else None,
+                "replies": [
+                    {"body": reply.body, "created_at": reply.created_at.isoformat() if reply.created_at else None}
+                    for reply in support_replies(db, row.id)
+                ],
+            }
+            for row in rows
+        ]
+    }
+
+
+@router.get("/api/notices")
+def list_notices(
+    limit: int = 50,
+    context: AuthContext = Depends(require_auth),
+    db: Session = Depends(get_db),
+):
+    rows = db.query(Notice).filter(Notice.user_id == context.user.id).order_by(
+        Notice.created_at.desc(), Notice.id.desc()
+    ).limit(max(1, min(int(limit), 100))).all()
+    return {"notices": [serialize_notice(row) for row in rows], "unread": unread_count(db, context.user.id)}
+
+
+@router.post("/api/notices/read")
+def mark_notices_read(
+    context: AuthContext = Depends(require_auth_csrf),
+    db: Session = Depends(get_db),
+):
+    db.query(Notice).filter(Notice.user_id == context.user.id, Notice.read_at.is_(None)).update(
+        {Notice.read_at: utcnow()}, synchronize_session=False
+    )
+    db.commit()
+    return {"unread": 0}

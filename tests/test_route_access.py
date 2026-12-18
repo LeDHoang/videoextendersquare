@@ -122,6 +122,9 @@ moderator GET    /api/moderation/stats/accounts
 moderator GET    /api/moderation/support
 moderator PATCH  /api/moderation/support/{request_id}
 moderator POST   /api/moderation/support/{request_id}/file-report
+moderator POST   /api/moderation/support/{request_id}/reply
+user      GET    /api/notices
+user      POST   /api/notices/read
 admin     GET    /api/ops/metrics
 admin     GET    /api/ops/sentry
 public    GET    /api/packs
@@ -186,6 +189,7 @@ user      GET    /api/rewards/reels/status
 public    GET    /api/search/suggestions
 user      POST   /api/stereo/convert
 public    POST   /api/support
+user      GET    /api/support/mine
 user      GET    /api/uploads/mine
 user      POST   /api/uploads/parts
 user      PUT    /api/uploads/parts/{upload_id}
