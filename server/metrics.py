@@ -1,8 +1,14 @@
-"""In-process operational metrics and the alert watchdog.
+"""Operational metrics and the alert watchdog.
 
-Single worker, so process-local counters are the whole picture (same verdict
-as the SSE stream counter in server/routers/messages.py). Nothing here is
-persisted: a restart starts a fresh window.
+Counters live in process memory. The writer is one process, but the reads of
+server/read_routes.py (signed in or not) are served by SX_READ_WORKERS reader
+processes. Each reader publishes a summary of its window to the
+process_metrics table every FLUSH_S (publish_summary, one row per process,
+replaced in place), and the writer's snapshot() merges the fresh rows with its
+own samples, so /admin Overview and the alerts see every process. Latency is
+merged as histograms with 5% wide buckets, so merged percentiles are within
+5% of the exact value; with no reader reporting, the writer's own window is
+served exact. A restart starts a fresh window.
 
 - record_request() is fed by the access log (server/observability.py): one
   sample per request with its route template, status and duration_ms.
@@ -20,19 +26,27 @@ from __future__ import annotations
 import logging
 import math
 import os
+import socket
 import threading
 import time
 from collections import Counter, deque
 
 import sentry_sdk
 
-from server.settings import env_int
+from server.settings import env_int, is_reader
 
 logger = logging.getLogger("sx.alerts")
 
 WINDOW_S = 300
 # Below this many requests in the window, rates and percentiles are noise.
 MIN_REQUESTS_FOR_ALERT = 20
+# How often a reader publishes its window. A row older than PROCESS_STALE_S is
+# left out of the merge and raises reader_silent; one older than
+# PROCESS_PRUNE_S is deleted, so the alert ends once a gone process is pruned.
+FLUSH_S = 15
+PROCESS_STALE_S = 60
+PROCESS_PRUNE_S = 600
+_BUCKET_RATIO = 1.05
 
 _lock = threading.Lock()
 _started = time.time()
@@ -40,6 +54,8 @@ _requests: deque[tuple[float, str, int, float, str]] = deque(maxlen=50_000)
 _events: dict[str, deque[float]] = {}
 _totals: Counter[str] = Counter()
 _last_alert: dict[str, float] = {}
+_publish_lock = threading.Lock()
+_forgotten = False
 
 
 def env_float(name: str, default: float) -> float:
@@ -102,7 +118,7 @@ def request_window(now: float | None = None) -> dict:
         }
         for (method, route), rows in by_route.items()
     ]
-    routes.sort(key=lambda row: (row["errors_5xx"], row["p95_ms"] or 0), reverse=True)
+    routes.sort(key=_route_order, reverse=True)
     return {
         "count": len(samples),
         "errors_5xx": errors,
@@ -112,6 +128,191 @@ def request_window(now: float | None = None) -> dict:
         "status": dict(Counter(_status_class(sample[2]) for sample in samples)),
         "routes": routes[:10],
     }
+
+
+def _route_order(row: dict) -> tuple:
+    return (row["errors_5xx"], row["p95_ms"] or 0)
+
+
+def _empty_tally() -> dict:
+    return {"count": 0, "errors_5xx": 0, "rate_limited": 0, "max_ms": 0.0, "status": {}, "latency": {}}
+
+
+def _bucket(duration_ms: float) -> str:
+    """Latency histogram bucket: bucket b holds durations in (1.05^(b-1), 1.05^b] ms."""
+    return "0" if duration_ms <= 1 else str(math.ceil(math.log(duration_ms) / math.log(_BUCKET_RATIO)))
+
+
+def _tally(row: dict, status: int, duration_ms: float) -> None:
+    row["count"] += 1
+    row["errors_5xx"] += status >= 500
+    row["rate_limited"] += status == 429
+    row["max_ms"] = max(row["max_ms"], duration_ms)
+    status_class = _status_class(status)
+    row["status"][status_class] = row["status"].get(status_class, 0) + 1
+    bucket = _bucket(duration_ms)
+    row["latency"][bucket] = row["latency"].get(bucket, 0) + 1
+
+
+def _fold(into: dict, row: dict) -> None:
+    for key in ("count", "errors_5xx", "rate_limited"):
+        into[key] += row[key]
+    into["max_ms"] = max(into["max_ms"], row["max_ms"])
+    for field in ("status", "latency"):
+        for key, value in row[field].items():
+            into[field][key] = into[field].get(key, 0) + value
+
+
+def _histogram_percentile(row: dict, fraction: float) -> float | None:
+    if not row["count"]:
+        return None
+    rank = max(1, math.ceil(fraction * row["count"]))
+    seen = 0
+    for bucket in sorted(row["latency"], key=int):
+        seen += row["latency"][bucket]
+        if seen >= rank:
+            return round(min(_BUCKET_RATIO ** int(bucket), row["max_ms"]), 1)
+    return round(row["max_ms"], 1)
+
+
+def summarize(now: float | None = None) -> dict:
+    """This process's window as mergeable totals: counts, status classes and a latency histogram, overall and per route."""
+    cutoff = (now or time.time()) - WINDOW_S
+    with _lock:
+        samples = [sample for sample in _requests if sample[0] >= cutoff]
+    summary = _empty_tally()
+    routes: dict[str, dict] = {}
+    for _ts, route, status, duration, method in samples:
+        _tally(summary, status, duration)
+        key = f"{method} {route}"
+        if key not in routes:
+            routes[key] = {**_empty_tally(), "method": method, "route": route}
+        _tally(routes[key], status, duration)
+    summary["routes"] = routes
+    summary["events"] = event_window(now)
+    return summary
+
+
+def _render(summary: dict) -> dict:
+    """A summary in request_window()'s shape, percentiles read off the histogram."""
+    routes = [
+        {
+            "method": row["method"],
+            "route": row["route"],
+            "count": row["count"],
+            "errors_5xx": row["errors_5xx"],
+            "rate_limited": row["rate_limited"],
+            "p50_ms": _histogram_percentile(row, 0.50),
+            "p95_ms": _histogram_percentile(row, 0.95),
+            "max_ms": round(row["max_ms"], 1),
+        }
+        for row in summary["routes"].values()
+    ]
+    routes.sort(key=_route_order, reverse=True)
+    count = summary["count"]
+    return {
+        "count": count,
+        "errors_5xx": summary["errors_5xx"],
+        "error_rate": round(summary["errors_5xx"] / count, 4) if count else 0.0,
+        "p50_ms": _histogram_percentile(summary, 0.50),
+        "p95_ms": _histogram_percentile(summary, 0.95),
+        "status": dict(summary["status"]),
+        "routes": routes[:10],
+    }
+
+
+def _role() -> str:
+    return "reader" if is_reader() else "writer"
+
+
+def _process_key() -> str:
+    # Hostname too: PIDs repeat across containers.
+    return f"{_role()}:{socket.gethostname()}:{os.getpid()}"
+
+
+def publish_summary() -> None:
+    """Replace this process's row in process_metrics with its current window (readers, every FLUSH_S)."""
+    from server.social.database import SessionLocal
+    from server.social.models import ProcessMetrics, utcnow
+
+    payload = summarize()
+    with _publish_lock:
+        if _forgotten:
+            return
+        with SessionLocal() as db:
+            db.merge(ProcessMetrics(process_key=_process_key(), role=_role(), updated_at=utcnow(), payload=payload))
+            db.commit()
+
+
+def forget_summary() -> None:
+    """Delete this process's row on a clean shutdown, so only a process that dies raises reader_silent.
+    A flush still running in its thread when the loop is cancelled cannot write the row back."""
+    global _forgotten
+    from server.social.database import SessionLocal
+    from server.social.models import ProcessMetrics
+
+    with _publish_lock:
+        _forgotten = True
+        with SessionLocal() as db:
+            db.query(ProcessMetrics).filter(ProcessMetrics.process_key == _process_key()).delete()
+            db.commit()
+
+
+def _published_rows() -> list[dict]:
+    """Every other process's published row with its age in seconds; rows past PROCESS_PRUNE_S are deleted."""
+    from server.social.auth import aware
+    from server.social.database import SessionLocal
+    from server.social.models import ProcessMetrics, utcnow
+
+    now = utcnow()
+    with SessionLocal() as db:
+        rows = [
+            {"process": row.process_key, "role": row.role, "payload": row.payload,
+             "age_s": round((now - aware(row.updated_at)).total_seconds())}
+            for row in db.query(ProcessMetrics).all()
+        ]
+        gone = [row["process"] for row in rows if row["age_s"] > PROCESS_PRUNE_S]
+        if gone:
+            db.query(ProcessMetrics).filter(ProcessMetrics.process_key.in_(gone)).delete(synchronize_session=False)
+            db.commit()
+    return [row for row in rows if row["age_s"] <= PROCESS_PRUNE_S]
+
+
+def _process_row(process: str, role: str, age_s: int, window: dict) -> dict:
+    return {
+        "process": process, "role": role, "age_s": age_s, "count": window["count"],
+        "errors_5xx": window["errors_5xx"], "error_rate": window["error_rate"], "p95_ms": window["p95_ms"],
+    }
+
+
+def cluster_window() -> tuple[dict, dict, list[dict]]:
+    """Requests and events over the writer and every reader that reported within PROCESS_STALE_S, and one row per process."""
+    now = time.time()
+    own = request_window(now)
+    events = event_window(now)
+    processes = [_process_row("writer", "writer", 0, own)]
+    try:
+        rows = _published_rows()
+    except Exception:
+        logger.exception("Could not read the other processes' metrics")
+        rows = []
+    fresh = [row for row in rows if row["age_s"] <= PROCESS_STALE_S]
+    for row in rows:
+        processes.append(_process_row(row["process"], row["role"], row["age_s"], _render({**row["payload"], "routes": {}})))
+    if not fresh:
+        return own, events, processes
+    merged = summarize(now)
+    for row in fresh:
+        payload = row["payload"]
+        _fold(merged, payload)
+        for key, route in payload["routes"].items():
+            if key in merged["routes"]:
+                _fold(merged["routes"][key], route)
+            else:
+                merged["routes"][key] = route
+        for name, value in payload["events"].items():
+            events[name] = events.get(name, 0) + value
+    return _render(merged), events, processes
 
 
 def event_window(now: float | None = None) -> dict[str, int]:
@@ -146,11 +347,13 @@ def snapshot(db=None) -> dict:
     from server.jobs import job_manager
     from server.routers.health import disk_status
 
+    requests, events, processes = cluster_window()
     return {
         "window_s": WINDOW_S,
         "uptime_s": round(time.time() - _started),
-        "requests": request_window(),
-        "events": event_window(),
+        "requests": requests,
+        "events": events,
+        "processes": processes,
         "totals": dict(_totals),
         "jobs": job_manager.queue_depth(),
         "db_pool": _pool_gauges(),
@@ -243,10 +446,17 @@ def alert_limits(db=None) -> dict:
 def _online_limits() -> dict:
     """How many signed-in people the server can serve at once, from the latest load probe.
 
-    docs/perf-probes/2026-11-12/README.md: signed-in requests stay on the single writer,
-    whose feed ceiling was 18.6 rps. A viewer fetches a feed page about every 5 reels
-    (~50 s), so ~930 viewers; 800 leaves room for the unprobed /api/events posts.
-    Rerun the probe and update SX_CAPACITY_ONLINE when the server or code changes.
+    Each signed-in tab holds one message stream, and the streams stay on the writer.
+    docs/perf-probes/2026-12-17-signed-in/README.md (the online step): 800 streams held
+    open did not slow signed-in opens (p95 513 ms, against 546 ms with none); more than
+    800 was not tested. Since 2026-12-17 the signed-in reads (/api/reels, the feed,
+    player-inline, auth/me) run on the readers, which only takes work off the writer,
+    so 800 needs no new probe to stay. The phase 1 and 2 probes of the same day
+    (docs/perf-probes/2026-12-17-phase1, -phase2) did not repeat the streams step, so
+    800 streams together with signed-in opens on the readers, which share Postgres and
+    the 4 vCPUs, is not measured. Raising 800 needs that probe, with more than 800 streams.
+    How many new people a second can start watching is a separate limit, which the
+    p95 alerts watch. Rerun the probes when the server or code changes.
     """
     capacity = env_int("SX_CAPACITY_ONLINE", 800, minimum=1)
     return {"online_capacity": capacity, "online_warn": max(1, capacity * 7 // 10)}
@@ -332,6 +542,7 @@ def evaluate_alerts(snap: dict) -> dict[str, str]:
         max_p95 = limits["p95_ms"]
         if (requests["p95_ms"] or 0) >= max_p95:
             alerts["p95"] = f"p95 latency {requests['p95_ms']} ms over the last {WINDOW_S // 60} min (limit {max_p95} ms)"
+    alerts.update(_reader_alerts(snap.get("processes", []), limits))
     jobs = snap["jobs"]
     if jobs["active"] >= jobs["capacity"]:
         alerts["queue_full"] = f"Processing queue full: {jobs['active']} of {jobs['capacity']} job slots in use"
@@ -360,6 +571,31 @@ def evaluate_alerts(snap: dict) -> dict[str, str]:
             alerts["extend_plus_spend"] = (
                 f"Extend+ GPU spend ${extend_plus['spend_usd_today']:.2f} today reached the ${ceiling:.2f} ceiling"
             )
+    return alerts
+
+
+def _reader_alerts(processes: list[dict], limits: dict) -> dict[str, str]:
+    """Each reader on its own: one slow or failing process of three can hide in the merged window.
+    The keys name no process, so a restart (new PID) does not open a new Sentry issue."""
+    readers = [row for row in processes if row["role"] == "reader"]
+    alerts = {}
+    silent = [row for row in readers if row["age_s"] > PROCESS_STALE_S]
+    if silent:
+        alerts["reader_silent"] = (
+            f"No metrics for over {PROCESS_STALE_S} s from {', '.join(row['process'] for row in silent)}: "
+            "the process died, hangs or cannot reach the database"
+        )
+    live = [row for row in readers if row["age_s"] <= PROCESS_STALE_S and row["count"] >= MIN_REQUESTS_FOR_ALERT]
+    failing = [row for row in live if row["error_rate"] >= limits["error_rate"]]
+    if failing:
+        alerts["reader_5xx_rate"] = f"Reader 5xx rate over the last {WINDOW_S // 60} min: " + "; ".join(
+            f"{row['process']} {row['error_rate']:.1%} ({row['errors_5xx']} of {row['count']})" for row in failing
+        )
+    slow = [row for row in live if (row["p95_ms"] or 0) >= limits["p95_ms"]]
+    if slow:
+        alerts["reader_p95"] = f"Reader p95 latency over the last {WINDOW_S // 60} min (limit {limits['p95_ms']} ms): " + "; ".join(
+            f"{row['process']} {row['p95_ms']} ms" for row in slow
+        )
     return alerts
 
 
@@ -395,6 +631,8 @@ def check_alerts() -> list[str]:
 
 
 def reset_for_tests() -> None:
+    global _forgotten
+    _forgotten = False
     with _lock:
         _requests.clear()
         _events.clear()

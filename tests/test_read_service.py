@@ -142,7 +142,7 @@ def test_writer_has_no_such_guard(session_factory):
 
 # ── Startup and periodic tasks ──────────────────────────────────────────────
 
-def test_reader_starts_no_jobs_and_no_periodic_tasks(monkeypatch):
+def test_reader_starts_no_jobs_and_only_the_metrics_flush(monkeypatch):
     from server import jobs, media
     from server.billing import runtime
     from server.routers import uploads
@@ -170,6 +170,13 @@ def test_reader_starts_no_jobs_and_no_periodic_tasks(monkeypatch):
     monkeypatch.setattr(app_module, "_cleanup_loop", loop)
     monkeypatch.setattr(app_module, "_alert_loop", loop)
 
+    async def flush_loop():
+        started.append("metrics flush")
+
+    monkeypatch.setattr(app_module, "_metrics_flush_loop", flush_loop)
+    from server import metrics
+    monkeypatch.setattr(metrics, "forget_summary", record("metrics forget"))
+
     async def run_lifespan():
         async with app_module.lifespan(FastAPI()):
             await asyncio.sleep(0.05)
@@ -177,7 +184,9 @@ def test_reader_starts_no_jobs_and_no_periodic_tasks(monkeypatch):
 
     monkeypatch.setenv("SX_ROLE", "reader")
     asyncio.run(run_lifespan())
-    assert started == []
+    # Its request counts reach the writer's watchdog through the database (server/metrics.py).
+    assert started == ["metrics flush", "metrics forget"]
+    started.clear()
 
     # The same patches do record the writer's startup, so the check above is real.
     monkeypatch.delenv("SX_ROLE")
