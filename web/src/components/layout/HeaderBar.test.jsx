@@ -7,6 +7,7 @@ import HeaderBar from './HeaderBar.jsx';
 
 const mocks = vi.hoisted(() => ({
   user: null,
+  authLoading: false,
   health: { probes: {}, fal_key: { ok: true } },
   messaging: { unread: { total: 3 } },
   wallet: { available_credits: 42 },
@@ -14,7 +15,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('../../hooks/AuthContext.jsx', () => ({
-  useAuth: () => ({ user: mocks.user, loading: false, logout: vi.fn() }),
+  useAuth: () => ({ user: mocks.user, loading: mocks.authLoading, logout: vi.fn() }),
 }));
 
 vi.mock('../../hooks/HealthContext.jsx', () => ({
@@ -411,5 +412,19 @@ describe('HeaderBar search failure', () => {
     } finally {
       get.mockRestore();
     }
+  });
+});
+
+describe('HeaderBar while the account check is running', () => {
+  afterEach(() => {
+    cleanup();
+    mocks.authLoading = false;
+  });
+
+  it('offers no SIGN IN before it knows whether you are signed in (ECHO may be unreachable)', () => {
+    mocks.user = null;
+    mocks.authLoading = true;
+    render(<MemoryRouter><HeaderBar onToggleSidebar={vi.fn()} /></MemoryRouter>);
+    expect(screen.queryByRole('button', { name: 'SIGN IN' })).toBeNull();
   });
 });

@@ -251,7 +251,8 @@ export default function LocationExplorePage() {
       </div>
 
       {previewMessage ? <Mono>{previewMessage}</Mono> : null}
-      {packError ? (
+      {/* When the feed failed, its own RETRY below covers the packs too. */}
+      {packError && !error ? (
         <div className="sx-error-box" role="alert">
           <span>{'PACK DISCOVERY ERROR · ' + packError}</span>
           <Button onClick={() => setRefreshKey((key) => key + 1)}>RETRY</Button>

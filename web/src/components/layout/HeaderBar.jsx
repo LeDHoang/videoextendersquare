@@ -536,7 +536,8 @@ export default function HeaderBar({ onToggleSidebar, sidebarOpen = false, hidden
                   <NAV.upload.Icon className="sx-top-btn-svg" />
                 </IconButton>
               </>
-            ) : (
+            ) : authLoading ? null : (
+              // Not while the account check runs: it may be retrying with the session still good.
               <button
                 type="button"
                 className="sx-top-action-btn"

@@ -311,4 +311,12 @@ describe('ExplorePage when the list fails', () => {
     const reelCalls = mocks.api.get.mock.calls.filter(([path]) => path === '/api/reels');
     expect(reelCalls.at(-1)[1].refresh).toBe(false);
   });
+
+  it('shows one RETRY when packs fail too', async () => {
+    mocks.api.get.mockRejectedValue(Object.assign(new Error('Internal Server Error'), { status: 500 }));
+    renderPage();
+    expect(await screen.findByText('CAN’T LOAD EXPLORE')).toBeInTheDocument();
+    expect(screen.queryByText(/PACK DISCOVERY ERROR/)).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'RETRY' })).toHaveLength(1);
+  });
 });

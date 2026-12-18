@@ -118,6 +118,15 @@ describe.each(PAGES)('$name explore page when the feed fails', (page) => {
     const feedCalls = mocks.api.get.mock.calls.filter(([path]) => path === page.feed);
     expect(feedCalls.at(-1)[1].refresh).toBe(false);
   });
+
+  it('shows one RETRY when packs fail too', async () => {
+    mocks.api.get.mockRejectedValue(Object.assign(new Error('Internal Server Error'), { status: 500 }));
+    renderPage(page);
+    expect(await screen.findByText(/CAN’T LOAD THIS/)).toBeInTheDocument();
+    await waitFor(() => expect(mocks.api.get).toHaveBeenCalledWith('/api/packs', expect.anything()));
+    expect(screen.queryByText(/PACK DISCOVERY ERROR/)).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'RETRY' })).toHaveLength(1);
+  });
 });
 
 function Where() {
