@@ -91,6 +91,44 @@ describe.each(PAGES)('$name explore page beta controls', (page) => {
   });
 });
 
+describe.each(PAGES)('$name explore page when the feed fails', (page) => {
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', memoryStorage());
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('says the feed could not load, with RETRY, instead of the empty state', async () => {
+    let fail = true;
+    mocks.api.get.mockImplementation(async (path) => {
+      if (path === '/api/packs') return { total: 0, items: [], next_offset: null };
+      if (fail) throw Object.assign(new Error('Bad Gateway'), { status: 502 });
+      return { videos: [{ path: 'u/a.mp4', post_id: 'p1', title: 'Reel A' }], count: 1 };
+    });
+    renderPage(page);
+    expect(await screen.findByText(page.name === 'tag' ? 'CAN’T LOAD THIS TAG' : 'CAN’T LOAD THIS PLACE')).toBeInTheDocument();
+    expect(screen.queryByText(/^NO CONTENT/)).toBeNull();
+    fail = false;
+    fireEvent.click(screen.getByRole('button', { name: 'RETRY' }));
+    await waitFor(() => expect(screen.queryByText(/CAN’T LOAD/)).toBeNull());
+    const feedCalls = mocks.api.get.mock.calls.filter(([path]) => path === page.feed);
+    expect(feedCalls.at(-1)[1].refresh).toBe(false);
+  });
+
+  it('shows one RETRY when packs fail too', async () => {
+    mocks.api.get.mockRejectedValue(Object.assign(new Error('Internal Server Error'), { status: 500 }));
+    renderPage(page);
+    expect(await screen.findByText(/CAN’T LOAD THIS/)).toBeInTheDocument();
+    await waitFor(() => expect(mocks.api.get).toHaveBeenCalledWith('/api/packs', expect.anything()));
+    expect(screen.queryByText(/PACK DISCOVERY ERROR/)).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'RETRY' })).toHaveLength(1);
+  });
+});
+
 function Where() {
   const location = useLocation();
   return <div data-testid="where">{location.pathname + location.search}</div>;

@@ -15,6 +15,7 @@ import {
   useGridDensity,
 } from '../components/explore/ExploreChrome.jsx';
 import { ExploreGridSkeleton } from '../components/ui/Skeleton.jsx';
+import LoadFailed from '../components/ui/LoadFailed.jsx';
 import ExploreTile, { locationKey } from '../components/explore/ExploreTile.jsx';
 import { CloseIcon, LocationIcon, ShuffleIcon } from '../components/icons/index.jsx';
 import PackTile from '../components/packs/PackTile.jsx';
@@ -103,6 +104,9 @@ export default function ExplorePage() {
   // The header search is the one search box; it sends its query here as ?search=.
   const activeSearch = routeSearch;
   const [refreshKey, setRefreshKey] = useState(0);
+  // RETRY after a failed list: a new request, not the admin rescan that refreshKey asks for.
+  const [retryKey, setRetryKey] = useState(0);
+  const [loadError, setLoadError] = useState(null);
   const [density, setDensity] = useGridDensity();
   const { items: order, setItems: setOrder, previewMessage } = useExplorePreviews(data?.videos);
 
@@ -130,6 +134,7 @@ export default function ExplorePage() {
     setPackData(null);
     setPackLoadingMore(false);
     setPackError('');
+    setLoadError(null);
     Promise.all([
       api.get('/api/reels', {
         folder,
@@ -139,7 +144,10 @@ export default function ExplorePage() {
         refresh: refreshKey > 0,
         limit: REEL_PAGE_SIZE,
         packs: packDiscoveryEnabled,
-      }).catch(() => ({ total: 0, count: 0, folders: [], videos: [], next_cursor: null })),
+      }).catch((requestError) => {
+        if (alive) setLoadError(requestError || new Error('Request failed'));
+        return { total: 0, count: 0, folders: [], videos: [], next_cursor: null };
+      }),
       packDiscoveryEnabled
         ? api.get('/api/packs', {
             search: activeSearch,
@@ -160,7 +168,7 @@ export default function ExplorePage() {
       }
     });
     return () => { alive = false; };
-  }, [folder, codecParam, activeSearch, refreshKey, contentType, packDiscoveryEnabled]);
+  }, [folder, codecParam, activeSearch, refreshKey, retryKey, contentType, packDiscoveryEnabled]);
 
   const folderOptions = useMemo(
     () => [
@@ -428,7 +436,8 @@ export default function ExplorePage() {
         </div>
       ) : null}
       {previewMessage && reelsVisible ? <Mono>{previewMessage}</Mono> : null}
-      {packError && packsVisible ? (
+      {/* When the whole list failed, its own RETRY below covers the packs too. */}
+      {packError && packsVisible && !(loadError && reelsVisible) ? (
         <div className="sx-error-box" role="alert">
           <span>{'PACK DISCOVERY ERROR · ' + packError}</span>
           <Button onClick={() => setRefreshKey((key) => key + 1)}>RETRY</Button>
@@ -437,6 +446,8 @@ export default function ExplorePage() {
 
       {loading ? (
         <ExploreGridSkeleton label="Loading explore gallery" />
+      ) : loadError && reelsVisible ? (
+        <LoadFailed title="CAN’T LOAD EXPLORE" error={loadError} onRetry={() => setRetryKey((key) => key + 1)} />
       ) : empty ? (
         <EmptyState
           title="NO CONTENT MATCHES CURRENT FILTERS"

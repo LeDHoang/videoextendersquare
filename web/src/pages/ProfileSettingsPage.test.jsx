@@ -53,6 +53,17 @@ describe('ProfileSettingsPage', () => {
     mocks.api.get.mockResolvedValue({ users: [{ id: 'b1', username: 'spambot', display_name: 'Spam' }] });
   });
 
+  it('says the blocked list could not load, with Retry, instead of "You haven\'t blocked anyone."', async () => {
+    mocks.api.get
+      .mockRejectedValueOnce(Object.assign(new Error('Bad Gateway'), { status: 502 }))
+      .mockResolvedValue({ users: [{ id: 'b1', username: 'spambot', display_name: 'Spam' }] });
+    renderPage();
+    expect(await screen.findByText('Could not load blocked accounts.')).toBeInTheDocument();
+    expect(screen.queryByText("You haven't blocked anyone.")).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('@spambot')).toBeInTheDocument();
+  });
+
   it('sends signed-out visitors to login without rendering any editor', () => {
     mocks.auth.user = null;
     renderPage();

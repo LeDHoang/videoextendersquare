@@ -7,6 +7,7 @@ import HeaderBar from './HeaderBar.jsx';
 
 const mocks = vi.hoisted(() => ({
   user: null,
+  authLoading: false,
   health: { probes: {}, fal_key: { ok: true } },
   messaging: { unread: { total: 3 } },
   wallet: { available_credits: 42 },
@@ -14,7 +15,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('../../hooks/AuthContext.jsx', () => ({
-  useAuth: () => ({ user: mocks.user, loading: false, logout: vi.fn() }),
+  useAuth: () => ({ user: mocks.user, loading: mocks.authLoading, logout: vi.fn() }),
 }));
 
 vi.mock('../../hooks/HealthContext.jsx', () => ({
@@ -390,5 +391,40 @@ describe('HeaderBar beta navigation', () => {
     } finally {
       get.mockRestore();
     }
+  });
+});
+
+describe('HeaderBar search failure', () => {
+  afterEach(cleanup);
+
+  it('says the search failed instead of NO PEOPLE, PLACES, TAGS, OR POSTS FOUND', async () => {
+    const get = vi.spyOn(api, 'get').mockRejectedValue(Object.assign(new Error('Too many requests'), { status: 429 }));
+    try {
+      const user = userEvent.setup();
+      render(
+        <MemoryRouter initialEntries={['/reels']}>
+          <HeaderBar onToggleSidebar={vi.fn()} />
+        </MemoryRouter>
+      );
+      await user.type(screen.getByRole('combobox', { name: 'Search people, tags, and reels' }), 'neon');
+      expect(await screen.findByText('SEARCH FAILED — TRY AGAIN')).toBeInTheDocument();
+      expect(screen.queryByText('NO PEOPLE, PLACES, TAGS, OR POSTS FOUND')).toBeNull();
+    } finally {
+      get.mockRestore();
+    }
+  });
+});
+
+describe('HeaderBar while the account check is running', () => {
+  afterEach(() => {
+    cleanup();
+    mocks.authLoading = false;
+  });
+
+  it('offers no SIGN IN before it knows whether you are signed in (ECHO may be unreachable)', () => {
+    mocks.user = null;
+    mocks.authLoading = true;
+    render(<MemoryRouter><HeaderBar onToggleSidebar={vi.fn()} /></MemoryRouter>);
+    expect(screen.queryByRole('button', { name: 'SIGN IN' })).toBeNull();
   });
 });

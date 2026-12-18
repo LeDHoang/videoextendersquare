@@ -8,6 +8,7 @@ from core import models as _models
 from server import kill_switch
 from server import media as SM
 from server.billing.parameters import CATALOG_DEFAULTS, MODEL_OVERRIDES_KEY, model_defaults
+from server.billing.service import flag_enabled
 from server.extend_plus import config as extend_plus_config
 from server.features import reel_pack_features, spatial_default_enabled, spatial_video_enabled, stereo_convert_enabled
 from server.social.auth import AuthContext, get_optional_auth, require_admin_csrf, validate_origin
@@ -46,6 +47,8 @@ def get_config(context: AuthContext | None = Depends(get_optional_auth), db: Ses
             "spatial_video": spatial_video_enabled(),
             # For the caller: the flag is on and the access setting lets them in.
             "extend_plus": extend_plus_config.enabled() and extend_plus_config.extend_plus_allowed(db, context.user if context else None),
+            # The player sends no reward claims while this is off (a claim would answer 503).
+            "reel_rewards": flag_enabled("SX_REEL_REWARDS_ENABLED"),
         },
         # The kill switches, so the SPA can say why a job button is off.
         "processing": kill_switch.state(db),

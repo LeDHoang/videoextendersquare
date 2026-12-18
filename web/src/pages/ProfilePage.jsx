@@ -14,6 +14,7 @@ import { stereoLayout, suggestedStereo } from '../utils/mediaFormat.js';
 import VrViewPicker from '../components/ui/VrViewPicker.jsx';
 import { EmptyState, Mono } from '../components/ui/primitives.jsx';
 import { ExploreGridSkeleton } from '../components/ui/Skeleton.jsx';
+import LoadFailed from '../components/ui/LoadFailed.jsx';
 import { useToast } from '../components/ui/Toast.jsx';
 import { EditIcon, IndustrialCreditsIcon, MoreIcon, ShareIcon } from '../components/icons/index.jsx';
 import useExplorePreviews from '../hooks/useExplorePreviews.js';
@@ -67,9 +68,11 @@ function PeopleDialog({ title, username, kind, onClose }) {
   const [rows, setRows] = useState(null);
   const [cursor, setCursor] = useState(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   const load = useCallback(async (nextCursor = null, append = false) => {
     if (append) setLoadingMore(true);
+    else setFailed(false);
     try {
       const result = await api.get('/api/users/' + encodeURIComponent(username) + '/' + kind, {
         cursor: nextCursor,
@@ -78,7 +81,10 @@ function PeopleDialog({ title, username, kind, onClose }) {
       setRows((current) => append ? (current || []).concat(result.users || []) : result.users || []);
       setCursor(result.next_cursor || null);
     } catch {
-      if (!append) setRows([]);
+      if (!append) {
+        setRows([]);
+        setFailed(true);
+      }
     } finally {
       setLoadingMore(false);
     }
@@ -104,7 +110,12 @@ function PeopleDialog({ title, username, kind, onClose }) {
               <span><strong>{person.username}</strong><small>{person.display_name}</small></span>
             </Link>
           ))}
-          {rows?.length === 0 ? <span>NO USERS YET</span> : null}
+          {failed ? (
+            <>
+              <span role="alert">COULD NOT LOAD THIS LIST</span>
+              <button type="button" className="sx-people-more" onClick={() => { setRows(null); load(); }}>RETRY</button>
+            </>
+          ) : rows?.length === 0 ? <span>NO USERS YET</span> : null}
           {cursor ? (
             <button type="button" className="sx-people-more" disabled={loadingMore} onClick={() => load(cursor, true)}>
               {loadingMore ? 'LOADING…' : 'LOAD MORE'}
@@ -139,6 +150,8 @@ export default function ProfilePage() {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState('');
+  // The first page of the grid failed: say so, with RETRY, instead of "no posts".
+  const [postsError, setPostsError] = useState(null);
   const [editError, setEditError] = useState('');
   const [reportOpen, setReportOpen] = useState(false);
   const [dialog, setDialog] = useState('');
@@ -176,7 +189,10 @@ export default function ProfilePage() {
 
   const loadPosts = useCallback(async (nextCursor = null, append = false) => {
     if (append) setLoadingMore(true);
-    else setLoading(true);
+    else {
+      setLoading(true);
+      setPostsError(null);
+    }
     try {
       const result = tab === 'packs'
         ? await api.get('/api/users/' + encodeURIComponent(username) + '/packs')
@@ -194,8 +210,11 @@ export default function ProfilePage() {
       if (!append) setPending(result.pending || []);
       setCursor(result.next_cursor ?? result.next_offset ?? null);
     } catch (requestError) {
-      setError(requestError.message || 'Could not load posts.');
-      if (!append) setItems([]);
+      if (append) setError(requestError.message || 'Could not load posts.');
+      else {
+        setItems([]);
+        setPostsError(requestError);
+      }
     } finally {
       setLoading(false);
       setLoadingMore(false);
@@ -283,15 +302,21 @@ export default function ProfilePage() {
 
   const shareProfile = async () => {
     const url = window.location.origin + '/profile/' + encodeURIComponent(profile.username);
-    try {
-      if (navigator.share) {
+    if (navigator.share) {
+      try {
         await navigator.share({ title: '@' + profile.username + ' on ECHO', url });
         return;
+      } catch (shareError) {
+        // Cancelling the share sheet is a choice, not a failure.
+        if (shareError?.name === 'AbortError') return;
       }
+    }
+    try {
       await navigator.clipboard.writeText(url);
       toast('Link copied.');
     } catch {
-      if (window.prompt('Copy profile link', url) !== null) toast('Link copied.');
+      // Nothing was copied: show the link to copy by hand, and claim nothing.
+      window.prompt('Copy profile link', url);
     }
   };
 
@@ -631,6 +656,8 @@ export default function ProfilePage() {
           {error ? <div className="sx-error-box" role="alert">{error}</div> : null}
           {loading ? (
             <ExploreGridSkeleton label={packGrid ? 'Loading Reel Packs' : 'Loading profile posts'} />
+          ) : postsError ? (
+            <LoadFailed title={packGrid ? 'CAN’T LOAD REEL PACKS' : 'CAN’T LOAD POSTS'} error={postsError} onRetry={() => loadPosts()} />
           ) : items.length ? (
             <>
               <div ref={masonryRef} className={packGrid ? 'sx-pack-grid' : gridClassName(density) + ' sx-profile-grid'}>

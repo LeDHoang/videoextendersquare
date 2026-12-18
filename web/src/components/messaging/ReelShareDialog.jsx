@@ -27,6 +27,7 @@ export default function ReelShareDialog() {
   const [status, setStatus] = useState('');
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
+  const [searchFailed, setSearchFailed] = useState(false);
   const [selected, setSelected] = useState([]);
   const [note, setNote] = useState('');
   const [delivery, setDelivery] = useState([]);
@@ -72,9 +73,15 @@ export default function ReelShareDialog() {
     const timer = setTimeout(() => {
       api.get('/api/search/suggestions', { q: query, limit: 10 })
         .then((value) => {
-          if (alive) setResults((value.users || []).filter((person) => !person.is_me));
+          if (!alive) return;
+          setSearchFailed(false);
+          setResults((value.users || []).filter((person) => !person.is_me));
         })
-        .catch(() => alive && setResults([]));
+        .catch(() => {
+          if (!alive) return;
+          setSearchFailed(true);
+          setResults([]);
+        });
     }, 180);
     return () => { alive = false; clearTimeout(timer); };
   }, [query, user]);
@@ -203,7 +210,9 @@ export default function ReelShareDialog() {
                       <span>@{person.username}</span><small>{selected.includes(person.username) ? 'SELECTED' : person.display_name}</small>
                     </button>
                   ))}
-                  {!results.length && query.trim() ? <small>No matching people.</small> : null}
+                  {!results.length && query.trim()
+                    ? (searchFailed ? <small role="alert">SEARCH FAILED — TRY AGAIN</small> : <small>No matching people.</small>)
+                    : null}
                 </div>
                 <label className="sx-share-note-label" htmlFor="sx-share-note">Optional note</label>
                 <textarea id="sx-share-note" value={note} onChange={(event) => setNote(event.target.value)} maxLength={500} placeholder="Optional note…" />

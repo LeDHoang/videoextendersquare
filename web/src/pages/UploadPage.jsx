@@ -441,12 +441,14 @@ export default function UploadPage() {
       {...extra}
       onSettled={(state) => {
         setSettled((count) => count + 1);
-        if (job.kind === 'extend_plus' && state?.status === 'failed') setMakeError(extendPlusFailedMessage());
+        // A lost job (its id 404s) may never have charged or refunded: say only that it is gone.
+        if (job.kind === 'extend_plus' && state?.status === 'failed') setMakeError(state.lost ? state.message : extendPlusFailedMessage());
+        const lost = state?.lost ? { lost: true } : {};
         if (slot === 'spatial') {
-          patch(item.id, (current) => ({ spatial: { ...current.spatial, status: state?.status === 'complete' ? 'done' : 'failed' } }));
+          patch(item.id, (current) => ({ spatial: { ...current.spatial, status: state?.status === 'complete' ? 'done' : 'failed', ...lost } }));
           return;
         }
-        if (state?.status !== 'complete') patch(item.id, (current) => ({ [slot]: { ...current[slot], status: state?.status || 'failed' } }));
+        if (state?.status !== 'complete') patch(item.id, (current) => ({ [slot]: { ...current[slot], status: state?.status || 'failed', ...lost } }));
         refreshWallet({ silent: true });
         // The server now knows whether the result reached the cloud, and until when it is kept.
         reload();

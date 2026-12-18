@@ -124,6 +124,97 @@ describe('ProfilePage followers dialog', () => {
   });
 });
 
+describe('ProfilePage lists that fail to load', () => {
+  beforeEach(() => {
+    Object.values(mocks.api).forEach((fn) => fn.mockReset());
+    mocks.auth.user = { id: 'viewer', username: 'viewer' };
+  });
+  afterEach(cleanup);
+
+  it('says the followers list could not load, with RETRY, instead of NO USERS YET', async () => {
+    let fail = true;
+    mocks.api.get.mockImplementation(async (url) => {
+      if (url === '/api/users/maker') return { user: profile };
+      if (url === '/api/users/maker/followers') {
+        if (fail) throw Object.assign(new Error('Bad Gateway'), { status: 502 });
+        return { users: [{ id: 'f1', username: 'fan', display_name: 'Fan' }], next_cursor: null };
+      }
+      return { items: [], next_cursor: null };
+    });
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /FOLLOWERS/ }));
+    const dialog = screen.getByRole('dialog', { name: 'FOLLOWERS' });
+    expect(await within(dialog).findByText('COULD NOT LOAD THIS LIST')).toBeInTheDocument();
+    expect(within(dialog).queryByText('NO USERS YET')).toBeNull();
+    fail = false;
+    fireEvent.click(within(dialog).getByRole('button', { name: 'RETRY' }));
+    expect(await within(dialog).findByText('fan')).toBeInTheDocument();
+  });
+
+  it('says the posts could not load, with RETRY, instead of NO POSTS YET', async () => {
+    let fail = true;
+    mocks.api.get.mockImplementation(async (url) => {
+      if (url === '/api/users/maker') return { user: profile };
+      if (url === '/api/users/maker/posts') {
+        if (fail) throw Object.assign(new Error('Service Unavailable'), { status: 503 });
+        return { items: [], next_cursor: null };
+      }
+      return { items: [], next_cursor: null };
+    });
+    renderPage();
+    expect(await screen.findByText('CAN’T LOAD POSTS')).toBeInTheDocument();
+    expect(screen.queryByText('NO POSTS YET')).toBeNull();
+    fail = false;
+    fireEvent.click(screen.getByRole('button', { name: 'RETRY' }));
+    expect(await screen.findByText('NO POSTS YET')).toBeInTheDocument();
+    expect(screen.queryByText('CAN’T LOAD POSTS')).toBeNull();
+  });
+});
+
+describe('ProfilePage share profile', () => {
+  beforeEach(() => {
+    Object.values(mocks.api).forEach((fn) => fn.mockReset());
+    mocks.auth.user = { id: 'viewer', username: 'viewer' };
+    mocks.api.get.mockImplementation(async (url) => (
+      url === '/api/users/maker' ? { user: profile } : { items: [], next_cursor: null }
+    ));
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  const share = async () => {
+    renderPage();
+    const [button] = await screen.findAllByRole('button', { name: 'Share profile' });
+    fireEvent.click(button);
+  };
+
+  it('does nothing when the native share sheet is cancelled', async () => {
+    const prompt = vi.spyOn(window, 'prompt').mockReturnValue('x');
+    vi.stubGlobal('navigator', { ...navigator, share: vi.fn().mockRejectedValue(Object.assign(new Error('cancel'), { name: 'AbortError' })) });
+    await share();
+    await waitFor(() => expect(navigator.share).toHaveBeenCalled());
+    expect(prompt).not.toHaveBeenCalled();
+    expect(screen.queryByText('Link copied.')).toBeNull();
+  });
+
+  it('says Link copied only when the clipboard took it', async () => {
+    vi.stubGlobal('navigator', { ...navigator, share: undefined, clipboard: { writeText: vi.fn().mockResolvedValue() } });
+    await share();
+    expect(await screen.findByText('Link copied.')).toBeInTheDocument();
+  });
+
+  it('shows the link to copy by hand, without claiming it was copied, when the clipboard fails', async () => {
+    const prompt = vi.spyOn(window, 'prompt').mockReturnValue('http://x');
+    vi.stubGlobal('navigator', { ...navigator, share: undefined, clipboard: { writeText: vi.fn().mockRejectedValue(new Error('denied')) } });
+    await share();
+    await waitFor(() => expect(prompt).toHaveBeenCalledWith('Copy profile link', expect.stringContaining('/profile/maker')));
+    expect(screen.queryByText('Link copied.')).toBeNull();
+  });
+});
+
 describe('ProfilePage private posts', () => {
   const post = {
     id: 'post-1', path: 'a.mp4', url: '/media/a.mp4', media_type: 'video', title: 'Reel A',

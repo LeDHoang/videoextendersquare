@@ -29,6 +29,16 @@ describe('RequireAuth', () => {
     mocks.auth = { user: null, loading: false };
   });
 
+  it('waits while the account check retries, and says ECHO cannot be reached instead of signing out', () => {
+    const refresh = vi.fn();
+    mocks.auth = { user: null, loading: true, unreachable: true, refresh };
+    renderAt('/tool');
+    expect(screen.queryByTestId('where')).toBeNull();
+    expect(screen.getByText('CAN’T REACH ECHO')).toBeInTheDocument();
+    screen.getByRole('button', { name: 'RETRY' }).click();
+    expect(refresh).toHaveBeenCalled();
+  });
+
   it('sends a signed-out visitor to login with the page to return to', () => {
     renderAt('/tool?x=1', { adminOnly: true });
     expect(screen.getByTestId('where')).toHaveTextContent('/login?next=' + encodeURIComponent('/tool?x=1'));

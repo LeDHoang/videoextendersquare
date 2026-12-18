@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client.js';
 import { Hero, EmptyState, SpecRow, GatedReason, Mono, AccentBlock } from '../components/ui/primitives.jsx';
 import { Pills, Button, Dropdown, Field } from '../components/ui/controls.jsx';
 import ReelsPlayer from '../components/ui/ReelsPlayer.jsx';
+import LoadFailed from '../components/ui/LoadFailed.jsx';
 import { ControlRailSkeleton, ReelsPlayerSkeleton } from '../components/ui/Skeleton.jsx';
 import { useAuth } from '../hooks/AuthContext.jsx';
 import { VrIcon } from '../components/icons/index.jsx';
@@ -94,6 +95,9 @@ export default function ReelsPage() {
   const [spatJob, setSpatJob] = useState(null);
   const [spatMsg, setSpatMsg] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
+  // RETRY after a failed list: a new request, not the admin rescan that refreshKey asks for.
+  const [retryKey, setRetryKey] = useState(0);
+  const [loadError, setLoadError] = useState(null);
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const searchRef = useRef(null);
 
@@ -116,6 +120,7 @@ export default function ReelsPage() {
       navigate('/login?next=' + encodeURIComponent(next), { replace: true });
       return;
     }
+    setLoadError(null);
     api
       .get('/api/reels', {
         folder,
@@ -145,9 +150,9 @@ export default function ReelsPage() {
           navigate('/login?next=' + encodeURIComponent(next), { replace: true });
           return;
         }
-        setData({ total: 0, count: 0, folders: [], videos: [] });
+        setLoadError(error || new Error('Request failed'));
       });
-  }, [folder, codecParam, debouncedSearch, activeTag, activeLocation, feedScope, activeAuthor, deepPost, only3d, sort, refreshKey, followingAuthLoading, viewerId, navigate, searchParams, setUser]);
+  }, [folder, codecParam, debouncedSearch, activeTag, activeLocation, feedScope, activeAuthor, deepPost, only3d, sort, refreshKey, retryKey, followingAuthLoading, viewerId, navigate, searchParams, setUser]);
 
   // Every filter change drops the deep link: a /reels/<id> address goes back to /reels.
   const replaceParams = (nextParams) => {
@@ -446,7 +451,9 @@ export default function ReelsPage() {
       ) : null}
 
       {/* Player Mount */}
-      {data === null && !playerEarly ? (
+      {loadError ? (
+        <LoadFailed title="CAN’T LOAD REELS" error={loadError} onRetry={() => setRetryKey((key) => key + 1)} />
+      ) : data === null && !playerEarly ? (
         <>
           <ControlRailSkeleton label="Loading reels controls" />
           <ReelsPlayerSkeleton label="Loading reels" />
@@ -455,6 +462,10 @@ export default function ReelsPage() {
         // Opened from a link to one reel that no longer resolves: the filters are not the cause.
         <EmptyState title="REEL NOT AVAILABLE" text="This reel may have been removed, or the link may be wrong.">
           <Button onClick={clearDeepLink}>WATCH OTHER REELS</Button>
+        </EmptyState>
+      ) : data !== null && !videos.length && feedScope === 'following' && !debouncedSearch && !activeTag && !activeLocation && !activeAuthor && !only3d ? (
+        <EmptyState title="NOTHING FROM PEOPLE YOU FOLLOW YET" text="Follow people to see their posts here.">
+          <Button as={Link} to="/explore">FIND PEOPLE ON EXPLORE</Button>
         </EmptyState>
       ) : data !== null && !videos.length ? (
         isAdmin ? (

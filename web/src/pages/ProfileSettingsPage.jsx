@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { api } from '../api/client.js';
 import { PasswordMeter } from '../components/auth/AuthKit.jsx';
@@ -107,12 +107,22 @@ export default function ProfileSettingsPage() {
     if (user) setForm({ display_name: user.display_name || '', bio: user.bio || '', website: user.website || '' });
   }, [user]);
 
-  useEffect(() => {
-    if (!user) return;
+  // false: loaded or loading; true: the list failed, so say so instead of "You haven't blocked anyone."
+  const [blockedFailed, setBlockedFailed] = useState(false);
+  const loadBlocked = useCallback(() => {
+    setBlockedFailed(false);
+    setBlocked(null);
     api.get('/api/users/me/blocked')
       .then((result) => setBlocked(result.users || []))
-      .catch(() => setBlocked([]));
-  }, [user?.id]);
+      .catch(() => {
+        setBlocked([]);
+        setBlockedFailed(true);
+      });
+  }, []);
+
+  useEffect(() => {
+    if (user) loadBlocked();
+  }, [user?.id, loadBlocked]);
 
   if (loading) return <SectionSkeleton label="Loading account" />;
   if (!user) return <Navigate to={'/login?next=' + encodeURIComponent('/settings/profile')} replace />;
@@ -239,6 +249,7 @@ export default function ProfileSettingsPage() {
         await api.put('/api/users/' + encodeURIComponent(handle) + '/block');
         const result = await api.get('/api/users/me/blocked');
         setBlocked(result.users || []);
+        setBlockedFailed(false);
         // Keep anything the user already started typing for the next handle.
         setBlockHandle((current) => (current.trim().replace(/^@+/, '') === handle ? '' : current));
         setBlockedOpen(true);
@@ -434,7 +445,12 @@ export default function ProfileSettingsPage() {
               </FormField>
               <Feedback state={blockStatus} />
             </form>
-            {blocked === null ? <p className="sx-ps-hint sx-ps-list-note">Loading…</p> : blockedCount ? (
+            {blocked === null ? <p className="sx-ps-hint sx-ps-list-note">Loading…</p> : blockedFailed ? (
+              <p className="sx-ps-hint sx-ps-list-note" role="alert">
+                Could not load blocked accounts.{' '}
+                <button type="button" className="sx-ps-btn sx-ps-btn--small sx-ps-btn--quiet" onClick={loadBlocked}>Retry</button>
+              </p>
+            ) : blockedCount ? (
               <div className="sx-ps-list">
                 <div className="sx-ps-list-head">
                   <span><strong>BLOCKED</strong><em>{blockedCount}</em></span>
