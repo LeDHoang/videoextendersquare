@@ -6,7 +6,7 @@ const REASON_LIMIT = 500;
 const ROLES = ['user', 'moderator', 'admin'];
 // The rule a removal or suspension notice names (server/social/notice_texts.py RULES).
 const RULE_OPTIONS = [
-  ['', 'NONE IN PARTICULAR (THE NOTICE SAYS "COMMUNITY RULES")'],
+  ['', 'COMMUNITY RULES IN GENERAL'],
   ['illegal', 'ILLEGAL CONTENT'],
   ['minors', 'SEXUAL CONTENT INVOLVING MINORS'],
   ['non_consensual', 'NON-CONSENSUAL CONTENT'],
