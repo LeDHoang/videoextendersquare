@@ -237,6 +237,17 @@ def test_closing_an_account_emails_its_old_address_once(app, staff, mailbox):
     assert "Support: http" in mail["body"]
 
 
+def test_closing_a_demo_account_emails_nobody(app, staff, mailbox):
+    admin_client, _ = staff["admin"]
+    _, target = staff["user"]
+    with app.state.Session() as db:
+        db.get(User, target["id"]).account_type = "demo"
+        db.commit()
+    deleted = mutate(admin_client, "POST", f"/api/admin/users/{target['id']}/delete", {"reason": "cleanup", "confirm_username": "target_user"})
+    assert deleted.status_code == 200, deleted.text
+    assert [mail for mail in mailbox if mail["to"] == "target_user@example.com"] == []
+
+
 # --- Item 3: other open reports on the target -------------------------------------------
 
 
@@ -244,7 +255,7 @@ def test_suspend_from_a_post_report_also_closes_reports_on_the_account(app, staf
     mod_client, _ = staff["mod"]
     _, target = staff["user"]
     other_client, _ = staff["other"]
-    third_client, _ = third
+    third_client, third_user = third
     post_id = create_post(app, target["id"])
     on_post = report_on(other_client, "post", post_id)
     on_user = report_on(third_client, "user", target["id"])
@@ -253,6 +264,8 @@ def test_suspend_from_a_post_report_also_closes_reports_on_the_account(app, staf
     with app.state.Session() as db:
         assert db.get(Report, on_user).status == "resolved"
     assert ("report.auto_resolve", "report", on_user, on_user) in actions(app)
+    # The account report's reporter hears back too, with the same neutral text.
+    assert [row.kind for row in user_notices(app, third_user["id"])] == ["report_reviewed"]
 
 
 def test_dismiss_leaves_other_reports_on_the_target_open(app, staff, third):
@@ -274,8 +287,8 @@ def test_dismiss_leaves_other_reports_on_the_target_open(app, staff, third):
 def test_console_removal_and_suspension_close_open_reports_with_an_audit_row_each(app, staff, third):
     mod_client, _ = staff["mod"]
     _, target = staff["user"]
-    other_client, _ = staff["other"]
-    third_client, _ = third
+    other_client, other = staff["other"]
+    third_client, third_user = third
     post_id = create_post(app, target["id"])
     on_post = [report_on(other_client, "post", post_id), report_on(third_client, "post", post_id)]
     on_user = report_on(other_client, "user", target["id"])
@@ -290,6 +303,9 @@ def test_console_removal_and_suspension_close_open_reports_with_an_audit_row_eac
         assert ("report.auto_resolve", "report", report_id, report_id) in logged
     listed = mod_client.get("/api/moderation/reports").json()["reports"]
     assert listed == []
+    # Every reporter hears back once per closing action, with the same neutral text.
+    assert [row.kind for row in user_notices(app, other["id"])] == ["report_reviewed", "report_reviewed"]
+    assert [row.kind for row in user_notices(app, third_user["id"])] == ["report_reviewed"]
 
 
 # --- Item 2: queues page past 100 --------------------------------------------------------
