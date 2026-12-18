@@ -35,7 +35,7 @@ If the gate refuses a commit that did pass on `dev` (for example, the `dev` run 
    git log --oneline origin/main..<sha>
    git diff --stat origin/main <sha> -- migrations/ deploy/ compose.yaml
    ```
-   - **Migrations.** `deploy.sh` takes a pre-deploy dump by itself when `migrations/` changed. Read each new migration: does it rewrite or delete data, lock a big table, or need a backfill afterwards (`docs/sit-runbook.md`, "Backfill after promotion")? Does it have a working `downgrade()`? If it cannot be undone, write down how you would fix forward.
+   - **Migrations.** `deploy.sh` takes an age-encrypted pre-deploy dump by itself when `migrations/` changed, and refuses to deploy if the box has no `age` or no `BACKUP_AGE_RECIPIENT` in `/etc/echo-backup.env`. Read each new migration: does it rewrite or delete data, lock a big table, or need a backfill afterwards (`docs/sit-runbook.md`, "Backfill after promotion")? Does it have a working `downgrade()`? If it cannot be undone, write down how you would fix forward.
    - **Settings and secrets.** Compare `deploy/env.example`. Set any new required setting in `/opt/echo/.env`, and any new secret in Doppler's `prd` config (`docs/deploy-runbook.md` section 7), **before** promoting, or the boot check stops the app. A changed value needs `deploy/ecompose up -d app app-read` after the deploy (a restart does not reload the environment).
    - **`deploy/Caddyfile`.** Run `deploy/ecompose restart proxy` after the deploy (`docs/deploy-runbook.md` §6).
 4. **Pick a quiet moment.** A deploy restarts the app and drops running jobs and staged uploads. Check the job queue in the Operations block of the `/moderation` Overview (admin only), or wait until it is empty.
@@ -75,7 +75,7 @@ Prefer fixing forward: a new commit on `dev`, through SIT, then promoted. Roll b
    docker tag echo-app:<previous-short-sha> echo-app:latest
    deploy/ecompose --profile tunnel up -d --no-build
    ```
-   A downgrade drops the tables and columns the migration added, with their data. If the downgrade fails or the data matters, restore the pre-deploy dump (`~/pre-deploy-<time>.dump`) instead (`docs/incident-response.md`, "Interrupted migration").
+   A downgrade drops the tables and columns the migration added, with their data. If the downgrade fails or the data matters, restore the pre-deploy dump (`~/pre-deploy-<time>.dump.age`, encrypted; the private key stays off the VPS) instead: `docs/incident-response.md`, "Restore a pre-deploy dump".
 3. **Check** the rollback with smoke checks 1 to 5.
 4. **Leave `main` where it is.** Do not force-push it back: the VPS checkout only fast-forwards, and the CI key only deploys commits on `origin/main`. The next promotion of a fixed `dev` commit moves both forward. Until then, do not re-run the `main` deploy, or it ships the bad build again.
 5. **Write it up** (`docs/incident-response.md`, "After the incident").
