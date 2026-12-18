@@ -783,7 +783,7 @@ def login(req: LoginRequest, request: Request, db: Session = Depends(get_db)):
     bootstrap_role(user)
     device_raw, device_minted = device_cookie(request)
     _session, session_token, csrf_token = create_auth_session(db, user, request, token_hash(device_raw))
-    response = JSONResponse({"user": private_user(user)})
+    response = JSONResponse({"user": account_user(db, user)})
     set_auth_cookies(response, session_token, csrf_token)
     if device_minted:
         set_device_cookie(response, device_raw)
@@ -802,12 +802,16 @@ def logout(
     return {"ok": True}
 
 
+def account_user(db: Session, user: User) -> dict:
+    """The signed-in person's own record, with their unread staff notices (the app shows a banner)."""
+    return {**private_user(user), "unread_notices": unread_notices(db, user.id)}
+
+
 @router.get("/api/auth/me")
 def me(context: AuthContext | None = Depends(get_optional_auth), db: Session = Depends(get_db)):
     if not isinstance(context, AuthContext):
         return {"user": None}
-    # Unread staff notices (server.social.notices): the app shows a banner until they are read.
-    return {"user": {**private_user(context.user), "unread_notices": unread_notices(db, context.user.id)}}
+    return {"user": account_user(db, context.user)}
 
 
 @router.patch("/api/auth/password")
@@ -925,7 +929,7 @@ def update_profile(
         user.website = normalize_website(req.website)
     db.commit()
     db.refresh(user)
-    return {"user": private_user(user)}
+    return {"user": account_user(db, user)}
 
 
 @router.post("/api/users/me/avatar")
@@ -966,7 +970,7 @@ async def upload_avatar(
             (AVATAR_DIR / old_path).unlink(missing_ok=True)
         except OSError:
             pass
-    return {"user": private_user(context.user)}
+    return {"user": account_user(db, context.user)}
 
 
 @router.delete("/api/users/me/avatar")
@@ -982,7 +986,7 @@ def delete_avatar(
             (AVATAR_DIR / old_path).unlink(missing_ok=True)
         except OSError:
             pass
-    return {"user": private_user(context.user)}
+    return {"user": account_user(db, context.user)}
 
 
 @router.get("/api/users/{username}/posts")

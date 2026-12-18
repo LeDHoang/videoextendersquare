@@ -43,8 +43,9 @@ Before working on a report, press **CLAIM**. Another moderator then gets 409
 `REPORT_CLAIMED` on that report until you act, press RELEASE, or 30 minutes pass.
 An admin can act over a claim; the override is logged as `forced_claim_of`.
 
-The queue lists `child_safety` and `illegal` reports first, then the oldest. Filter it by
-reason and by target type. A report card shows how many reports the same target has.
+The queue lists `child_safety` and `illegal` reports first, then the oldest, 100 at a
+time (LOAD MORE for the next page). Filter it by reason and by target type. A report card
+shows how many reports the same target has.
 
 Report actions (`PATCH /api/moderation/reports/{id}`):
 
@@ -55,6 +56,26 @@ Report actions (`PATCH /api/moderation/reports/{id}`):
 | `remove_content` | The post, pack, comment or message breaks the rules | Post: marked deleted and hidden; its media stays in the bucket until an admin purges it (§Takedowns). Pack: marked deleted. Comment or message: hidden (`deleted_at`); a removed message disappears live from the conversation. Not available on user reports. |
 | `suspend_user` | Serious or repeated breaks | Suspends the account and signs it out everywhere. Admins cannot be suspended, moderators only by an admin, and nobody can suspend themselves. An unverified account cannot be suspended (409 `ACCOUNT_NOT_ACTIVE`). |
 | `reinstate_user` | An appeal succeeds | **Admin only.** Sets a suspended account back to active. Works on the report that led to the suspension, even after it was reviewed; it closes that report if it is still open. Deleted accounts cannot be reinstated (409 `ACCOUNT_DELETED`). |
+
+`remove_content` and `suspend_user` (and REMOVE or SUSPEND in the staff console) also
+resolve every other open report on the same target, each with a `report.auto_resolve`
+row in its history. `dismiss` and `resolve` close only the report you act on: another
+report on the same target may give a graver reason.
+
+**Who is told.** Each action sends an in-app notice (Support page, NOTICES) and, where
+SMTP is set, an email. The texts are in `server/social/notice_texts.py`; your note is
+never in them.
+
+- Removal: the author learns what was removed, which rule it broke and how to appeal.
+  The rule comes from the report reason, or from the RULE choice in the staff console.
+- Suspension: the account learns it is suspended, which rule, and that the appeal form
+  works signed out. Reinstatement and restore send a short notice too.
+- Reporters: every reporter on the target gets the same "we reviewed your report" text,
+  whatever the outcome (dismissed, resolved, removed, suspended). It never says what
+  happened to the other person, so it cannot leak their account standing.
+
+Each notice records whether its email went out (`email_status`: `sent`, `failed`, or
+`off` when SMTP is unset). A failed send is logged as an error.
 
 Every action is logged with the moderator, the action and the note, in the report's
 history and in the audit log. Write a note on every action that is not `dismiss`: it
@@ -112,10 +133,15 @@ DELETE ACCOUNT:
 ## Support requests
 
 Each request has a status: `open`, `in_progress` or `closed`. Set `in_progress`
-when you start and `closed` with a note when you finish. The requester sees the
-request ID on screen; there is no automatic email reply. Reply from the operator
-mailbox to the email on the request (signed-out requests always have one; for
-signed-in ones, use the account's email).
+when you start and `closed` with a note when you finish. The queue shows 100 at a
+time (LOAD MORE for the next page).
+
+**Reply** with the REPLY TO THE REQUESTER box on the request. The reply is emailed to
+the address on the request, or to the account's address when a signed-in requester left
+the field blank (shown as `(ACCOUNT)`). A signed-in requester also sees it on their
+Support page. Replying moves an open request to `in_progress`. Each reply shows whether
+its email went out; on `EMAIL FAILED` or `SMTP OFF`, reply from the operator mailbox.
+The moderator note stays internal.
 
 - **`report_content`**: when the requester was signed in and the link pointed at a
   post, pack or profile, a report was filed automatically and shows in the Reports
@@ -217,9 +243,10 @@ Gaps found:
 - **Fixed later (staff console):** reports had no claim or assignment step, so two moderators
   could open the same report at once; the second action got 409 `REPORT_ALREADY_REVIEWED`.
   Reports now have CLAIM and RELEASE (§The queue).
-- **Open:** `reinstate_user` on an already-reviewed report keeps the original
-  `moderator_id`, so `handled_by` shows who suspended, not which admin reinstated. The
-  reinstating admin's id is in the app log only (`Admin ... reinstated user ...`).
+- **Fixed 2026-12-18:** `reinstate_user` on an already-reviewed report kept the original
+  `moderator_id`, so `handled_by` showed who suspended, not which admin reinstated. It now
+  records the reinstating admin; the suspension stays in the report's history
+  (`tests/test_moderation_outcomes.py`).
 
 ### 2026-11-01 — local throwaway backend (kill switch)
 

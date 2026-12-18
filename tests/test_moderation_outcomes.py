@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from server.social import email as email_module
 from server.social.models import Notice, Report, SupportReply, SupportRequest, User, utcnow
 from tests.test_admin_console import (  # noqa: F401  (pytest fixtures)
+    PASSWORD,
     REASON,
     actions,
     app,
@@ -125,6 +126,11 @@ def test_report_removal_tells_owner_which_rule_and_every_reporter_the_same_neutr
     assert user_client.get("/api/auth/me").json()["user"]["unread_notices"] == 1
     listed = user_client.get("/api/notices").json()
     assert listed["unread"] == 1 and listed["notices"][0]["link_label"] == "Appeal"
+    # A fresh sign-in carries the count too, so the banner shows without a reload.
+    with TestClient(app) as again:
+        signed_in = again.post("/api/auth/login", json={"identifier": "target_user", "password": PASSWORD})
+        assert signed_in.status_code == 200, signed_in.text
+        assert signed_in.json()["user"]["unread_notices"] == 1
     assert mutate(user_client, "POST", "/api/notices/read").json() == {"unread": 0}
     assert user_client.get("/api/auth/me").json()["user"]["unread_notices"] == 0
 
