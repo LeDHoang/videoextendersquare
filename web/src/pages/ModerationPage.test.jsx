@@ -317,6 +317,25 @@ describe('ModerationPage reports', () => {
     await waitFor(() => expect(mocks.api.patch).toHaveBeenCalledWith('/api/moderation/reports/r1', { action: 'dismiss', resolution: 'dismiss', force: true }));
   });
 
+  it('sends the picked rule with a removal or suspension, and none with a dismissal', async () => {
+    mocks.api.get.mockResolvedValue({ reports: [{ ...report('r1', 'open', null), target_type: 'post', target_id: 'p1', reason: 'child_safety' }] });
+    mocks.api.patch.mockResolvedValue({ report: report('r1', 'resolved', 'mod'), closed_reports: [] });
+    renderReports();
+    const picker = await screen.findByLabelText('Rule broken');
+    expect(picker.value).toBe('');
+    fireEvent.change(picker, { target: { value: 'spam' } });
+    fireEvent.click(screen.getByText('REMOVE CONTENT'));
+    await waitFor(() => expect(mocks.api.patch).toHaveBeenCalledWith('/api/moderation/reports/r1', { action: 'remove_content', resolution: 'remove content', rule: 'spam' }));
+  });
+
+  it('sends no rule when the moderator keeps the general choice', async () => {
+    mocks.api.get.mockResolvedValue({ reports: [report('r1', 'open', null)] });
+    mocks.api.patch.mockResolvedValue({ report: report('r1', 'resolved', 'mod') });
+    renderReports();
+    fireEvent.click(await screen.findByText('SUSPEND USER'));
+    await waitFor(() => expect(mocks.api.patch).toHaveBeenCalledWith('/api/moderation/reports/r1', { action: 'suspend_user', resolution: 'suspend user' }));
+  });
+
   it('opens the reported user in the users tab', async () => {
     mocks.api.get.mockImplementation((path) => Promise.resolve(path === '/api/moderation/reports'
       ? { reports: [report('r1', 'open', null)] }

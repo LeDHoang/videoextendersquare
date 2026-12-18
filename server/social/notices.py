@@ -74,6 +74,18 @@ def deliver_outbox(bind, outbox: list[tuple]) -> None:
         db.commit()
 
 
+def send_account_closed_email(recipient: str, username: str) -> str:
+    """Background task after an admin closes an account: email only, the account is gone."""
+    if not email_module.smtp_configured():
+        logger.warning("Account-closed email not sent: SX_SMTP_HOST or SX_SMTP_FROM is unset")
+        return "off"
+    title, body = texts.render("account_closed", username=username)
+    url = email_module.public_url(texts.SUPPORT_LINK)
+    return email_module.send_text_email(
+        recipient, title, texts.email_text(body, texts.LINK_LABELS["account_closed"], url),
+    )
+
+
 def serialize_notice(row: Notice) -> dict:
     return {
         "id": row.id,

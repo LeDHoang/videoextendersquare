@@ -5,7 +5,7 @@ import { Button } from '../ui/controls.jsx';
 const REASON_LIMIT = 500;
 const ROLES = ['user', 'moderator', 'admin'];
 // The rule a removal or suspension notice names (server/social/notice_texts.py RULES).
-const RULE_OPTIONS = [
+export const RULE_OPTIONS = [
   ['', 'COMMUNITY RULES IN GENERAL'],
   ['illegal', 'ILLEGAL CONTENT'],
   ['minors', 'SEXUAL CONTENT INVOLVING MINORS'],

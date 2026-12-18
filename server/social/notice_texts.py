@@ -4,6 +4,10 @@ They are all here so the owner can review the wording in one place. Each one
 is shown in the app (Support page, NOTICES) and, where SMTP is set, emailed:
 the email is the title as subject, the body, then the link as a full URL.
 
+``account_closed`` is email only: the account no longer exists to show it in.
+It is neutral about why, because an admin also closes accounts on request
+(privacy or data requests).
+
 Rules for these texts:
 - Short and plain.
 - Never include a moderator's note or reason: those are internal.
@@ -14,8 +18,10 @@ Rules for these texts:
 
 from __future__ import annotations
 
-# The rules a person can be told they broke. Keys match the console's RULE
-# choice; names match "2. What is not allowed" on /rules.
+# The rules a person can be told they broke. Staff pick one (RULE BROKEN) when
+# they remove or suspend; the reporter's reason is never used, since a reporter
+# may pick a graver reason than the content deserves. No pick: the text names
+# the community rules as a whole. Names match "2. What is not allowed" on /rules.
 RULES = {
     "illegal": "Illegal content",
     "minors": "Sexual content involving minors",
@@ -25,20 +31,6 @@ RULES = {
     "spam": "Spam",
 }
 
-# Report reason -> rule. None means no single rule fits: the text then names
-# the community rules as a whole.
-REASON_RULES = {
-    "child_safety": "minors",
-    "illegal": "illegal",
-    "spam": "spam",
-    "impersonation": "spam",
-    "harassment": "harassment",
-    "hate": "harassment",
-    "violence": "harassment",
-    "sexual": "non_consensual",
-    "privacy": None,
-    "other": None,
-}
 
 THINGS = {
     "post": "post",
@@ -56,6 +48,7 @@ LINK_LABELS = {
     "content_removed": "Appeal",
     "account_suspended": "Appeal",
     "support_reply": "Your requests",
+    "account_closed": "Support",
 }
 
 TEMPLATES = {
@@ -77,6 +70,12 @@ TEMPLATES = {
     "content_restored": (
         "We restored your {thing}",
         "We restored your {thing}{label} after another review.{draft}",
+    ),
+    "account_closed": (
+        "Your ECHO account was closed",
+        "Our team closed your account @{username}. Its posts, Reel Packs and comments are removed, "
+        "and it cannot be restored.\n\n"
+        "If you did not ask for this or have questions, contact us on the Support page.",
     ),
     "report_reviewed": (
         "We reviewed your report",

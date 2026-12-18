@@ -10,7 +10,7 @@ import KillSwitchCard from '../components/moderation/KillSwitchCard.jsx';
 import { OpsPanel, OverviewPanel, SentryPanel } from '../components/moderation/OverviewDashboard.jsx';
 import ReportTarget from '../components/moderation/ReportTarget.jsx';
 import SensitivityCard from '../components/moderation/SensitivityCard.jsx';
-import StaffActionDialog from '../components/moderation/StaffActionDialog.jsx';
+import StaffActionDialog, { RULE_OPTIONS } from '../components/moderation/StaffActionDialog.jsx';
 import TagsPanel from '../components/moderation/TagsPanel.jsx';
 import UserDetail from '../components/moderation/UserDetail.jsx';
 import UploadLogsPanel from '../components/moderation/UploadLogsPanel.jsx';
@@ -104,6 +104,7 @@ export default function ModerationPage() {
   const setItems = (update) => setLoaded((current) => ({ ...current, rows: update(current.rows) }));
   const [notes, setNotes] = useState({});
   const [replies, setReplies] = useState({});
+  const [rules, setRules] = useState({});
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
@@ -220,6 +221,8 @@ export default function ModerationPage() {
   const actOnReport = (report, action) => run(report.id, async () => {
     const resolution = (notes[report.id] || '').trim() || action.replace('_', ' ');
     const body = { action, resolution };
+    // The rule the owner is told they broke: staff pick it, never the reporter's reason.
+    if (rules[report.id] && (action === 'remove_content' || action === 'suspend_user')) body.rule = rules[report.id];
     // Only an admin may act over another moderator's live claim; the server audits the override.
     if (isAdmin && claimedByOther(report)) body.force = true;
     const result = await api.patch('/api/moderation/reports/' + encodeURIComponent(report.id), body);
@@ -304,6 +307,14 @@ export default function ModerationPage() {
         </div>
         {report.status === 'open' || isAdmin ? (
           <NoteField id={'note-' + report.id} value={notes[report.id] || ''} onChange={setNote(report.id)} placeholder="Optional · defaults to the action name" />
+        ) : null}
+        {report.status === 'open' ? (
+          <label className="sx-ps-field">
+            <span className="sx-ps-label">RULE BROKEN (TOLD TO THE OWNER ON REMOVE OR SUSPEND)</span>
+            <select className="sx-ps-input" aria-label="Rule broken" value={rules[report.id] || ''} onChange={(event) => setRules((current) => ({ ...current, [report.id]: event.target.value }))}>
+              {RULE_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
         ) : null}
         <div className="sx-profile-actions">
           {report.status === 'open' && !report.claimed_by ? <Button disabled={busy === report.id} onClick={() => claimReport(report, false)}>CLAIM</Button> : null}

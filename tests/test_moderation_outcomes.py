@@ -93,7 +93,7 @@ def test_report_removal_tells_owner_which_rule_and_every_reporter_the_same_neutr
     first = report_on(other_client, "post", post_id, "spam")
     second = report_on(third_client, "post", post_id, "harassment")
     removed = mutate(mod_client, "PATCH", f"/api/moderation/reports/{first}", {
-        "action": "remove_content", "resolution": "internal: repeat offender, see ticket 12",
+        "action": "remove_content", "resolution": "internal: repeat offender, see ticket 12", "rule": "spam",
     })
     assert removed.status_code == 200, removed.text
     assert removed.json()["closed_reports"] == [second]
@@ -139,11 +139,12 @@ def test_suspend_from_a_report_emails_the_suspended_account(app, staff, mailbox)
     mod_client, _ = staff["mod"]
     _, target = staff["user"]
     other_client, _ = staff["other"]
-    report_id = report_on(other_client, "user", target["id"], "child_safety")
-    assert mutate(mod_client, "PATCH", f"/api/moderation/reports/{report_id}", {"action": "suspend_user"}).status_code == 200
+    report_id = report_on(other_client, "user", target["id"], "spam")
+    suspended = mutate(mod_client, "PATCH", f"/api/moderation/reports/{report_id}", {"action": "suspend_user", "rule": "harassment"})
+    assert suspended.status_code == 200
     [notice] = user_notices(app, target["id"])
     assert notice.kind == "account_suspended"
-    assert "@target_user" in notice.body and "Sexual content involving minors" in notice.body
+    assert "@target_user" in notice.body and "community rules: Harassment" in notice.body
     assert "signed out" in notice.body
     suspended_mail = next(mail for mail in mailbox if mail["to"] == "target_user@example.com")
     assert suspended_mail["subject"] == "Your ECHO account is suspended"
@@ -207,7 +208,51 @@ def test_a_failed_send_is_logged_and_recorded(app, staff, monkeypatch, caplog):
     assert "Email delivery failed: We removed your post" in caplog.text
 
 
+def test_the_rule_comes_from_staff_never_from_the_reporters_reason(app, staff):
+    mod_client, _ = staff["mod"]
+    _, target = staff["user"]
+    other_client, _ = staff["other"]
+    graver = create_post(app, target["id"], title="Cat video")
+    plain = create_post(app, target["id"], title="Dog video")
+    # A reporter calls a spam post child abuse: the owner is told Spam, the rule staff picked.
+    first = report_on(other_client, "post", graver, "child_safety")
+    assert mutate(mod_client, "PATCH", f"/api/moderation/reports/{first}", {"action": "remove_content", "rule": "spam"}).status_code == 200
+    # No rule picked: the community rules as a whole, whatever the reporter chose.
+    second = report_on(other_client, "post", plain, "sexual")
+    assert mutate(mod_client, "PATCH", f"/api/moderation/reports/{second}", {"action": "remove_content"}).status_code == 200
+    bodies = [row.body for row in user_notices(app, target["id"])]
+    assert "community rules: Spam" in bodies[0] and "minors" not in bodies[0]
+    assert "community rules." in bodies[1] and "rules:" not in bodies[1]
+    assert mutate(mod_client, "PATCH", f"/api/moderation/reports/{report_on(other_client, 'user', target['id'])}", {"action": "resolve", "rule": "nope"}).status_code == 422
+
+
+def test_closing_an_account_emails_its_old_address_once(app, staff, mailbox):
+    admin_client, _ = staff["admin"]
+    _, target = staff["user"]
+    deleted = mutate(admin_client, "POST", f"/api/admin/users/{target['id']}/delete", {"reason": "privacy request", "confirm_username": "target_user"})
+    assert deleted.status_code == 200, deleted.text
+    [mail] = [mail for mail in mailbox if mail["to"] == "target_user@example.com"]
+    assert mail["subject"] == "Your ECHO account was closed"
+    assert "@target_user" in mail["body"] and "privacy request" not in mail["body"]
+    assert "Support: http" in mail["body"]
+
+
 # --- Item 3: other open reports on the target -------------------------------------------
+
+
+def test_suspend_from_a_post_report_also_closes_reports_on_the_account(app, staff, third):
+    mod_client, _ = staff["mod"]
+    _, target = staff["user"]
+    other_client, _ = staff["other"]
+    third_client, _ = third
+    post_id = create_post(app, target["id"])
+    on_post = report_on(other_client, "post", post_id)
+    on_user = report_on(third_client, "user", target["id"])
+    suspended = mutate(mod_client, "PATCH", f"/api/moderation/reports/{on_post}", {"action": "suspend_user"})
+    assert suspended.json()["closed_reports"] == [on_user]
+    with app.state.Session() as db:
+        assert db.get(Report, on_user).status == "resolved"
+    assert ("report.auto_resolve", "report", on_user, on_user) in actions(app)
 
 
 def test_dismiss_leaves_other_reports_on_the_target_open(app, staff, third):

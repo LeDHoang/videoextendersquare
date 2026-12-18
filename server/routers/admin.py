@@ -52,7 +52,7 @@ from server.social.models import (
     User,
     utcnow,
 )
-from server.social.notices import send_queued_emails
+from server.social.notices import can_receive, send_account_closed_email, send_queued_emails
 from server.social.services import decode_cursor, encode_cursor, post_media_files, tag_slug
 from server.social.staff import (
     CONTENT_MODELS,
@@ -411,6 +411,7 @@ def set_role(
 def delete_user(
     user_id: str,
     req: DeleteUserRequest,
+    background_tasks: BackgroundTasks,
     context: AuthContext = Depends(require_admin_csrf),
     db: Session = Depends(get_db),
 ):
@@ -426,7 +427,11 @@ def delete_user(
         fail(422, "CONFIRMATION_REQUIRED", "Type the username to confirm.", "confirm_username")
     # No username or email in the audit row: erasure would be undone by the log.
     record_action(db, context.user, "user.delete", "user", user.id, reason=reason)
+    # Erasure clears the address, so it is read first; the email goes after the commit.
+    recipient, username = (user.email if can_receive(user) else None), user.username
     erase_account(db, user)
+    if recipient:
+        background_tasks.add_task(send_account_closed_email, recipient, username)
     return {"user": staff_user(user)}
 
 

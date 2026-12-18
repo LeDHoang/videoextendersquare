@@ -59,7 +59,8 @@ Report actions (`PATCH /api/moderation/reports/{id}`):
 
 `remove_content` and `suspend_user` (and REMOVE or SUSPEND in the staff console) also
 resolve every other open report on the same target, each with a `report.auto_resolve`
-row in its history. `dismiss` and `resolve` close only the report you act on: another
+row in its history. A suspension from a post, pack, comment or message report also
+closes the open reports on the owner's account. `dismiss` and `resolve` close only the report you act on: another
 report on the same target may give a graver reason.
 
 **Who is told.** Each action sends an in-app notice (Support page, NOTICES) and, where
@@ -67,9 +68,14 @@ SMTP is set, an email. The texts are in `server/social/notice_texts.py`; your no
 never in them.
 
 - Removal: the author learns what was removed, which rule it broke and how to appeal.
-  The rule comes from the report reason, or from the RULE choice in the staff console.
+  The rule is the one you pick under RULE BROKEN (on the report card or in the staff
+  console). The reporter's reason is never used: reporters often pick a graver reason
+  than the content deserves. No pick: the text names the community rules in general.
 - Suspension: the account learns it is suspended, which rule, and that the appeal form
   works signed out. Reinstatement and restore send a short notice too.
+- Account deletion by an admin: the old address gets one neutral "account closed" email
+  (no in-app notice: the account is gone). It does not say why, because admins also
+  delete accounts on privacy requests.
 - Reporters: every reporter on the target gets the same "we reviewed your report" text,
   whatever the outcome (dismissed, resolved, removed, suspended). It never says what
   happened to the other person, so it cannot leak their account standing.

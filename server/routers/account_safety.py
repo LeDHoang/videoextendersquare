@@ -84,7 +84,6 @@ from server.social.models import (
 )
 from server.social.safety import recompute_follow_counts, remove_relationships
 from server.social.services import parse_datetime, shared_preview_urls
-from server.social.notice_texts import REASON_RULES
 from server.social.notices import send_queued_emails
 from server.social.staff import (
     REMOVE_ACTION,
@@ -147,6 +146,9 @@ class ReportCreateRequest(BaseModel):
 class ModerationRequest(BaseModel):
     action: Literal["dismiss", "resolve", "remove_content", "suspend_user", "reinstate_user"]
     resolution: str = ""
+    # The rule the author or account is told they broke (server.social.notice_texts.RULES);
+    # none names the community rules as a whole. Never taken from the reporter's reason.
+    rule: Literal["illegal", "minors", "non_consensual", "harassment", "copyright", "spam"] | None = None
     # Admins may act on a report another moderator has claimed; the override is audited.
     force: bool = False
 
@@ -1036,7 +1038,7 @@ def moderate_report(
     db.expire(report)
 
     audit = (f"report.{req.action}", "report", report.id)
-    rule = REASON_RULES.get(report.reason)
+    rule = req.rule
     closed: list[Report] = []
     if req.action == "remove_content":
         if remove_target(db, target_type, target_id):
@@ -1056,11 +1058,16 @@ def moderate_report(
         closed = close_sibling_reports(
             db, context.user, target_type, target_id, action="user.suspend", via_report_id=report.id,
         )
+        if target_type != "user":
+            # Reports on the account itself are settled by its suspension too, as from the console.
+            closed += close_sibling_reports(
+                db, context.user, "user", target_user.id, action="user.suspend", via_report_id=report.id,
+            )
     record_action(
         db, context.user, *audit,
         reason=resolution,
         report_id=report.id,
-        details={"forced_claim_of": forced_from} if forced_from else None,
+        details={**({"forced_claim_of": forced_from} if forced_from else {}), **({"rule": rule} if rule else {})} or None,
     )
     # Every outcome, dismissal included, tells the reporters the same neutral text.
     notify_reporters(db, context.user, [report, *closed])
