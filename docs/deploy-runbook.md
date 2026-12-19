@@ -354,7 +354,7 @@ Secrets live in Doppler (Developer plan, free), project `echo`: config `prd` for
 `deploy.sh` and `backup.sh` call compose only through it.
 
 - **Always use `deploy/ecompose`** on a box with a token, wherever the runbooks say `docker compose` (from the checkout: `deploy/ecompose logs -f app`). Plain `docker compose` there stops with `required variable POSTGRES_PASSWORD is missing a value`.
-- A box with no token file falls back to plain `docker compose`, with secrets from `.env`. Production runs that way until its cut-over.
+- A box with no token file falls back to plain `docker compose`, with secrets from `.env`. Production and SIT both have a token since 2026-12-20 and 2026-12-17.
 - **Doppler down.** If the download fails, `ecompose` exits non-zero and runs nothing, so running containers are untouched. Reboots do not need Doppler, because Docker keeps each container's environment and restarts it as is. A deploy, a recreate and the nightly backup do need Doppler, and they fail loudly when it is down: the CI log, or the Sentry cron monitor for backups. Retry when it is back.
 - Every secret value must be one line without a single quote. `ecompose` refuses anything else, and compose never runs.
 - Anyone in the `docker` group can read a running container's environment (`docker inspect`). That was true with `.env` too. Do not run `docker compose config` or `docker inspect` in a shared screen or log: both print the values.
@@ -390,7 +390,7 @@ The backup age private key is not in Doppler on purpose. It stays only in the pa
 
 **If Doppler itself is lost** (account locked, vendor gone), the escrow copies in the password manager are the fallback. They are needed above all for the three keys a backup cannot be read without (section 1). `doppler secrets download --no-file --format env` (or the dashboard's export) gives a plain copy at any time. Keep that copy only in the password manager.
 
-**Moving a box onto Doppler** (SIT done 2026-12-17; production waits for the owner's go-ahead):
+**Moving a box onto Doppler** (SIT done 2026-12-17, production 2026-12-20; on production a `config --hash` check before and after showed that `up -d` would recreate nothing, and it did not):
 1. Make a one-day Read/Write service token for the box's config. On the box, upload the non-empty secrets from `.env` with it, never printing values.
 2. Check that each name downloads equal to `.env` with the read token, which must get 403 on a write.
 3. Put the read token in place.
