@@ -10,7 +10,7 @@ import KillSwitchCard from '../components/moderation/KillSwitchCard.jsx';
 import { OpsPanel, OverviewPanel, SentryPanel } from '../components/moderation/OverviewDashboard.jsx';
 import ReportTarget from '../components/moderation/ReportTarget.jsx';
 import SensitivityCard from '../components/moderation/SensitivityCard.jsx';
-import StaffActionDialog from '../components/moderation/StaffActionDialog.jsx';
+import StaffActionDialog, { RULE_OPTIONS } from '../components/moderation/StaffActionDialog.jsx';
 import TagsPanel from '../components/moderation/TagsPanel.jsx';
 import UserDetail from '../components/moderation/UserDetail.jsx';
 import UploadLogsPanel from '../components/moderation/UploadLogsPanel.jsx';
@@ -51,6 +51,14 @@ const STATUS_FILTERS = {
 };
 
 const REPORT_TYPES = ['post', 'pack', 'comment', 'message', 'user'];
+// Whether a support reply's email went out (server/social/notices.py).
+const REPLY_EMAIL = {
+  none: 'NOT EMAILED (NO ADDRESS)',
+  off: 'NOT EMAILED (SMTP OFF)',
+  queued: 'EMAIL QUEUED',
+  sent: 'EMAILED',
+  failed: 'EMAIL FAILED',
+};
 
 // Inline moderator note (replaces the old window.prompt); one per queue item.
 function NoteField({ id, value, onChange, placeholder }) {
@@ -88,13 +96,16 @@ export default function ModerationPage() {
   const loadOps = user?.role === 'admin';
   // Rows carry the tab and filter they were loaded for, so a tab switch never renders
   // report rows with the support renderer (or the reverse) before the reload lands.
-  const [loaded, setLoaded] = useState({ key: '', rows: null });
+  const [loaded, setLoaded] = useState({ key: '', rows: null, next: null });
   const { reason: filterReason, target_type: filterType } = reportFilter;
   const filterKey = tab === 'reports' ? ':' + filterReason + ':' + filterType : '';
   const queueKey = tab + ':' + status + filterKey;
   const items = loaded.key === queueKey ? loaded.rows : null;
   const setItems = (update) => setLoaded((current) => ({ ...current, rows: update(current.rows) }));
   const [notes, setNotes] = useState({});
+  const [replies, setReplies] = useState({});
+  const [rules, setRules] = useState({});
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
   const [dialog, setDialog] = useState(null);
@@ -122,17 +133,42 @@ export default function ModerationPage() {
     }
     const key = tab + ':' + status + filterKey;
     try {
-      // Only the filters that are set go out, so an unfiltered queue asks as before.
-      const filters = { ...(filterReason && { reason: filterReason }), ...(filterType && { target_type: filterType }) };
-      const rows = tab === 'support'
-        ? (await api.get('/api/moderation/support', { status, limit: 100 })).requests
-        : (await api.get('/api/moderation/reports', { status, limit: 100, ...filters })).reports;
-      setLoaded({ key, rows: rows || [] });
+      const page = await fetchQueuePage(null);
+      setLoaded({ key, rows: page.rows, next: page.next });
     } catch (requestError) {
       setError(requestError.message || 'Could not load the queue.');
-      setLoaded({ key, rows: [] });
+      setLoaded({ key, rows: [], next: null });
     }
+  // fetchQueuePage reads the same tab, status and filters listed here.
   }, [tab, status, loadOps, filterKey, filterReason, filterType]);
+
+  // One page of the report or support queue, oldest first; `cursor` is the previous page's next_cursor.
+  async function fetchQueuePage(cursor) {
+    // Only the filters that are set go out, so an unfiltered queue asks as before.
+    const filters = { ...(filterReason && { reason: filterReason }), ...(filterType && { target_type: filterType }) };
+    const more = cursor ? { cursor } : {};
+    const page = tab === 'support'
+      ? await api.get('/api/moderation/support', { status, limit: 100, ...more })
+      : await api.get('/api/moderation/reports', { status, limit: 100, ...filters, ...more });
+    return { rows: (tab === 'support' ? page?.requests : page?.reports) || [], next: page?.next_cursor || null };
+  }
+
+  const loadMore = async () => {
+    if (!loaded.next || loadingMore) return;
+    const key = queueKey;
+    setLoadingMore(true);
+    setError('');
+    try {
+      const page = await fetchQueuePage(loaded.next);
+      setLoaded((current) => (current.key === key
+        ? { key, rows: [...current.rows, ...page.rows.filter((row) => !current.rows.some((item) => item.id === row.id))], next: page.next }
+        : current));
+    } catch (requestError) {
+      setError(requestError.message || 'Could not load more.');
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   useEffect(() => {
     if (user?.can_moderate) load();
@@ -185,11 +221,19 @@ export default function ModerationPage() {
   const actOnReport = (report, action) => run(report.id, async () => {
     const resolution = (notes[report.id] || '').trim() || action.replace('_', ' ');
     const body = { action, resolution };
+    // The rule the owner is told they broke: staff pick it, never the reporter's reason.
+    if (rules[report.id] && (action === 'remove_content' || action === 'suspend_user')) body.rule = rules[report.id];
     // Only an admin may act over another moderator's live claim; the server audits the override.
     if (isAdmin && claimedByOther(report)) body.force = true;
     const result = await api.patch('/api/moderation/reports/' + encodeURIComponent(report.id), body);
     replaceOrDrop(result.report);
     setNote(report.id)('');
+    // A removal or suspension also resolves the other open reports on the same target.
+    const closed = result.closed_reports || [];
+    if (closed.length) {
+      if (status === 'open') setItems((current) => current.filter((item) => !closed.includes(item.id)));
+      else await load();
+    }
   });
 
   const claimReport = (report, release) => run(report.id, async () => {
@@ -201,6 +245,12 @@ export default function ModerationPage() {
     const body = { note: notes[request.id] ?? request.moderator_note ?? '' };
     if (nextStatus) body.status = nextStatus;
     const result = await api.patch('/api/moderation/support/' + encodeURIComponent(request.id), body);
+    replaceOrDrop(result.request);
+  });
+
+  const sendReply = (request) => run(request.id, async () => {
+    const result = await api.post('/api/moderation/support/' + encodeURIComponent(request.id) + '/reply', { body: (replies[request.id] || '').trim() });
+    setReplies((current) => ({ ...current, [request.id]: '' }));
     replaceOrDrop(result.request);
   });
 
@@ -258,6 +308,14 @@ export default function ModerationPage() {
         {report.status === 'open' || isAdmin ? (
           <NoteField id={'note-' + report.id} value={notes[report.id] || ''} onChange={setNote(report.id)} placeholder="Optional · defaults to the action name" />
         ) : null}
+        {report.status === 'open' ? (
+          <label className="sx-ps-field">
+            <span className="sx-ps-label">RULE BROKEN (TOLD TO THE OWNER ON REMOVE OR SUSPEND)</span>
+            <select className="sx-ps-input" aria-label="Rule broken" value={rules[report.id] || ''} onChange={(event) => setRules((current) => ({ ...current, [report.id]: event.target.value }))}>
+              {RULE_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+        ) : null}
         <div className="sx-profile-actions">
           {report.status === 'open' && !report.claimed_by ? <Button disabled={busy === report.id} onClick={() => claimReport(report, false)}>CLAIM</Button> : null}
           {report.status === 'open' && report.claimed_by && (!claimedByOther(report) || isAdmin)
@@ -280,18 +338,42 @@ export default function ModerationPage() {
   );
 
   const renderRequest = (request, index) => (
-    <Section key={request.id} num={index + 1} title={request.category.replace('_', ' ').toUpperCase() + ' · ' + request.status.replace('_', ' ').toUpperCase()} active note={request.created_at || ''}>
+    <Section key={request.id} num={index + 1} title={request.category.replace('_', ' ').toUpperCase() + ' · ' + request.status.replace('_', ' ').toUpperCase()} active note={when(request.created_at)}>
       <div className="sx-moderation-report">
         <Mono>
-          ID: {request.id} · FROM: {request.username ? '@' + request.username : 'SIGNED OUT'}{request.email ? ' · ' + request.email : ''}
+          ID: {request.id} · FROM: {request.username ? '@' + request.username : 'SIGNED OUT'}
+          {request.email ? ' · ' + request.email : request.account_email ? ' · ' + request.account_email + ' (ACCOUNT)' : ''}
         </Mono>
         {request.subject ? <p><strong>{request.subject}</strong></p> : null}
         {request.body ? <p style={{ whiteSpace: 'pre-wrap' }}>{request.body}</p> : null}
         {request.link ? <Mono>LINK: {request.link}</Mono> : null}
         {request.report_id ? <Mono>REPORT: {request.report_id} · {(request.report_status || '').toUpperCase()}</Mono> : null}
         {request.handled_by ? <Mono>HANDLED BY: @{request.handled_by}</Mono> : null}
+        {request.replies?.length ? (
+          <ul className="sx-report-history" aria-label="Replies">
+            {request.replies.map((reply) => (
+              <li key={reply.id}>
+                <Mono>{when(reply.created_at)} · @{reply.author || 'deleted'} · {REPLY_EMAIL[reply.email_status] || reply.email_status}</Mono>
+                <p style={{ whiteSpace: 'pre-wrap' }}>{reply.body}</p>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <label className="sx-ps-field" htmlFor={'reply-' + request.id}>
+          <span className="sx-ps-label">REPLY TO THE REQUESTER</span>
+          <textarea
+            id={'reply-' + request.id}
+            className="sx-ps-input sx-ps-textarea sx-moderation-note"
+            rows={3}
+            maxLength={4000}
+            value={replies[request.id] || ''}
+            placeholder={request.username ? 'Shown on their Support page and emailed' : 'Emailed to the address above'}
+            onChange={(event) => setReplies((current) => ({ ...current, [request.id]: event.target.value }))}
+          />
+        </label>
         <NoteField id={'note-' + request.id} value={notes[request.id] ?? request.moderator_note ?? ''} onChange={setNote(request.id)} placeholder="Internal note" />
         <div className="sx-profile-actions">
+          <Button disabled={busy === request.id || !(replies[request.id] || '').trim()} onClick={() => sendReply(request)}>SEND REPLY</Button>
           <Button disabled={busy === request.id} onClick={() => updateRequest(request, null)}>SAVE NOTE</Button>
           {request.status !== 'in_progress' ? <Button disabled={busy === request.id} onClick={() => updateRequest(request, 'in_progress')}>MARK IN PROGRESS</Button> : null}
           {request.status !== 'closed' ? <Button disabled={busy === request.id} onClick={() => updateRequest(request, 'closed')}>CLOSE</Button> : null}
@@ -352,7 +434,12 @@ export default function ModerationPage() {
           </>
         ) : error ? null : <SectionSkeleton label="Loading overview" />
       ) : items === null ? <SectionSkeleton label="Loading queue" /> : items.length
-        ? items.map(tab === 'support' ? renderRequest : renderReport)
+        ? (
+          <>
+            {items.map(tab === 'support' ? renderRequest : renderReport)}
+            {loaded.next ? <Button disabled={loadingMore} onClick={loadMore}>{loadingMore ? 'LOADING…' : 'LOAD MORE'}</Button> : null}
+          </>
+        )
         : <EmptyState title="QUEUE CLEAR" text={emptyText} />}
       {dialog ? <StaffActionDialog {...dialog} onClose={() => setDialog(null)} /> : null}
     </div>

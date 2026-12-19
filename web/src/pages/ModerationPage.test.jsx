@@ -317,6 +317,25 @@ describe('ModerationPage reports', () => {
     await waitFor(() => expect(mocks.api.patch).toHaveBeenCalledWith('/api/moderation/reports/r1', { action: 'dismiss', resolution: 'dismiss', force: true }));
   });
 
+  it('sends the picked rule with a removal or suspension, and none with a dismissal', async () => {
+    mocks.api.get.mockResolvedValue({ reports: [{ ...report('r1', 'open', null), target_type: 'post', target_id: 'p1', reason: 'child_safety' }] });
+    mocks.api.patch.mockResolvedValue({ report: report('r1', 'resolved', 'mod'), closed_reports: [] });
+    renderReports();
+    const picker = await screen.findByLabelText('Rule broken');
+    expect(picker.value).toBe('');
+    fireEvent.change(picker, { target: { value: 'spam' } });
+    fireEvent.click(screen.getByText('REMOVE CONTENT'));
+    await waitFor(() => expect(mocks.api.patch).toHaveBeenCalledWith('/api/moderation/reports/r1', { action: 'remove_content', resolution: 'remove content', rule: 'spam' }));
+  });
+
+  it('sends no rule when the moderator keeps the general choice', async () => {
+    mocks.api.get.mockResolvedValue({ reports: [report('r1', 'open', null)] });
+    mocks.api.patch.mockResolvedValue({ report: report('r1', 'resolved', 'mod') });
+    renderReports();
+    fireEvent.click(await screen.findByText('SUSPEND USER'));
+    await waitFor(() => expect(mocks.api.patch).toHaveBeenCalledWith('/api/moderation/reports/r1', { action: 'suspend_user', resolution: 'suspend user' }));
+  });
+
   it('opens the reported user in the users tab', async () => {
     mocks.api.get.mockImplementation((path) => Promise.resolve(path === '/api/moderation/reports'
       ? { reports: [report('r1', 'open', null)] }
@@ -451,5 +470,77 @@ describe('ModerationPage reports', () => {
     await waitFor(() => expect(screen.getByRole('radio', { name: 'TAGS' })).toBeTruthy());
     fireEvent.click(screen.getByRole('radio', { name: 'TAGS' }));
     await waitFor(() => expect(mocks.api.get).toHaveBeenCalledWith('/api/admin/tags', { q: '', status: 'all', limit: 25 }));
+  });
+});
+
+describe('ModerationPage queue paging, sibling reports and support replies', () => {
+  const report = (id, status = 'open') => ({
+    id, status, target_type: 'post', target_id: 'p-1', target: {}, reason: 'spam', details: '',
+    reporter: 'alice', resolution: null, created_at: '2026-10-22T10:00:00', handled_by: null,
+    claimed_by: null, claimed_at: null, history: [],
+  });
+  const supportRequest = (overrides = {}) => ({
+    id: 'req-1', category: 'account', status: 'open', username: 'viewer', email: null, account_email: 'viewer@example.com',
+    subject: 'Login', body: 'Cannot sign in.', link: '', report_id: null, report_status: null, can_file_report: false,
+    moderator_note: '', handled_by: null, created_at: '2026-12-18T03:04:05.123456+00:00', replies: [], ...overrides,
+  });
+
+  beforeEach(() => {
+    mocks.api.get.mockReset();
+    mocks.api.patch.mockReset();
+    mocks.api.post.mockReset();
+    mocks.auth.user = { username: 'mod', role: 'moderator', can_moderate: true };
+  });
+  afterEach(cleanup);
+
+  it('loads the next page of reports with the cursor', async () => {
+    mocks.api.get
+      .mockResolvedValueOnce({ reports: [report('r1')], next_cursor: 'c1' })
+      .mockResolvedValueOnce({ reports: [report('r2')], next_cursor: null });
+    render(<MemoryRouter initialEntries={['/moderation']}><ModerationPage /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: 'LOAD MORE' }));
+    await waitFor(() => expect(screen.getByText(/REPORT r2/)).toBeTruthy());
+    expect(mocks.api.get).toHaveBeenLastCalledWith('/api/moderation/reports', { status: 'open', limit: 100, cursor: 'c1' });
+    expect(screen.getByText(/REPORT r1/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'LOAD MORE' })).toBeNull();
+  });
+
+  it('drops the other open reports a removal closed', async () => {
+    mocks.api.get.mockResolvedValue({ reports: [report('r1'), report('r2'), report('r3')], next_cursor: null });
+    mocks.api.patch.mockResolvedValue({ report: report('r1', 'resolved'), closed_reports: ['r2'] });
+    render(<MemoryRouter initialEntries={['/moderation']}><ModerationPage /></MemoryRouter>);
+    await waitFor(() => expect(screen.getByText(/REPORT r2/)).toBeTruthy());
+    fireEvent.click(screen.getAllByRole('button', { name: 'REMOVE CONTENT' })[0]);
+    await waitFor(() => expect(screen.queryByText(/REPORT r2/)).toBeNull());
+    expect(screen.queryByText(/REPORT r1/)).toBeNull();
+    expect(screen.getByText(/REPORT r3/)).toBeTruthy();
+  });
+
+  it('shows the account address and a readable date, and sends a reply', async () => {
+    mocks.api.get.mockResolvedValue({ requests: [supportRequest()], next_cursor: null });
+    mocks.api.post.mockResolvedValue({ request: supportRequest({
+      status: 'in_progress',
+      replies: [{ id: 'rep-1', author: 'mod', body: 'Try again now.', email_status: 'sent', created_at: '2026-12-18T04:00:00+00:00' }],
+    }) });
+    render(<MemoryRouter initialEntries={['/moderation?tab=support']}><ModerationPage /></MemoryRouter>);
+    await waitFor(() => expect(screen.getByText(/viewer@example.com \(ACCOUNT\)/)).toBeTruthy());
+    expect(screen.getByText('2026-12-18 03:04')).toBeTruthy();
+    const send = screen.getByRole('button', { name: 'SEND REPLY' });
+    expect(send).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('REPLY TO THE REQUESTER'), { target: { value: 'Try again now.' } });
+    fireEvent.click(send);
+    await waitFor(() => expect(mocks.api.post).toHaveBeenCalledWith('/api/moderation/support/req-1/reply', { body: 'Try again now.' }));
+    // Replying moves an open request to in progress, so it leaves the OPEN list.
+    await waitFor(() => expect(screen.queryByText('Login')).toBeNull());
+  });
+
+  it('lists earlier replies with whether the email went out', async () => {
+    mocks.api.get.mockResolvedValue({ requests: [supportRequest({
+      status: 'in_progress',
+      replies: [{ id: 'rep-1', author: 'mod', body: 'We are on it.', email_status: 'failed', created_at: '2026-12-18T04:00:00+00:00' }],
+    })], next_cursor: null });
+    render(<MemoryRouter initialEntries={['/moderation?tab=support']}><ModerationPage /></MemoryRouter>);
+    await waitFor(() => expect(screen.getByText('We are on it.')).toBeTruthy());
+    expect(screen.getByText(/@mod · EMAIL FAILED/)).toBeTruthy();
   });
 });

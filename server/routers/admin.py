@@ -14,7 +14,7 @@ import os
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, BackgroundTasks, Depends
 from pydantic import BaseModel
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
@@ -52,12 +52,19 @@ from server.social.models import (
     User,
     utcnow,
 )
+from server.social.notices import can_receive, send_account_closed_email, send_queued_emails
 from server.social.services import decode_cursor, encode_cursor, post_media_files, tag_slug
 from server.social.staff import (
     CONTENT_MODELS,
     PURGE_ACTION,
     REMOVE_ACTION,
+    close_sibling_reports,
     fail,
+    notify_content_removed,
+    notify_content_restored,
+    notify_reinstated,
+    notify_reporters,
+    notify_suspended,
     record_action,
     reinstate_user,
     removal_state,
@@ -76,6 +83,11 @@ DETAIL_ROWS = 20
 
 class ReasonRequest(BaseModel):
     reason: str = ""
+
+
+class RuleReasonRequest(ReasonRequest):
+    # The rule the person is told they broke (server.social.notice_texts.RULES); none names the rules as a whole.
+    rule: Literal["illegal", "minors", "non_consensual", "harassment", "copyright", "spam"] | None = None
 
 
 class RoleRequest(ReasonRequest):
@@ -311,7 +323,8 @@ def user_detail(
 @router.post("/users/{user_id}/suspend")
 def suspend_account(
     user_id: str,
-    req: ReasonRequest,
+    req: RuleReasonRequest,
+    background_tasks: BackgroundTasks,
     context: AuthContext = Depends(require_moderator_csrf),
     db: Session = Depends(get_db),
 ):
@@ -320,8 +333,11 @@ def suspend_account(
     if user.status != "active":
         fail(409, "ACCOUNT_NOT_ACTIVE", f"This account is {user.status}; only active accounts can be suspended.")
     suspend_user(db, context.user, user)
-    record_action(db, context.user, "user.suspend", "user", user.id, reason=reason)
+    record_action(db, context.user, "user.suspend", "user", user.id, reason=reason, details={"rule": req.rule})
+    notify_suspended(db, user, req.rule)
+    notify_reporters(db, context.user, close_sibling_reports(db, context.user, "user", user.id, action="user.suspend"))
     db.commit()
+    send_queued_emails(db, background_tasks)
     return {"user": staff_user(user)}
 
 
@@ -329,6 +345,7 @@ def suspend_account(
 def reinstate_account(
     user_id: str,
     req: ReasonRequest,
+    background_tasks: BackgroundTasks,
     context: AuthContext = Depends(require_admin_csrf),
     db: Session = Depends(get_db),
 ):
@@ -336,7 +353,9 @@ def reinstate_account(
     user = get_user(db, user_id)
     reinstate_user(user)
     record_action(db, context.user, "user.reinstate", "user", user.id, reason=reason)
+    notify_reinstated(db, user)
     db.commit()
+    send_queued_emails(db, background_tasks)
     return {"user": staff_user(user)}
 
 
@@ -392,6 +411,7 @@ def set_role(
 def delete_user(
     user_id: str,
     req: DeleteUserRequest,
+    background_tasks: BackgroundTasks,
     context: AuthContext = Depends(require_admin_csrf),
     db: Session = Depends(get_db),
 ):
@@ -407,7 +427,11 @@ def delete_user(
         fail(422, "CONFIRMATION_REQUIRED", "Type the username to confirm.", "confirm_username")
     # No username or email in the audit row: erasure would be undone by the log.
     record_action(db, context.user, "user.delete", "user", user.id, reason=reason)
+    # Erasure clears the address, so it is read first; the email goes after the commit.
+    recipient, username = (user.email if can_receive(user) else None), user.username
     erase_account(db, user)
+    if recipient:
+        background_tasks.add_task(send_account_closed_email, recipient, username)
     return {"user": staff_user(user)}
 
 
@@ -629,7 +653,8 @@ def get_content(db: Session, content_type: str, content_id: str):
 def remove_content(
     content_type: ContentType,
     content_id: str,
-    req: ReasonRequest,
+    req: RuleReasonRequest,
+    background_tasks: BackgroundTasks,
     context: AuthContext = Depends(require_moderator_csrf),
     db: Session = Depends(get_db),
 ):
@@ -638,8 +663,13 @@ def remove_content(
     if row.deleted_at is not None:
         fail(409, "CONTENT_ALREADY_REMOVED", "This content is already removed.")
     remove_target(db, content_type, content_id)
-    record_action(db, context.user, REMOVE_ACTION, content_type, content_id, reason=reason)
+    record_action(db, context.user, REMOVE_ACTION, content_type, content_id, reason=reason, details={"rule": req.rule})
+    notify_content_removed(db, content_type, content_id, req.rule)
+    notify_reporters(
+        db, context.user, close_sibling_reports(db, context.user, content_type, content_id, action=REMOVE_ACTION),
+    )
     db.commit()
+    send_queued_emails(db, background_tasks)
     return {"item": serialize_content(db, content_type, row)}
 
 
@@ -648,6 +678,7 @@ def restore_content(
     content_type: ContentType,
     content_id: str,
     req: ReasonRequest,
+    background_tasks: BackgroundTasks,
     context: AuthContext = Depends(require_admin_csrf),
     db: Session = Depends(get_db),
 ):
@@ -660,7 +691,9 @@ def restore_content(
     except media_store.MediaStoreError:
         db.rollback()
         fail(503, "MEDIA_STORE_UNAVAILABLE", "The post's media could not be published again. Try later.")
+    notify_content_restored(db, content_type, content_id)
     db.commit()
+    send_queued_emails(db, background_tasks)
     media_store.drop_local(media_files)
     return {"item": serialize_content(db, content_type, get_content(db, content_type, content_id))}
 

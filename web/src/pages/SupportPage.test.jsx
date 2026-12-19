@@ -95,6 +95,16 @@ describe('SupportPage', () => {
     expect(payload).not.toHaveProperty('email');
   });
 
+  it('shows a signed-in person their notices and requests under the form', async () => {
+    mocks.auth.user = { username: 'viewer' };
+    mocks.api.get.mockImplementation((path) => Promise.resolve(path === '/api/notices'
+      ? { notices: [{ id: 'n1', title: 'We reviewed your report', body: 'Thanks for reporting a post.', link: null, read: true }], unread: 0 }
+      : { requests: [] }));
+    renderAt('/support');
+    expect(await screen.findByText('We reviewed your report')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Your requests' })).toBeTruthy();
+  });
+
   it('shows a server field error next to the link', async () => {
     mocks.auth.user = { username: 'viewer' };
     mocks.api.post.mockRejectedValue(new FakeApiError('Paste a link to an existing post, Reel Pack or profile.', { field: 'link' }));
@@ -138,7 +148,8 @@ describe('SupportPage', () => {
       await waitFor(() => expect(mocks.api.post).toHaveBeenCalled());
       expect(mocks.api.post.mock.calls[0][1]).not.toHaveProperty('turnstile_token');
       expect(screen.queryByRole('button', { name: 'SOLVE BOT CHECK' })).not.toBeInTheDocument();
-      expect(mocks.api.get).not.toHaveBeenCalled();
+      // The page loads the person's notices and requests, but never the bot-check config.
+      expect(mocks.api.get).not.toHaveBeenCalledWith('/api/config');
     });
   });
 });

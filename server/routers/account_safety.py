@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import json
 import logging
 import os
 import secrets
@@ -13,7 +15,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from cryptography.exceptions import InvalidTag
 from pydantic import BaseModel, EmailStr
-from sqlalchemy import case, func, literal, or_
+from sqlalchemy import and_, case, func, literal, or_
 from sqlalchemy.orm import Session
 
 from server.social.auth import (
@@ -59,6 +61,7 @@ from server.social.models import (
     FalCredential,
     Follow,
     MessageEvent,
+    Notice,
     PasswordResetToken,
     Post,
     PostLike,
@@ -80,9 +83,15 @@ from server.social.models import (
     utcnow,
 )
 from server.social.safety import recompute_follow_counts, remove_relationships
-from server.social.services import shared_preview_urls
+from server.social.services import parse_datetime, shared_preview_urls
+from server.social.notices import send_queued_emails
 from server.social.staff import (
     REMOVE_ACTION,
+    close_sibling_reports,
+    notify_content_removed,
+    notify_reinstated,
+    notify_reporters,
+    notify_suspended,
     record_action,
     reinstate_user,
     removal_state,
@@ -137,6 +146,9 @@ class ReportCreateRequest(BaseModel):
 class ModerationRequest(BaseModel):
     action: Literal["dismiss", "resolve", "remove_content", "suspend_user", "reinstate_user"]
     resolution: str = ""
+    # The rule the author or account is told they broke (server.social.notice_texts.RULES);
+    # none names the community rules as a whole. Never taken from the reporter's reason.
+    rule: Literal["illegal", "minors", "non_consensual", "harassment", "copyright", "spam"] | None = None
     # Admins may act on a report another moderator has claimed; the override is audited.
     force: bool = False
 
@@ -573,16 +585,63 @@ def create_report(
     return {"report": serialize_report(db, report, reporter_copy=True), "duplicate": duplicate}
 
 
+QUEUE_PAGE_MAX = 100
+
+
+def encode_queue_cursor(row, rank: int = 0) -> str:
+    raw = json.dumps({"r": rank, "c": row.created_at.isoformat(), "i": row.id}, separators=(",", ":")).encode()
+    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+
+
+def decode_queue_cursor(value: str | None) -> tuple[int, object, str] | None:
+    if not value:
+        return None
+    try:
+        data = json.loads(base64.urlsafe_b64decode(value + "=" * (-len(value) % 4)).decode())
+        return int(data["r"]), parse_datetime(data["c"]), str(data["i"])
+    except Exception:
+        fail(422, "INVALID_CURSOR", "The page cursor is not valid; reload the queue.", "cursor")
+
+
+def oldest_first_page(query, model, cursor: str | None, limit: int, rank=None) -> tuple[list, str | None]:
+    """Keyset page, oldest first, by (rank, created_at, id): rows filed meanwhile never shift a page.
+
+    ``rank`` is an optional SQL expression sorted ahead of the age (priority reports first).
+    """
+    limit = max(1, min(int(limit), QUEUE_PAGE_MAX))
+    rank_column = rank if rank is not None else literal(0)
+    decoded = decode_queue_cursor(cursor)
+    if decoded:
+        after_rank, created_at, row_id = decoded
+        later = or_(model.created_at > created_at, and_(model.created_at == created_at, model.id > row_id))
+        query = query.filter(
+            or_(rank_column > after_rank, and_(rank_column == after_rank, later)) if rank is not None else later
+        )
+    order = ([rank] if rank is not None else []) + [model.created_at.asc(), model.id.asc()]
+    rows = query.order_by(*order).limit(limit + 1).all()
+    more = len(rows) > limit
+    rows = rows[:limit]
+    next_cursor = None
+    if more:
+        last = rows[-1]
+        last_rank = 0
+        if rank is not None:
+            last_rank = 0 if getattr(last, "reason", None) in PRIORITY_REASONS else 1
+        next_cursor = encode_queue_cursor(last, last_rank)
+    return rows, next_cursor
+
+
 @router.get("/api/moderation/reports")
 def list_reports(
     status: str = "open",
     reason: str = "",
     target_type: str = "",
     limit: int = 50,
+    cursor: str | None = None,
     context: AuthContext = Depends(require_moderator),
     db: Session = Depends(get_db),
 ):
-    """Oldest first, with child-safety and illegal-content reports ahead of the rest."""
+    """Oldest first, with child-safety and illegal-content reports ahead of the rest; paged by next_cursor."""
     del context
     query = db.query(Report)
     if status != "all":
@@ -591,10 +650,9 @@ def list_reports(
         query = query.filter(Report.reason == reason)
     if target_type:
         query = query.filter(Report.target_type == target_type)
-    rows = query.order_by(
-        case((Report.reason.in_(PRIORITY_REASONS), 0), else_=1), Report.created_at.asc(),
-    ).limit(max(1, min(limit, 100))).all()
-    return {"reports": [serialize_report(db, row) for row in rows]}
+    rank = case((Report.reason.in_(PRIORITY_REASONS), 0), else_=1)
+    rows, next_cursor = oldest_first_page(query, Report, cursor, limit, rank=rank)
+    return {"reports": [serialize_report(db, row) for row in rows], "next_cursor": next_cursor}
 
 
 STATS_WINDOWS = {"24h": timedelta(hours=24), "7d": timedelta(days=7)}
@@ -944,12 +1002,15 @@ def release_report(
 def moderate_report(
     report_id: str,
     req: ModerationRequest,
+    background_tasks: BackgroundTasks,
     context: AuthContext = Depends(require_moderator_csrf),
     db: Session = Depends(get_db),
 ):
     report = get_report(db, report_id)
     if req.action == "reinstate_user":
-        return reinstate_reported_user(db, report, req, context)
+        result = reinstate_reported_user(db, report, req, context)
+        send_queued_emails(db, background_tasks)
+        return result
     if report.status != "open":
         fail(409, "REPORT_ALREADY_REVIEWED", "This report has already been reviewed.")
     if req.action == "remove_content" and report.target_type == "user":
@@ -977,22 +1038,42 @@ def moderate_report(
     db.expire(report)
 
     audit = (f"report.{req.action}", "report", report.id)
+    rule = req.rule
+    closed: list[Report] = []
     if req.action == "remove_content":
-        remove_target(db, target_type, target_id)
+        if remove_target(db, target_type, target_id):
+            notify_content_removed(db, target_type, target_id, rule)
         audit = (REMOVE_ACTION, target_type, target_id)
+        closed = close_sibling_reports(
+            db, context.user, target_type, target_id, action=REMOVE_ACTION, via_report_id=report.id,
+        )
     elif req.action == "suspend_user":
         if not target_user:
             fail(404, "REPORT_TARGET_NOT_FOUND", "The reported user no longer exists.")
+        was_active = target_user.status == "active"
         suspend_user(db, context.user, target_user)
+        if was_active and target_user.status == "suspended":
+            notify_suspended(db, target_user, rule)
         audit = ("user.suspend", "user", target_user.id)
+        closed = close_sibling_reports(
+            db, context.user, target_type, target_id, action="user.suspend", via_report_id=report.id,
+        )
+        if target_type != "user":
+            # Reports on the account itself are settled by its suspension too, as from the console.
+            closed += close_sibling_reports(
+                db, context.user, "user", target_user.id, action="user.suspend", via_report_id=report.id,
+            )
     record_action(
         db, context.user, *audit,
         reason=resolution,
         report_id=report.id,
-        details={"forced_claim_of": forced_from} if forced_from else None,
+        details={**({"forced_claim_of": forced_from} if forced_from else {}), **({"rule": rule} if rule else {})} or None,
     )
+    # Every outcome, dismissal included, tells the reporters the same neutral text.
+    notify_reporters(db, context.user, [report, *closed])
     db.commit()
-    return {"report": serialize_report(db, report)}
+    send_queued_emails(db, background_tasks)
+    return {"report": serialize_report(db, report), "closed_reports": [row.id for row in closed]}
 
 
 def reinstate_reported_user(db: Session, report: Report, req: ModerationRequest, context: AuthContext) -> dict:
@@ -1007,9 +1088,11 @@ def reinstate_reported_user(db: Session, report: Report, req: ModerationRequest,
     if report.status == "open":
         report.status = "resolved"
         report.reviewed_at = utcnow()
-        report.moderator_id = context.user.id
+    # The report's last handler is the admin who reinstated; who suspended stays in its history.
+    report.moderator_id = context.user.id
     report.resolution = (f"{report.resolution} | {note}" if report.resolution else note)[:500]
     record_action(db, context.user, "user.reinstate", "user", target_user.id, reason=note, report_id=report.id)
+    notify_reinstated(db, target_user)
     db.commit()
     logger.info("Admin %s reinstated user %s via report %s", context.user.id, target_user.id, report.id)
     return {"report": serialize_report(db, report)}
@@ -1075,6 +1158,8 @@ def erase_account(db: Session, user: User) -> None:
     # financial ledger rows (retained as legal records), a usable third-party
     # API key has no retention basis once the account is gone.
     db.query(FalCredential).filter(FalCredential.user_id == user.id).delete(synchronize_session=False)
+    # Notices name the person's content and account: they go with the account.
+    db.query(Notice).filter(Notice.user_id == user.id).delete(synchronize_session=False)
     db.query(Report).filter(Report.reporter_id == user.id).update(
         {Report.reporter_id: None}, synchronize_session=False
     )

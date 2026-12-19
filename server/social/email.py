@@ -1,4 +1,4 @@
-"""Minimal SMTP delivery for account recovery, verification and support-inbox messages."""
+"""Minimal SMTP delivery for account recovery, verification, support and staff-decision messages."""
 
 from __future__ import annotations
 
@@ -13,6 +13,10 @@ logger = logging.getLogger(__name__)
 
 def _public_base() -> str:
     return os.environ.get("SX_PUBLIC_URL", "http://localhost:5173").rstrip("/")
+
+
+def public_url(path: str) -> str:
+    return _public_base() + path
 
 
 def password_reset_link(token: str) -> str:
@@ -144,10 +148,28 @@ def send_support_receipt(recipient: str, request_id: str, category: str) -> bool
         return False
 
 
+def smtp_configured() -> bool:
+    return bool(os.environ.get("SX_SMTP_HOST", "").strip() and os.environ.get("SX_SMTP_FROM", "").strip())
+
+
+def send_text_email(recipient: str, subject: str, text: str) -> str:
+    """Send a notice or support reply. Returns "sent", "off" (SMTP unset) or "failed" (logged)."""
+    message = EmailMessage()
+    message["Subject"] = subject
+    message["To"] = recipient
+    message.set_content(text)
+    try:
+        return "sent" if _deliver(message) else "off"
+    except Exception:
+        logger.exception("Email delivery failed: %s", subject)
+        return "failed"
+
+
 def _deliver(message: EmailMessage) -> bool:
     host = os.environ.get("SX_SMTP_HOST", "").strip()
     sender = os.environ.get("SX_SMTP_FROM", "").strip()
     if not host or not sender:
+        logger.warning("Email not sent: SX_SMTP_HOST or SX_SMTP_FROM is unset")
         return False
     message["From"] = sender
 
