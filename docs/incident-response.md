@@ -82,6 +82,12 @@ available:
 docker images echo-app                       # tags are short commit SHAs
 ```
 
+`deploy/deploy.sh` keeps 5 on production (the new one, the one it replaced and
+the newest 3 others) and removes older ones once the new release is ready.
+Five covers rolling back past a bad release and the one or two before it;
+older releases mostly need a schema downgrade too, and a rebuild from git
+(below) works for any commit. Each tag costs only the layers that changed.
+
 If the deploy you are undoing added **no** migration
 (`git diff <previous-sha> HEAD --stat -- migrations/` is empty):
 
@@ -125,12 +131,64 @@ database is at the revision its code expects.
   ```
   A downgrade drops the tables and columns the migration added, with their data.
 - If the downgrade fails, or the data in those tables matters, restore the dump
-  taken before the deploy (`docs/backup-restore-runbook.md`). A restore loses
+  taken before the deploy ("Restore a pre-deploy dump" below). A restore loses
   everything written since that dump.
-- **Take a manual dump before any deploy with a migration:**
+- `deploy/deploy.sh` takes that dump by itself on every production deploy that
+  changes `migrations/`. **To take one by hand** (umask keeps it private; it is
+  encrypted to the nightly backups' public key, so no plaintext touches the disk):
   ```bash
-  docker compose exec -T postgres sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > ~/pre-deploy-$(date -u +%Y%m%dT%H%M).dump
+  (umask 077; deploy/ecompose exec -T postgres sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' < /dev/null \
+    | age -r "$(sed -n 's/^BACKUP_AGE_RECIPIENT=//p' /etc/echo-backup.env | tail -n 1 | tr -d "\"'")" \
+    > ~/pre-deploy-$(date -u +%Y%m%dT%H%M%SZ).dump.age)
   ```
+  Never redirect a plain `pg_dump` to a file on the VPS: it holds emails,
+  password hashes and the rows of erased accounts.
+
+### Restore a pre-deploy dump
+
+The dumps are `~/pre-deploy-<UTC time>.dump.age` (mode 600) in the home of
+the user that owns `/opt/echo` and runs the deploys. `deploy.sh` keeps the
+newest 3 and deletes any older than 30 days; `deploy/backup.sh` applies the
+30-day rule every night too. Why: a pre-deploy dump is for undoing one of the
+last few migrations, and rolling back across more than three is a restore
+from the nightly backups anyway (`docs/backup-restore-runbook.md`). 30 days
+is the nightly backups' own retention, so a dump never keeps an erased
+account longer than the backups do. Each dump is tens of MB: the limit is
+about privacy, not disk.
+
+The private key is in the password manager and **never goes on the VPS**.
+Decrypt on your own machine and stream the plaintext straight through, so it
+is never written to a disk on either side. `<vps>` is an SSH login as the user
+that owns `/opt/echo` (the dumps are readable only by it).
+
+1. Stop everything that writes, in `/opt/echo`:
+   ```bash
+   deploy/ecompose stop app app-read media-worker gpu-dispatcher
+   ```
+2. Recreate the database empty (the restore must not meet the tables the newer
+   migration added):
+   ```bash
+   deploy/ecompose exec -T postgres sh -c 'dropdb --force -U "$POSTGRES_USER" "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" "$POSTGRES_DB"' < /dev/null
+   ```
+3. On your machine, with the key saved as `./echo-backup.key` (mode 600):
+   ```bash
+   ssh <vps> 'cat ~/pre-deploy-<time>.dump.age' \
+     | age -d -i ./echo-backup.key \
+     | ssh <vps> 'cd /opt/echo && deploy/ecompose exec -T postgres sh -c '"'"'pg_restore --no-owner -U "$POSTGRES_USER" -d "$POSTGRES_DB"'"'"''
+   rm ./echo-backup.key
+   ```
+   Rehearsed on 2026-12-18 against a local Postgres with a throwaway key: the
+   dump file held no plaintext, and the restore brought back the old rows and
+   the old `alembic_version` without the newer table.
+4. The database is now at the revision of the release **before** the deploy,
+   so start that release's image, not the new one:
+   ```bash
+   docker tag echo-app:<previous-sha> echo-app:latest
+   deploy/ecompose --profile tunnel up -d --no-build
+   deploy/ecompose exec app alembic current     # the previous revision
+   ```
+   If `echo-app:<previous-sha>` was pruned (production keeps 5 rollback tags),
+   rebuild it as in "Rollback".
 
 ### Interrupted migration
 
@@ -143,7 +201,8 @@ halfway is rolled back and `alembic current` still shows the previous revision.
    the app; the entrypoint retries the upgrade. While the app keeps crash-looping,
    stop it with `docker compose stop app`.
 4. If the schema is in a state no revision describes (a migration with
-   non-transactional steps, or manual edits), restore the pre-deploy dump.
+   non-transactional steps, or manual edits), restore the pre-deploy dump
+   ("Restore a pre-deploy dump" above).
 
 ## Message to invitees
 

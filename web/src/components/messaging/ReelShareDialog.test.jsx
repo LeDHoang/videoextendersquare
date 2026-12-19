@@ -254,3 +254,22 @@ describe('ReelShareDialog ECHO QR', () => {
     expect(download.getAttribute('download')).toBe('echo-qr-pack-pack-1.png');
   });
 });
+
+describe('ReelShareDialog people search', () => {
+  afterEach(cleanup);
+
+  beforeEach(() => {
+    Object.values(mocks.api).forEach((fn) => fn.mockReset());
+  });
+
+  it('says the search failed instead of "No matching people."', async () => {
+    mocks.api.get.mockImplementation(async (path) => {
+      if (path === '/api/search/suggestions') throw Object.assign(new Error('Bad Gateway'), { status: 502 });
+      return { canonical_url: LINK, title: 'Neon Collection', share_text: 'Watch this', playable_count: 3 };
+    });
+    await openDialog();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search people to share with' }), { target: { value: 'ali' } });
+    expect(await screen.findByText('SEARCH FAILED — TRY AGAIN')).toBeInTheDocument();
+    expect(screen.queryByText('No matching people.')).toBeNull();
+  });
+});

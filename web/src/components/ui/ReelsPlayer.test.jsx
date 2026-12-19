@@ -8,6 +8,8 @@ const playerGet = vi.hoisted(() => vi.fn(() => new Promise(() => {})));
 vi.mock('../../api/client.js', () => ({ api: { get: playerGet } }));
 vi.mock('../../hooks/AuthContext.jsx', () => ({ useAuth: () => ({ user: null, setUser: vi.fn() }) }));
 vi.mock('../../hooks/MessagingContext.jsx', () => ({ useMessaging: () => null }));
+const configState = vi.hoisted(() => ({ value: null }));
+vi.mock('../../hooks/ConfigContext.jsx', () => ({ useConfigContext: () => configState.value }));
 
 afterEach(cleanup);
 
@@ -41,5 +43,23 @@ describe('ReelsPlayer mounted styles', () => {
     );
     await waitFor(() => expect(container.querySelector('style')).not.toBeNull());
     expect(container.querySelector('style').getAttribute('nonce')).toBe('n1');
+  });
+});
+
+describe('ReelsPlayer reel rewards gate', () => {
+  afterEach(() => {
+    configState.value = null;
+    delete window.ECHO_REEL_REWARDS;
+  });
+
+  it('tells the player that reel rewards are off, from /api/config, so it sends no claim', () => {
+    configState.value = { config: { features: { reel_rewards: false } } };
+    render(<MemoryRouter><ReelsPlayer params={{}} /></MemoryRouter>);
+    expect(window.ECHO_REEL_REWARDS).toBe(false);
+  });
+
+  it('leaves the player alone while the config is unknown', () => {
+    render(<MemoryRouter><ReelsPlayer params={{}} /></MemoryRouter>);
+    expect(window.ECHO_REEL_REWARDS).toBeUndefined();
   });
 });

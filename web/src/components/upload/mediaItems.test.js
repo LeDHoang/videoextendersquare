@@ -380,6 +380,21 @@ describe('mergeServerRenders', () => {
     expect(mergeServerRenders([newer], [row('j1', { source_stage_id: 'st-wide.png' })], [])[0].render.jobId).toBe('j9');
   });
 
+  it('keeps a lost job failed when its row still says working, so the tile does not spin again', () => {
+    const wide = item('wide.png', 1600, 900);
+    const lost = { ...wide, render: { jobId: 'j1', status: 'failed', lost: true, startedAt: 1 } };
+    const [merged] = mergeServerRenders([lost], [row('j1', { source_stage_id: 'st-wide.png', status: 'working' })], []);
+    expect(merged.render).toMatchObject({ jobId: 'j1', status: 'failed', lost: true });
+    expect(shelfOf(merged)).toBe('needs');
+  });
+
+  it('keeps a lost depth version failed when its row still says working', () => {
+    const wide = item('wide.png', 1600, 900);
+    const owner = { ...wide, spatial: { source: 'st-wide.png', jobId: 'sp1', status: 'failed', lost: true } };
+    const [merged] = mergeServerRenders([owner], [row('sp1', { role: 'spatial', source_stage_id: 'st-wide.png', status: 'working' })], []);
+    expect(merged.spatial).toMatchObject({ jobId: 'sp1', status: 'failed', lost: true });
+  });
+
   it('drops a restored upload the server no longer holds, and keeps one staged this visit', () => {
     const gone = restoredItem(storedItem(item('gone.png', 1600, 900)));
     const alive = restoredItem(storedItem(item('alive.png', 1600, 900)));

@@ -59,6 +59,8 @@ export function MessagingProvider({ children }) {
   const [shareTarget, setShareTarget] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // The inbox and requests could not load: the list says so instead of "No conversations yet."
+  const [boxesFailed, setBoxesFailed] = useState(false);
   const eventCursor = useRef(0);
   const boxRows = useRef({ inbox: [], requests: [] });
   const boxExtended = useRef({ inbox: false, requests: false });
@@ -130,7 +132,9 @@ export function MessagingProvider({ children }) {
     try {
       await Promise.all([loadBox('inbox'), loadBox('requests')]);
       boxesLoaded.current = true;
+      setBoxesFailed(false);
     } catch (requestError) {
+      if (!boxesLoaded.current) setBoxesFailed(true);
       setError(requestError.message || 'Could not refresh messages.');
     }
   }, [loadBox, user]);
@@ -396,6 +400,7 @@ export function MessagingProvider({ children }) {
     busy,
     error,
     setError,
+    boxesFailed,
     refreshAll,
     loadBox,
     loadConversation,
@@ -407,7 +412,7 @@ export function MessagingProvider({ children }) {
   }), [
     capabilities, inbox, requests, unread, boxCursors, boxLoadingMore, loadMoreBox, messages, historyCursors, selectedId,
     composeUsername, draft, setDraft, dockOpen, dockMinimized, shareTarget, busy,
-    error, refreshAll, loadBox, loadConversation, selectConversation, composeTo,
+    error, boxesFailed, refreshAll, loadBox, loadConversation, selectConversation, composeTo,
     send, decideRequest, deleteMessage,
   ]);
 

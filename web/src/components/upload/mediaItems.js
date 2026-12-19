@@ -292,6 +292,8 @@ function jobFromRow(row) {
 function keepLocal(local, row) {
   if (!local) return null;
   if (local.jobId === row.job_id) {
+    // This page found the job gone (useSSE.js); a row still saying working would only spin again.
+    if (local.lost) return local;
     return local.status === 'ready' ? { ...jobFromRow(row), status: 'ready', result: local.result || jobFromRow(row).result } : local.status === 'working' ? local : null;
   }
   return (local.startedAt || 0) > Date.parse(row.created_at) ? local : null;
@@ -357,6 +359,8 @@ export function mergeServerRenders(items, rows, stages) {
     if (row.role === '3d') {
       if (row.status !== 'ready' && row.status !== 'working') continue;
       byId.set(owner.id, touch({ ...owner, convert: keepLocal(owner.convert, row) || jobFromRow(row) }, row));
+    } else if (owner.spatial?.lost && owner.spatial.jobId === row.job_id) {
+      continue;
     } else if (!owner.spatial || owner.spatial.jobId === row.job_id || owner.spatial.source !== source) {
       const status = row.status === 'ready' ? 'done' : row.status === 'working' ? 'running' : 'failed';
       byId.set(owner.id, touch({ ...owner, spatial: { source, jobId: row.job_id, status } }, row));

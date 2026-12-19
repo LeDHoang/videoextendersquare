@@ -2,6 +2,9 @@
   'use strict';
 
   function thresholdMs(mediaType, durationMs) {
+    // The app sets ECHO_REEL_REWARDS from /api/config (features.reel_rewards). While rewards are
+    // off no watch earns one, so the player sends no claim (it would answer 503 REWARDS_DISABLED).
+    if (root.ECHO_REEL_REWARDS === false) return null;
     if (String(mediaType || '').toLowerCase() === 'image') return 3000;
     const duration = Number(durationMs);
     if (!Number.isFinite(duration) || duration <= 0) return null;

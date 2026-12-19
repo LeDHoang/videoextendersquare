@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client.js';
-import { TERMINAL_STATUSES, useSSE } from '../../hooks/useSSE.js';
+import { JOB_LOST_AFTER_404S, TERMINAL_STATUSES, lostJob, useSSE } from '../../hooks/useSSE.js';
 import { extendPlusFailedMessage } from '../../utils/billingErrors.js';
 
 const EXTEND_PLUS_POLL_MS = 5000;
@@ -30,12 +30,18 @@ function useExtendPlusJob(jobId, enabled) {
     if (!enabled) return undefined;
     let stopped = false;
     let timer = null;
+    let notFound = 0;
     const poll = async () => {
       let next = null;
       try {
         next = await api.get(`/api/extend-plus/jobs/${encodeURIComponent(jobId)}`);
-      } catch {
-        /* a missed poll is retried */
+        notFound = 0;
+      } catch (error) {
+        // A missed poll is retried; only repeated 404s mean the job is gone (useSSE.js).
+        if (error?.status === 404 && ++notFound >= JOB_LOST_AFTER_404S) {
+          if (!stopped) setJob(lostJob());
+          return;
+        }
       }
       if (stopped) return;
       if (next) {

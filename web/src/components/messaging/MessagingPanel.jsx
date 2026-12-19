@@ -527,15 +527,22 @@ export default function MessagingPanel({ compact = false, onConversationRoute })
           />
         </div>
         <div className="sx-conversation-list" onScroll={onListScroll}>
-          <ConversationList
-            rows={visibleRows}
-            selectedId={messaging.selectedId}
-            onSelect={select}
-            viewerId={user?.id}
-            empty={filter.trim()
-              ? 'No conversations match your filter.'
-              : box === 'requests' ? 'No message requests.' : 'No conversations yet.'}
-          />
+          {messaging.boxesFailed && !visibleRows.length ? (
+            <div className="sx-message-empty" role="alert">
+              Could not load conversations.{' '}
+              <button type="button" className="sx-message-more" onClick={() => messaging.refreshAll()}>RETRY</button>
+            </div>
+          ) : (
+            <ConversationList
+              rows={visibleRows}
+              selectedId={messaging.selectedId}
+              onSelect={select}
+              viewerId={user?.id}
+              empty={filter.trim()
+                ? 'No conversations match your filter.'
+                : box === 'requests' ? 'No message requests.' : 'No conversations yet.'}
+            />
+          )}
           {boxCursor && !compact ? (
             <button type="button" className="sx-message-more" onClick={loadMoreConversations} disabled={boxLoading}>
               {boxLoading ? 'LOADING…' : 'LOAD MORE'}

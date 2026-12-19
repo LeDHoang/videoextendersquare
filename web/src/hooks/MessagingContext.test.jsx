@@ -122,6 +122,19 @@ describe('MessagingProvider conversation paging', () => {
     expect(latest.inbox.map((r) => r.id)).toEqual(['a', 'b', 'c']);
   });
 
+  it('marks the boxes as failed when the first load fails, and clears it on a retry', async () => {
+    const original = mocks.api.get.getMockImplementation();
+    mocks.api.get.mockImplementation((path, params) => (
+      path === '/api/messages/bootstrap' ? Promise.reject(new Error('down')) : original(path, params)
+    ));
+    mount();
+    await waitFor(() => expect(latest.boxesFailed).toBe(true));
+    mocks.api.get.mockImplementation(original);
+    await act(async () => { await latest.refreshAll(); });
+    expect(latest.boxesFailed).toBe(false);
+    expect(latest.inbox.map((r) => r.id)).toEqual(['a', 'b']);
+  });
+
   it('does nothing when signed out', async () => {
     mocks.user = null;
     mount();

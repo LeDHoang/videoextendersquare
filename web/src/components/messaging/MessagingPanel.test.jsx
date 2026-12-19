@@ -144,6 +144,20 @@ describe('MessagingPanel', () => {
       expect(screen.getByText('NO CONVERSATION SELECTED')).toBeInTheDocument();
     });
 
+    it('says the conversations could not load, with RETRY, instead of an empty inbox', async () => {
+      const user = userEvent.setup();
+      mocks.messaging.inbox = [];
+      mocks.messaging.requests = [];
+      mocks.messaging.selectedId = null;
+      mocks.messaging.boxesFailed = true;
+      mocks.messaging.refreshAll = vi.fn();
+      renderPanel();
+      expect(screen.getByText('Could not load conversations.')).toBeInTheDocument();
+      expect(screen.queryByText('No conversations yet.')).toBeNull();
+      await user.click(screen.getByRole('button', { name: 'RETRY' }));
+      expect(mocks.messaging.refreshAll).toHaveBeenCalled();
+    });
+
     it('filters conversations by handle, name and message text', async () => {
       const user = userEvent.setup();
       mocks.messaging.requests = [];

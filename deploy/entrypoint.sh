@@ -11,6 +11,9 @@ set -eu
 
 cd /app
 
+# Health state of the last run (deploy/healthcheck.sh): it survives a restart.
+rm -f /tmp/sx-health.ok /tmp/sx-health.misses
+
 if [ "${SX_ROLE:-}" = "reader" ]; then
     # Same flags as the writer below; see the notes there.
     exec uvicorn server.app:app \

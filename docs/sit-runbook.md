@@ -312,7 +312,7 @@ In `~/echo-sit` as `echosit`, `docker compose` below means `deploy/ecompose` (se
 
 - Stop SIT and free its RAM: `docker compose stop` as `echosit` in `~/echo-sit`. The next `dev` deploy starts it again (`up -d`).
 - Logs: `docker compose logs --tail 100 app` as `echosit` in `~/echo-sit`.
-- Rollback to an earlier SIT build: `deploy.sh` keeps the newest 3 `echo-app:<sha>` tags. Retag one as `echo-app:latest`, then run `docker compose up -d`.
+- Rollback to an earlier SIT build: `deploy.sh` keeps 3 `echo-app:<sha>` tags (the new one, the one it replaced and the newest other), pruned only after the new build is ready. Production keeps 5. Retag one as `echo-app:latest`, then run `docker compose up -d`.
 - Media worker (`media-worker` service, `server/media_worker.py`): builds every video post's copies (`-2k.mp4` headset, `-mono.mp4` 2D, `-explore.mp4`, `-poster.jpg`) in one ffmpeg pass, outside the app, under its own memory limit (1792m on SIT, 2g on prod). Logs: `docker compose logs --tail 100 media-worker`. Queue: `posts.copies_state` (`pending`, `ready`, `failed`); new posts go before the backfill. Requeue one post: `UPDATE posts SET copies_state='pending', copies_attempts=0, copies_claimed_at=NULL, status=CASE WHEN status='failed' THEN 'processing' ELSE status END WHERE id='<id>';` in `docker compose exec postgres psql -U echo echo`.
 - Use SIT to try the "anonymous list responses" Cache Rule before it goes on prod (`docs/deploy-runbook.md`).
 

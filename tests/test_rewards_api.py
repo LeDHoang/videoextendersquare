@@ -10,7 +10,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from verified_signup import register_verified
-from server.routers import rewards, social
+from server.routers import config, rewards, social
 from server.social import auth
 from server.social.database import Base, get_db
 from server.social.models import Post, RecommendationImpression, RecommendationRequest, RecommendationSession, utcnow
@@ -34,6 +34,7 @@ def app(tmp_path, monkeypatch):
     application = FastAPI()
     application.include_router(social.router)
     application.include_router(rewards.router)
+    application.include_router(config.router)
 
     def override_get_db():
         with Session() as db:
@@ -180,3 +181,11 @@ def test_reward_status_hides_progress_from_accounts_too_new_to_earn(app, monkeyp
     with TestClient(app) as client:
         register(client, "reward_api_status_new")
         assert client.get("/api/rewards/reels/status").json() == {"enabled": False}
+
+
+def test_config_tells_the_app_whether_reel_rewards_are_on(app, monkeypatch):
+    # The player reads this to skip claims while rewards are off, instead of drawing a 503.
+    with TestClient(app) as client:
+        assert client.get("/api/config").json()["features"]["reel_rewards"] is True
+        monkeypatch.setenv("SX_REEL_REWARDS_ENABLED", "0")
+        assert client.get("/api/config").json()["features"]["reel_rewards"] is False

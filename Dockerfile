@@ -93,7 +93,8 @@ COPY web/public/assets/ web/public/assets/
 # Stage the built React app where server/app.py expects it (server/static).
 COPY --from=web-build /src/dist server/static
 COPY deploy/entrypoint.sh /usr/local/bin/sx-entrypoint
-RUN chmod 0755 /usr/local/bin/sx-entrypoint
+COPY deploy/healthcheck.sh /usr/local/bin/sx-healthcheck
+RUN chmod 0755 /usr/local/bin/sx-entrypoint /usr/local/bin/sx-healthcheck
 
 # Sentry release tag; pass --build-arg GIT_SHA=$(git rev-parse HEAD).
 ARG GIT_SHA=unknown
@@ -103,11 +104,9 @@ USER app
 
 EXPOSE 8000
 
-# Liveness only (/api/healthz answers on the event loop, no I/O). The probe
-# itself starts a Python interpreter, which takes ~1 s when encodes hold the
-# CPU cap, so allow 8 s per request; three misses in a row (about 90 s) mark
-# the container unhealthy.
+# Liveness of /api/healthz; three misses in a row (about 90 s) mark the
+# container unhealthy, and the script then restarts a hung app (see it).
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/healthz', timeout=8)"
+    CMD ["/usr/local/bin/sx-healthcheck"]
 
 ENTRYPOINT ["/usr/local/bin/sx-entrypoint"]

@@ -186,3 +186,58 @@ describe('ReelsPage beta controls', () => {
     expect(screen.queryByText(/codec="/)).not.toBeInTheDocument();
   });
 });
+
+describe('ReelsPage when the list fails', () => {
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+    mocks.playerProps = null;
+    mocks.auth = { user: null, loading: false, setUser: vi.fn() };
+  });
+
+  it('says the reels could not load, with RETRY, instead of NO REELS FOUND', async () => {
+    mocks.api.get
+      .mockRejectedValueOnce(Object.assign(new Error('Service Unavailable'), { status: 503 }))
+      .mockResolvedValue({ total: 1, count: 1, folders: [], videos: [{ path: 'u/a.mp4', post_id: 'p1' }] });
+    renderAt('/reels?search=x');
+    expect(await screen.findByText('CAN’T LOAD REELS')).toBeTruthy();
+    expect(screen.queryByText('NO REELS FOUND')).toBeNull();
+    screen.getByRole('button', { name: 'RETRY' }).click();
+    await waitFor(() => expect(screen.getByTestId('player')).toBeTruthy());
+    expect(mocks.api.get).toHaveBeenCalledTimes(2);
+    // RETRY is not the admin rescan.
+    expect(mocks.api.get.mock.calls[1][1].refresh).toBe(false);
+  });
+
+  it('says ECHO is busy on a 429', async () => {
+    mocks.api.get.mockRejectedValue(Object.assign(new Error('Too many requests'), { status: 429 }));
+    renderAt('/reels?search=x');
+    expect(await screen.findByText(/ECHO is busy right now/)).toBeTruthy();
+  });
+
+  it('does not call a failed deep link REEL NOT AVAILABLE', async () => {
+    mocks.api.get.mockRejectedValue(Object.assign(new Error('Bad Gateway'), { status: 502 }));
+    renderAt('/reels/p1');
+    expect(await screen.findByText('CAN’T LOAD REELS')).toBeTruthy();
+    expect(screen.queryByText('REEL NOT AVAILABLE')).toBeNull();
+  });
+});
+
+describe('ReelsPage Following feed', () => {
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+    mocks.playerProps = null;
+    mocks.auth = { user: null, loading: false, setUser: vi.fn() };
+  });
+
+  it('tells a viewer who follows nobody with posts how to fill it', async () => {
+    mocks.auth = { user: { id: 'u1', username: 'me' }, loading: false, setUser: vi.fn() };
+    mocks.api.get.mockResolvedValue({ total: 0, count: 0, folders: [], videos: [] });
+    renderAt('/reels?feed=following');
+    expect(await screen.findByText('NOTHING FROM PEOPLE YOU FOLLOW YET')).toBeTruthy();
+    expect(screen.getByText('Follow people to see their posts here.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'FIND PEOPLE ON EXPLORE' }).getAttribute('href')).toBe('/explore');
+    expect(screen.queryByText('NO REELS FOUND')).toBeNull();
+  });
+});

@@ -9,11 +9,13 @@ import { HealthProvider, useHealthContext } from '../../hooks/HealthContext.jsx'
 import { ConfigProvider, useConfigContext } from '../../hooks/ConfigContext.jsx';
 import { MessagingProvider } from '../../hooks/MessagingContext.jsx';
 import { useAuth } from '../../hooks/AuthContext.jsx';
+import { GatedReason } from '../ui/primitives.jsx';
 import MessageDock from '../messaging/MessageDock.jsx';
 import NoticeBanner from './NoticeBanner.jsx';
 import ReelShareDialog from '../messaging/ReelShareDialog.jsx';
 
 function Shell() {
+  const { unreachable } = useAuth();
   const health = useHealthContext();
   const { config, setModels } = useConfigContext();
   const location = useLocation();
@@ -142,6 +144,7 @@ function Shell() {
 
         {/* Main Content Area */}
         <main id="main-content" className="sx-main" tabIndex="-1">
+          {unreachable ? <GatedReason>CAN’T REACH ECHO · RETRYING</GatedReason> : null}
           {!immersive ? <NoticeBanner /> : null}
           <ErrorBoundary resetKey={location.pathname}>
             <Outlet />
