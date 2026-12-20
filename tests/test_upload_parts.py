@@ -271,3 +271,16 @@ def test_a_failure_after_the_reply_is_given_when_asked(app, monkeypatch):
             time.sleep(0.05)
         assert done.status_code == 400
         assert done.json()["detail"] == "Could not read this video"
+
+
+@pytest.mark.skipif(shutil.which("ffprobe") is None, reason="needs ffprobe")
+def test_a_file_that_is_not_a_video_is_refused_with_a_clear_message(app):
+    with TestClient(app) as client:
+        signed_in(client, "not_a_video")
+        before = set(video.STAGED_UPLOADS)
+        upload_id = send_all(client, "clip.mp4", b"\0" * 20000, kind="video", piece=8192)
+        response = client.post("/api/video/upload", data={"upload_id": upload_id}, headers=csrf(client))
+        assert response.status_code == 400
+        assert response.json()["detail"] == video.UNREADABLE_VIDEO
+        # Nothing is left staged for it.
+        assert set(video.STAGED_UPLOADS) == before
