@@ -10,7 +10,7 @@ File placement, test commands and key docs: @AGENTS.md
 
 What reading the code will not tell you:
 
-- **Branches.** `dev` is the trunk: work merges there, and a push deploys SIT. `main` is production: a push deploys prod, and only a commit that already passed CI on `dev` (`.github/workflows/ci.yml`, `deploy/deploy.sh`). `marketing` holds `marketing/` only. Local `main` and `dev` refs go stale: compare against `origin/dev` after `git fetch`.
+- **Branches.** `dev` is the trunk: work merges there, and a push deploys SIT. `main` is production: a push deploys prod, and only a commit that already passed CI on `dev` (`.github/workflows/ci.yml`, `deploy/deploy.sh`). `marketing/` (ads, reels, decks) exists only on the `marketing` branch. Local `main` and `dev` refs go stale: compare against `origin/dev` after `git fetch`.
 - **Old checkouts.** `.claude/worktrees/` holds dozens of old worktrees, each with its own `CLAUDE.md`. Never read them as current code. They are git-excluded, so `rg` and `git ls-files` skip them; `find` and `ls -R` do not.
 - **Four processes, one image** (`compose.yaml`, `deploy/entrypoint.sh`): `app` (the one writer: jobs, staged uploads, timers), `app-read` (`SX_ROLE=reader`, GET routes only, see `server/read_routes.py`), `media-worker` (video copies), `gpu-dispatcher` (Extend+ on Modal). State kept in process memory exists only in `app`.
 - **The Reels/VR player is not React.** It is `ui/assets/reels.html` plus `ui/assets/webxr_vr.js` and the other `ui/assets/*.js`, filled and served by `server/routers/reels.py` (`/api/reels/player-inline`). `web/src/components/ui/ReelsPlayer.jsx` only mounts it. `ui/` is otherwise the legacy Streamlit UI.
