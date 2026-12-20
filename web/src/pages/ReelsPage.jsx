@@ -338,6 +338,8 @@ export default function ReelsPage() {
               ]}
               value={feedScope}
               onChange={changeFeed}
+              ariaLabel="Feed"
+              className="sx-feed-switch"
             />
             {isAdmin ? (
               <>
@@ -360,12 +362,13 @@ export default function ReelsPage() {
                 </Button>
               </>
             ) : null}
-            <div style={{ flex: '2 1 160px', minWidth: 0, position: 'relative' }}>
+            <div className="sx-reels-search" style={{ flex: '2 1 160px', minWidth: 0, position: 'relative' }}>
+              <span className="sx-reels-search-glyph" aria-hidden="true">⌕</span>
               <input
                 ref={searchRef}
                 className="sx-input"
                 style={{ paddingRight: search ? '28px' : undefined }}
-                placeholder="Search…"
+                placeholder="Search reels, tags, creators…"
                 autoCapitalize="none"
                 autoCorrect="off"
                 spellCheck={false}

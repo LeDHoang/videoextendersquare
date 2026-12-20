@@ -102,10 +102,32 @@ export function UploadsBanner() {
   const sending = running.filter((row) => row.phase === 'upload');
   const share = sending.length ? Math.round((sending.reduce((sum, row) => sum + row.share, 0) / sending.length) * 100) : null;
   const files = running.length === 1 ? '1 file' : `${running.length} files`;
+  const title = share === null ? `Processing ${files}…` : `Uploading ${files}`;
+  const names = running.length === 1 ? running[0].name : `${running[0].name} and ${running.length - 1} more`;
   return (
-    <div className="sx-notice-banner" role="status">
-      <span>{share === null ? `Processing ${files}…` : `Uploading ${files} · ${share}%`}</span>
-      <Link to="/upload">View uploads</Link>
+    <div className="sx-upload-bar" role="status">
+      <span className="sx-upload-bar-icon" aria-hidden="true">⇪</span>
+      <div className="sx-upload-bar-body">
+        <div className="sx-upload-bar-head">
+          <strong>{title}</strong>
+          {share === null ? null : <span className="sx-upload-bar-share">{share}%</span>}
+        </div>
+        <div className="sx-upload-bar-sub">
+          <span className="sx-upload-bar-name">{names}</span>
+          <span> · Keep this tab open, browsing is fine.</span>
+        </div>
+        <div
+          className={`sx-upload-bar-track${share === null ? ' sx-busy' : ''}`}
+          role="progressbar"
+          aria-label={title}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={share === null ? undefined : share}
+        >
+          <span style={share === null ? undefined : { width: `${share}%` }} />
+        </div>
+      </div>
+      <Link className="sx-upload-bar-link" to="/upload">View uploads</Link>
     </div>
   );
 }

@@ -166,10 +166,10 @@ export function Segmented({ options = [], value, onChange, disabled = false, dis
 
 // Choice chips: a row of filters where exactly one is on (`.sx-pill`). Not a Button: a chip
 // shows a state, so it keeps its own small mono look.
-export function Pills({ options = [], value, onChange, ariaLabel }) {
+export function Pills({ options = [], value, onChange, ariaLabel, className = '' }) {
   const stop = tabStop(options.map((opt) => opt.value === value));
   return (
-    <div className="sx-pills" role="radiogroup" aria-label={ariaLabel} onKeyDown={onRovingKeyDown}>
+    <div className={`sx-pills ${className}`.trim()} role="radiogroup" aria-label={ariaLabel} onKeyDown={onRovingKeyDown}>
       {options.map((opt, index) => (
         <button
           type="button"

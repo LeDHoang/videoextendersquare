@@ -1756,6 +1756,136 @@ button:hover .sx-sidebar-hero-logo,
   letter-spacing: 0.1em;
 }
 
+/* Upload still running, shown on every page but Upload (UploadsContext.jsx). */
+.sx-upload-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--sx-3);
+  margin: 0 0 var(--sx-4);
+  padding: var(--sx-3) var(--sx-4);
+  background: var(--sx-surface);
+  border: 1px solid var(--sx-rule);
+  border-radius: calc(var(--sx-radius) * 3);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+}
+
+.sx-upload-bar-icon {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--sx-accent-dim);
+  color: var(--sx-accent-hi);
+  font-size: 1.1rem;
+}
+
+.sx-upload-bar-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.sx-upload-bar-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sx-2);
+  font-size: var(--sx-t-body);
+  color: var(--sx-ink);
+}
+
+.sx-upload-bar-share {
+  font-family: var(--sx-font-mono);
+  font-weight: 700;
+  color: var(--sx-accent-hi);
+}
+
+.sx-upload-bar-sub {
+  font-size: 0.8rem;
+  color: var(--sx-ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sx-upload-bar-name {
+  color: var(--sx-ink-2);
+}
+
+.sx-upload-bar-track {
+  position: relative;
+  height: 6px;
+  margin-top: 2px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--sx-rule);
+}
+
+.sx-upload-bar-track > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--sx-accent);
+  transition: width var(--sx-duration-fast) ease;
+}
+
+/* Processing has no share to show: a stripe runs along the track. */
+.sx-upload-bar-track.sx-busy > span {
+  width: 35%;
+  animation: sx-upload-bar-busy 1.2s ease-in-out infinite;
+}
+
+@keyframes sx-upload-bar-busy {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(290%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sx-upload-bar-track.sx-busy > span {
+    width: 100%;
+    animation: none;
+    opacity: 0.5;
+  }
+}
+
+.sx-upload-bar-link {
+  flex: none;
+  padding: 8px 14px;
+  border-radius: calc(var(--sx-radius) * 2);
+  background: var(--sx-accent);
+  color: var(--sx-on-accent);
+  font-family: var(--sx-font-mono);
+  font-size: var(--sx-t-eyebrow);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.sx-upload-bar-link:hover {
+  background: var(--sx-accent-hi);
+}
+
+@media (max-width: 600px) {
+  .sx-upload-bar {
+    flex-wrap: wrap;
+  }
+
+  .sx-upload-bar-body {
+    flex-basis: calc(100% - 36px - var(--sx-3));
+  }
+
+  .sx-upload-bar-link {
+    width: 100%;
+    text-align: center;
+  }
+}
+
 .sx-support-list {
   list-style: none;
   padding: 0;
@@ -4028,8 +4158,9 @@ code {
   flex-direction: column;
   gap: var(--sx-2);
   background: var(--sx-surface);
-  border: 1px solid var(--sx-rule-strong);
-  padding: var(--sx-2) var(--sx-3);
+  border: 1px solid var(--sx-rule);
+  border-radius: calc(var(--sx-radius) * 3);
+  padding: var(--sx-2);
   margin-bottom: var(--sx-4);
   overflow: visible;
   position: relative;
@@ -4092,6 +4223,72 @@ code {
   color: var(--sx-on-accent);
   border-color: var(--sx-accent);
   font-weight: 800;
+}
+
+/* Reels feed switch: one rounded track, the picked feed filled in. */
+.sx-control-rail-stacked .sx-pills.sx-feed-switch {
+  gap: 2px;
+  padding: 3px;
+  min-height: 38px;
+  background: var(--sx-bg);
+  border: 1px solid var(--sx-rule);
+  border-radius: calc(var(--sx-radius) * 2);
+  flex-wrap: nowrap;
+}
+
+.sx-control-rail-stacked .sx-feed-switch .sx-pill {
+  min-height: 30px;
+  padding: 0 var(--sx-4);
+  border-color: transparent;
+  background: transparent;
+  color: var(--sx-ink-3);
+  border-radius: calc(var(--sx-radius) * 1.5);
+  box-shadow: none;
+}
+
+.sx-control-rail-stacked .sx-feed-switch .sx-pill:hover:not(.sx-selected) {
+  border-color: transparent;
+  background: var(--sx-surface);
+  color: var(--sx-ink);
+}
+
+.sx-control-rail-stacked .sx-feed-switch .sx-pill.sx-selected {
+  box-shadow: 0 1px 8px var(--sx-accent-glow);
+}
+
+/* Phones: the switch spans the row, its two feeds in equal halves. */
+@media (max-width: 600px) {
+  .sx-control-rail-stacked .sx-pills.sx-feed-switch {
+    width: 100%;
+  }
+
+  .sx-control-rail-stacked .sx-feed-switch .sx-pill {
+    flex: 1 1 0;
+  }
+}
+
+/* Reels search: a glyph inside the field, the same height as the feed switch. */
+.sx-control-rail-stacked .sx-reels-search .sx-input {
+  height: 38px;
+  padding-left: 34px;
+  background: var(--sx-bg);
+  border-color: var(--sx-rule);
+  border-radius: calc(var(--sx-radius) * 2);
+}
+
+.sx-control-rail-stacked .sx-reels-search .sx-input:focus {
+  border-color: var(--sx-accent);
+}
+
+.sx-reels-search-glyph {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--sx-ink-3);
+  font-size: 1.2rem;
+  line-height: 1;
+  pointer-events: none;
 }
 
 .sx-control-rail .sx-btn.sx-primary,
@@ -5754,6 +5951,7 @@ button.sx-explore-loc-link:hover {
   padding: 0 12px;
   margin: calc(var(--sx-3) * -1) 0 var(--sx-3);
   border: 1px solid var(--sx-accent);
+  border-radius: calc(var(--sx-radius) * 3);
   background: var(--sx-accent-dim);
   color: var(--sx-ink-2);
   font-family: var(--sx-font-mono);

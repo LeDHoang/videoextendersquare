@@ -65,7 +65,8 @@ describe('uploads above the pages', () => {
     await act(async () => {});
     act(() => navigate('/reels'));
     act(() => progress(0.4));
-    expect(screen.getByRole('status').textContent).toContain('Uploading 1 file · 40%');
+    expect(screen.getByRole('status').textContent).toContain('Uploading 1 file');
+    expect(screen.getByRole('progressbar', { name: 'Uploading 1 file' }).getAttribute('aria-valuenow')).toBe('40');
     expect(screen.getByRole('link', { name: 'View uploads' }).getAttribute('href')).toBe('/upload');
     await act(async () => finish());
     expect(screen.queryByRole('status')).toBeNull();
