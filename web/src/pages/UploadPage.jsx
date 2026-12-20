@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api/client.js';
-import { sendFile } from '../api/sendFile.js';
 import { BlockingBanner, Hero, probeLine } from '../components/ui/primitives.jsx';
 import { Button, Segmented, Tabs } from '../components/ui/controls.jsx';
 import Dialog from '../components/ui/Dialog.jsx';
@@ -12,17 +11,16 @@ import { useAuth } from '../hooks/AuthContext.jsx';
 import { useWallet } from '../hooks/WalletContext.jsx';
 import { appendProcessingParameters, matchesTarget } from '../utils/cloudBilling.js';
 import { billingErrorMessage, extendPlusFailedMessage } from '../utils/billingErrors.js';
-import { assertUploadSize } from '../utils/uploadLimits.js';
 import { ActivityIcon, ClockIcon, CloseIcon, SlidersIcon, IndustrialUploadIcon, SquareIcon, StackIcon } from '../components/icons/index.jsx';
 import { MODES, useImageExtendConfig, useVideoExtendConfig } from '../components/upload/useExtendConfig.js';
 import { useRenderFunding } from '../components/upload/useRenderFunding.js';
-import { useMediaLibrary } from '../components/upload/useMediaLibrary.js';
+import { useUploads } from '../hooks/UploadsContext.jsx';
 import JobWatcher from '../components/upload/JobWatcher.jsx';
 import MediaTile, { AddingTile } from '../components/upload/MediaTile.jsx';
 import MediaDialog from '../components/upload/MediaDialog.jsx';
 import OptionsPanel from '../components/upload/OptionsPanel.jsx';
 import {
-  ACCEPT, LENS_FILES_REFUSED, asIsTargetOf, flatMeta, groupProblem, isSpherical, kindOf, metaOf, pairLensFiles, postProjectionOf, postSource, projectionOf, publishBody, shelfOf, sortItems, spatialOf, spatialSource, stagedItem, stereoOf,
+  ACCEPT, asIsTargetOf, flatMeta, groupProblem, isSpherical, metaOf, postProjectionOf, postSource, projectionOf, publishBody, shelfOf, sortItems, spatialOf, spatialSource, stereoOf,
 } from '../components/upload/mediaItems.js';
 
 // Upload: the person's media, grouped by what each file needs next. Files that
@@ -47,13 +45,14 @@ export default function UploadPage() {
 
   // Each kind keeps its own settings for the whole visit.
   const cfgs = { image: useImageExtendConfig(models), video: useVideoExtendConfig(models) };
-  const { items, retention, reload, patch, add, remove } = useMediaLibrary();
+  const { library, adding, pickError, addFiles } = useUploads();
+  const { items, retention, reload, patch, remove } = library;
+  useEffect(() => {
+    reload();
+  }, [reload]);
 
   const [tab, setTab] = useState('todo');
   const [sort, setSort] = useState('added');
-  // Files on their way in: { key, name, kind, phase: 'upload' | 'process' | 'done', share }.
-  const [adding, setAdding] = useState([]);
-  const [pickError, setPickError] = useState('');
   // The open dialog: { ids (post order), view, redo, draft (several images) }.
   const [open, setOpen] = useState(null);
   const [optionsOpen, setOptionsOpen] = useState(false);
@@ -136,49 +135,9 @@ export default function UploadPage() {
   };
 
   // ── Adding files ──
+  // The uploads themselves live above the pages (UploadsContext), so they go on while the person browses.
   const onFiles = async (files) => {
-    const list = Array.from(files || []);
-    if (!list.length) return;
-    setPickError('');
-    const unsupported = list.find((entry) => !kindOf(entry.name));
-    if (unsupported) {
-      setPickError(`Unsupported file type: ${unsupported.name}. Use PNG/JPG/WEBP/HEIC/MPO/JPS or MP4/MOV/AVI/WEBM/MKV/WMV.`);
-      return;
-    }
-    // One time for the whole pick, so the files keep the order they were picked in.
-    const addedAt = Date.now();
-    const { pairs, refused } = pairLensFiles(list);
-    if (refused.length) setPickError(LENS_FILES_REFUSED);
-    if (!pairs.length) return;
-    const entries = pairs.map((entry, index) => ({ ...entry, key: `${addedAt}-${index}` }));
-    const setPhase = (key, phase, share = 1) => setAdding((rows) => rows.map((row) => (row.key === key ? { ...row, phase, share } : row)));
-    // Upload share first; once every byte is sent, the server converts and reads the file.
-    const onProgress = (key) => (share) => setPhase(key, share < 1 ? 'upload' : 'process', share);
-    setAdding((rows) => [...rows, ...entries.map(({ key, file }) => ({ key, name: file.name, kind: kindOf(file.name), phase: 'upload', share: 0 }))]);
-    const errors = [];
-    const staged = (await Promise.all(entries.map(async ({ file, key }) => {
-      const kind = kindOf(file.name);
-      try {
-        assertUploadSize(file, kind, cfgCtx?.config);
-        // A large file goes a piece at a time, so a slow line never cuts it.
-        const meta = await sendFile(kind === 'image' ? '/api/image/upload' : '/api/video/upload', { file }, kind, onProgress(key));
-        // Shown with the rest of the pick, when all of it is in.
-        setPhase(key, 'done');
-        // A converted upload (HEIC, MPO, JPS, MKV) is shown from the server's copy.
-        return { ...stagedItem(file, meta, kind, addedAt), url: meta.preview_url || URL.createObjectURL(file) };
-      } catch (e) {
-        errors.push(`Could not add ${file.name}: ${billingErrorMessage(e)}`);
-        setAdding((rows) => rows.filter((row) => row.key !== key));
-        return null;
-      }
-    }))).filter(Boolean);
-    const keys = new Set(entries.map(({ key }) => key));
-    setAdding((rows) => rows.filter((row) => !keys.has(row.key)));
-    if (errors.length) setPickError([...(refused.length ? [LENS_FILES_REFUSED] : []), ...errors].join(' '));
-    if (!staged.length) return;
-    // New files arrive checked; earlier checks are cleared so an action covers what was just added.
-    items.forEach((item) => item.checked && patch(item.id, { checked: false }));
-    add(staged);
+    const staged = await addFiles(files, cfgCtx?.config);
     if (staged.length === 1) openItem(staged[0]);
   };
 

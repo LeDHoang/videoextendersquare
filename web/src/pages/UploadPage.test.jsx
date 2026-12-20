@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { UploadsProvider } from '../hooks/UploadsContext.jsx';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import UploadPage from './UploadPage.jsx';
 import { stereoCandidate } from '../utils/mediaFormat.js';
@@ -172,7 +173,9 @@ let view;
 function renderPage() {
   view = render(
     <MemoryRouter initialEntries={['/upload']}>
-      <UploadPage />
+      <UploadsProvider>
+        <UploadPage />
+      </UploadsProvider>
     </MemoryRouter>,
   );
   return view;

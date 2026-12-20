@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { UploadsProvider } from '../../hooks/UploadsContext.jsx';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import UploadPage from '../../pages/UploadPage.jsx';
 import JobWatcher from './JobWatcher.jsx';
@@ -67,7 +68,9 @@ let view;
 function renderPage() {
   view = render(
     <MemoryRouter initialEntries={['/upload']}>
-      <UploadPage />
+      <UploadsProvider>
+        <UploadPage />
+      </UploadsProvider>
     </MemoryRouter>,
   );
 }

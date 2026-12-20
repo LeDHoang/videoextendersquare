@@ -40,6 +40,7 @@ async function imageThumb(file) {
 
 // The Upload page's media list: what this device remembers, with the person's
 // job results from the server folded in (GET /api/uploads/mine).
+// Held app-wide by UploadsContext; the Upload page calls reload() when it opens.
 export function useMediaLibrary() {
   const [items, setItems] = useState(loadStored);
   // { stage_seconds, result_seconds } once the server has answered.
@@ -57,9 +58,6 @@ export function useMediaLibrary() {
     }
   }, []);
 
-  useEffect(() => {
-    reload();
-  }, [reload]);
 
   useEffect(() => {
     saveStored(items);
