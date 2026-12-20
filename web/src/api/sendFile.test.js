@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from './client.js';
 import { PIECE, POLL, sendFile } from './sendFile.js';
 
-const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), sendPart: vi.fn(), form: vi.fn(), upload: vi.fn() }));
+const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), sendPart: vi.fn(), putDirect: vi.fn(), form: vi.fn(), upload: vi.fn() }));
 
 vi.mock('./client.js', async (real) => ({
   ...(await real()),
@@ -10,6 +10,7 @@ vi.mock('./client.js', async (real) => ({
     get: (...args) => mocks.get(...args),
     post: (...args) => mocks.post(...args),
     sendPart: (...args) => mocks.sendPart(...args),
+    putDirect: (...args) => mocks.putDirect(...args),
     form: (...args) => mocks.form(...args),
     upload: (...args) => mocks.upload(...args),
   },
@@ -42,6 +43,31 @@ beforeEach(() => {
 afterEach(() => vi.clearAllMocks());
 
 describe('sendFile', () => {
+  it('PUTs a large file straight to storage when the server gives a link', async () => {
+    mocks.post.mockResolvedValueOnce({ upload_id: 'u1', part_max: 16 * MB, put_url: 'https://r2.test/u1?sig' });
+    mocks.putDirect.mockImplementation(async (_url, _file, { onProgress }) => {
+      onProgress(0.5);
+      onProgress(1);
+      return null;
+    });
+    const file = fileOf('big.mp4', 3 * MB);
+    const shares = [];
+    await sendFile('/api/video/upload', { file }, 'video', (share) => shares.push(share));
+    expect(mocks.putDirect).toHaveBeenCalledWith('https://r2.test/u1?sig', file, expect.objectContaining({ stallMs: PIECE.stallMs }));
+    expect(mocks.sendPart).not.toHaveBeenCalled();
+    expect(Object.fromEntries(mocks.form.mock.calls[0][1].entries())).toEqual({ upload_id: 'u1' });
+    expect(shares).toEqual([0.5, 1, 1]);
+  });
+
+  it('sends pieces to the same upload when the PUT to storage fails', async () => {
+    mocks.post.mockResolvedValueOnce({ upload_id: 'u1', part_max: 16 * MB, put_url: 'https://r2.test/u1?sig' });
+    mocks.putDirect.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await sendFile('/api/video/upload', { file: fileOf('big.mp4', 2 * MB) }, 'video', () => {});
+    expect(mocks.post).toHaveBeenCalledTimes(1);
+    expect(pieces()[0]).toEqual(['u1', 0, PIECE.first]);
+    expect(Object.fromEntries(mocks.form.mock.calls[0][1].entries())).toEqual({ upload_id: 'u1' });
+  });
+
   it('sends a small file in one request, as before', async () => {
     const file = fileOf('a.mp4', 1000);
     const onProgress = vi.fn();

@@ -52,6 +52,7 @@ class FakeXhr {
   open(method, path) { this.method = method; this.path = path; }
   setRequestHeader(name, value) { this.headers[name] = value; }
   send(body) { this.body = body; }
+  abort() { this.onabort(); }
   getResponseHeader(name) { return (this.responseHeaders || {})[name] ?? null; }
   finish(status, body, responseHeaders = {}) {
     this.status = status;
@@ -116,5 +117,55 @@ describe('api.sendPart', () => {
     expect(xhr.headers['Content-Type']).toBe('application/octet-stream');
     xhr.ontimeout();
     await expect(done).rejects.toThrow('timed out');
+  });
+});
+
+describe('api.putDirect', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it('PUTs the file to the signed link without the CSRF token', async () => {
+    vi.stubGlobal('XMLHttpRequest', FakeXhr);
+    document.cookie = 'echo_csrf=t0k';
+    const file = new File(['abc'], 'a.mp4', { type: 'video/mp4' });
+    const seen = [];
+    const done = api.putDirect('https://r2.test/logs/incoming/u1.mp4?sig', file, { onProgress: (share) => seen.push(share) });
+    const xhr = FakeXhr.last;
+    expect([xhr.method, xhr.path, xhr.body]).toEqual(['PUT', 'https://r2.test/logs/incoming/u1.mp4?sig', file]);
+    expect(xhr.headers).toEqual({});
+    xhr.upload.onprogress({ lengthComputable: true, loaded: 1, total: 2 });
+    xhr.upload.onload();
+    xhr.status = 200;
+    xhr.responseText = '';
+    xhr.onload();
+    await expect(done).resolves.toBeNull();
+    expect(seen).toEqual([0.5, 1]);
+  });
+
+  it('gives up when the body stops moving', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('XMLHttpRequest', FakeXhr);
+    const done = api.putDirect('https://r2.test/x', new Blob(['a']), { stallMs: 30000 });
+    let failed = null;
+    done.catch((error) => { failed = error; });
+    const xhr = FakeXhr.last;
+    vi.advanceTimersByTime(20000);
+    xhr.upload.onprogress({ lengthComputable: true, loaded: 1, total: 4 });
+    await vi.advanceTimersByTimeAsync(20000); // 20 s since the last progress: still going
+    expect(failed).toBeNull();
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(failed).toBeInstanceOf(TypeError);
+  });
+
+  it('gives up when the reply never comes after the last byte', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('XMLHttpRequest', FakeXhr);
+    let failed = null;
+    api.putDirect('https://r2.test/x', new Blob(['a']), { stallMs: 30000 }).catch((error) => { failed = error; });
+    FakeXhr.last.upload.onload();
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(failed).toBeInstanceOf(TypeError);
   });
 });

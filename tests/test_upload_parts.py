@@ -271,3 +271,115 @@ def test_a_failure_after_the_reply_is_given_when_asked(app, monkeypatch):
             time.sleep(0.05)
         assert done.status_code == 400
         assert done.json()["detail"] == "Could not read this video"
+
+
+class Missing(Exception):
+    response = {"Error": {"Code": "404"}}
+
+
+class FakeLogBucket:
+    """The private log bucket: holds what a browser PUT to a signed link."""
+
+    def __init__(self):
+        self.objects: dict[str, bytes] = {}
+        self.signed: list[dict] = []
+        self.downloads = 0
+
+    def generate_presigned_url(self, operation, Params, ExpiresIn):
+        assert operation == "put_object"
+        self.signed.append(Params)
+        return f"https://r2.test/{Params['Bucket']}/{Params['Key']}?signed"
+
+    def download_file(self, bucket, key, path):
+        self.downloads += 1
+        if key not in self.objects:
+            raise Missing(key)
+        with open(path, "wb") as out:
+            out.write(self.objects[key])
+
+    def delete_object(self, Bucket, Key):
+        self.objects.pop(Key, None)
+
+
+@pytest.fixture
+def log_bucket(monkeypatch):
+    for name, value in (("R2_LOG_BUCKET", "logs"), ("R2_LOG_ACCESS_KEY_ID", "id"), ("R2_LOG_SECRET_ACCESS_KEY", "secret")):
+        monkeypatch.setenv(name, value)
+    fake = FakeLogBucket()
+    upload_parts.upload_log.set_client(fake)
+    yield fake
+    upload_parts.upload_log.set_client(None)
+
+
+def test_direct_uploads_are_off_unless_switched_on(app, log_bucket):
+    with TestClient(app) as client:
+        signed_in(client, "direct_off")
+        assert "put_url" not in start(client, "photo.png", 10).json()
+        assert log_bucket.signed == []
+
+
+def test_a_file_put_straight_to_the_log_bucket_is_claimed_from_there(app, log_bucket, monkeypatch):
+    monkeypatch.setenv("SX_DIRECT_UPLOADS", "1")
+    body = b"a whole image sent in one PUT"
+    with TestClient(app) as client:
+        signed_in(client, "direct_put")
+        reply = start(client, "photo.png", len(body)).json()
+        upload_id = reply["upload_id"]
+        key = f"incoming/{upload_id}.png"
+        assert reply["put_url"] == f"https://r2.test/logs/{key}?signed"
+        # The declared size is signed into the link, so R2 refuses any other body.
+        assert log_bucket.signed == [{"Bucket": "logs", "Key": key, "ContentLength": len(body)}]
+        # Claimed before the PUT lands: refused, and the upload stays open.
+        early = client.post("/api/image/upload", data={"upload_id": upload_id}, headers=csrf(client))
+        assert early.status_code == 409
+        log_bucket.objects[key] = body  # the browser's PUT
+        response = client.post("/api/image/upload", data={"upload_id": upload_id}, headers=csrf(client))
+        assert response.status_code == 200, response.text
+        with open(image.STAGED_UPLOADS[response.json()["stage_id"]][0], "rb") as staged:
+            assert staged.read() == body
+        assert log_bucket.objects == {}
+        assert upload_parts.PENDING == {}
+        assert not list(upload_parts.parts_dir().iterdir())
+
+
+def test_a_browser_whose_put_fails_sends_pieces_to_the_same_upload(app, log_bucket, monkeypatch):
+    monkeypatch.setenv("SX_DIRECT_UPLOADS", "1")
+    body = b"sent in pieces after all"
+    with TestClient(app) as client:
+        signed_in(client, "direct_fallback")
+        upload_id = send_all(client, "photo.png", body)
+        response = client.post("/api/image/upload", data={"upload_id": upload_id}, headers=csrf(client))
+        assert response.status_code == 200, response.text
+        with open(image.STAGED_UPLOADS[response.json()["stage_id"]][0], "rb") as staged:
+            assert staged.read() == body
+        assert log_bucket.downloads == 0
+
+
+def test_a_swept_direct_upload_deletes_its_object(app, log_bucket, monkeypatch):
+    monkeypatch.setenv("SX_DIRECT_UPLOADS", "1")
+    with TestClient(app) as client:
+        signed_in(client, "direct_sweep")
+        upload_id = start(client, "photo.png", 4).json()["upload_id"]
+        log_bucket.objects[f"incoming/{upload_id}.png"] = b"left"
+        assert upload_parts.sweep(time.time() + upload_parts.TTL_S + 1) == 1
+        assert log_bucket.objects == {}
+
+
+def test_a_storage_error_at_claim_keeps_the_upload_for_a_retry(app, log_bucket, monkeypatch):
+    monkeypatch.setenv("SX_DIRECT_UPLOADS", "1")
+    with TestClient(app) as client:
+        signed_in(client, "direct_flaky")
+        upload_id = start(client, "photo.png", 4).json()["upload_id"]
+        log_bucket.objects[f"incoming/{upload_id}.png"] = b"once"
+        real = log_bucket.download_file
+
+        def flaky(*args):
+            log_bucket.download_file = real
+            raise ConnectionError("R2 hiccup")
+
+        log_bucket.download_file = flaky
+        failed = client.post("/api/image/upload", data={"upload_id": upload_id}, headers=csrf(client))
+        assert failed.status_code == 503
+        assert upload_id in upload_parts.PENDING
+        again = client.post("/api/image/upload", data={"upload_id": upload_id}, headers=csrf(client))
+        assert again.status_code == 200, again.text
