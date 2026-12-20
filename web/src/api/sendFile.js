@@ -72,8 +72,8 @@ async function sendInParts(file, kind, onSent) {
 }
 
 // While the server still converts a video after replying (server/upload_work.py),
-// the page asks for the result this often.
-export const POLL = { everyMs: 2000, cuts: 5 };
+// the page asks for the result this often (the first time sooner: most are quick).
+export const POLL = { firstMs: 500, everyMs: 2000, cuts: 5 };
 
 const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
@@ -81,8 +81,9 @@ const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 async function settled(path, reply) {
   let meta = reply;
   let cuts = 0;
+  let asked = 0;
   while (meta?.processing) {
-    await pause(POLL.everyMs);
+    await pause(asked++ ? POLL.everyMs : POLL.firstMs);
     try {
       meta = await api.get(`${path}/${meta.stage_id}`);
       cuts = 0;
@@ -102,13 +103,22 @@ export async function sendFile(path, files, kind, onProgress) {
   return settled(path, await sendBytes(path, files, kind, onProgress));
 }
 
+// The metadata of an upload the server is still reading, sent before this page loaded.
+export function uploadResult(path, stageId) {
+  return settled(path, { stage_id: stageId, processing: true });
+}
+
 async function sendBytes(path, { file, pair }, kind, onProgress) {
   const parts = [file, pair].filter(Boolean);
+  // A video's reply comes at once and the result is asked for: the server keeps
+  // the work listed, so a page reloaded while it converts picks it up again.
+  const defer = kind === 'video';
   if (parts.every((part) => part.size <= PIECE.first)) {
-    if (!pair) return api.upload(path, file, 'file', { onProgress });
+    if (!pair && !defer) return api.upload(path, file, 'file', { onProgress });
     const form = new FormData();
     form.append('file', file);
-    form.append('pair', pair);
+    if (pair) form.append('pair', pair);
+    if (defer) form.append('defer', '1');
     return api.form(path, form, 'POST', { onProgress });
   }
   const total = parts.reduce((sum, part) => sum + part.size, 0);
@@ -125,6 +135,7 @@ async function sendBytes(path, { file, pair }, kind, onProgress) {
       fields.append(idField, await sendInParts(part, kind, (sent) => onProgress((before + sent) / total)));
       done += part.size;
     }
+    if (defer) fields.append('defer', '1');
     return fields;
   });
   // What is left (a small lens file) goes with the request that stages the upload.

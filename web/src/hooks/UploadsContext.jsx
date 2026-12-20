@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { sendFile } from '../api/sendFile.js';
+import { sendFile, uploadResult } from '../api/sendFile.js';
+import { useAuth } from './AuthContext.jsx';
 import { billingErrorMessage } from '../utils/billingErrors.js';
 import { assertUploadSize } from '../utils/uploadLimits.js';
 import { useMediaLibrary } from '../components/upload/useMediaLibrary.js';
@@ -8,14 +9,21 @@ import { NAV } from '../components/layout/nav.js';
 import { LENS_FILES_REFUSED, kindOf, pairLensFiles, stagedItem } from '../components/upload/mediaItems.js';
 
 // Uploads live above the pages, so one keeps going, and lands in the media
-// list, while the person browses elsewhere. A reload still ends it: the
-// browser drops the request and the picked file, so the page asks first.
+// list, while the person browses elsewhere. A reload while its bytes are on
+// their way ends it (the browser drops the request and the picked file), so
+// the page asks first. Once sent, the server keeps the work: a reloaded page
+// asks for what is still being read and adds it when done.
 
 const UploadsContext = createContext(null);
 
+// How often, off the Upload page, the server is asked whether running jobs ended.
+export const JOB_CHECK_MS = 10_000;
+
 export function UploadsProvider({ children }) {
   const library = useMediaLibrary();
-  const { items, patch, add } = library;
+  const { items, patch, add, reload } = library;
+  const userId = useAuth().user?.id;
+  const onUploadPage = useLocation().pathname.startsWith('/upload');
   // Files on their way in: { key, name, kind, phase: 'upload' | 'process' | 'done', share }.
   const [adding, setAdding] = useState([]);
   const [pickError, setPickError] = useState('');
@@ -69,8 +77,51 @@ export function UploadsProvider({ children }) {
     return staged;
   }, [add, patch]);
 
-  // Leaving or reloading the site mid-upload ends it, so the browser asks first.
-  const busy = adding.some((row) => row.phase !== 'done');
+  // Uploads the server was still reading when this page loaded: followed, and added when done.
+  const resume = useCallback((entries) => {
+    const known = new Set(itemsNow.current.map((item) => item.id));
+    entries.filter((entry) => !known.has(entry.stage_id)).forEach(async ({ stage_id: stageId, filename }) => {
+      const key = `resume-${stageId}`;
+      const name = filename || 'Video';
+      setAdding((rows) => [...rows, { key, name, kind: 'video', phase: 'process', share: 1 }]);
+      try {
+        const meta = await uploadResult('/api/video/upload', stageId);
+        // No picked file after a reload: the tile plays the server's copy.
+        const item = stagedItem({ name }, meta, 'video', Date.now());
+        add([{ ...item, file: null, checked: false, url: meta.preview_url || `/api/video/staged/${stageId}` }]);
+      } catch (e) {
+        setPickError(`Could not add ${name}: ${billingErrorMessage(e)}`);
+      } finally {
+        setAdding((rows) => rows.filter((row) => row.key !== key));
+      }
+    });
+  }, [add]);
+
+  // Jobs still running (Extend, Extend+, MAKE 3D, spatial), as the server last said.
+  const [jobs, setJobs] = useState([]);
+  const resumed = useRef(false);
+  const check = useCallback(async () => {
+    const body = await reload();
+    if (!body) return;
+    setJobs(body.items.filter((row) => row.status === 'working'));
+    if (!resumed.current) {
+      resumed.current = true;
+      resume(Array.isArray(body.processing) ? body.processing : []);
+    }
+  }, [reload, resume]);
+  // Asked once a page loads, and on leaving Upload (which follows its own jobs) for what is still running.
+  useEffect(() => {
+    if (!userId) setJobs([]);
+    else if (!(onUploadPage && resumed.current)) check();
+  }, [userId, onUploadPage]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!userId || onUploadPage || !jobs.length) return undefined;
+    const timer = setInterval(check, JOB_CHECK_MS);
+    return () => clearInterval(timer);
+  }, [userId, onUploadPage, jobs.length, check]);
+
+  // Leaving or reloading the site while bytes are on their way ends the upload, so the browser asks first.
+  const busy = adding.some((row) => row.phase === 'upload');
   useEffect(() => {
     if (!busy) return undefined;
     const ask = (event) => {
@@ -82,8 +133,8 @@ export function UploadsProvider({ children }) {
   }, [busy]);
 
   const value = useMemo(
-    () => ({ library, adding, pickError, setPickError, addFiles }),
-    [library, adding, pickError, addFiles],
+    () => ({ library, adding, jobs, pickError, setPickError, addFiles }),
+    [library, adding, jobs, pickError, addFiles],
   );
   return <UploadsContext.Provider value={value}>{children}</UploadsContext.Provider>;
 }
@@ -94,17 +145,22 @@ export function useUploads() {
   return value;
 }
 
-/** Uploads still running, shown on every page but Upload: a link back to them. */
+const count = (n) => (n === 1 ? '1 file' : `${n} files`);
+
+/** Uploads and jobs still running, shown on every page but Upload: a link back to them. */
 export function UploadsBanner() {
-  const { adding } = useUploads();
+  const { adding, jobs } = useUploads();
   const location = useLocation();
   const running = adding.filter((row) => row.phase !== 'done');
-  if (!running.length || location.pathname.startsWith('/upload')) return null;
+  if ((!running.length && !jobs.length) || location.pathname.startsWith('/upload')) return null;
   const sending = running.filter((row) => row.phase === 'upload');
   const share = sending.length ? Math.round((sending.reduce((sum, row) => sum + row.share, 0) / sending.length) * 100) : null;
-  const files = running.length === 1 ? '1 file' : `${running.length} files`;
-  const title = share === null ? `Processing ${files}…` : `Uploading ${files}`;
-  const names = running.length === 1 ? running[0].name : `${running[0].name} and ${running.length - 1} more`;
+  let title = `Making ${count(jobs.length)}…`;
+  if (running.length) title = share === null ? `Processing ${count(running.length)}…` : `Uploading ${count(running.length)}`;
+  const named = running.length ? running.map((row) => row.name) : jobs.map((row) => row.filename || 'Untitled');
+  const names = named.length === 1 ? named[0] : `${named[0]} and ${named.length - 1} more`;
+  const alsoJobs = running.length && jobs.length ? ` · making ${count(jobs.length)}` : '';
+  const hint = sending.length ? 'Keep this tab open until it is sent, browsing is fine.' : 'It keeps going if you browse or reload.';
   return (
     <div className="sx-upload-bar" role="status">
       <span className="sx-upload-bar-icon" aria-hidden="true">
@@ -117,7 +173,7 @@ export function UploadsBanner() {
         </div>
         <div className="sx-upload-bar-sub">
           <span className="sx-upload-bar-name">{names}</span>
-          <span> · Keep this tab open, browsing is fine.</span>
+          <span>{alsoJobs} · {hint}</span>
         </div>
         <div
           className={`sx-upload-bar-track${share === null ? ' sx-busy' : ''}`}

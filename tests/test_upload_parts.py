@@ -17,8 +17,8 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from verified_signup import register_verified
-from server import quotas, stage_convert, upload_parts
-from server.routers import image, social, upload_parts as parts_router, video
+from server import quotas, stage_convert, upload_parts, upload_work
+from server.routers import image, social, upload_parts as parts_router, uploads, video
 from server.social import auth
 from server.social.database import Base, get_db
 from server.stage_labels import REFUSE_LENS_FILES
@@ -37,7 +37,7 @@ def app(tmp_path, monkeypatch):
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     Base.metadata.create_all(engine)
     application = FastAPI()
-    for module in (social, image, video, parts_router):
+    for module in (social, image, video, parts_router, uploads):
         application.include_router(module.router)
 
     def override_get_db():
@@ -46,7 +46,10 @@ def app(tmp_path, monkeypatch):
 
     application.dependency_overrides[get_db] = override_get_db
     before = set(image.STAGED_UPLOADS)
+    # User ids start again in each test's database: no earlier test's work may show.
+    upload_work.WORK.clear()
     yield application
+    upload_work.WORK.clear()
     for stage_id in set(image.STAGED_UPLOADS) - before:
         image.STAGED_UPLOADS.pop(stage_id, None)
     upload_parts.PENDING.clear()
@@ -245,8 +248,9 @@ def test_a_slow_video_replies_at_once_and_is_asked_for_after(app, tmp_path, monk
         assert done.status_code == 200, done.text
         assert (done.json()["stage_id"], done.json()["width"]) == (stage_id, 64)
         assert stage_id in video.STAGED_UPLOADS
-        # Handed over once.
-        assert owner.get(f"/api/video/upload/{stage_id}").status_code == 404
+        # Asked again (another tab), the same answer; collected, it is no longer listed.
+        assert owner.get(f"/api/video/upload/{stage_id}").json()["stage_id"] == stage_id
+        assert owner.get("/api/uploads/mine").json()["processing"] == []
 
 
 def test_a_failure_after_the_reply_is_given_when_asked(app, monkeypatch):
@@ -271,6 +275,39 @@ def test_a_failure_after_the_reply_is_given_when_asked(app, monkeypatch):
             time.sleep(0.05)
         assert done.status_code == 400
         assert done.json()["detail"] == "Could not read this video"
+
+
+def test_a_deferred_upload_is_listed_until_a_page_collects_it(app, tmp_path, monkeypatch):
+    # A page reloaded mid-work has lost the reply: the list finds the upload again.
+    body = tiny_mp4(tmp_path / "src.mp4")
+    gate = __import__("threading").Event()
+    real = stage_convert.needs_convert
+    monkeypatch.setattr(stage_convert, "needs_convert", lambda path: (gate.wait(10), real(path))[1])
+    with TestClient(app) as owner, TestClient(app) as other:
+        signed_in(owner, "defer_owner")
+        signed_in(other, "defer_other")
+        first = owner.post("/api/video/upload", data={"defer": "1"}, files={"file": ("clip.mp4", body, "video/mp4")}, headers=csrf(owner))
+        assert first.status_code == 202, first.text
+        stage_id = first.json()["stage_id"]
+        assert owner.get("/api/uploads/mine").json()["processing"] == [{"stage_id": stage_id, "filename": "clip.mp4", "done": False}]
+        assert other.get("/api/uploads/mine").json()["processing"] == []
+        gate.set()
+        for _ in range(100):
+            if owner.get("/api/uploads/mine").json()["processing"][0]["done"]:
+                break
+            time.sleep(0.05)
+        # Done while no page asked: still listed, so the reloaded page adds it.
+        assert owner.get("/api/uploads/mine").json()["processing"] == [{"stage_id": stage_id, "filename": "clip.mp4", "done": True}]
+        assert owner.get(f"/api/video/upload/{stage_id}").status_code == 200
+        assert owner.get("/api/uploads/mine").json()["processing"] == []
+
+
+def test_an_upload_answered_in_its_request_is_not_listed(app, tmp_path):
+    with TestClient(app) as client:
+        signed_in(client, "inline_owner")
+        reply = client.post("/api/video/upload", files={"file": ("clip.mp4", tiny_mp4(tmp_path / "src.mp4"), "video/mp4")}, headers=csrf(client))
+        assert reply.status_code == 200, reply.text
+        assert client.get("/api/uploads/mine").json()["processing"] == []
 
 
 class Missing(Exception):

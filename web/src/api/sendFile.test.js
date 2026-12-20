@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from './client.js';
-import { PIECE, POLL, sendFile } from './sendFile.js';
+import { PIECE, POLL, sendFile, uploadResult } from './sendFile.js';
 
 const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), sendPart: vi.fn(), putDirect: vi.fn(), form: vi.fn(), upload: vi.fn() }));
 
@@ -55,7 +55,7 @@ describe('sendFile', () => {
     await sendFile('/api/video/upload', { file }, 'video', (share) => shares.push(share));
     expect(mocks.putDirect).toHaveBeenCalledWith('https://r2.test/u1?sig', file, expect.objectContaining({ stallMs: PIECE.stallMs }));
     expect(mocks.sendPart).not.toHaveBeenCalled();
-    expect(Object.fromEntries(mocks.form.mock.calls[0][1].entries())).toEqual({ upload_id: 'u1' });
+    expect(Object.fromEntries(mocks.form.mock.calls[0][1].entries())).toEqual({ upload_id: 'u1', defer: '1' });
     expect(shares).toEqual([0.5, 1, 1]);
   });
 
@@ -65,15 +65,23 @@ describe('sendFile', () => {
     await sendFile('/api/video/upload', { file: fileOf('big.mp4', 2 * MB) }, 'video', () => {});
     expect(mocks.post).toHaveBeenCalledTimes(1);
     expect(pieces()[0]).toEqual(['u1', 0, PIECE.first]);
-    expect(Object.fromEntries(mocks.form.mock.calls[0][1].entries())).toEqual({ upload_id: 'u1' });
+    expect(Object.fromEntries(mocks.form.mock.calls[0][1].entries())).toEqual({ upload_id: 'u1', defer: '1' });
   });
 
   it('sends a small file in one request, as before', async () => {
-    const file = fileOf('a.mp4', 1000);
+    const file = new File([new Uint8Array(1000)], 'a.png', { type: 'image/png' });
     const onProgress = vi.fn();
-    await expect(sendFile('/api/video/upload', { file }, 'video', onProgress)).resolves.toEqual({ stage_id: 's0' });
-    expect(mocks.upload).toHaveBeenCalledWith('/api/video/upload', file, 'file', { onProgress });
+    await expect(sendFile('/api/image/upload', { file }, 'image', onProgress)).resolves.toEqual({ stage_id: 's0' });
+    expect(mocks.upload).toHaveBeenCalledWith('/api/image/upload', file, 'file', { onProgress });
     expect(mocks.post).not.toHaveBeenCalled();
+  });
+
+  it('asks for a small video reply at once, so a reloaded page finds its work again', async () => {
+    const file = fileOf('a.mp4', 1000);
+    await expect(sendFile('/api/video/upload', { file }, 'video', () => {})).resolves.toEqual({ stage_id: 's1' });
+    const form = mocks.form.mock.calls[0][1];
+    expect(form.get('file').name).toBe('a.mp4');
+    expect(form.get('defer')).toBe('1');
   });
 
   it('sends a large file a piece at a time, then hands its id to the upload route', async () => {
@@ -85,7 +93,7 @@ describe('sendFile', () => {
     expect(pieces()).toEqual([['u1', 0, PIECE.first], ['u1', PIECE.first, 2 * MB + 5]]);
     const [path, form] = mocks.form.mock.calls[0];
     expect(path).toBe('/api/video/upload');
-    expect(Object.fromEntries(form.entries())).toEqual({ upload_id: 'u1' });
+    expect(Object.fromEntries(form.entries())).toEqual({ upload_id: 'u1', defer: '1' });
     expect(shares.at(-1)).toBe(1);
     expect(shares).toEqual([...shares].sort((a, b) => a - b));
   });
@@ -139,10 +147,13 @@ describe('sendFile', () => {
 });
 
 describe('sendFile while the server is still converting', () => {
-  beforeEach(() => { POLL.everyMs = 0; });
+  beforeEach(() => {
+    POLL.firstMs = 0;
+    POLL.everyMs = 0;
+  });
 
   it('asks for the result until the server has it', async () => {
-    mocks.upload.mockResolvedValue({ stage_id: 's9', processing: true });
+    mocks.form.mockResolvedValue({ stage_id: 's9', processing: true });
     mocks.get
       .mockResolvedValueOnce({ stage_id: 's9', processing: true })
       .mockRejectedValueOnce(new TypeError('Failed to fetch'))
@@ -152,9 +163,18 @@ describe('sendFile while the server is still converting', () => {
   });
 
   it('gives the error the server ran into', async () => {
-    mocks.upload.mockResolvedValue({ stage_id: 's9', processing: true });
+    mocks.form.mockResolvedValue({ stage_id: 's9', processing: true });
     mocks.get.mockRejectedValue(new ApiError('Could not read this video', 400));
     await expect(sendFile('/api/video/upload', { file: fileOf('a.mp4', 10) }, 'video', () => {})).rejects.toThrow('Could not read this video');
     expect(mocks.get).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('uploadResult', () => {
+  it('asks for the result of an upload sent before the page loaded', async () => {
+    POLL.firstMs = 0;
+    mocks.get.mockResolvedValueOnce({ stage_id: 's7', processing: true }).mockResolvedValueOnce({ stage_id: 's7', width: 64 });
+    await expect(uploadResult('/api/video/upload', 's7')).resolves.toEqual({ stage_id: 's7', width: 64 });
+    expect(mocks.get).toHaveBeenCalledTimes(2);
   });
 });

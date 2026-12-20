@@ -157,6 +157,9 @@ def upload_video(
     # Either file may come sent in parts (routers/upload_parts.py), by its id.
     upload_id: str | None = Form(None),
     pair_upload_id: str | None = Form(None),
+    # Reply at once that the work is under way: a page reloaded mid-work then
+    # finds it again (upload_work.pending), which a reply still waiting can't promise.
+    defer: bool = Form(False),
     context: AuthContext = Depends(require_auth_csrf),
     db: Session = Depends(get_db),
 ):
@@ -202,7 +205,7 @@ def upload_video(
         raise HTTPException(status_code=400, detail=str(ex)) from ex
     owner = stage_owner_identity(request, response, context)
     work = functools.partial(_finish_upload, stage_id, staged_paths, names, owner, context.user.id, started)
-    meta = upload_work.run(stage_id, context.user.id, work)
+    meta = upload_work.run(stage_id, context.user.id, work, names[0], defer)
     if meta is None:
         # Still converting: the page asks for the result (upload_result).
         response.status_code = 202
@@ -213,7 +216,7 @@ def upload_video(
 @router.get("/upload/{stage_id}")
 def upload_result(stage_id: str, response: Response, context: AuthContext = Depends(require_auth)):
     """The metadata of an upload whose server work went on after its request
-    replied: 202 while it runs, then the upload route's own reply or error, once."""
+    replied: 202 while it runs, then the upload route's own reply or error."""
     try:
         meta = upload_work.result(stage_id, context.user.id)
     except upload_work.NotFound as ex:

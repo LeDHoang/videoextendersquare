@@ -27,7 +27,7 @@ from sqlalchemy.orm import Session
 
 from pipeline.stereo_detect import detect_single_fisheye, eye_size
 from server import media as SM
-from server import fisheye, insta360, kill_switch, media_store, metrics, mvhevc, output, quotas, render_index, stage_labels, trust, upload_log
+from server import fisheye, insta360, kill_switch, media_store, metrics, mvhevc, output, quotas, render_index, stage_labels, trust, upload_log, upload_work
 from server.extend_plus import jobs as extend_plus_jobs
 from server.jobs import JobStatus, job_manager, job_retention_seconds
 from server.social.auth import AuthContext, aware, require_auth, require_auth_csrf, stage_owner_matches
@@ -860,6 +860,8 @@ def my_uploads(
     return {
         "items": items,
         "stages": _live_stages(context.user.id),
+        # Uploads the server is still reading, or read while no page asked: a reloaded page picks them up.
+        "processing": upload_work.pending(context.user.id),
         "retention": {
             "stage_seconds": STAGE_TTL_S,
             "result_seconds": int((kept_for if media_store.enabled() else memory_for).total_seconds()),

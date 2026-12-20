@@ -50,11 +50,13 @@ export function useMediaLibrary() {
     try {
       const body = await api.get('/api/uploads/mine');
       // A failed or odd answer leaves the list as it is.
-      if (!Array.isArray(body?.items) || !Array.isArray(body?.stages)) return;
+      if (!Array.isArray(body?.items) || !Array.isArray(body?.stages)) return null;
       setRetention(body.retention || null);
       setItems((current) => mergeServerRenders(current, body.items, body.stages));
+      return body;
     } catch {
       /* offline: keep what is here */
+      return null;
     }
   }, []);
 

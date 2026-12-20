@@ -23,7 +23,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../../api/client.js', () => ({
   api: {
     upload: (...args) => mocks.upload(...args),
-    form: (...args) => mocks.form(...args),
+    // A video's upload goes as a form (it asks for its reply at once, sendFile.js): the upload mock answers it.
+    form: (path, fd, method, options) => (path === '/api/video/upload' ? mocks.upload(path, fd.get('file'), 'file', options) : mocks.form(path, fd, method, options)),
     post: (...args) => mocks.post(...args),
     get: (...args) => mocks.get(...args),
   },
