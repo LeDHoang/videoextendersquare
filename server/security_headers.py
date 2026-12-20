@@ -84,6 +84,13 @@ def media_origin() -> str | None:
     return _origin(os.environ.get("SX_MEDIA_BASE_URL", ""))
 
 
+def direct_upload_origin() -> str | None:
+    """R2's S3 endpoint, which browsers PUT files to when direct uploads are on (server/upload_parts.py)."""
+    from server import media_store, upload_parts
+
+    return _origin(media_store.endpoint_url()) if upload_parts.direct_enabled() else None
+
+
 def gif_origins() -> list[str]:
     """Tenor GIF hosts the DM composer may render (``SX_TENOR_ALLOWED_HOSTS``)."""
     from server.routers.messages import allowed_gif_hosts
@@ -94,6 +101,7 @@ def gif_origins() -> list[str]:
 def build_policy(nonce: str, mode: str | None = None) -> str:
     mode = mode or csp_mode()
     media = [origin] if (origin := media_origin()) else []
+    direct = [origin] if (origin := direct_upload_origin()) else []
     directives = [
         ("default-src", ["'self'"]),
         ("script-src", [f"'nonce-{nonce}'", "'strict-dynamic'", TURNSTILE]),
@@ -107,7 +115,7 @@ def build_policy(nonce: str, mode: str | None = None) -> str:
         ("img-src", ["'self'", "data:", "blob:", *media, *gif_origins()]),
         ("media-src", ["'self'", "blob:", *media]),
         # blob: for the VR image player, which fetch()es the prefetched next image's object URL.
-        ("connect-src", ["'self'", "blob:", *media, NOMINATIM]),
+        ("connect-src", ["'self'", "blob:", *media, *direct, NOMINATIM]),
         ("frame-src", [TURNSTILE]),
         ("frame-ancestors", ["'none'"]),
         ("object-src", ["'none'"]),

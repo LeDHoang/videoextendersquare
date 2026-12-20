@@ -369,3 +369,19 @@ def test_static_headers_on_a_404_page(client):
 def test_api_responses_are_never_indexed(client):
     assert client.get("/api/healthz").headers["x-robots-tag"] == "noindex"
     assert "x-robots-tag" not in client.get("/explore").headers
+
+
+def test_direct_uploads_open_connect_src_to_r2(client, monkeypatch):
+    monkeypatch.setenv("SX_CSP_MODE", "report")
+    monkeypatch.setenv("R2_ACCOUNT_ID", "acct123")
+    for name in ("R2_LOG_BUCKET", "R2_LOG_ACCESS_KEY_ID", "R2_LOG_SECRET_ACCESS_KEY"):
+        monkeypatch.setenv(name, "x")
+    r2 = "https://acct123.r2.cloudflarestorage.com"
+
+    def connect_src():
+        policy = _csp(client.get("/api/healthz"))
+        return {part.split()[0]: part.split()[1:] for part in policy.split("; ")}["connect-src"]
+
+    assert r2 not in connect_src()
+    monkeypatch.setenv("SX_DIRECT_UPLOADS", "1")
+    assert r2 in connect_src()

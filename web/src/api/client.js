@@ -76,18 +76,31 @@ function request(path, options = {}) {
 // fetch cannot report how much of a request body has gone out; XMLHttpRequest can.
 // `onProgress` gets the share sent (0 to 1); the reply is read as `request` reads it.
 // `timeoutMs`: give up on a request still going after this long (0: never).
-function send(path, method, body, onProgress, { timeoutMs = 0, contentType } = {}) {
+// `stallMs`: give up when the body has made no progress for this long (0: never).
+// `ownSite: false` keeps the CSRF token off a request to another host.
+function send(path, method, body, onProgress, { timeoutMs = 0, stallMs = 0, contentType, ownSite = true } = {}) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open(method, path);
     xhr.timeout = timeoutMs;
-    const csrf = cookie('echo_csrf');
+    const csrf = ownSite ? cookie('echo_csrf') : '';
     if (csrf) xhr.setRequestHeader('X-CSRF-Token', csrf);
     if (contentType) xhr.setRequestHeader('Content-Type', contentType);
+    let stall = null;
+    const watch = () => {
+      clearTimeout(stall);
+      if (stallMs) stall = setTimeout(() => xhr.abort(), stallMs);
+    };
     xhr.upload.onprogress = (e) => {
+      watch();
       if (e.lengthComputable && e.total) onProgress(e.loaded / e.total);
     };
-    xhr.upload.onload = () => onProgress(1);
+    // The last byte sent: the reply must still come within stallMs.
+    xhr.upload.onload = () => {
+      watch();
+      onProgress(1);
+    };
+    xhr.onloadend = () => clearTimeout(stall);
     xhr.onload = () => {
       const retryAfter = xhr.getResponseHeader('Retry-After');
       const res = new Response(xhr.status === 204 ? null : xhr.responseText, {
@@ -101,6 +114,7 @@ function send(path, method, body, onProgress, { timeoutMs = 0, contentType } = {
     xhr.onabort = xhr.onerror;
     xhr.ontimeout = () => reject(new TypeError('The request timed out'));
     xhr.send(body);
+    watch();
   });
 }
 
@@ -153,6 +167,10 @@ export const api = {
   // One piece of a file sent in parts (sendFile.js), as the raw body.
   sendPart(path, blob, { onProgress = () => {}, timeoutMs } = {}) {
     return send(path, 'PUT', blob, onProgress, { timeoutMs, contentType: 'application/octet-stream' });
+  },
+  // A whole file PUT to a signed storage link (sendFile.js): another host, so no CSRF token or cookies.
+  putDirect(url, blob, { onProgress = () => {}, stallMs } = {}) {
+    return send(url, 'PUT', blob, onProgress, { stallMs, ownSite: false });
   },
   upload(path, file, field = 'file', options) {
     const formData = new FormData();

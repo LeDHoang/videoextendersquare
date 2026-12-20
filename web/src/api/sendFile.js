@@ -12,6 +12,8 @@ export const PIECE = {
   timeoutMs: 90_000,
   // Cuts in a row before the file is given up.
   tries: 4,
+  // A whole-file PUT to storage with no progress for this long is given up for pieces.
+  stallMs: 30_000,
 };
 
 // Files send one at a time: pieces sent side by side share one line, so each
@@ -27,7 +29,18 @@ const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 
 // Sends *file* a piece at a time and returns its upload id. `onSent(bytes)`.
 async function sendInParts(file, kind, onSent) {
-  const { upload_id: id, part_max: partMax } = await api.post('/api/uploads/parts', { name: file.name, size: file.size, kind });
+  const { upload_id: id, part_max: partMax, put_url: putUrl } = await api.post('/api/uploads/parts', { name: file.name, size: file.size, kind });
+  // With direct uploads on, the server gives a signed link to its storage, which
+  // some lines reach far faster than the site (server/upload_parts.py). The whole
+  // file goes there in one PUT; if that fails in any way, the pieces go to the same upload.
+  if (putUrl) {
+    try {
+      await api.putDirect(putUrl, file, { onProgress: (share) => onSent(share * file.size), stallMs: PIECE.stallMs });
+      return id;
+    } catch {
+      onSent(0);
+    }
+  }
   const most = Math.min(PIECE.max, partMax || PIECE.max);
   let offset = 0;
   let piece = PIECE.first;
