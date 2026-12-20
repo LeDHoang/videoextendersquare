@@ -4,6 +4,7 @@ import { sendFile } from '../api/sendFile.js';
 import { billingErrorMessage } from '../utils/billingErrors.js';
 import { assertUploadSize } from '../utils/uploadLimits.js';
 import { useMediaLibrary } from '../components/upload/useMediaLibrary.js';
+import { NAV } from '../components/layout/nav.js';
 import { LENS_FILES_REFUSED, kindOf, pairLensFiles, stagedItem } from '../components/upload/mediaItems.js';
 
 // Uploads live above the pages, so one keeps going, and lands in the media
@@ -106,7 +107,9 @@ export function UploadsBanner() {
   const names = running.length === 1 ? running[0].name : `${running[0].name} and ${running.length - 1} more`;
   return (
     <div className="sx-upload-bar" role="status">
-      <span className="sx-upload-bar-icon" aria-hidden="true">⇪</span>
+      <span className="sx-upload-bar-icon" aria-hidden="true">
+        <NAV.upload.Icon className="sx-upload-bar-svg" />
+      </span>
       <div className="sx-upload-bar-body">
         <div className="sx-upload-bar-head">
           <strong>{title}</strong>

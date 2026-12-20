@@ -1779,7 +1779,12 @@ button:hover .sx-sidebar-hero-logo,
   border-radius: 50%;
   background: var(--sx-accent-dim);
   color: var(--sx-accent-hi);
-  font-size: 1.1rem;
+}
+
+.sx-upload-bar-svg {
+  width: 20px;
+  height: 20px;
+  display: block;
 }
 
 .sx-upload-bar-body {
