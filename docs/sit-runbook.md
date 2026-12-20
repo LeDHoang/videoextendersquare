@@ -263,6 +263,9 @@ Mirrors `docs/deploy-runbook.md` §Cloudflare.
   - no CORS policy on the bucket: the Transform Rule below sets `Access-Control-Allow-Origin`, and a bucket policy would add a second copy of the header, which browsers reject and the probe flags
   - an app token scoped to this bucket only, with its four values in the SIT `.env`
 - [ ] Private R2 bucket for SIT's Extend+ GPU files, location hint `apac`: no public access, no custom domain, no CORS, a 2-day lifecycle rule on `extend-plus/`, and added to the SIT app token. Its name goes in `SX_GPU_BUCKET`. Never prod's GPU bucket. Setup and switches: `docs/deploy-runbook.md` §Extend+.
+- [x] Private R2 bucket `echo-sit-logs` for SIT's upload logs and direct uploads, location hint `apac` (2026-12-21): no public access, no custom domain, its own log-only token (Object Read & Write on this bucket only) in Doppler `sit` as `R2_LOG_ACCESS_KEY_ID` and `R2_LOG_SECRET_ACCESS_KEY`. Never prod's log bucket or token. Rules:
+  - CORS: allowed origin `https://sit.echomultiverse.com`, method `PUT`, allowed header `content-type`, max age 3600
+  - lifecycle: delete `incoming/` after 1 day (unclaimed direct uploads)
 - [ ] Transform Rule on `sit-media`: set a static `Access-Control-Allow-Origin: https://sit.echomultiverse.com` and `Vary: Origin`.
 - [ ] Transform Rule on `sit`: set `X-Robots-Tag: noindex, nofollow`.
 - [ ] Cache Rules: add the SIT hostnames to rule 1 (the `/api/` bypass) and rule 2 (cache everything for media), with `http.host in {...}`.
