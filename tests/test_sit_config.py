@@ -68,10 +68,12 @@ def test_sit_env_pins_spec_values():
         "SX_SMTP_HOST": "mailpit",
         "SX_SMTP_PORT": "1025",
         "SX_REGISTRATION_ENABLED": "1",
+        "SX_DIRECT_UPLOADS": "1",
     }
     for key, value in expected.items():
         assert env.get(key) == value, key
-    assert "R2_LOG_BUCKET" not in env
+    # SIT's own log bucket (docs/sit-runbook.md), never prod's.
+    assert env["R2_LOG_BUCKET"] == "<sit-log-bucket-name>"
 
 
 def test_sit_files_hold_no_known_password():
