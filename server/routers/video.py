@@ -129,6 +129,7 @@ def _validate_video_form(
 # An upload ffprobe cannot read as a video.
 UNREADABLE_VIDEO = "This file could not be read as a video. It may be damaged, or not a video file."
 
+
 def cleanup_stale_uploads() -> int:
     now = time.time()
     stale = [sid for sid, entry in STAGED_UPLOADS.items() if now - entry[1] > STAGE_TTL_S]

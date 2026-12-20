@@ -58,7 +58,6 @@ export function useMediaLibrary() {
     }
   }, []);
 
-
   useEffect(() => {
     saveStored(items);
   }, [items]);
