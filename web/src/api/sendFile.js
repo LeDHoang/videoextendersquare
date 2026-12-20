@@ -98,9 +98,12 @@ async function settled(path, reply) {
 // Uploads a picked file (and the other lens file of an Insta360 pair) to *path*
 // and returns its metadata. A file larger than one piece goes in parts first;
 // `onProgress(share)` counts every byte sent, so it reaches 1 only when the
-// server has the whole file.
-export async function sendFile(path, files, kind, onProgress) {
-  return settled(path, await sendBytes(path, files, kind, onProgress));
+// server has the whole file. `onKept()` when the server has taken the work on
+// and lists it: from then a reloaded page finds it again.
+export async function sendFile(path, files, kind, onProgress, onKept = () => {}) {
+  const reply = await sendBytes(path, files, kind, onProgress);
+  if (reply?.processing) onKept();
+  return settled(path, reply);
 }
 
 // The metadata of an upload the server is still reading, sent before this page loaded.

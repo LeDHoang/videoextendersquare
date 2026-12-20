@@ -158,7 +158,10 @@ describe('sendFile while the server is still converting', () => {
       .mockResolvedValueOnce({ stage_id: 's9', processing: true })
       .mockRejectedValueOnce(new TypeError('Failed to fetch'))
       .mockResolvedValueOnce({ stage_id: 's9', width: 64 });
-    await expect(sendFile('/api/video/upload', { file: fileOf('a.mp4', 10) }, 'video', () => {})).resolves.toEqual({ stage_id: 's9', width: 64 });
+    const onKept = vi.fn();
+    await expect(sendFile('/api/video/upload', { file: fileOf('a.mp4', 10) }, 'video', () => {}, onKept)).resolves.toEqual({ stage_id: 's9', width: 64 });
+    // The server listed the work once it replied: a reload from then finds it.
+    expect(onKept).toHaveBeenCalledTimes(1);
     expect(mocks.get.mock.calls.map(([path]) => path)).toEqual(Array(3).fill('/api/video/upload/s9'));
   });
 

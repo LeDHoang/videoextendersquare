@@ -17,6 +17,7 @@ const working = (jobId, filename) => ({ job_id: jobId, kind: 'video', role: 'squ
 
 // The upload's request, held open until the test lets it finish.
 let progress;
+let kept;
 let finish;
 // Node's own `localStorage` shadows jsdom's, so the tests bring one.
 function memoryStorage() {
@@ -32,8 +33,9 @@ beforeEach(() => {
   vi.stubGlobal('localStorage', memoryStorage());
   URL.createObjectURL = vi.fn(() => 'blob:x');
   mocks.get.mockResolvedValue(mine());
-  mocks.sendFile.mockImplementation((_path, _files, _kind, onProgress) => new Promise((resolve) => {
+  mocks.sendFile.mockImplementation((_path, _files, _kind, onProgress, onKept) => new Promise((resolve) => {
     progress = onProgress;
+    kept = onKept;
     finish = () => resolve({ stage_id: 'st1', width: 640, height: 360 });
   }));
 });
@@ -146,7 +148,7 @@ describe('uploads above the pages', () => {
     }
   });
 
-  it('does not ask before a reload once the bytes are sent', async () => {
+  it('stops asking before a reload once the server keeps the work, not when the bytes are sent', async () => {
     renderApp();
     const leave = () => {
       const event = new Event('beforeunload', { cancelable: true });
@@ -156,7 +158,12 @@ describe('uploads above the pages', () => {
     act(() => screen.getByText('pick').click());
     await act(async () => {});
     act(() => progress(1));
+    act(() => navigate('/reels'));
+    expect(leave()).toBe(true);
+    expect(screen.getByRole('status').textContent).toContain('Keep this tab open');
+    act(() => kept());
     expect(leave()).toBe(false);
+    expect(screen.getByRole('status').textContent).toContain('It keeps going if you browse or reload.');
     await act(async () => finish());
   });
 });

@@ -24,7 +24,8 @@ export function UploadsProvider({ children }) {
   const { items, patch, add, reload } = library;
   const userId = useAuth().user?.id;
   const onUploadPage = useLocation().pathname.startsWith('/upload');
-  // Files on their way in: { key, name, kind, phase: 'upload' | 'process' | 'done', share }.
+  // Files on their way in: { key, name, kind, phase: 'upload' | 'process' | 'done', share, kept }.
+  // `kept`: the server lists its work, so a reload does not lose it.
   const [adding, setAdding] = useState([]);
   const [pickError, setPickError] = useState('');
   const itemsNow = useRef(items);
@@ -56,7 +57,8 @@ export function UploadsProvider({ children }) {
       try {
         assertUploadSize(file, kind, config);
         // A large file goes a piece at a time, so a slow line never cuts it.
-        const meta = await sendFile(kind === 'image' ? '/api/image/upload' : '/api/video/upload', { file }, kind, onProgress(key));
+        const kept = () => setAdding((rows) => rows.map((row) => (row.key === key ? { ...row, kept: true } : row)));
+        const meta = await sendFile(kind === 'image' ? '/api/image/upload' : '/api/video/upload', { file }, kind, onProgress(key), kept);
         // Shown with the rest of the pick, when all of it is in.
         setPhase(key, 'done');
         // A converted upload (HEIC, MPO, JPS, MKV) is shown from the server's copy.
@@ -83,7 +85,7 @@ export function UploadsProvider({ children }) {
     entries.filter((entry) => !known.has(entry.stage_id)).forEach(async ({ stage_id: stageId, filename }) => {
       const key = `resume-${stageId}`;
       const name = filename || 'Video';
-      setAdding((rows) => [...rows, { key, name, kind: 'video', phase: 'process', share: 1 }]);
+      setAdding((rows) => [...rows, { key, name, kind: 'video', phase: 'process', share: 1, kept: true }]);
       try {
         const meta = await uploadResult('/api/video/upload', stageId);
         // No picked file after a reload: the tile plays the server's copy.
@@ -120,8 +122,8 @@ export function UploadsProvider({ children }) {
     return () => clearInterval(timer);
   }, [userId, onUploadPage, jobs.length, check]);
 
-  // Leaving or reloading the site while bytes are on their way ends the upload, so the browser asks first.
-  const busy = adding.some((row) => row.phase === 'upload');
+  // Leaving or reloading the site before the server keeps the work ends the upload, so the browser asks first.
+  const busy = adding.some((row) => row.phase !== 'done' && !row.kept);
   useEffect(() => {
     if (!busy) return undefined;
     const ask = (event) => {
@@ -160,7 +162,7 @@ export function UploadsBanner() {
   const named = running.length ? running.map((row) => row.name) : jobs.map((row) => row.filename || 'Untitled');
   const names = named.length === 1 ? named[0] : `${named[0]} and ${named.length - 1} more`;
   const alsoJobs = running.length && jobs.length ? ` · making ${count(jobs.length)}` : '';
-  const hint = sending.length ? 'Keep this tab open until it is sent, browsing is fine.' : 'It keeps going if you browse or reload.';
+  const hint = running.some((row) => !row.kept) ? 'Keep this tab open, browsing is fine.' : 'It keeps going if you browse or reload.';
   return (
     <div className="sx-upload-bar" role="status">
       <span className="sx-upload-bar-icon" aria-hidden="true">
