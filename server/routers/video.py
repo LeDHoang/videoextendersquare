@@ -126,6 +126,9 @@ def _validate_video_form(
         raise HTTPException(status_code=400, detail="trim_duration must be between 1.0 and 15.0")
 
 
+# An upload ffprobe cannot read as a video.
+UNREADABLE_VIDEO = "This file could not be read as a video. It may be damaged, or not a video file."
+
 def cleanup_stale_uploads() -> int:
     now = time.time()
     stale = [sid for sid, entry in STAGED_UPLOADS.items() if now - entry[1] > STAGE_TTL_S]
@@ -257,7 +260,13 @@ def _finish_upload(stage_id: str, staged_paths: list[str], names: list[str | Non
     # Dims, padding and the stereo layout follow the frame as shown (rotation
     # applied): ffmpeg decodes rotated, so the left-eye crop sees display
     # orientation too, and the quote prices that shape.
-    w, h, dur = get_video_dimensions_and_duration(dest_path, display=True)
+    try:
+        w, h, dur = get_video_dimensions_and_duration(dest_path, display=True)
+    except ValueError as ex:
+        # ffprobe found no video stream: a damaged file, or not a video at all.
+        STAGED_UPLOADS.pop(stage_id, None)
+        Path(dest_path).unlink(missing_ok=True)
+        raise HTTPException(status_code=400, detail=UNREADABLE_VIDEO) from ex
     if spatial:
         w *= 2
     shown_w, shown_h = w, h
