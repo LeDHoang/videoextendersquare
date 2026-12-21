@@ -149,19 +149,31 @@ export function useUploads() {
 
 const count = (n) => (n === 1 ? '1 file' : `${n} files`);
 
-/** Uploads and jobs still running, shown on every page but Upload: a link back to them. */
+// Up to two names, then how many more.
+function namesOf(names) {
+  if (names.length <= 2) return names.join(', ');
+  return `${names.slice(0, 2).join(', ')} and ${names.length - 2} more`;
+}
+
+/** Uploads and jobs still running, shown on every page but Upload: a link back to them.
+ *  One line per stage (uploading, processing, making), each with its own files and track. */
 export function UploadsBanner() {
   const { adding, jobs } = useUploads();
   const location = useLocation();
   const running = adding.filter((row) => row.phase !== 'done');
   if ((!running.length && !jobs.length) || location.pathname.startsWith('/upload')) return null;
   const sending = running.filter((row) => row.phase === 'upload');
-  const share = sending.length ? Math.round((sending.reduce((sum, row) => sum + row.share, 0) / sending.length) * 100) : null;
-  let title = `Making ${count(jobs.length)}…`;
-  if (running.length) title = share === null ? `Processing ${count(running.length)}…` : `Uploading ${count(running.length)}`;
-  const named = running.length ? running.map((row) => row.name) : jobs.map((row) => row.filename || 'Untitled');
-  const names = named.length === 1 ? named[0] : `${named[0]} and ${named.length - 1} more`;
-  const alsoJobs = running.length && jobs.length ? ` · making ${count(jobs.length)}` : '';
+  const reading = running.filter((row) => row.phase !== 'upload');
+  const stages = [
+    sending.length && {
+      key: 'upload',
+      title: `Uploading ${count(sending.length)}`,
+      names: sending.map((row) => row.name),
+      share: Math.round((sending.reduce((sum, row) => sum + row.share, 0) / sending.length) * 100),
+    },
+    reading.length && { key: 'process', title: `Processing ${count(reading.length)}…`, names: reading.map((row) => row.name), share: null },
+    jobs.length && { key: 'make', title: `Making ${count(jobs.length)}…`, names: jobs.map((row) => row.filename || 'Untitled'), share: null },
+  ].filter(Boolean);
   const hint = running.some((row) => !row.kept) ? 'Keep this tab open, browsing is fine.' : 'It keeps going if you browse or reload.';
   return (
     <div className="sx-upload-bar" role="status">
@@ -169,24 +181,26 @@ export function UploadsBanner() {
         <NAV.upload.Icon className="sx-upload-bar-svg" />
       </span>
       <div className="sx-upload-bar-body">
-        <div className="sx-upload-bar-head">
-          <strong>{title}</strong>
-          {share === null ? null : <span className="sx-upload-bar-share">{share}%</span>}
-        </div>
-        <div className="sx-upload-bar-sub">
-          <span className="sx-upload-bar-name">{names}</span>
-          <span>{alsoJobs} · {hint}</span>
-        </div>
-        <div
-          className={`sx-upload-bar-track${share === null ? ' sx-busy' : ''}`}
-          role="progressbar"
-          aria-label={title}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={share === null ? undefined : share}
-        >
-          <span style={share === null ? undefined : { width: `${share}%` }} />
-        </div>
+        {stages.map((stage) => (
+          <div key={stage.key} className="sx-upload-bar-stage">
+            <div className="sx-upload-bar-head">
+              <strong>{stage.title}</strong>
+              <span className="sx-upload-bar-name">{namesOf(stage.names)}</span>
+              {stage.share === null ? null : <span className="sx-upload-bar-share">{stage.share}%</span>}
+            </div>
+            <div
+              className={`sx-upload-bar-track${stage.share === null ? ' sx-busy' : ''}`}
+              role="progressbar"
+              aria-label={stage.title}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={stage.share === null ? undefined : stage.share}
+            >
+              <span style={stage.share === null ? undefined : { width: `${stage.share}%` }} />
+            </div>
+          </div>
+        ))}
+        <div className="sx-upload-bar-sub">{hint}</div>
       </div>
       <Link className="sx-upload-bar-link" to="/upload">View uploads</Link>
     </div>

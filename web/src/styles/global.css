@@ -1791,40 +1791,55 @@ button:hover .sx-sidebar-hero-logo,
   flex: 1 1 auto;
   min-width: 0;
   display: grid;
-  gap: 4px;
+  gap: 10px;
+}
+
+/* One stage (uploading, processing, making): its title, its files, its share, its track. */
+.sx-upload-bar-stage {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
 }
 
 .sx-upload-bar-head {
   display: flex;
   align-items: baseline;
-  justify-content: space-between;
   gap: var(--sx-2);
+  min-width: 0;
   font-size: var(--sx-t-body);
   color: var(--sx-ink);
 }
 
+.sx-upload-bar-head strong {
+  flex: none;
+}
+
+.sx-upload-bar-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 0.8rem;
+  color: var(--sx-ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .sx-upload-bar-share {
+  flex: none;
   font-family: var(--sx-font-mono);
   font-weight: 700;
   color: var(--sx-accent-hi);
 }
 
 .sx-upload-bar-sub {
+  margin-top: -4px;
   font-size: 0.8rem;
   color: var(--sx-ink-3);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.sx-upload-bar-name {
-  color: var(--sx-ink-2);
 }
 
 .sx-upload-bar-track {
   position: relative;
   height: 6px;
-  margin-top: 2px;
   overflow: hidden;
   border-radius: 999px;
   background: var(--sx-rule);

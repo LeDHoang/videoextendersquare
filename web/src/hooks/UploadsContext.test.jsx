@@ -166,4 +166,28 @@ describe('uploads above the pages', () => {
     expect(screen.getByRole('status').textContent).toContain('It keeps going if you browse or reload.');
     await act(async () => finish());
   });
+
+  it('shows each stage on its own line when files are at different stages', async () => {
+    let done;
+    mocks.get.mockResolvedValue(mine({
+      processing: [{ stage_id: 'st9', filename: 'rooftop.mp4', done: false }],
+      items: [working('j1', 'beach.mp4')],
+    }));
+    mocks.uploadResult.mockImplementation(() => new Promise((resolve) => { done = () => resolve({ stage_id: 'st9', width: 640, height: 360 }); }));
+    renderApp();
+    await act(async () => {});
+    act(() => screen.getByText('pick').click());
+    await act(async () => {});
+    act(() => navigate('/reels'));
+    act(() => progress(0.25));
+    const bars = screen.getAllByRole('progressbar');
+    expect(bars.map((bar) => bar.getAttribute('aria-label'))).toEqual(['Uploading 1 file', 'Processing 1 file…', 'Making 1 file…']);
+    expect(bars.map((bar) => bar.getAttribute('aria-valuenow'))).toEqual(['25', null, null]);
+    expect(bars.map((bar) => bar.parentElement.textContent)).toEqual(['Uploading 1 fileclip.mp425%', 'Processing 1 file…rooftop.mp4', 'Making 1 file…beach.mp4']);
+    // One file still sending: the tab must stay open.
+    expect(screen.getByRole('status').textContent).toContain('Keep this tab open');
+    await act(async () => done());
+    expect(screen.getAllByRole('progressbar')).toHaveLength(2);
+    await act(async () => finish());
+  });
 });
