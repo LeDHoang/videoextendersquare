@@ -1766,7 +1766,7 @@ button:hover .sx-sidebar-hero-logo,
   background: var(--sx-surface);
   border: 1px solid var(--sx-rule);
   border-radius: calc(var(--sx-radius) * 3);
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--sx-shadow-card);
 }
 
 .sx-upload-bar-icon {
