@@ -1581,6 +1581,14 @@ test('shared laser prefers the right hand', () => {
   assert.equal(api.pickPointerSource([right]), right);
 });
 
+test('shared laser prefers a visionOS pinch over the tracked hands', () => {
+  const api = loadRenderer().__test;
+  const left = { handedness: 'left', targetRayMode: 'tracked-pointer' };
+  const right = { handedness: 'right', targetRayMode: 'tracked-pointer' };
+  const pinch = { handedness: 'none', targetRayMode: 'transient-pointer' };
+  assert.equal(api.pickPointerSource([left, right, pinch]), pinch);
+});
+
 function makeIdentityController(THREE) {
   return { matrixWorld: new THREE.Matrix4() };
 }
@@ -2433,10 +2441,10 @@ function makeLiveXrSession(extra = {}) {
     enabledFeatures: [],
     addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
     removeEventListener(type, fn) { listeners[type] = (listeners[type] || []).filter((f) => f !== fn); },
-    fire(type) { (listeners[type] || []).slice().forEach((fn) => fn({ type })); },
+    fire(type, detail = {}) { (listeners[type] || []).slice().forEach((fn) => fn({ type, ...detail })); },
     updateRenderState() {},
     requestReferenceSpace: async () => ({}),
-    requestAnimationFrame: () => 1,
+    requestAnimationFrame(fn) { this.onFrame = fn; return 1; },
     cancelAnimationFrame() {},
     end() { this.ended += 1; return Promise.resolve(); },
     ...extra,
@@ -2450,7 +2458,10 @@ async function enterLiveSession(options = {}, sessionExtra = {}) {
   const classes = { add: (c) => log.push('class+' + c), remove: (c) => log.push('class-' + c) };
   const renderer = loadRenderer({
     gl,
-    globals: { XRWebGLLayer: class { constructor() { this.framebuffer = null; } } },
+    globals: { XRWebGLLayer: class {
+      constructor() { this.framebuffer = null; }
+      getViewport() { return { x: 0, y: 0, width: 1, height: 1 }; }
+    } },
     ...options,
   });
   renderer.init(null, { onExitVR: () => log.push('onExitVR'), onVRError: (r) => log.push('error ' + r) });
@@ -2486,6 +2497,97 @@ test('locked UI takes the eye height from the first XR viewer pose, not the defa
   api.captureSessionEye({ getViewerPose: () => ({ transform: { position: { x: 0, y: 1.7, z: 0 } } }) });
   closeTo(api.computeDockPose({ x: 0, y: 1.7, z: 0 }).pos.y, before - (1.52 - 0.9));
 });
+
+// Input as visionOS sends it: a pinch is a source that exists only while the fingers
+// are closed, and granted hand tracking puts two silent hand sources in front of it.
+const POINT_UP = [1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 1.6, 0, 1];
+function rayMatrix(from, to) {
+  const len = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z);
+  const z = { x: (from.x - to.x) / len, y: (from.y - to.y) / len, z: (from.z - to.z) / len };
+  const flat = Math.hypot(z.x, z.z);
+  const x = { x: z.z / flat, y: 0, z: -z.x / flat };
+  const y = { x: z.y * x.z - z.z * x.y, y: z.z * x.x - z.x * x.z, z: z.x * x.y - z.y * x.x };
+  return [x.x, x.y, x.z, 0, y.x, y.y, y.z, 0, z.x, z.y, z.z, 0, from.x, from.y, from.z, 1];
+}
+function makeVisionInput(renderer, session) {
+  const head = {
+    matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1.6, 0, 1],
+    position: { x: 0, y: 1.6, z: 0 },
+  };
+  const view = { transform: head, projectionMatrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, -1, 0, 0, -0.2, 0] };
+  const frame = {
+    session,
+    getViewerPose: () => ({ transform: head, views: [view] }),
+    getPose: (space) => {
+      const m = space.matrix;
+      return { transform: { matrix: m, position: { x: m[12], y: m[13], z: m[14] }, orientation: { x: 0, y: 0, z: 0, w: 1 } } };
+    },
+  };
+  const source = (handedness, targetRayMode, matrix) => ({ handedness, targetRayMode, targetRaySpace: { matrix }, profiles: [] });
+  const add = (added) => {
+    session.inputSources.push(...added);
+    session.fire('inputsourceschange', { added, removed: [] });
+  };
+  let time = 0;
+  const tick = () => { time += 16; session.onFrame(time, frame); };
+  tick();
+  return {
+    addHands(matrix) {
+      add([source('left', 'tracked-pointer', matrix), source('right', 'tracked-pointer', matrix)]);
+      tick();
+    },
+    pinch(matrix) {
+      const inputSource = source('none', 'transient-pointer', matrix);
+      add([inputSource]);
+      session.fire('selectstart', { inputSource, frame });
+      tick();
+      session.fire('select', { inputSource, frame });
+      session.fire('selectend', { inputSource, frame });
+      session.inputSources.splice(session.inputSources.indexOf(inputSource), 1);
+      session.fire('inputsourceschange', { added: [], removed: [inputSource] });
+      tick();
+    },
+  };
+}
+
+for (const hands of [false, true]) {
+  test(`a visionOS pinch on the picture toggles playback with hand tracking ${hands ? 'on' : 'off'}`, async () => {
+    const { renderer, session } = await enterLiveSession();
+    const calls = [];
+    renderer.init(makeVideoMock(), { onTogglePlay: () => calls.push('play') });
+    const input = makeVisionInput(renderer, session);
+    if (hands) input.addHands(POINT_UP);
+    const eye = { x: 0, y: 1.6, z: 0 };
+    input.pinch(rayMatrix(eye, renderer.__test.getScreenState().pos));
+    assert.deepEqual(calls, ['play']);
+  });
+}
+
+for (const hands of [false, true]) {
+  test(`every visionOS pinch on an Explore tile lands with hand tracking ${hands ? 'on' : 'off'}`, async () => {
+    const { renderer, session } = await enterLiveSession({ withShell: true });
+    const videos = Array.from({ length: 12 }, (_, i) => ({ post_id: 'p' + i, path: '/v/' + i }));
+    const started = [];
+    renderer.init(null, {
+      shellRequest: () => Promise.resolve({ videos }),
+      onShellPlayFeed: (feed) => { started.push(feed.startIndex); return true; },
+    });
+    const main = renderer.__test.getScene().children.find((m) => m.geometry && m.geometry.parameters && m.geometry.parameters.height === 1.125);
+    const aim = (u, v) => {
+      main.updateMatrixWorld(true);
+      const p = main.localToWorld(main.position.clone().set((u - 0.5) * main.geometry.parameters.width, (0.5 - v) * 1.125, 0));
+      return rayMatrix({ x: 0, y: 1.6, z: 0 }, p);
+    };
+    const input = makeVisionInput(renderer, session);
+    for (const v of [0.45, 0.8, 0.45]) {
+      renderer.shell.open('/explore');
+      await new Promise((r) => setTimeout(r, 0));
+      if (hands && !session.inputSources.length) input.addHands(aim(0.5, 0.95));
+      input.pinch(aim(0.3, v));
+    }
+    assert.equal(started.length, 3, `tiles opened: ${started}`);
+  });
+}
 
 test('exitVR resolves immediately when no session is active', async () => {
   const renderer = loadRenderer({ gl: makeMockGl({ deleted: 0 }) });
