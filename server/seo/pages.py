@@ -21,14 +21,29 @@ from server.social.models import Post, PostTag, ReelPack, ReelPackItem, Tag, Use
 
 from .about_text import ABOUT_FAQ, ABOUT_INTRO, ABOUT_SECTIONS
 from .cache import cached_sitemap
-from .meta import CARD_PATH, DEFAULT_DESCRIPTION, LOGO_PATH, PageMeta, absolute, describe
+from .landing_text import (
+    HOME_HEADING,
+    HOME_INTRO,
+    HOME_SECTIONS,
+    SHARE_FAQ,
+    SHARE_HEADING,
+    SHARE_INTRO,
+    SHARE_SECTIONS,
+    SOCIAL_FAQ,
+    SOCIAL_HEADING,
+    SOCIAL_INTRO,
+    SOCIAL_SECTIONS,
+)
+from .meta import CARD_PATH, DEFAULT_DESCRIPTION, LOGO_PATH, Heading, PageMeta, absolute, describe
 
 SCHEMA = "https://schema.org"
 NOINDEX = "noindex,follow"
 # A pack page reads its items, their posts and the posts' owners in one extra query.
 _PACK_ITEMS = selectinload(ReelPack.items).joinedload(ReelPackItem.post).joinedload(Post.owner)
-# "ECHO" alone is shared by many brands; these tie the name to this site.
-BRAND_ALTERNATE_NAMES = ["ECHO Multiverse", "echomultiverse"]
+# "ECHO" alone is shared by many brands, and Google showed the bare domain as the site name while
+# this said "ECHO" (seen 2026-12-23), so the name engines read is the full one.
+BRAND_NAME = "ECHO Multiverse"
+BRAND_ALTERNATE_NAMES = ["ECHO", "echomultiverse", "echomultiverse.com"]
 # ECHO's own social profiles. List only live ones (docs/seo-presence.md).
 BRAND_PROFILES = ["https://x.com/EchoMultiHQ"]
 PROFILE_REEL_LINKS = 20
@@ -42,10 +57,11 @@ HUB_PATHS = frozenset({"/explore", "/reels"})
 
 # Fixed public pages: path -> (title, description).
 FIXED_PAGES = {
-    "/explore": ("Explore spatial video and VR reels · ECHO", "Browse reels, Reel Packs, tags and places on ECHO."),
-    "/reels": ("Watch spatial video and VR reels · ECHO",
-               "The ECHO feed: short spatial videos, one after another. Watch on a phone or laptop, "
-               "or step inside 3D and VR180 reels on a Meta Quest."),
+    "/explore": ("Explore 360°, VR180 and 3D video · ECHO",
+                 "Browse 360°, VR180 and 3D reels on ECHO by tag, by place and in Reel Packs."),
+    "/reels": ("Watch VR180 and 360° video reels · ECHO",
+               "The ECHO feed: short VR180, 360° and 3D videos, one after another. Watch on a phone or laptop, "
+               "or step inside on a Meta Quest."),
     "/pricing": ("Pricing · ECHO", "What is free on ECHO and what ECHO Credits pay for."),
     "/terms": ("Terms of Service · ECHO", "The terms for using ECHO."),
     "/privacy": ("Privacy Policy · ECHO", "What data ECHO collects and how it is used."),
@@ -57,8 +73,8 @@ FIXED_PAGES = {
 # Google left /reels "Crawled - currently not indexed" (2026-12-16).
 FEED_INTRO = (
     "Reels play one after another: swipe or scroll to the next one. Like a reel, comment, follow its creator "
-    "or send it to a friend in messages. Reels marked 3D or VR180 have an Enter VR button: on a Meta Quest "
-    "they fill your view with real depth, and on a phone or laptop they play as normal reels."
+    "or send it to a friend in messages. On a Meta Quest, Enter VR puts you inside a 360°, VR180 or 3D reel. "
+    "On a phone or laptop they play as normal reels, and LOOK AROUND lets you drag the view of a 180° or 360° one."
 )
 
 # Pages that exist for people but must stay out of search indexes.
@@ -118,6 +134,11 @@ def _format_label(post: Post) -> str:
     return "Photo" if image else "Video"
 
 
+def _is_vr(post: Post) -> bool:
+    """180°, 360° or 3D: a format people search for, so the page names it."""
+    return post.projection in ("equirect180", "equirect360") or (post.stereo_layout or "mono") != "mono"
+
+
 def preview_video_url(root: str, urls: dict) -> str:
     """The small web rendition of a video, or '' when only the full original exists.
 
@@ -160,14 +181,19 @@ def _reel(db: Session, root: str, post_id: str) -> PageMeta:
     city, country = _place(post)
     place = ", ".join(part for part in (city, country) if part)
     name = reel_name(post)
-    title = f"{name} by {handle} · ECHO" if name else f"A reel by {handle} · ECHO"
-    summary = f"{_format_label(post)} by {handle}"
+    byline = f"{_format_label(post)} by {handle}"
+    if _is_vr(post):
+        title = f"{name} · {byline} · ECHO" if name else f"{byline} · ECHO"
+    else:
+        title = f"{name} by {handle} · ECHO" if name else f"A reel by {handle} · ECHO"
+    summary = byline
     if tags:
         summary += " · " + " ".join(f"#{tag}" for tag in tags)
     if place:
         summary += f" · {place}"
     summary += " on ECHO"
-    description = describe(post.caption) or describe(summary)
+    caption = post.caption.strip()
+    description = describe(f"{byline}: {caption}" if caption and _is_vr(post) else caption) or describe(summary)
 
     urls = shared_preview_urls(post)
     is_video = post.media_type != "image"
@@ -197,8 +223,9 @@ def _reel(db: Session, root: str, post_id: str) -> PageMeta:
         media["duration"] = f"PT{post.duration_ms / 1000:.1f}S"
     if post.width and post.height:
         media["width"], media["height"] = post.width, post.height
-    if tags:
-        media["keywords"] = ", ".join(tags)
+    keywords = [*([_format_label(post)] if _is_vr(post) else []), *tags]
+    if keywords:
+        media["keywords"] = ", ".join(keywords)
     if place:
         media["contentLocation"] = {"@type": "Place", "name": place}
     breadcrumbs = {
@@ -212,9 +239,10 @@ def _reel(db: Session, root: str, post_id: str) -> PageMeta:
     }
 
     body: list[tuple[str, str | None]] = [(name or f"A reel by {handle}", None)]
-    if post.caption.strip():
-        body.append((post.caption.strip()[:500], None))
-    body.append((f"By {person} ({handle})", f"/profile/{owner.username_norm}"))
+    if caption:
+        body.append((caption[:500], None))
+    body.append((f"{_format_label(post) + ' by' if _is_vr(post) else 'By'} {person} ({handle})",
+                 f"/profile/{owner.username_norm}"))
     body += [(f"#{tag}", f"/explore/tag/{quote(tag)}") for tag in tags]
     if place:
         body.append((place, f"/explore/location/{quote(location_key(city, country))}"))
@@ -260,7 +288,7 @@ def _profile(db: Session, root: str, username: str) -> PageMeta:
     canonical = f"{root}/profile/{user.username_norm}"
     image = absolute(root, avatar_url(user)) if user.avatar_path else absolute(root, CARD_PATH)
     posts = public_posts_query(db).filter(Post.owner_id == user.id).limit(PROFILE_REEL_LINKS).all()
-    description = describe(user.bio) or describe(f"{person} ({handle}) on ECHO: spatial video and VR reels.")
+    description = describe(user.bio) or describe(f"{person} ({handle}) on ECHO: VR180, 360° and 3D video reels.")
     person_ld = {"@type": "Person", "name": person, "alternateName": handle, "url": canonical}
     if user.bio.strip():
         person_ld["description"] = user.bio.strip()
@@ -356,42 +384,87 @@ def _pack(db: Session, root: str, pack_id: str) -> PageMeta:
 
 
 def _organization(root: str) -> dict:
-    return {"@context": SCHEMA, "@type": "Organization", "name": "ECHO", "alternateName": BRAND_ALTERNATE_NAMES,
-            "url": f"{root}/", "logo": absolute(root, LOGO_PATH), "sameAs": BRAND_PROFILES}
+    return {"@context": SCHEMA, "@type": "Organization", "name": BRAND_NAME, "alternateName": BRAND_ALTERNATE_NAMES,
+            "url": f"{root}/", "logo": absolute(root, LOGO_PATH), "description": DEFAULT_DESCRIPTION,
+            "sameAs": BRAND_PROFILES}
 
 
-def _home(root: str) -> PageMeta:
-    website = {"@context": SCHEMA, "@type": "WebSite", "name": "ECHO", "alternateName": BRAND_ALTERNATE_NAMES,
-               "url": f"{root}/", "description": DEFAULT_DESCRIPTION}
-    return PageMeta(
-        title="ECHO: immersive VR social media and spatial video reels",
-        canonical=f"{root}/",
-        image=absolute(root, CARD_PATH),
-        json_ld=(website, _organization(root)),
-        body=(("ECHO: immersive VR social media and spatial video reels", None), (ABOUT_INTRO, None), ("Watch reels", "/reels"),
-              ("Explore", "/explore"), ("About ECHO", "/about")),
-    )
+def _section_body(sections) -> list[tuple[str, str | None]]:
+    """(heading, paragraphs) sections as body entries."""
+    return [entry for heading, paragraphs in sections
+            for entry in ((Heading(heading), None), *((text, None) for text in paragraphs))]
 
 
-def _about(root: str) -> PageMeta:
-    faq = {
+def _faq_page(faq) -> dict:
+    return {
         "@context": SCHEMA,
         "@type": "FAQPage",
         "mainEntity": [
             {"@type": "Question", "name": question, "acceptedAnswer": {"@type": "Answer", "text": answer}}
-            for question, answer in ABOUT_FAQ
+            for question, answer in faq
         ],
     }
-    body: list[tuple[str, str | None]] = [("About ECHO", None), (ABOUT_INTRO, None)]
-    for heading, text in ABOUT_SECTIONS + ABOUT_FAQ:
-        body += [(heading, None), (text, None)]
-    body += [("Pricing", "/pricing"), ("Watch reels", "/reels"), ("Explore", "/explore")]
+
+
+def _home(root: str) -> PageMeta:
+    website = {"@context": SCHEMA, "@type": "WebSite", "name": BRAND_NAME, "alternateName": BRAND_ALTERNATE_NAMES,
+               "url": f"{root}/", "description": DEFAULT_DESCRIPTION}
     return PageMeta(
-        title="About ECHO",
+        title="ECHO Multiverse: VR social media for VR180 and 360° video",
+        canonical=f"{root}/",
+        image=absolute(root, CARD_PATH),
+        json_ld=(website, _organization(root)),
+        body=((HOME_HEADING, None), (HOME_INTRO, None), ("Post your video", "/signup"), ("Watch reels", "/reels"),
+              *_section_body(HOME_SECTIONS), (SHARE_HEADING, "/share-vr180-360-video"),
+              (SOCIAL_HEADING, "/vr-social-media"), ("Explore reels", "/explore"), ("About ECHO", "/about")),
+    )
+
+
+# Search landing pages: path -> (title, description, heading, intro, sections, faq). Each answers one
+# question a visitor has; near-copies for more keywords would be doorway pages, which Google removes.
+LANDING_PAGES = {
+    "/share-vr180-360-video": (
+        "How to share VR180 and 360° video online · ECHO",
+        "Post VR180, 360° and 3D video for free. Which files work, how to keep the VR view right, "
+        "and how people watch your link on a phone or a Meta Quest.",
+        SHARE_HEADING, SHARE_INTRO, SHARE_SECTIONS, SHARE_FAQ,
+    ),
+    "/vr-social-media": (
+        "VR social media for VR180 and 360° video · ECHO",
+        "ECHO Multiverse is a social network for VR video: post VR180 and 360° clips, follow creators and comment. "
+        "How it differs from VRChat, YouTube and Vimeo.",
+        SOCIAL_HEADING, SOCIAL_INTRO, SOCIAL_SECTIONS, SOCIAL_FAQ,
+    ),
+}
+
+
+def _landing(root: str, path: str) -> PageMeta:
+    title, description, heading, intro, sections, faq = LANDING_PAGES[path]
+    other = next(p for p in LANDING_PAGES if p != path)
+    body = [(heading, None), (intro, None), *_section_body(sections), (Heading("Questions"), None)]
+    for question, answer in faq:
+        body += [(question, None), (answer, None)]
+    body += [("Post your video", "/signup"), ("Watch reels", "/reels"), (LANDING_PAGES[other][2], other),
+             ("About ECHO", "/about")]
+    return PageMeta(title=title, description=description, canonical=root + path, image=absolute(root, CARD_PATH),
+                    json_ld=(_faq_page(faq),), body=tuple(body))
+
+
+def _about(root: str) -> PageMeta:
+    body: list[tuple[str, str | None]] = [("About ECHO Multiverse", None), (ABOUT_INTRO, None)]
+    for heading, text in ABOUT_SECTIONS:
+        body += [(Heading(heading), None), (text, None)]
+    body.append((Heading("Questions"), None))
+    for question, answer in ABOUT_FAQ:
+        body += [(question, None), (answer, None)]
+    body += [("Pricing", "/pricing"), ("Watch reels", "/reels"), ("Explore", "/explore"),
+             *((page[2], path) for path, page in LANDING_PAGES.items())]
+    return PageMeta(
+        title="About ECHO Multiverse",
         description=describe(ABOUT_INTRO),
         canonical=f"{root}/about",
         image=absolute(root, CARD_PATH),
-        json_ld=(_organization(root), faq),
+        json_ld=(_organization(root), _faq_page(ABOUT_FAQ)),
         body=tuple(body),
     )
 
@@ -409,7 +482,7 @@ def _feed(db: Session, root: str) -> PageMeta:
     body: list[tuple[str, str | None]] = [(title.removesuffix(" · ECHO"), None), (description, None),
                                           (FEED_INTRO, None)]
     if posts:
-        body.append(("In the feed now", None))
+        body.append((Heading("In the feed now"), None))
     for post in posts:
         name = reel_name(post) or "A reel"
         body.append((f"{name} by @{handles[post.owner_id]}", f"/reels/{post.id}"))
@@ -448,14 +521,14 @@ def _hub(db: Session, root: str, path: str) -> PageMeta:
     packs = public_packs(db)[:HUB_PACK_LINKS]
     body: list[tuple[str, str | None]] = [(title.removesuffix(" · ECHO"), None), (description, None)]
     if posts:
-        body += [("Latest reels", None), *_reel_links(posts)]
+        body += [(Heading("Latest reels"), None), *_reel_links(posts)]
     if tags:
-        body += [("Popular tags", None), *[(f"#{slug}", f"/explore/tag/{quote(slug)}") for slug, _ in tags]]
+        body += [(Heading("Popular tags"), None), *[(f"#{slug}", f"/explore/tag/{quote(slug)}") for slug, _ in tags]]
     if places:
-        body += [("Places", None), *[(", ".join(p for p in (place["city"], place["country"]) if p),
+        body += [(Heading("Places"), None), *[(", ".join(p for p in (place["city"], place["country"]) if p),
                                       f"/explore/location/{quote(key)}") for key, place in places]]
     if packs:
-        body += [("Reel Packs", None), *[(pack.title or "A Reel Pack", f"/packs/{pack.id}") for pack, _ in packs]]
+        body += [(Heading("Reel Packs"), None), *[(pack.title or "A Reel Pack", f"/packs/{pack.id}") for pack, _ in packs]]
     body.append(("About ECHO", "/about"))
     collection = {
         "@context": SCHEMA,
@@ -510,7 +583,7 @@ def _tag(db: Session, root: str, raw: str) -> PageMeta:
     if not posts:
         return _not_found(root)
     return _collection(root, f"{root}/explore/tag/{quote(tag.slug)}", f"#{tag.name} spatial video and VR reels · ECHO",
-                       f"Reels tagged #{tag.name} on ECHO: spatial video, 3D and VR180 you can watch on screen or in VR.", posts)
+                       f"Reels tagged #{tag.name} on ECHO: 360°, VR180, 3D and flat video you can watch on screen or in VR.", posts)
 
 
 def public_places(db: Session) -> dict[str, dict]:
@@ -542,7 +615,7 @@ def _location(db: Session, root: str, raw: str) -> PageMeta:
         return _not_found(root)
     name = ", ".join(part for part in (place["city"], place["country"]) if part)
     return _collection(root, f"{root}/explore/location/{quote(key)}", f"{name} reels · ECHO",
-                       f"Reels from {name} on ECHO: spatial video, 3D and VR180 you can watch on screen or in VR.",
+                       f"Reels from {name} on ECHO: 360°, VR180, 3D and flat video you can watch on screen or in VR.",
                        place["posts"][:LIST_REEL_LINKS])
 
 
@@ -558,6 +631,8 @@ def resolve(path: str, query: dict[str, str], root: str, db: Session) -> PageMet
         return _home(root)
     if clean == "/about":
         return _about(root)
+    if clean in LANDING_PAGES:
+        return _landing(root, clean)
     if clean == "/reels" and not query.get("post"):
         return _feed(db, root)
     if clean in HUB_PATHS and clean != "/reels":
