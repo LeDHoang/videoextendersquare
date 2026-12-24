@@ -1,8 +1,8 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../hooks/AuthContext.jsx';
-import { SHARE_HEADING, SOCIAL_HEADING } from '../../pages/landingText.js';
+import { SHARE_HEADING } from '../../pages/landingText.js';
 import { stereoCropClass } from '../../utils/mediaFormat.js';
 import { reelPath } from '../../utils/profileLinks.js';
 import { Button } from '../ui/controls.jsx';
@@ -85,18 +85,32 @@ export function LandingFaq({ faq }) {
   );
 }
 
-/* The close of every page: the guides (less the one being read), and one last way to post. */
+const GUIDES = [
+  ['share', '/share-vr180-360-video', SHARE_HEADING, 'Which files work, and how to post one.'],
+  ['social', '/vr-social-media', 'VR social media', 'What it is, and what you can do here.'],
+  ['about', '/about', 'About ECHO', 'What the app does, and for whom.'],
+  ['pricing', '/pricing', 'Pricing', 'Posting is free. The AI tools cost credits.'],
+  ['explore', '/explore', 'Explore reels', 'Find reels by place and by tag.'],
+];
+
+/* The close of every page: one last way to post, then the guides (less the one being read). */
 export function LandingEnd({ page }) {
   return (
     <aside className="sx-ld-end" aria-label="More about ECHO">
-      <nav aria-label="Guides">
-        {page === 'share' ? null : <Link to="/share-vr180-360-video">{SHARE_HEADING}</Link>}
-        {page === 'social' ? null : <Link to="/vr-social-media">{SOCIAL_HEADING}</Link>}
-        {page === 'about' ? null : <Link to="/about">About ECHO</Link>}
-        <Link to="/pricing">Pricing</Link>
-        <Link to="/explore">Explore reels</Link>
+      <div className="sx-ld-close">
+        <div>
+          <h2>Post your first VR180 or 360° video</h2>
+          <p>It is free. You get one link that opens on a phone, a laptop or a Meta Quest.</p>
+          <PostButton />
+        </div>
+        <img src={`${ART}/maze-view.webp`} alt="Curving white walls of an outdoor maze under a blue sky" width="1200" height="800" loading="lazy" />
+      </div>
+      <p className="sx-ld-credit">Picture: {D_SAV360}</p>
+      <nav className="sx-ld-guides" aria-label="Guides">
+        {GUIDES.filter(([key]) => key !== page).map(([key, to, title, text]) => (
+          <Link key={key} to={to}><b>{title}</b><span>{text}</span></Link>
+        ))}
       </nav>
-      <PostButton />
     </aside>
   );
 }
@@ -118,22 +132,51 @@ export function FrameToView() {
   );
 }
 
-/* The same reel on the three screens people open it on. */
+const SCREENS = [
+  ['laptop', 1120, 700, 'Laptop', 'Drag the view', 'A reel on a laptop: the pointer drags the view from a stone tower to the mountains'],
+  ['phone', 420, 840, 'Phone', 'Swipe the view', 'The same reel on a phone: a finger swipes the view around'],
+  ['headset', 960, 620, 'Meta Quest', 'Turn your head', 'The same reel in a headset: the view turns with the head, and is much wider'],
+];
+
+/* The same reel on the three screens people open it on, as silent loops of looking around in each. */
 export function OneLink() {
+  const rowRef = useRef(null);
+  const [playing, setPlaying] = useState(() => !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+  useEffect(() => {
+    const clips = [...rowRef.current.querySelectorAll('video')];
+    // Loads the clips only when they are on screen, and rests them when they are not.
+    const watcher = window.IntersectionObserver && new IntersectionObserver(([entry]) => {
+      for (const clip of clips) {
+        if (!playing || !entry.isIntersecting) clip.pause();
+        // A phone in low power mode refuses to autoplay: the button then says "Play".
+        else clip.play().catch((error) => { if (error.name === 'NotAllowedError') setPlaying(false); });
+      }
+    });
+    watcher?.observe(rowRef.current);
+    return () => watcher?.disconnect();
+  }, [playing]);
   return (
-    <div className="sx-ld-screens">
-      <figure>
-        <img src={`${ART}/tower-laptop.webp`} alt="The reel on a laptop" width="960" height="600" loading="lazy" />
-        <figcaption>Laptop: drag the view</figcaption>
-      </figure>
-      <figure>
-        <img src={`${ART}/tower-phone.webp`} alt="The same reel on a phone" width="420" height="840" loading="lazy" />
-        <figcaption>Phone: swipe the view</figcaption>
-      </figure>
-      <figure>
-        <img src={`${ART}/tower-headset.webp`} alt="The same reel in a headset, much wider" width="900" height="840" loading="lazy" />
-        <figcaption>Meta Quest: turn your head</figcaption>
-      </figure>
+    <div className="sx-ld-screens" ref={rowRef}>
+      {/* The headset's outline, with room for the nose. */}
+      <svg width="0" height="0" aria-hidden="true">
+        <clipPath id="sx-ld-visor" clipPathUnits="objectBoundingBox">
+          <path d="M.13 0H.87C.96 0 1 .08 1 .24V.68C1 .9 .95 1 .86 1H.67C.61 1 .59 .94 .57 .89 .55 .84 .53 .82 .5 .82S.45 .84 .43 .89C.41 .94 .39 1 .33 1H.14C.05 1 0 .9 0 .68V.24C0 .08 .04 0 .13 0Z" />
+        </clipPath>
+      </svg>
+      {SCREENS.map(([name, width, height, title, how, label]) => (
+        <figure key={name}>
+          <div className={`sx-ld-device is-${name}`}>
+            <span>
+              <video src={`${ART}/tower-${name}.mp4`} poster={`${ART}/tower-${name}.webp`} width={width} height={height} aria-label={label} preload="none" muted loop playsInline />
+            </span>
+          </div>
+          <figcaption><b>{title}</b>{how}</figcaption>
+        </figure>
+      ))}
+      <p className="sx-ld-credit">
+        <button type="button" onClick={() => setPlaying(!playing)}>{playing ? 'Pause' : 'Play'}</button>
+        Video: {D_SAV360}
+      </p>
     </div>
   );
 }

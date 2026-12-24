@@ -1,8 +1,8 @@
 # Landing page pictures
 
-Still frames from public reels on ECHO, for the home, About and landing pages.
+Still frames and short silent clips from public reels on ECHO, for the home, About and landing pages.
 
 | Files | Source | Licence | Changes |
 |-------|--------|---------|---------|
-| `tower-*.webp`, `frame-360-tb.webp`, `frame-180-sbs.webp` | D-SAV360: A Dataset of Gaze Scanpaths on 360° Ambisonic Videos. Bernal-Berdun, Martin, Malpica, Perez, Gutierrez, Masia, Serrano, University of Zaragoza, IEEE TVCG 2023, https://doi.org/10.1109/TVCG.2023.3320237, https://zenodo.org/records/19052701 | CC BY 4.0, https://creativecommons.org/licenses/by/4.0/ | Single frames, cropped, resized, re-projected; `frame-180-sbs.webp` is the front half of a 360° 3D frame, laid side by side |
+| `tower-*.webp`, `tower-*.mp4`, `maze-view.webp`, `frame-360-tb.webp`, `frame-180-sbs.webp` | D-SAV360: A Dataset of Gaze Scanpaths on 360° Ambisonic Videos. Bernal-Berdun, Martin, Malpica, Perez, Gutierrez, Masia, Serrano, University of Zaragoza, IEEE TVCG 2023, https://doi.org/10.1109/TVCG.2023.3320237, https://zenodo.org/records/19052701 | CC BY 4.0, https://creativecommons.org/licenses/by/4.0/ | Single frames, cropped, resized, re-projected; the `.mp4` clips are 8 seconds of one reel, re-projected with a moving view and looped, with a pointer or finger drawn on top; `frame-180-sbs.webp` is the front half of a 360° 3D frame, laid side by side |
 | `rocket-*.webp`, `frame-360.webp` | NASA, Stennis B-2 Test Stand 360 video (images.nasa.gov, MSFC) | NASA media guidelines, https://www.nasa.gov/nasa-brand-center/images-and-media/: credit NASA, show no NASA logo, imply no endorsement | Single frames, resized, re-projected |

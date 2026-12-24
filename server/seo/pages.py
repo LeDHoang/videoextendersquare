@@ -48,6 +48,9 @@ BRAND_ALTERNATE_NAMES = ["ECHO", "echomultiverse", "echomultiverse.com"]
 BRAND_PROFILES = ["https://x.com/EchoMultiHQ"]
 PROFILE_REEL_LINKS = 20
 LIST_REEL_LINKS = 20
+# A tag or place with fewer reels opens for people but stays out of search and the sitemap: most tags
+# hold one reel, and a new site's few crawler visits should go to its fuller pages.
+MIN_LIST_REELS = 3
 HUB_TAG_LINKS = 30
 HUB_PLACE_LINKS = 20
 HUB_PACK_LINKS = 20
@@ -306,6 +309,7 @@ def _profile(db: Session, root: str, username: str) -> PageMeta:
         title=f"{person} ({handle}) · ECHO",
         description=description,
         canonical=canonical,
+        robots="index,follow" if posts else NOINDEX,
         og_type="profile",
         image=image,
         json_ld=(profile_ld,),
@@ -559,6 +563,7 @@ def _collection(root: str, canonical: str, title: str, description: str, posts) 
     }
     body = [(title.removesuffix(" · ECHO"), None), (description, None), *_reel_links(posts), ("About ECHO", "/about")]
     return PageMeta(title=title, description=description, canonical=canonical, image=absolute(root, CARD_PATH),
+                    robots="index,follow" if len(posts) >= MIN_LIST_REELS else NOINDEX,
                     json_ld=(collection,), body=tuple(body))
 
 

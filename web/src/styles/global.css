@@ -1904,28 +1904,117 @@ button:hover .sx-sidebar-hero-logo,
 }
 
 .sx-ld-frame img,
-.sx-ld-screens img,
 .sx-ld-files img,
 .sx-ld-poster {
   border-radius: var(--sx-radius);
 }
 
-/* The column shares are the pictures' own width/height ratios, so a row of them has one height. */
+/* The column shares are the pictures' own width/height ratios, so the two have one height. */
 .sx-ld-frame {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
   gap: var(--sx-4);
 }
 
-.sx-ld-screens {
-  display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(0, 0.5fr) minmax(0, 1.0714fr);
-  gap: var(--sx-4);
-}
-
-.sx-ld-screens img,
 .sx-ld-frame img {
   height: auto;
+}
+
+/* Three devices standing on one line, drawn in ink around the clips. */
+.sx-ld-screens {
+  display: grid;
+  grid-template-columns: minmax(0, 1.62fr) minmax(0, 0.56fr) minmax(0, 1.34fr);
+  gap: var(--sx-5) clamp(28px, 4.4vw, 64px);
+  align-items: end;
+}
+
+.sx-ld-screens svg {
+  position: absolute;
+}
+
+.sx-ld-screens video {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.sx-ld-device {
+  position: relative;
+}
+
+.sx-ld-device > span {
+  display: block;
+  overflow: hidden;
+  background: var(--sx-ink);
+}
+
+.sx-ld-device.is-laptop {
+  padding: 0 5% 12px;
+}
+
+.sx-ld-device.is-laptop > span {
+  padding: 10px 10px 12px;
+  border-radius: 14px 14px 0 0;
+}
+
+.sx-ld-device.is-laptop::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 12px;
+  border-radius: 2px 2px 12px 12px;
+  background: var(--sx-ink-3);
+}
+
+.sx-ld-device.is-phone > span {
+  padding: 8px;
+  border-radius: 28px;
+}
+
+.sx-ld-device.is-phone video {
+  border-radius: 20px;
+}
+
+.sx-ld-device.is-headset {
+  padding: 0 12px;
+}
+
+.sx-ld-device.is-headset::before {
+  content: '';
+  position: absolute;
+  inset: 32% 0;
+  border-radius: 4px;
+  background: var(--sx-ink-3);
+}
+
+.sx-ld-device.is-headset > span {
+  position: relative;
+  padding: 11px;
+  clip-path: url(#sx-ld-visor);
+}
+
+.sx-ld-device.is-headset video {
+  clip-path: url(#sx-ld-visor);
+}
+
+.sx-ld-screens figcaption {
+  padding-top: var(--sx-3);
+}
+
+.sx-ld-screens figcaption b {
+  display: block;
+  font-size: 1.15rem;
+}
+
+.sx-ld-credit button {
+  margin-right: var(--sx-3);
+  padding: 4px 12px;
+  border: 1px solid var(--sx-ink);
+  border-radius: var(--sx-radius);
+  background: none;
+  color: var(--sx-ink);
+  font: inherit;
+  cursor: pointer;
 }
 
 .sx-ld-files {
@@ -1946,6 +2035,7 @@ button:hover .sx-sidebar-hero-logo,
 .sx-ld-credit a,
 .sx-ld-look figcaption a {
   color: inherit;
+  white-space: nowrap;
 }
 
 .sx-ld-steps {
@@ -2053,34 +2143,88 @@ button:hover .sx-sidebar-hero-logo,
 }
 
 .sx-ld-end {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sx-5);
-  align-items: end;
-  justify-content: space-between;
   margin-top: clamp(56px, 7vw, 104px);
-  padding: clamp(24px, 3.4vw, 48px);
-  border-radius: var(--sx-radius);
-  background: var(--sx-ink);
 }
 
-.sx-ld-end nav {
+/* The close is one field of the action colour, so its button is ink. */
+.sx-ld-close {
   display: grid;
-  justify-items: start;
-  gap: var(--sx-3);
+  grid-template-columns: minmax(0, 6fr) minmax(0, 7fr);
+  min-height: clamp(320px, 29vw, 440px);
+  overflow: hidden;
+  border-radius: var(--sx-radius);
+  background: var(--sx-accent);
+  color: var(--sx-on-accent);
 }
 
-.sx-ld-end nav a {
-  color: var(--sx-bg);
-  font: 700 clamp(1.35rem, 2.6vw, 2.3rem)/1.12 var(--sx-font-display);
-  letter-spacing: -0.025em;
+.sx-ld-close > div {
+  display: grid;
+  gap: var(--sx-4);
+  align-content: center;
+  justify-items: start;
+  padding: clamp(28px, 4.4vw, 64px);
+}
+
+.sx-ld-close h2 {
+  color: inherit;
+  font: 900 clamp(2rem, 3.6vw, 3.3rem)/1.02 var(--sx-font-display);
+  font-variation-settings: 'opsz' 72, 'SOFT' 0, 'WONK' 1;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+
+.sx-ld-close p {
+  max-width: 40ch;
+  font-size: 1.15rem;
+  line-height: 1.5;
+}
+
+.sx-ld-close .sx-btn.sx-btn--lg {
+  margin-top: var(--sx-2);
+  border-color: var(--sx-carbon);
+  background: var(--sx-carbon);
+  color: var(--sx-on-carbon);
+}
+
+/* Fills the panel, and leaves its height to the text. */
+.sx-ld-close img {
+  height: 0;
+  min-height: 100%;
+  object-fit: cover;
+}
+
+.sx-ld-end > .sx-ld-credit {
+  padding-top: var(--sx-2);
+}
+
+.sx-ld-guides {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: var(--sx-5) var(--sx-6);
+  margin-top: var(--sx-6);
+}
+
+.sx-ld-guides a {
+  color: var(--sx-ink-2);
+  font-size: 0.95rem;
+  line-height: 1.4;
   text-decoration: none;
 }
 
-.sx-ld-end nav a:hover {
+.sx-ld-guides b {
+  display: block;
+  margin-bottom: var(--sx-1);
+  color: var(--sx-ink);
+  font-size: 1.1rem;
+  line-height: 1.3;
   text-decoration: underline;
+  text-decoration-color: var(--sx-accent);
   text-decoration-thickness: 2px;
-  text-underline-offset: 0.14em;
+  text-underline-offset: 0.22em;
+}
+
+.sx-ld-guides a:hover b {
+  color: var(--sx-accent);
 }
 
 /* About opens on the mark itself. */
@@ -2119,6 +2263,16 @@ button:hover .sx-sidebar-hero-logo,
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
+  .sx-ld-close {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sx-ld-close img {
+    height: auto;
+    min-height: 0;
+    aspect-ratio: 2 / 1;
+  }
+
   .sx-ld-mark {
     order: -1;
     max-width: 140px;
@@ -2138,10 +2292,10 @@ button:hover .sx-sidebar-hero-logo,
 
   /* Laptop across, then phone and headset side by side at one height. */
   .sx-ld-screens {
-    grid-template-columns: minmax(0, 0.5fr) minmax(0, 1.0714fr);
+    grid-template-columns: minmax(0, 0.56fr) minmax(0, 1.34fr);
   }
 
-  .sx-ld-screens figure:first-child {
+  .sx-ld-screens figure:first-of-type {
     grid-column: 1 / -1;
   }
 

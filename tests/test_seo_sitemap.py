@@ -43,6 +43,8 @@ def test_other_sitemaps_exclude_hidden(sitemap_client, seo_world):
     assert seo_world.packs.public_pack.id in packs and seo_world.packs.unlisted_pack.id not in packs
     assert "/explore/tag/tokyo" in tags and "banned" not in tags
     assert "/explore/location/tokyo--japan" in places
+    # Left out for having too few public reels, like their noindex pages.
+    assert "/profile/carol" not in profiles and "/explore/tag/vr180" not in tags and "oslo" not in places
 
 
 def test_paging(sitemap_client, monkeypatch):
@@ -59,6 +61,15 @@ def test_robots_allows_all_with_sitemap():
     assert text.startswith("User-agent: *\n") and "\nAllow: /\n" in text and "Sitemap: https://echomultiverse.com/sitemap.xml" in text
     for path in ("/api/", "/messages", "/settings/", "/wallet", "/moderation", "/upload", "/packs/new"):
         assert f"Disallow: {path}" in text
+
+
+def test_robots_lets_google_render_public_pages():
+    # A blocked call answers Google's renderer with "499 Client Closed Request": without these, every
+    # profile rendered as "PROFILE UNAVAILABLE" and every page said "CAN'T REACH ECHO".
+    lines = (PUBLIC / "robots.txt").read_text().splitlines()
+    for path in ("/api/reels", "/api/packs", "/api/config", "/api/users/", "/api/auth/me",
+                 "/api/billing/catalog", "/api/billing/price-examples"):
+        assert f"Allow: {path}" in lines and lines.index(f"Allow: {path}") < lines.index("Disallow: /api/")
 
 
 def test_llms_txt_links_key_pages():

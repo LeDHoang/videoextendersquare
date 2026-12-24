@@ -13,7 +13,7 @@ from sqlalchemy.orm import sessionmaker
 from server.seo import sitemap
 from server.social.auth import SESSION_COOKIE, get_optional_auth, token_hash
 from server.social.database import Base
-from server.social.models import AuthSession, User
+from server.social.models import AuthSession, Post, User
 
 
 def _module():
@@ -73,6 +73,9 @@ def test_disable_hides_the_accounts_and_revokes_every_token(Session):
     with Session() as db:
         real = _real_user(db)
         tokens = probe_accounts.enable(db, 2)
+        for user in db.query(User).all():  # the sitemap lists only profiles with a public reel
+            db.add(Post(owner_id=user.id, media_path=f"uploads/{user.username}/a.mp4", media_type="video"))
+        db.commit()
         assert probe_accounts.disable(db) == 2
         for _, token, _ in tokens:
             assert _signed_in_user(db, token) is None

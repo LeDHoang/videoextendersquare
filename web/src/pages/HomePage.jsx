@@ -13,8 +13,7 @@ const PICTURES = [<FrameToView />, <OneLink />, <LatestReels />];
 /*
  * The home page for visitors who are not signed in; members go straight to the feed. It used to send
  * everyone to /reels, so search engines, which run the app, indexed "/" as an unlabelled video player.
- * It shows before the session check answers: robots.txt keeps /api/auth/me from Googlebot, so for it
- * the check never ends.
+ * It shows before the session check answers, so a crawler or a slow connection never gets a blank page.
  */
 export default function HomePage() {
   const { user, loading } = useAuth();
