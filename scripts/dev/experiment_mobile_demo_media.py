@@ -10,6 +10,7 @@ result; run this file alone to look at it:
 from __future__ import annotations
 
 import math
+import multiprocessing
 import os
 import shutil
 import subprocess
@@ -100,7 +101,7 @@ def _blur_f(band: Image.Image, sigma: float) -> Image.Image:
     return Image.fromarray(data.astype(np.float32))
 
 
-_GRAIN = np.random.default_rng(7).random((2048, 4096, 1), np.float32)
+_GRAIN = np.random.default_rng(7).random((2700, 4096, 1), np.float32)
 
 
 def to8(picture: np.ndarray) -> np.ndarray:
@@ -801,3 +802,335 @@ def lift_shaft(path: Path) -> None:
     pulse = [(i * 0.375, 110 if i % 4 else 82.4) for i in range(24)]
     sound = mixdown((1.0, plucks(9, pulse, 7)), (0.5, pad(9, [82.4, 123.5, 185, 246.9])))
     write_video(path, frames(), sound, loops=3, crf=21)
+
+
+# ---- Land, drawn from a height map. ----
+
+def lit(height: np.ndarray, sun_up: float, side: float = 0.35) -> np.ndarray:
+    """Light on each cell of a tiling height map under a sun *sun_up* radians high at -x: shading times cast shadow."""
+    slope_z, slope_x = np.gradient(np.pad(height, 1, mode="wrap"))
+    slope_x, slope_z = slope_x[1:-1, 1:-1], slope_z[1:-1, 1:-1]
+    normal = 1 / np.sqrt(slope_x ** 2 + slope_z ** 2 + 1)
+    toward = np.array([-math.cos(side) * math.cos(sun_up), math.sin(sun_up), -math.sin(side) * math.cos(sun_up)])
+    light = np.clip((-slope_x * toward[0] - slope_z * toward[2] + toward[1]) * normal, 0, 1)
+    fall = math.tan(sun_up)
+    twice = np.concatenate([height, height], axis=1) + np.arange(height.shape[1] * 2) * fall
+    over = np.maximum.accumulate(twice, axis=1)[:, height.shape[1]:] - twice[:, height.shape[1]:]
+    return (light * smooth(1.2, 0.0, over)).astype(np.float32)
+
+
+def land_view(height: np.ndarray, colour: np.ndarray, w: int, h: int, horizon: float, focal: float, eye: tuple[float, float, float],
+              sky: np.ndarray, haze: np.ndarray, clear: float, near: float, far: float, steps: int = 420, ripple: float = 0) -> np.ndarray:
+    """The view over a tiling height map from *eye* (x, up, z), one map cell per unit."""
+    n = height.shape[0]
+    z = np.geomspace(near, far, steps, dtype=np.float32)[:, None]
+    x = eye[0] + (np.arange(w, dtype=np.float32) + 0.5 - w / 2)[None] / focal * z
+    row = np.broadcast_to(eye[2] + z, x.shape)
+    x0, z0 = np.floor(x).astype(np.int32), np.floor(row).astype(np.int32)
+    fx, fz = x - x0, row - z0
+    corners = [((z0 + dz) % n * n + (x0 + dx) % n, (fx if dx else 1 - fx) * (fz if dz else 1 - fz)) for dz in (0, 1) for dx in (0, 1)]
+    up = sum(height.ravel()[at] * weight for at, weight in corners)
+    tone = sum(colour.reshape(-1, 3)[at] * weight[..., None] for at, weight in corners)
+    if ripple:
+        tone = tone * (1 + ripple * np.exp(-z / 60) * np.sin(4.2 * x + 2.2 * np.sin(0.21 * row) + 1.7 * np.sin(0.13 * x + 0.3 * row)))[..., None]
+    veil = np.exp(-z / clear)[..., None]
+    tone = haze + (tone - haze) * veil
+    front = np.minimum.accumulate(horizon - focal * (up - eye[1]) / z, axis=0)
+    rows = np.arange(h, dtype=np.float32) + 0.5
+    index = np.stack([np.searchsorted(-front[:, i], -rows) for i in range(w)], axis=1)
+    columns = np.arange(w)[None]
+    here, before = np.minimum(index, steps - 1), np.clip(index - 1, 0, steps - 1)
+    gap = front[before, columns] - front[here, columns]
+    share = np.clip((front[before, columns] - rows[:, None]) / np.maximum(gap, 1e-3), 0, 1)[..., None]
+    ground = tone[before, columns] * (1 - share) + tone[here, columns] * share
+    return np.where((index >= steps)[..., None], sky, ground)
+
+
+def dune_map(n: int = 1024) -> np.ndarray:
+    """Dunes with a long windward side and a steep lee side."""
+    field = cloud(n, n, 77, 2.6, 0.55, 2)
+    crest = 1 - np.abs(2 * cloud(n, n, 78, 2.5, 0.45, 3) - 1)
+    height = (0.35 * field + 0.65 * smooth(0.2, 1.0, crest) ** 1.2) * 46
+    at = np.arange(n)
+    return np.stack([np.interp(at - line * 0.55, at, line, period=n) for line in height]).astype(np.float32)
+
+
+def wind_writes(path: Path) -> None:
+    """A slow flight over dunes at sunrise."""
+    w, h, count = 1280, 720, 6 * FPS
+    height = dune_map()
+    light = lit(height, 0.24)
+    colour = ramp([(0, "#3a2136"), (0.18, "#7a3f3d"), (0.45, "#d9824a"), (0.8, "#ffc27c"), (1, "#ffe2b0")], light)
+    up = np.arange(h) / 250
+    sky = np.repeat(ramp([(0, "#5c6f9e"), (0.45, "#c79aa0"), (0.85, "#ffcf9a"), (1, "#ffe3b8")], up)[:, None], w, axis=1)
+    glow = np.exp(-np.hypot(np.arange(w)[None] - 170, np.arange(h)[:, None] - 190) / 210)[..., None]
+    sky = sky + glow * rgb("#ffb870") * 0.55
+    haze = rgb("#f0b98c")
+
+    def frames():
+        for n in range(count):
+            eye = (120 + n * 0.10, 62 + 1.5 * math.sin(n / count * math.pi), n * 0.42)
+            yield to8(land_view(height, colour, w, h, 232, 760, eye, sky, haze, 420, 24, 900, ripple=0.10))
+
+    sound = mixdown((1.0, hiss(6, 31, 1.7, 60, 2600) * (0.6 + 0.4 * np.sin(2 * np.pi * np.arange(6 * RATE) / RATE / 6))), (0.35, pad(6, [73.4, 110, 146.8, 220])))
+    write_video(path, frames(), sound, crf=23)
+
+
+def three_mornings(folder: Path) -> list[Path]:
+    """One ridge in three lights and three shapes."""
+    n = 1024
+    rough = 1 - np.abs(2 * cloud(n, n, 91, 2.0, 1, 2) - 1)
+    height = (0.55 * smooth(0.1, 1, rough) ** 1.6 + 0.45 * cloud(n, n, 92, 2.5, 1, 1)) * 190
+    out = []
+    looks = [
+        ("dawn", 1350, 900, 0.20, [(0, "#141d3c"), (0.35, "#5a4a74"), (0.75, "#f08a78"), (1, "#ffd9c0")], [(0, "#35406f"), (0.6, "#d98d92"), (1, "#ffd3ad")], "#c98f95", (300, 215, 40)),
+        ("noon", 1080, 1350, 0.75, [(0, "#23384a"), (0.35, "#56727a"), (0.7, "#c8d4d2"), (1, "#ffffff")], [(0, "#2f78b0"), (0.7, "#9cc8dd"), (1, "#e6f1ee")], "#bfd6dd", (520, 225, 310)),
+        ("dusk", 1080, 1080, 0.14, [(0, "#0c1024"), (0.4, "#33285a"), (0.8, "#b2557c"), (1, "#ff9d70")], [(0, "#141a40"), (0.6, "#6f4a86"), (1, "#ff9f78")], "#7c5583", (760, 205, 640)),
+    ]
+    for name, w, h, sun_up, ground, air, haze, eye in looks:
+        light = lit(height, sun_up)
+        snow = smooth(95, 130, height)[..., None]
+        colour = mix(ramp(ground, light * 0.72), ramp(ground, 0.25 + light * 0.75), snow)
+        horizon = h * 0.40
+        sky = np.repeat(ramp(air, np.arange(h * 2) / 2 / horizon)[:, None], w * 2, axis=1)
+        sky += (smooth(0.5, 0.8, cloud(h * 2, w * 2, len(name) + w, 1.6, 6, 2)) * 0.12)[..., None]
+        view = land_view(height, colour, w * 2, h * 2, horizon * 2, w * 1.9, eye, sky, rgb(haze), 520, 30, 1500, 1100)
+        out.append(folder / f"{name}.jpg")
+        Image.fromarray(to8(view)).resize((w, h), Image.Resampling.BOX).save(out[-1], quality=88)
+    return out
+
+
+# ---- Stills. ----
+
+def five_nights(folder: Path) -> list[Path]:
+    """The same moon on five nights."""
+    size, r = (1080, 1350), 400
+    span = np.arange(-r - 2, r + 3, dtype=np.float32) / r
+    x, y = np.meshgrid(span, span)
+    inside = np.clip((1 - np.hypot(x, y)) * r + 0.5, 0, 1)
+    z = np.sqrt(np.clip(1 - x * x - y * y, 0.0001, 1))
+    stretch = np.arccos(np.clip(z, 0, 1)) / np.maximum(np.hypot(x, y), 1e-3)
+    u, v = x * stretch, y * stretch
+    n = 1024
+    at = ((v * 230 + n / 2).astype(int) % n, (u * 230 + n / 2).astype(int) % n)
+    height = cloud(n, n, 61, 1.7, 1, 3)[at] * 0.02
+    rng = np.random.default_rng(62)
+    rays = np.zeros_like(x)
+    for size_r in np.concatenate([rng.uniform(0.012, 0.03, 420), rng.uniform(0.03, 0.075, 90), rng.uniform(0.08, 0.15, 12)]):
+        cu, cv = rng.uniform(-1.5, 1.5, 2)
+        d = np.hypot(u - cu, v - cv) / size_r
+        height += size_r * 0.11 * (np.where(d < 1, d ** 2 - 1, 0) + 0.42 * np.exp(-((d - 1) / 0.28) ** 2))
+        if size_r > 0.055 and rng.random() < 0.3:
+            rays += np.exp(-d / 4) * 0.22
+    seas = smooth(0.50, 0.66, cloud(n, n, 63, 2.3, 1, 1)[at])
+    tone = (0.86 - 0.42 * seas + rays) * (0.9 + 0.35 * (cloud(n, n, 64, 1.2)[at] - 0.5))
+    gy, gx = np.gradient(height * (1 - 0.6 * seas), 1 / r)
+    normal = np.stack([x - gx * 0.85, y - gy * 0.85, z], axis=-1)
+    normal /= np.linalg.norm(normal, axis=-1, keepdims=True)
+    out = []
+    for i, turn in enumerate((-118, -72, -20, 62, 122)):
+        a = math.radians(turn)
+        light = np.clip(normal @ np.array([math.sin(a), -0.12, math.cos(a)]), 0, 1) ** 0.8
+        moon = (tone * light * 0.98)[..., None] * rgb("#fff4e0") + 0.012 * tone[..., None] * rgb("#8fa8e0")
+        page = np.repeat(ramp([(0, "#060913"), (1, "#101830")], np.arange(size[1]) / size[1])[:, None], size[0], axis=1)
+        many = np.random.default_rng(70 + i)
+        dots = np.zeros((size[1], size[0]), np.float32)
+        dots[many.integers(0, size[1], 260), many.integers(0, size[0], 260)] = many.random(260) ** 4
+        page += (blur(dots, 0.8) * 3)[..., None]
+        top, left = size[1] // 2 - r - 2, size[0] // 2 - r - 2
+        part = page[top:top + len(span), left:left + len(span)]
+        page[top:top + len(span), left:left + len(span)] = mix(part, moon, inside[..., None])
+        page += (blur(page.mean(axis=2) * (page.mean(axis=2) > 0.3), 45) * 0.35)[..., None] * rgb("#c9d6ff")
+        out.append(folder / f"{i + 1}.jpg")
+        save(page, out[-1], 88)
+    return out
+
+
+def contour_study(path: Path) -> None:
+    """A made-up island as a printed map."""
+    w, h = 2160, 2700
+    height = cloud(h, h, 45, 2.7, 1, 1)[:, :w]
+    y, x = np.mgrid[0:h, 0:w].astype(np.float32)
+    height = height * 1.1 - 0.55 * np.hypot((x - w * 0.52) / w, (y - h * 0.5) / h) ** 1.6
+    sea = 0.33
+    level = (height - sea) * 34
+    gy, gx = np.gradient(level)
+    steep = np.hypot(gx, gy) + 1e-5
+    line = np.abs((level + 0.5) % 1 - 0.5) / steep
+    heavy = np.abs((level / 5 + 0.5) % 1 - 0.5) * 5 / steep
+    ink = np.maximum(smooth(2.6, 1.0, line) * 0.55, smooth(4.6, 2.6, heavy) * 0.9)
+    land = ramp([(0, "#efe4c9"), (0.35, "#e6cf9f"), (0.7, "#d99c6c"), (1, "#c2603f")], np.clip(level / 12, 0, 1))
+    water = ramp([(0, "#2f6f86"), (0.5, "#7fb0b8"), (1, "#c5dcd6")], np.clip(1 + level / 7, 0, 1))
+    page = np.where((level > 0)[..., None], land, water)
+    page = mix(page, np.where((level > 0)[..., None], rgb(INK), rgb("#2b5f74")), (ink * np.where(level > 0, 1, 0.45))[..., None])
+    page *= (1 + (cloud(h, h, 46, 0.4)[:, :w, None] - 0.5) * 0.05)
+    small = Image.fromarray(to8(page)).resize((w // 2, h // 2), Image.Resampling.BOX)
+    ImageOps.expand(small.crop((50, 50, w // 2 - 50, h // 2 - 50)), 50, tuple(int(v * 255) for v in rgb(PAPER))).save(path, quality=88)
+
+
+def two_inks(path: Path) -> None:
+    """A sun printed in two inks, dot by dot."""
+    side = 2160
+    y, x = np.mgrid[0:side, 0:side].astype(np.float32)
+
+    def screen(tone, angle, pitch):
+        a = math.radians(angle)
+        u, v = (x * math.cos(a) + y * math.sin(a)) / pitch, (-x * math.sin(a) + y * math.cos(a)) / pitch
+        from_dot = np.hypot(u % 1 - 0.5, v % 1 - 0.5)
+        return smooth(1.5 / pitch, -1.5 / pitch, from_dot - np.sqrt(np.clip(tone, 0, 1)) * 0.68)
+
+    page = np.broadcast_to(rgb(PAPER), (side, side, 3)) * (1 + (cloud(side, side, 3, 0.5)[..., None] - 0.5) * 0.06)
+    from_sun = np.hypot(x - 1120, y - 900)
+    sun = smooth(645, 640, from_sun) * (0.18 + 0.82 * smooth(300, 1500, y))
+    hills = under(1560 - 230 * ridge(side, 15, 1, 6, 1.1), side)
+    front = under(1800 - 180 * ridge(side, 18, 1, 5, 1.1), side)
+    yellow = smooth(645, 640, np.hypot(x - 1104, y - 888))
+    page = page * (1 - yellow[..., None] * (1 - rgb("#ffd84a")))
+    page = page * (1 - screen(sun, 22, 25)[..., None] * (1 - rgb("#ff4326")))
+    blue = np.maximum(hills * (0.30 + 0.35 * smooth(1300, 2000, y)), front * 0.92)
+    page = page * (1 - np.where(front > 0.5, front, screen(blue, 52, 25))[..., None] * (1 - rgb("#1d3f72")))
+    Image.fromarray(to8(page)).resize((side // 2, side // 2), Image.Resampling.BOX).save(path, quality=88)
+
+
+def compass_room(path: Path) -> None:
+    """A 360° photo that shows at a glance whether the viewer is turned, mirrored or upside down."""
+    n, w, h = 1024, 4096, 2048
+    walls = [("FRONT", "#c2391f"), ("RIGHT", "#d9a92b"), ("BACK", "#1f4a63"), ("LEFT", "#2f7f79"), ("UP", "#ece4d6"), ("DOWN", "#2a2522")]
+    faces = []
+    for name, colour in walls:
+        dark = name == "UP"
+        face = Image.new("RGB", (n, n), colour)
+        draw = ImageDraw.Draw(face)
+        thin = tuple(int(v) for v in mix(rgb(colour), rgb(INK if dark else PAPER), 0.22) * 255)
+        for i in range(0, n + 1, 128):
+            draw.line([(i, 0), (i, n)], fill=thin, width=3)
+            draw.line([(0, i), (n, i)], fill=thin, width=3)
+        ink = INK if dark else PAPER
+        draw.text((n / 2, n / 2), name, fill=ink, font=ImageFont.load_default(size=190), anchor="mm")
+        draw.polygon([(n / 2, 236), (n / 2 - 62, 330), (n / 2 + 62, 330)], fill=ink)
+        y, x = np.mgrid[0:n, 0:n].astype(np.float32) / n * 2 - 1
+        corner = 1 - 0.34 * (np.abs(x) ** 7 + np.abs(y) ** 7)
+        faces.append(np.asarray(face, np.float32) / 255 * corner[..., None])
+    faces = np.stack(faces)
+    lon = ((np.arange(w * 1) + 0.5) / w * 2 - 1) * np.pi
+    lat = (0.5 - (np.arange(h) + 0.5) / h) * np.pi
+    x, y, z = np.sin(lon)[None] * np.cos(lat)[:, None], np.repeat(np.sin(lat)[:, None], w, axis=1), np.cos(lon)[None] * np.cos(lat)[:, None]
+    largest = np.maximum(np.maximum(np.abs(x), np.abs(y)), np.abs(z))
+    page = np.empty((h, w, 3), np.float32)
+    # Each wall: which direction it is, and its right and down as seen from inside.
+    for i, (toward, right, down) in enumerate(((z, x, -y), (x, -z, -y), (-z, -x, -y), (-x, z, -y), (y, x, z), (-y, x, -z))):
+        here = toward >= largest - 1e-7
+        u, v = ((side[here] / toward[here] + 1) / 2 * (n - 1) for side in (right, down))
+        page[here] = faces[i][np.rint(v).astype(int), np.rint(u).astype(int)]
+    Image.fromarray(to8(page)).save(path, quality=85)
+
+
+def inside_the_globe(path: Path) -> None:
+    shutil.copy(EARTH, path)
+
+
+# ---- Profile pictures. ----
+
+def avatars(folder: Path) -> list[Path]:
+    side = 1200
+    y, x = np.mgrid[0:side, 0:side].astype(np.float32) / side * 2 - 1
+    r = np.hypot(x, y)
+
+    def ball(cx, cy, size):
+        return smooth(size + 0.004, size - 0.004, np.hypot(x - cx, y - cy))[..., None]
+
+    def flat(colour):
+        return np.broadcast_to(rgb(colour), (side, side, 3)).copy()
+
+    waves = [under(side * (0.5 + top / 2 + 0.035 * np.cos(np.arange(side) / side * 2 * np.pi * 2.5 + shift)), side)[..., None] for top, shift in ((0.12, 0), (0.36, 2), (0.62, 4))]
+    ferry = ramp([(0, "#0d1733"), (1, "#e88a68")], (y + 1) / 1.35)
+    ferry = mix(ferry, rgb("#ffe7b0"), ball(0.34, -0.36, 0.2))
+    hull = draw_mask(side, side, lambda d, s: [d.polygon([(p[0] * s, p[1] * s) for p in shape], fill=255) for shape in (
+        [(250, 690), (960, 690), (860, 850), (340, 850)], [(380, 560), (800, 560), (840, 690), (340, 690)], [(520, 440), (600, 440), (600, 560), (520, 560)])], 1)[..., None]
+    windows = draw_mask(side, side, lambda d, s: [d.rectangle([(420 + i * 72) * s, 600 * s, (460 + i * 72) * s, 650 * s], fill=255) for i in range(5)], 1)[..., None]
+    ferry = mix(mix(mix(ferry, rgb("#12131f"), hull), rgb("#ffd483"), windows), rgb("#0b2438"), under(np.full(side, 830.0) + 10 * np.cos(np.arange(side) / 45), side)[..., None])
+
+    planet = flat("#f0d9b0")
+    a = math.radians(-24)
+    u, v = x * math.cos(a) + y * math.sin(a), -x * math.sin(a) + y * math.cos(a)
+    band = np.hypot(u / 0.86, v / 0.24)
+    hoop = (smooth(1.01, 0.99, band) * smooth(0.70, 0.72, band))[..., None]
+    planet = mix(planet, rgb("#1f3f63"), hoop)
+    globe = ball(0, 0, 0.5) * np.where((v > 0) & (hoop[..., 0] > 0.5), 0, 1)[..., None]
+    planet = mix(planet, rgb("#ff5333") * (1 - 0.22 * smooth(-0.1, 0.5, v)[..., None]), globe)
+
+    tide = mix(flat("#f6c39a"), rgb("#e8583c"), ball(0, -0.12, 0.42))
+    for cover, colour in zip(waves, ("#5fa6b0", "#2a6f8a", "#153a5c"), strict=True):
+        tide = mix(tide, rgb(colour), cover)
+
+    room = flat("#17141f")
+    for size, colour in ((0.82, "#ff4a2a"), (0.60, "#f3d34a"), (0.38, "#58b0b4")):
+        room = mix(room, rgb(colour), smooth(0.028, 0.022, np.abs(np.hypot(x / size, y / (size * 0.42)) - 1) * size * 0.55)[..., None])
+        turn = size * 5
+        room = mix(room, rgb(colour), ball(size * math.cos(turn), size * 0.42 * math.sin(turn), 0.07))
+    room = mix(room, rgb(PAPER), ball(0, 0, 0.13))
+
+    moon = mix(flat("#0f1730"), rgb("#f4ead6"), ball(0, 0, 0.62))
+    moon = mix(moon, rgb("#0f1730"), ball(0.26, -0.10, 0.56))
+    for cx, cy in ((0.55, -0.55), (0.7, 0.2), (-0.72, -0.5), (0.35, 0.72), (0.2, -0.2)):
+        moon = mix(moon, rgb("#f4ead6"), ball(cx, cy, 0.018))
+
+    out = []
+    for name, picture in (("nightferry", ferry), ("paperplanet", planet), ("tidewatch", tide), ("orbitroom", room), ("farside", moon)):
+        out.append(folder / f"{name}.jpg")
+        Image.fromarray(to8(picture)).resize((400, 400), Image.Resampling.LANCZOS).save(out[-1], quality=90)
+    return out
+
+
+# ---- All of it. ----
+
+# The slowest first, so the last one to finish does not run alone.
+DRAWINGS = {
+    "turning_sky.mp4": turning_sky, "wind_writes.mp4": wind_writes, "midnight_lake_360.mp4": midnight_lake_360,
+    "green_hour.mp4": green_hour, "last_ferry.mp4": last_ferry, "slack_tide.mp4": slack_tide,
+    "lantern_night.mp4": lantern_night, "paper_mountains.mp4": paper_mountains, "lift_shaft.mp4": lift_shaft,
+    "lanterns_vr180.mp4": lanterns_vr180, "four_turns.mp4": four_turns, "paper_tide.mp4": paper_tide,
+    "five_nights": five_nights, "three_mornings": three_mornings, "avatars": avatars,
+    "contour_study.jpg": contour_study, "two_inks.jpg": two_inks, "compass_room.jpg": compass_room,
+    "blue_hour.jpg": blue_hour, "harbour_wall.jpg": harbour_wall, "moonrise.jpg": moonrise,
+    "inside_the_globe.jpg": inside_the_globe,
+}
+
+
+def draw(name: str, folder: Path) -> float:
+    """Draw one file, or one set of files in a folder of its own; the seconds it took."""
+    started = time.monotonic()
+    done, part = folder / name, folder / f".part-{name}"
+    if done.exists():
+        return 0.0
+    if part.is_dir():
+        shutil.rmtree(part)
+    if not done.suffix:
+        part.mkdir()
+    DRAWINGS[name](part)
+    part.replace(done)
+    return time.monotonic() - started
+
+
+def draw_all(folder: Path, names=DRAWINGS) -> dict:
+    """Start drawing what *folder* does not hold yet; a future for each name."""
+    folder.mkdir(parents=True, exist_ok=True)
+    # One process per core, each on one thread.
+    os.environ.update(OPENBLAS_NUM_THREADS="1", VECLIB_MAXIMUM_THREADS="1")
+    pool = ProcessPoolExecutor(os.cpu_count(), mp_context=multiprocessing.get_context("spawn"))
+    futures = {name: pool.submit(draw, name, folder) for name in names}
+    pool.shutdown(wait=False)
+    return futures
+
+
+def main() -> None:
+    folder = Path(sys.argv[1])
+    started = time.monotonic()
+    for name, future in draw_all(folder, sys.argv[2:] or DRAWINGS).items():
+        print(f"{name:24} {future.result():5.1f} s")
+    size = sum(path.stat().st_size for path in folder.rglob("*") if path.is_file())
+    print(f"{size / 1e6:.1f} MB in {time.monotonic() - started:.0f} s: {folder}")
+
+
+if __name__ == "__main__":
+    main()
