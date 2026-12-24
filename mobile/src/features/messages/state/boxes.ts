@@ -3,11 +3,18 @@ import { later } from './thread';
 
 /** Puts one conversation in a loaded list, or takes it out when it belongs elsewhere. */
 export function putConversation(data: BoxData, conversation: Conversation, box: Box): BoxData {
-  const known = data.pages.flatMap((page) => page.conversations).find((row) => row.id === conversation.id);
-  const row = known ? later(known, conversation) : conversation;
-  const pages = data.pages.map((page) => ({ ...page, conversations: page.conversations.filter((other) => other.id !== row.id) }));
+  let known = false;
+  const pages = data.pages.map((page) => ({
+    ...page,
+    conversations: page.conversations.flatMap((row) => {
+      if (row.id !== conversation.id) return [row];
+      known = true;
+      const next = later(row, conversation);
+      return next.box === box ? [next] : [];
+    }),
+  }));
   // `conversationsOf` sorts, so any page will do.
-  if (row.box === box && pages[0]) pages[0].conversations.push(row);
+  if (!known && conversation.box === box) pages[0]?.conversations.push(conversation);
   return { ...data, pages };
 }
 
