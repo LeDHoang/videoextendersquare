@@ -5833,6 +5833,7 @@
       }
       refreshAccountUI();
       refreshEngagementUI();
+      if (currentUser) renderDrawerComments(); // no REPORT on your own comments
       if (currentUser) setTimeout(() => replayPendingAction(), 0);
       if (currentUser && isPackMode && packState.phase === 'playing') schedulePackProgress();
     }

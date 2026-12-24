@@ -194,6 +194,8 @@ test('the drawer pages its comments and offers DELETE by permission, REPORT by a
   assert.match(drawer, /'LOAD MORE COMMENTS'/);
   assert.match(drawer, /if \(comment\.can_delete\)/);
   assert.match(drawer, /if \(!currentUser \|\| comment\.author_id !== currentUser\.id\)/);
+  // The account arrives after the first draw, and REPORT depends on it.
+  assert.match(html, /async function loadCurrentUser\(\) \{[^}]*\}[^}]*\}[^}]*renderDrawerComments\(\);/);
   assert.match(html, /getComments: function\(\) \{ FeedState\.loadRestOfComments\(/);
 });
 
