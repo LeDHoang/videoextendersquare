@@ -19,7 +19,7 @@ EXPORTS_PER_DAY = 5
 
 @router.get("/api/users/me/export")
 def export_my_data(context: AuthContext = Depends(require_auth), db: Session = Depends(get_db)):
-    """Everything ECHO keeps about the caller, as a JSON download (server/account_export.py)."""
+    """A copy of the caller's own data, as a JSON download (server/account_export.py)."""
     rate_limiter.check(db, f"account-export:{context.user.id}", EXPORTS_PER_DAY, 24 * 60 * 60)
     name = f"echo-export-{context.user.username}-{utcnow():%Y-%m-%d}.json"
     return JSONResponse(account_export.build(db, context.user), headers={

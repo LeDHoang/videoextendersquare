@@ -517,7 +517,7 @@ export default function ProfileSettingsPage() {
                 </div>
               ) : null}
               <p className="sx-ps-hint">
-                Download everything ECHO keeps about you as one JSON file: profile, posts with links to their media, comments, likes, follows, saves, packs, messages, support requests, notices and credits.
+                Download a copy of your data as one JSON file: profile, posts with links to their media, comments, likes, follows, saves, packs, messages, support requests, notices and credits.
               </p>
               <button type="button" className="sx-ps-btn sx-ps-btn--block" disabled={busy === 'export'} onClick={downloadData}>
                 {busy === 'export' ? 'Preparing…' : 'Download my data'}
