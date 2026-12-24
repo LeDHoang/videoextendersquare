@@ -9138,10 +9138,12 @@ window.WebXRVR = window.WebXRVR || (function () {
   }
 
   // Trigger/mouse press on the main panel starts a drag; nav and keyboard
-  // still click on press.
-  function beginShellDrag(hit) {
+  // still click on press. Closing the fingers moves a hand's ray, so a pinch gets
+  // about 1.5 degrees (48 canvas px) before it counts as a drag, not 12 px.
+  function beginShellDrag(hit, source) {
     if (!shellDrag || !hit || hit.panel !== 'main' || shellMainY === null) return false;
-    shellDrag.begin(shellMainY, Date.now());
+    const pinch = !!source && (!!source.hand || source.targetRayMode === 'transient-pointer');
+    shellDrag.begin(shellMainY, Date.now(), pinch ? 48 : 0);
     return true;
   }
 
@@ -12378,6 +12380,19 @@ window.WebXRVR = window.WebXRVR || (function () {
           grabControllerIdx = -1;
         }
       }
+
+      // Continue a trigger-drag scroll on the comments list (content
+      // follows the hand; the laser pass refreshes lastCommentsCanvasY).
+      // Before the gamepad check below: with hand tracking on, the pinch that
+      // drags can sit beside a right hand that has no gamepad.
+      if (cPanelDrag && cPanelHover) {
+        const before = cPanelScrollY;
+        cPanelScrollY = clampPanelScroll(cPanelDragStartScroll - (lastCommentsCanvasY - cPanelDragStartCanvasY));
+        if (cPanelScrollY !== before) {
+          cPanelDragMoved = true;
+          vrLastUiUploadT = -1;
+        }
+      }
     }
 
     // Prefer the right controller, but keep every core action usable with
@@ -12467,17 +12482,6 @@ window.WebXRVR = window.WebXRVR || (function () {
         showControls();
       }
       prevBtnState.rightA = aPressed;
-
-      // Continue a trigger-drag scroll on the comments list (content
-      // follows the hand; the laser pass refreshes lastCommentsCanvasY).
-      if (cPanelDrag && cPanelHover) {
-        const before = cPanelScrollY;
-        cPanelScrollY = clampPanelScroll(cPanelDragStartScroll - (lastCommentsCanvasY - cPanelDragStartCanvasY));
-        if (cPanelScrollY !== before) {
-          cPanelDragMoved = true;
-          vrLastUiUploadT = -1;
-        }
-      }
     }
 
     // ── B button: toggle guide & controls panel ──
@@ -12600,7 +12604,7 @@ window.WebXRVR = window.WebXRVR || (function () {
     // A new press stops any fling; on the main panel it starts a drag.
     if (shellDrag) shellDrag.stop();
     if (shellHover.panel === 'main' && activeRayOrigin && activeRayDir) {
-      beginShellDrag(shellRaycast(activeRayOrigin, activeRayDir));
+      beginShellDrag(shellRaycast(activeRayOrigin, activeRayDir), ev && ev.data);
     }
     // Begin a trigger-drag scroll when pressing on the panel list/scrollbar.
     if (commentsPanelVisible && cPanelHover &&

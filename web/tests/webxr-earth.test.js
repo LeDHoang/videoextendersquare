@@ -2536,10 +2536,22 @@ function makeVisionInput(renderer, session) {
       add([source('left', 'tracked-pointer', matrix), source('right', 'tracked-pointer', matrix)]);
       tick();
     },
-    pinch(matrix) {
-      const inputSource = source('none', 'transient-pointer', matrix);
+    // A Quest hand or controller stays in the list and carries a gamepad.
+    press(extra, matrix, release) {
+      const inputSource = { ...source('right', 'tracked-pointer', matrix), gamepad: { axes: [0, 0, 0, 0], buttons: [{}] }, ...extra };
+      add([inputSource]);
+      tick();
+      session.fire('selectstart', { inputSource, frame });
+      inputSource.targetRaySpace.matrix = release;
+      tick();
+      session.fire('select', { inputSource, frame });
+      session.fire('selectend', { inputSource, frame });
+    },
+    pinch(matrix, release = matrix) {
+      const inputSource = { ...source('none', 'transient-pointer', matrix), gamepad: { axes: [0, 0, 0, 0], buttons: [{}] } };
       add([inputSource]);
       session.fire('selectstart', { inputSource, frame });
+      inputSource.targetRaySpace.matrix = release;
       tick();
       session.fire('select', { inputSource, frame });
       session.fire('selectend', { inputSource, frame });
@@ -2563,22 +2575,28 @@ for (const hands of [false, true]) {
   });
 }
 
+// Explore open in a live session; aim(u, v, deg) points at the main panel, deg higher.
+async function enterExplore() {
+  const { renderer, session } = await enterLiveSession({ withShell: true });
+  const videos = Array.from({ length: 12 }, (_, i) => ({ post_id: 'p' + i, path: '/v/' + i }));
+  const started = [];
+  renderer.init(null, {
+    shellRequest: () => Promise.resolve({ videos }),
+    onShellPlayFeed: (feed) => { started.push(feed.startIndex); return true; },
+  });
+  const main = renderer.__test.getScene().children.find((m) => m.geometry && m.geometry.parameters && m.geometry.parameters.height === 1.125);
+  const aim = (u, v, deg = 0) => {
+    main.updateMatrixWorld(true);
+    const p = main.localToWorld(main.position.clone().set((u - 0.5) * main.geometry.parameters.width, (0.5 - v) * 1.125, 0));
+    p.y += Math.tan(deg * Math.PI / 180) * Math.hypot(p.x, p.z);
+    return rayMatrix({ x: 0, y: 1.6, z: 0 }, p);
+  };
+  return { renderer, started, aim, input: makeVisionInput(renderer, session), session };
+}
+
 for (const hands of [false, true]) {
   test(`every visionOS pinch on an Explore tile lands with hand tracking ${hands ? 'on' : 'off'}`, async () => {
-    const { renderer, session } = await enterLiveSession({ withShell: true });
-    const videos = Array.from({ length: 12 }, (_, i) => ({ post_id: 'p' + i, path: '/v/' + i }));
-    const started = [];
-    renderer.init(null, {
-      shellRequest: () => Promise.resolve({ videos }),
-      onShellPlayFeed: (feed) => { started.push(feed.startIndex); return true; },
-    });
-    const main = renderer.__test.getScene().children.find((m) => m.geometry && m.geometry.parameters && m.geometry.parameters.height === 1.125);
-    const aim = (u, v) => {
-      main.updateMatrixWorld(true);
-      const p = main.localToWorld(main.position.clone().set((u - 0.5) * main.geometry.parameters.width, (0.5 - v) * 1.125, 0));
-      return rayMatrix({ x: 0, y: 1.6, z: 0 }, p);
-    };
-    const input = makeVisionInput(renderer, session);
+    const { renderer, session, started, aim, input } = await enterExplore();
     for (const v of [0.45, 0.8, 0.45]) {
       renderer.shell.open('/explore');
       await new Promise((r) => setTimeout(r, 0));
@@ -2586,6 +2604,44 @@ for (const hands of [false, true]) {
       input.pinch(aim(0.3, v));
     }
     assert.equal(started.length, 3, `tiles opened: ${started}`);
+  });
+}
+
+// Closing the fingers moves a hand's ray, so a hand gets more room than a trigger
+// before a press on a panel turns into a scroll.
+for (const [name, press, deg, opens] of [
+  ['a Quest hand that shakes 1 degree', (input, a, b) => input.press({ hand: {} }, a, b), 1, true],
+  ['a visionOS pinch that shakes 1 degree', (input, a, b) => input.pinch(a, b), 1, true],
+  ['a Quest hand that moves 4 degrees', (input, a, b) => input.press({ hand: {} }, a, b), 4, false],
+  ['a visionOS pinch that moves 4 degrees', (input, a, b) => input.pinch(a, b), 4, false],
+  ['a controller that moves 1 degree', (input, a, b) => input.press({}, a, b), 1, false],
+]) {
+  test(`${name} ${opens ? 'opens the Explore tile' : 'scrolls Explore instead of opening a tile'}`, async () => {
+    const { renderer, started, aim, input } = await enterExplore();
+    renderer.shell.open('/explore');
+    await new Promise((r) => setTimeout(r, 0));
+    press(input, aim(0.3, 0.45), aim(0.3, 0.45, deg));
+    assert.equal(started.length, opens ? 1 : 0);
+  });
+}
+
+for (const [name, press] of [
+  ['Quest hand pinch-drag', (input, a, b) => input.press({ hand: {} }, a, b)],
+  ['visionOS pinch-drag', (input, a, b) => input.pinch(a, b)],
+  ['visionOS pinch-drag with hand tracking on', (input, a, b) => { input.addHands(POINT_UP); input.pinch(a, b); }],
+]) {
+  test(`a ${name} scrolls the comments`, async () => {
+    const { renderer, session } = await enterLiveSession();
+    const comments = Array.from({ length: 20 }, (_, i) => ({ id: 'c' + i, author_name: 'ann', text: 'hi', timestamp: i }));
+    renderer.init(makeVideoMock(), { getComments: () => comments });
+    const api = renderer.__test;
+    api.toggleCommentsPanel();
+    const input = makeVisionInput(renderer, session);
+    api.refreshPanelScrollBounds(comments);
+    const { center } = api.getCommentsPanelLayout();
+    const aim = (dy) => rayMatrix({ x: 0, y: 1.6, z: 0 }, { x: center.x, y: center.y + dy, z: center.z });
+    press(input, aim(-0.2), aim(0.1));
+    assert.ok(api.getScreenState().cPanelScrollY > 0, 'the list follows the pinch');
   });
 }
 
