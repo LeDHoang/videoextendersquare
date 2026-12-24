@@ -613,3 +613,31 @@ def test_the_report_script_changes_nothing_without_apply(Session, monkeypatch, c
     assert queued == ["u-closed"]
     with pytest.raises(SystemExit):
         script.main(["--apply"])
+
+
+def test_an_account_queues_only_its_own_rows(app, Session):
+    """The database filter itself, without the owner check the log writer adds later."""
+    _client, leaver = signed_in(app, "leaver")
+    _other, stayer = signed_in(app, "stayer")
+    with Session() as db:
+        for user_id, name in ((leaver, "a"), (stayer, "b")):
+            db.add_all([
+                Post(id=f"post-{name}", owner_id=user_id, media_path=f"uploads/{name}.mp4", media_type="video", title=name,
+                     caption="", location={}, source="upload", status="published"),
+                UploadTrace(id=f"trace-{name}", user_id=user_id, filename=f"{name}.mp4", kind="video", status="staged"),
+                UserRender(id=f"render-{name}", user_id=user_id, kind="video", status="done", filename=f"{name}.mp4"),
+                ExtendPlusJob(id=f"gpu-{name}", user_id=user_id, status="queued", source_rel=f"extend_plus/{name}.mp4"),
+                FileDeletion(kind="incoming", target=f"incoming/{name}.mp4", user_id=user_id, reason="unclaimed"),
+            ])
+        db.commit()
+        file_deletions.enqueue_account(db, leaver, avatar="a.webp")
+        db.commit()
+        queued = {(row.kind, row.target) for row in db.query(FileDeletion).filter(FileDeletion.reason == "account")}
+        assert queued == {
+            ("post", "post-a"), ("trace", "trace-a"), ("render", "render-a"), ("gpu", "gpu-a"),
+            ("incoming", "incoming/a.mp4"), ("avatar", "a.webp"),
+        }
+        theirs = db.get(UploadTrace, "trace-b")
+        assert (theirs.user_id, theirs.filename, theirs.status) == (stayer, "b.mp4", "staged")
+        assert db.get(UserRender, "render-b").filename == "b.mp4"
+        assert not db.get(ExtendPlusJob, "gpu-b").cancel_requested and db.get(ExtendPlusJob, "gpu-a").cancel_requested
