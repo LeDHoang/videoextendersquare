@@ -6,6 +6,7 @@ Allow: /api/reels
 Allow: /api/packs
 Allow: /api/recommendations/creators
 Allow: /api/config
+Disallow: /api/users/me/
 Allow: /api/users/
 Allow: /api/auth/me
 Allow: /api/billing/catalog
