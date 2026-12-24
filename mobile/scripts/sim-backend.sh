@@ -14,15 +14,17 @@
 #   --env    one more server setting, or another value for one below.
 #
 # The data folder is mobile/sim-output/backend. It holds origin.txt (the server's address), demo.json (accounts
-# and post ids, for the tests), api.log and worker.log. The demo media is kept beside it, in sim-output/media, so
-# the next seeding is quick; SX_SIM_MEDIA names another folder.
+# and post ids, for the tests), api.log and worker.log.
+# The first seeding draws and encodes for some minutes. Its media and a copy of the filled server stay in
+# mobile/sim-output/demo, so every later `start --fresh --seed` takes seconds. SX_SIM_DEMO names another folder,
+# which several checkouts can share.
 # PYTHON names the interpreter; the default is the checkout's .venv.
 set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 python=${PYTHON:-$repo/.venv/bin/python}
 data=$repo/mobile/sim-output/backend
-media=${SX_SIM_MEDIA:-$repo/mobile/sim-output/media}
+demo=${SX_SIM_DEMO:-$repo/mobile/sim-output/demo}
 port=""
 host=127.0.0.1
 seed=0
@@ -111,6 +113,7 @@ launch() {
       SX_LOGIN_RATE_LIMIT=0 \
       SX_REGISTER_DEVICE_HOURLY=1000 SX_REGISTER_DEVICE_DAILY=1000 \
       SX_TRUST_NEW_HOURS=0 \
+      SX_ADMIN_USERS=helpdesk@example.com \
       SX_UPLOAD_HOURLY_MAX=1000 SX_PUBLISH_HOURLY_MAX=1000 SX_PUBLISH_DAILY_MAX=1000 \
       SX_PACK_CREATE_HOURLY=1000 SX_EVENT_RPM=6000 \
       SX_FAL_PRICE_SYNC_S=0 SX_DISK_MIN_FREE_GB=1 SX_SHUTDOWN_DRAIN_S=1 \
@@ -118,6 +121,11 @@ launch() {
       "$python" "$@"
   ) >"$data/$name.log" 2>&1 </dev/null &
   echo $! >"$data/$name.pid"
+}
+
+# The copy of a filled server that belongs to these versions of the seeding scripts.
+snapshot() {
+  echo "$demo/filled-$(cat "$repo"/scripts/dev/experiment_{seed_mobile_demo,mobile_demo_media}.py | cksum | cut -d' ' -f1)"
 }
 
 start() {
@@ -134,6 +142,10 @@ start() {
     [ -f "$data/secrets.txt" ] || fail "$data was not made by this script: delete it yourself"
     rm -rf "$data"
   fi
+  if [ "$seed" = 1 ] && [ ! -e "$data/echo.db" ] && [ -d "$(snapshot)" ]; then
+    mkdir -p "$data"
+    cp -R "$(snapshot)/." "$data/"
+  fi
   mkdir -p "$data/tmp" "$data/output"
   data=$(cd "$data" && pwd)
 
@@ -147,6 +159,10 @@ start() {
   fi
   origin="http://localhost:$port"
   echo "$origin" >"$data/origin.txt"
+  if [ -f "$data/demo.json" ]; then
+    sed "s#\"origin\": \".*\"#\"origin\": \"$origin\"#" "$data/demo.json" >"$data/tmp/demo.json"
+    mv "$data/tmp/demo.json" "$data/demo.json"
+  fi
 
   # Kept with the data: messages are encrypted with one of them, and sessions are signed.
   if [ ! -f "$data/secrets.txt" ]; then
@@ -185,20 +201,27 @@ for name in ("SX_SECURITY_SECRET", "SX_MESSAGE_ENCRYPTION_KEY", "SX_FAL_KEY_ENCR
 
 seed_demo() {
   api_pid >/dev/null || fail "the server is not running"
+  if [ -f "$data/demo.json" ]; then
+    echo "  demo accounts   $data/demo.json"
+    return
+  fi
+  echo "Filling the server. The first time takes some minutes."
   "$python" "$repo/scripts/dev/experiment_seed_mobile_demo.py" \
-    --origin "$(cat "$data/origin.txt")" --media "$media" --out "$data/demo.json"
+    --origin "$(cat "$data/origin.txt")" --media "$demo/media" --server-data "$data" --out "$data/demo.json"
+  local copy
+  copy=$(mktemp -d "$demo/part-XXXXXX")
+  "$python" -c 'import sqlite3, sys
+with sqlite3.connect(sys.argv[1]) as live, sqlite3.connect(sys.argv[2]) as copy:
+    live.backup(copy)' "$data/echo.db" "$copy/echo.db"
+  cp -R "$data/output" "$data/data" "$data/secrets.txt" "$data/demo.json" "$copy/"
+  rm -rf "$(snapshot)"
+  mv "$copy" "$(snapshot)"
 }
 
 case "$command" in
   start)
     start
-    if [ "$seed" = 1 ]; then
-      if [ -f "$data/demo.json" ]; then
-        echo "  demo accounts   $data/demo.json (seeded before; --fresh starts over)"
-      else
-        seed_demo
-      fi
-    fi
+    [ "$seed" = 0 ] || seed_demo
     ;;
   seed) seed_demo ;;
   stop)
