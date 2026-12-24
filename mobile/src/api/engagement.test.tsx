@@ -46,6 +46,7 @@ beforeEach(() => {
   queryClient.setQueryData(CHAT, { messages: [{ id: 'm1', post_id: 'p1', post: post('p1', { id: 'p1' }) }] });
   queryClient.setQueryData(COMMENTS, { post_id: 'p1', comments: [comment('k1'), comment('k2', { author_id: 'u9', author_name: 'omar' })] });
 });
+afterEach(() => answers.forEach(({ reject }) => reject()));
 afterAll(() => queryClient.clear());
 
 test('a like shows in every copy at once, then takes the count of the server', async () => {

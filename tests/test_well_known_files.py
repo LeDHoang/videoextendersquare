@@ -1,5 +1,5 @@
 """Files the SPA handler serves from web/public (robots.txt, security.txt, llms.txt,
-the web app manifest) and the env-driven /.well-known/assetlinks.json."""
+the web app manifest) and the env-driven app link files in /.well-known/."""
 
 from pathlib import Path
 
@@ -152,3 +152,62 @@ def test_assetlinks_is_404_when_no_cert_is_valid(monkeypatch):
     monkeypatch.setenv("SX_ANDROID_PACKAGE_ID", "com.echomultiverse.echo")
     monkeypatch.setenv("SX_ANDROID_CERT_SHA256", "3B:06")
     assert _app_client().get("/.well-known/assetlinks.json").status_code == 404
+
+
+def test_assetlinks_names_the_phone_app_beside_the_quest_app(monkeypatch):
+    monkeypatch.setenv("SX_MOBILE_ANDROID_PACKAGE_ID", "com.echomultiverse.app")
+    monkeypatch.setenv("SX_MOBILE_ANDROID_CERT_SHA256", "CD" * 32)
+    phone = _app_client().get("/.well-known/assetlinks.json").json()
+    assert [entry["target"]["package_name"] for entry in phone] == ["com.echomultiverse.app"]
+
+    monkeypatch.setenv("SX_ANDROID_PACKAGE_ID", "com.echomultiverse.echo")
+    monkeypatch.setenv("SX_ANDROID_CERT_SHA256", CERT)
+    quest, second = _app_client().get("/.well-known/assetlinks.json").json()
+    assert quest["target"]["package_name"] == "com.echomultiverse.echo"
+    assert quest["target"]["sha256_cert_fingerprints"] == [CERT.upper()]
+    assert [second] == phone
+
+
+def test_apple_app_site_association_is_404_until_configured(monkeypatch):
+    monkeypatch.delenv("SX_IOS_APP_ID", raising=False)
+    # Without the route the SPA would answer with its page and a 200.
+    assert _app_client().get("/.well-known/apple-app-site-association").status_code == 404
+    monkeypatch.setenv("SX_IOS_APP_ID", "com.echomultiverse.app")  # no team id
+    assert _app_client().get("/.well-known/apple-app-site-association").status_code == 404
+
+
+def test_apple_app_site_association_opens_only_pages_the_app_has(monkeypatch):
+    from fnmatch import fnmatchcase
+
+    monkeypatch.setenv("SX_IOS_APP_ID", "ABCDE12345.com.echomultiverse.app")
+    response = _app_client().get("/.well-known/apple-app-site-association")
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/json"
+    body = response.json()
+    assert body["webcredentials"] == {"apps": ["ABCDE12345.com.echomultiverse.app"]}
+    [detail] = body["applinks"]["details"]
+    assert detail["appIDs"] == ["ABCDE12345.com.echomultiverse.app"]
+
+    def opens(path: str) -> bool:
+        # Apple's rule: the first component that matches decides.
+        for component in detail["components"]:
+            if fnmatchcase(path, component["/"]):
+                return not component.get("exclude", False)
+        return False
+
+    for path in ("/reels", "/reels/2f0c", "/packs/abc/edit", "/profile/mina", "/explore/tag/tokyo", "/verify-email"):
+        assert opens(path), path
+    for path in ("/", "/reels/immersive-preview", "/vr-social-media", "/pricing", "/wallet", "/moderation", "/image", "/video",
+                 "/api/reels", "/media/a.mp4", "/avatars/a.webp", "/terms"):
+        assert not opens(path), path
+
+
+def test_the_android_build_opens_the_same_links():
+    import re
+
+    from server.asset_links import APP_PATHS
+
+    config = (PUBLIC.parents[1] / "mobile" / "app.config.ts").read_text()
+    links = config[config.index("const LINK_PATHS") : config.index("];", config.index("const LINK_PATHS"))]
+    found = re.findall(r"\{ (path|pathPrefix|pathPattern): ['`]([^'`]*?)(?:\$\{.*\})?['`] \}", links)
+    assert [value if kind == "path" else value + "*" for kind, value in found] == list(APP_PATHS)
