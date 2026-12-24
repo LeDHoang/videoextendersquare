@@ -3,24 +3,40 @@
 The iOS and Android app lives in `mobile/`. This document is for the owner. It says what to decide, what to do by hand and in which
 order, what to answer in the store forms (with the code that proves each answer), and what to paste into the listings.
 
-State on 2026-12-24: the app is being built. Nothing has been sent to a store. Section 11 lists what nobody has verified yet.
+State on 2026-12-24: the app is being built. Nothing has been sent to a store. Section 11 says where a review can fail. Section 12 lists what
+nobody has verified yet.
 Rules and prices change: open the linked page before you act on a number.
 
-## 1. Decide first
+## 1. Decisions
 
-Each decision blocks a later step.
+### Decided by the owner (2026-12-24)
 
-| # | Decision | Why it matters | Proposal |
+- **Launch countries.** The United States is in. Brazil and Australia are out: people under 16 need a parent there or may not join, and a typed age is
+  not enough. Section 6, step 8, says where to set this.
+- **Age.** Because of the United States, the app asks the stores for the person's age group (Texas now, California from 2027-01-01) and asks for the
+  age at sign-up. Under 13 cannot join.
+- **Filter.** A word filter on text, nothing on pictures. Section 11 says what a store may answer.
+- **Legal pages.** The open values stay open for now.
+
+### Must be closed before you submit
+
+| # | Open point | Why it blocks | Where |
 |---|---|---|---|
-| 1 | Publish as a company or as a person | Both stores show the name to everyone. A person's legal name and, in the EU, a trader's address, phone and email are public. A personal Google account must also run a test with 12 people for 14 days | Company |
-| 2 | Launch countries | United States: the app must use the stores' age signal (Texas now, California from 2027-01-01). Brazil and Australia: people under 16 need a parent or may not join, and a typed age is not enough | Leave out Brazil and Australia at launch. Include the United States only with the age signal built in |
-| 3 | Rules on sexual and violent content | The community rules do not ban adult nudity, pornography or graphic violence. Both stores refuse an app that allows them | Ban them in `web/src/pages/RulesPage.jsx` and Terms section 7, in the same change |
-| 4 | How pictures are checked before they are public | Apple asks for "a method for filtering objectionable material from being posted". Today nothing checks | Pick a tool. Until then, staff approve the first posts of a new account |
-| 5 | How long deleted files and staff copies stay | The Privacy page promises a time and shows `[DELETED MEDIA PURGE PERIOD]` | 30 days for both |
-| 6 | The ten open values on the legal pages | Company, address, three email addresses, law, courts, two periods, date (`web/src/components/legal/LegalKit.jsx`). Placeholder text is a reason for rejection | Fill them, then have a lawyer read both pages |
-| 7 | Who answers reports | Intimate images shared without consent must be gone within 48 hours of a valid request (United States law). One person cannot do that every week of the year | Name a second person |
-| 8 | Crash reports from phones | Without them you hear about crashes from reviews. With them two form answers change (section 8) | Yes, with personal data off |
-| 9 | The name | "ECHO" alone is a common name. Store names must be unique, and other companies own marks with "Echo" | `ECHO Multiverse` in the stores, `ECHO` under the icon. Ask for a trademark check in the launch countries |
+| 1 | Ten open values on the legal pages: company, address, three email addresses, law, courts, two periods, date | Apple refuses placeholder text (2.1), a missing contact (1.5) and a privacy policy without periods (5.1.1). Google needs the contact too | One file: `web/src/components/legal/LegalKit.jsx`. Values still in `[BRACKETS]` show up marked on the site. Then have a lawyer read both pages |
+| 2 | How long the files of a deleted post or account stay | Apple wants the content deleted, not hidden. Today only the entry is hidden, and the file stays public. The code gets a switch that is off until you set a number of days | Server environment. Proposal: 30 days, and the same number on the Privacy page (`mediaPurge`) |
+| 3 | How long the staff copy of every upload stays | It holds files people think are gone. `docs/storage-design.md` names a deletion rule on that bucket, nobody has checked it (`docs/to-beta.md:27`) | Cloudflare dashboard. Proposal: 30 days |
+| 4 | Rules on sexual and violent content | The community rules do not ban adult nudity, pornography or graphic violence. Both stores refuse an app that allows them | `web/src/pages/RulesPage.jsx` and Terms section 7, in one change |
+| 5 | "ECHO is in beta" in the Terms | Apple does not take beta apps (2.2) | `web/src/pages/TermsPage.jsx:42` |
+| 6 | Company or person as the publisher | Both stores show the name to everyone. In the EU a trader's address, phone and email are public. A personal Google account must first run a test with 12 people for 14 days | Section 2. Proposal: company |
+
+### Can wait, but not long
+
+- **Who answers reports.** Intimate images shared without consent must be gone within 48 hours of a valid request (United States law). One person cannot promise
+  that every week of the year. Name a second one.
+- **Crash reports from phones.** Without them you hear about crashes from reviews. With them two form answers change (section 8). Proposal: yes, with
+  personal data off.
+- **Trademark.** Other companies own marks with "Echo". Ask for a check in the launch countries. Proposal for the name: `ECHO Multiverse` in the stores,
+  `ECHO` under the icon.
 
 ## 2. Accounts
 
@@ -56,7 +72,7 @@ The repo is public. No key, certificate or password belongs in it. `mobile/.giti
 2. Download the Android upload key once and keep it in the password manager.
 3. Play Console: leave Play App Signing on. Google then holds the real signing key, and a lost upload key can be replaced.
 4. Firebase: download `google-services.json` and store it as a file variable on Expo, not in the repo:
-   `npx eas-cli env:create --environment production --name GOOGLE_SERVICES_JSON --type file --value ./google-services.json --visibility secret`.
+   `npx eas-cli env:set --environment production --name GOOGLE_SERVICES_JSON --type file --value ./google-services.json --visibility secret`.
    `mobile/app.config.ts` reads the variable.
 5. For uploads from the command line, create an App Store Connect API key and a Google service account, and add both through
    `npx eas-cli credentials`.
@@ -101,8 +117,10 @@ home page, the two search landing pages, prices, legal pages and staff pages sta
    video on a phone network, look around on an old Android phone, report, block, delete an account.
 7. Read the reports on the build. Play Console, App bundle explorer: 16 KB pages, and only the permissions listed in section 8.
    App Store Connect emails about missing purpose strings.
-8. Fill in the forms (sections 7 to 9), add the review notes, submit.
-9. The first version goes to everyone at once. Use the phased release (Apple) and the staged rollout (Google) for every update.
+8. Countries. App Store Connect, Pricing and Availability, and Play Console, Production, Countries: choose your countries **without Brazil and
+   Australia**. Do not choose "all countries, also new ones". Set the Google test tracks the same way.
+9. Fill in the forms (sections 7 to 9), add the review notes, submit.
+10. The first version goes to everyone at once. Use the phased release (Apple) and the staged rollout (Google) for every update.
 
 Times to plan with: Apple review one to three days. Google's first review up to a week or more. Add a week for one rejection.
 
@@ -117,8 +135,10 @@ Paste this into both consoles. Put the passwords only in the console fields.
 > Where to find things: report and block are in the "..." menu of every reel, comment, profile and message. Blocked accounts and
 > "Delete account" are in Me > Settings. Terms, Community Rules, Privacy and Help open without an account.
 >
-> Moderation: text and pictures are checked before a post is public. People can report everything. Our team acts on reports within 24 hours, and
-> removes the content and the account when the rules are broken.
+> Moderation: names, captions, comments and tags are checked against a word filter before they are saved. Everything can be reported, and anyone can be blocked.
+> Our team acts on reports within 24 hours, and removes the content and the account when the rules are broken.
+>
+> Age: people under 13 cannot create an account. The app uses the App Store's age range where the law asks for it.
 >
 > The app sells nothing and unlocks nothing that was bought elsewhere.
 >
@@ -190,9 +210,9 @@ So: "Tracking" is No in Apple's form, and the app must not show the tracking pro
 | Support requests | `server/social/models.py:844` | Customer Support | Other user-generated content |
 | Views, watch time, likes, follows | `server/social/models.py:477`, `:506` | Product Interaction | App interactions |
 | Search words, for about a day | `server/routers/reels.py:2045` | Search History | In-app search history |
-| Random device id, for one year; push token when built | `server/social/models.py:78`, `server/social/auth.py:375` | Device ID | Device or other IDs |
+| Two random ids that stay for one year (viewer, device); push token when built | `server/social/auth.py:349`, `:375`, `server/social/models.py:78` | Device ID | Device or other IDs |
 | Coded IP address, app or browser name per session | `server/social/models.py:75`, `:76` | Other Data | Device or other IDs |
-| Age group, when built | not in the code yet | Other Data | Other info |
+| Age group | being built, not in the code yet | Other Data | Other info |
 | Request path, time, account id in error reports | `server/app.py:94`, `:106` | Other Diagnostic Data | Diagnostics |
 
 Purposes. Views, watch time, likes, follows: App Functionality and Personalization (`server/social/recommendations/`). Device id and coded IP address:
@@ -236,8 +256,8 @@ Owner's text, not changed here (`web/src/pages/PrivacyPage.jsx`).
 | Question | Answer |
 |---|---|
 | Apple age rating, capabilities | User-generated content Yes. Messaging and chat Yes. Social media Yes. Advertising No. Unrestricted web access No, as long as links to other sites open in the system browser |
-| Apple age rating, controls | Age assurance Yes and "Social media disabled for users under 13" Yes, only when the age signal is built in. Parental controls No |
-| Apple age rating, content | Sexual content, nudity, graphic violence, gambling, drugs: None, only after decision 3. Mild language: Infrequent. Expected result 13+ (Brazil 16, South Korea 15+, Vietnam 16+) |
+| Apple age rating, controls | Age assurance Yes and "Social media disabled for users under 13" Yes. Try both on a phone first: a wrong answer here is a reason for rejection. Parental controls No |
+| Apple age rating, content | Sexual content, nudity, graphic violence, gambling, drugs: None, only after the rules ban them (section 1). Mild language: Infrequent. Expected result 13+ (South Korea 15+, Vietnam 16+) |
 | Apple, "Shared Location" and "Dating" | No and No. A place on a post is typed by hand, it is not the phone's position |
 | Apple, encryption | Only the system's own HTTPS: exempt. Already set in `mobile/app.config.ts` |
 | Apple, content rights | The app shows content of its users, who confirm in the Terms that they have the rights |
@@ -259,7 +279,30 @@ Owner's text, not changed here (`web/src/pages/PrivacyPage.jsx`).
   Duo. Every August: Google raises the target API level.
 - **Yearly.** Pay Apple's fee. If it lapses, the app leaves the store.
 
-## 11. Not verified
+## 11. Where a review can fail
+
+**The filter, most likely.** Apple's rule 1.2 asks for "a method for filtering objectionable material from being posted to the app". A word filter
+reads text. This app is mostly video, and nothing checks the pictures. Apple also says that apps must "proactively prevent and remove" intimate images shared
+without consent ([news item](https://developer.apple.com/news/?id=vvzx6cul)). Google asks for moderation that fits the kind of content.
+
+- What Apple would write: "Guideline 1.2, Safety, User-Generated Content", with a list of missing precautions: a filter, a way to report, a way to block, action within
+  24 hours, terms that do not tolerate abusive content. It is a rejection, not a ban. You fix it and send the app again.
+- What Google may do: reject the update, or take the app down after one bad video. A removal counts against the developer account.
+- What lowers the risk now: reports answered within 24 hours, report and block on every item, rules that ban sexual content, no such content in the feed on the
+  day of the review.
+- What to add if it happens, cheapest first: hide a post after three reports, staff approval for the first posts of a new account, an automatic picture check on the still
+  images the server already makes.
+
+**Deletion.** If a reviewer deletes the test account and its video still opens, Apple rejects it under 5.1.1(v). Set the period first (section 1).
+
+**"A repackaged website" (4.2).** The screens are native. Only "Look around" uses a web view, and it draws one video. Say so in the review notes.
+
+**Money.** The app must not mention credits, prices or the web shop, in any country. Check the texts of notices and help pages too.
+
+**Outside the stores: intimate images.** The United States law on them applies to the site today, with or without an app. It needs a clear form that works without
+an account ([FTC guide](https://www.ftc.gov/business-guidance/resources/complying-take-it-down-act)).
+
+## 12. Not verified
 
 - No build has run on a phone or in a store check. Permissions were read from the generated project and the installed packages, not from a finished build.
 - Google's Play Console help pages and all Expo pages could not be opened from the build machine. Those facts come from search results: the 25 USD fee, the 12-tester
@@ -267,7 +310,8 @@ Owner's text, not changed here (`web/src/pages/PrivacyPage.jsx`).
 - From memory, not checked: review times, the limits for keywords, short description and promotional text, the Google picture sizes, that a first release cannot be
   phased, the exact paths inside the consoles.
 - The age laws are read from the stores' pages and search results. Have a lawyer check Texas, California and every country you add.
-- Whether a word list, the report rule and staff approval are enough for Apple's filter rule. Only a review can tell.
+- Whether a word filter is enough for Apple and Google. Only a review can tell. The wording of Apple's message in section 11 is from memory.
+- The declared-age entitlement: whether Expo's signing step switches it on by itself. If a build fails on it, switch on Declared Age Range for the App ID by hand.
 
 Sources read: [App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/) (October 16, 2026),
 [account deletion](https://developer.apple.com/help/app-review/guideline-reference/5-1-1-account-deletion),
