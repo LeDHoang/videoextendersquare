@@ -1,0 +1,64 @@
+# Weekly version updates, one grouped PR per ecosystem, against dev.
+# Dependabot reads this file from the default branch (main) only.
+# Security-update PRs ignore target-branch and open against main: do not merge
+# them there. Make the same change on dev (docs/deploy-runbook.md section 3).
+version: 2
+updates:
+  # Bumps the pins in requirements-lock.txt and requirements-dev-lock.txt.
+  # If "Python locks match their inputs" fails on its PR, run `make lock` on
+  # the branch and push. Major versions are taken by hand.
+  - package-ecosystem: pip
+    directory: /
+    target-branch: dev
+    schedule: {interval: weekly, day: monday, time: "09:00", timezone: Asia/Ho_Chi_Minh}
+    versioning-strategy: increase-if-necessary
+    groups:
+      python: {patterns: ["*"]}
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  # web/ only: .agents/skills/*/package-lock.json files are vendored.
+  - package-ecosystem: npm
+    directory: /web
+    target-branch: dev
+    schedule: {interval: weekly, day: monday, time: "09:00", timezone: Asia/Ho_Chi_Minh}
+    versioning-strategy: increase-if-necessary
+    groups:
+      web: {patterns: ["*"]}
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: dev
+    schedule: {interval: weekly, day: monday, time: "09:00", timezone: Asia/Ho_Chi_Minh}
+    groups:
+      actions: {patterns: ["*"]}
+
+  # Dockerfile base images. The runtimes stay on Node 22 and Python 3.12: the
+  # Python locks and CI are built for 3.12.
+  - package-ecosystem: docker
+    directory: /
+    target-branch: dev
+    schedule: {interval: weekly, day: monday, time: "09:00", timezone: Asia/Ho_Chi_Minh}
+    groups:
+      base-images: {patterns: ["*"]}
+    ignore:
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+
+  # postgres, caddy, cloudflared (compose.yaml) and mailpit (deploy/).
+  # A PostgreSQL major needs a dump and restore, so it is never automatic.
+  - package-ecosystem: docker-compose
+    directories: [/, /deploy]
+    target-branch: dev
+    schedule: {interval: weekly, day: monday, time: "09:00", timezone: Asia/Ho_Chi_Minh}
+    groups:
+      service-images: {patterns: ["*"]}
+    ignore:
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]

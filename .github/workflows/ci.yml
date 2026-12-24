@@ -25,9 +25,7 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: |
-            requirements.txt
-            requirements-dev.txt
+          cache-dependency-path: requirements-dev-lock.txt
       - uses: actions/setup-node@v7
         with:
           node-version: "22"
@@ -60,7 +58,7 @@ jobs:
       - name: Install Python deps into .venv
         run: |
           python -m venv .venv
-          .venv/bin/pip install -r requirements-dev.txt
+          .venv/bin/pip install --require-hashes -r requirements-dev-lock.txt
       - name: Install web deps
         run: npm ci --no-audit --no-fund
         working-directory: web
@@ -99,13 +97,11 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: |
-            requirements.txt
-            requirements-dev.txt
+          cache-dependency-path: requirements-dev-lock.txt
       - name: Install Python deps into .venv
         run: |
           python -m venv .venv
-          .venv/bin/pip install -r requirements-dev.txt
+          .venv/bin/pip install --require-hashes -r requirements-dev-lock.txt
       - name: Fetch main for the previous-release migration test
         # tests/test_migrations.py builds the schema production runs from
         # origin/main's own migrations, then upgrades it to this commit's head.
@@ -193,6 +189,31 @@ jobs:
           echo "${TRIVY_SHA256}  $f" | sha256sum -c -
           tar xzf "$f" trivy
           ./trivy image --no-progress --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed echo-app:ci
+      - name: Trivy scan of the pinned service images (report only)
+        # The images compose.yaml pulls by digest (postgres, caddy, cloudflared).
+        # Findings become a warning and a table in the run summary, not a
+        # failure: the fix is a new upstream build, and waiting for one must not
+        # block our own deploys. A scan that cannot run still fails the job.
+        run: |
+          set -euo pipefail
+          images="$(sed -nE 's/^ +image: +([^ ]+@sha256:[0-9a-f]{64})$/\1/p' compose.yaml | sort -u)"
+          [ -n "$images" ] || { echo "no digest-pinned images found in compose.yaml" >&2; exit 1; }
+          for image in $images; do
+            ./trivy image --quiet --severity HIGH,CRITICAL --ignore-unfixed --format json --output scan.json "$image"
+            found="$(jq -r '.Results[]? | .Target as $t | .Vulnerabilities[]?
+              | "| \(.Severity) | \(.VulnerabilityID) | \(.PkgName) \(.InstalledVersion) | \(.FixedVersion) | \($t | split("@")[0]) |"' \
+              scan.json | sort -u)"
+            name="${image%@*}"
+            if [ -z "$found" ]; then
+              echo "$name: no fixable HIGH or CRITICAL finding"
+              echo "**$name**: no fixable HIGH or CRITICAL finding" >> "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+            count="$(wc -l <<< "$found")"
+            echo "::warning title=$name::$count fixable HIGH or CRITICAL findings; check for a newer build (list in the run summary)"
+            printf '\n**%s**: %s fixable HIGH or CRITICAL findings\n\n| Severity | CVE | Package | Fixed in | Where |\n|---|---|---|---|---|\n%s\n' \
+              "$name" "$count" "$found" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
 
   scans:
     name: dependency + secret scans
@@ -210,7 +231,15 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: "22"
-      - name: pip-audit (runtime requirements)
+      - name: Python locks match their inputs
+        # Fails when requirements*.txt changed without `make lock`. New releases
+        # on PyPI do not fail it: the resolver keeps every pin that still fits.
+        run: |
+          python -m pip install --quiet uv==0.14.0
+          make lock
+          git diff --exit-code -- requirements-lock.txt requirements-dev-lock.txt \
+            || { echo "::error::the locks are out of date: run 'make lock' and commit the result"; exit 1; }
+      - name: pip-audit (runtime lock)
         # To accept a finding that has no fix yet, add `--ignore-vuln <ID>` here
         # with a comment saying why and when to revisit.
         # CVE-2026-137940 (2026-12-23): Pillow's ImageMath divide and modulo can crash
@@ -218,7 +247,7 @@ jobs:
         # here or inside Pillow uses ImageMath. Remove once a fixed Pillow is released.
         run: |
           python -m pip install --quiet pip-audit
-          pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940
+          pip-audit -r requirements-lock.txt --require-hashes --disable-pip --ignore-vuln CVE-2026-137940
       - name: npm audit (production deps, high and above)
         run: npm audit --audit-level=high --omit=dev
         working-directory: web

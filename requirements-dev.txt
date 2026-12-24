@@ -1,5 +1,6 @@
 -r requirements.txt
-pytest>=8,<9
+# 9.0.3 fixes CVE-2025-71176.
+pytest>=9.0.3,<10
 # `make test` runs one pytest worker per CPU (-n auto).
 pytest-xdist>=3,<4
 httpx>=0.27,<1
