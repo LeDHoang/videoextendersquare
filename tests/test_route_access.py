@@ -111,6 +111,7 @@ user      GET    /api/messages/gifs/search
 user      POST   /api/messages/share-content
 user      POST   /api/messages/share-reel
 user      GET    /api/messages/unread-count
+user      GET    /api/messages/with/{username}
 user      DELETE /api/messages/{message_id}
 moderator GET    /api/moderation/reports
 moderator PATCH  /api/moderation/reports/{report_id}

@@ -266,6 +266,8 @@ def serialize_message(
         "can_delete": message.sender_id == viewer_id and not deleted,
         "can_report": message.sender_id != viewer_id and not deleted,
         "read_by_recipient": read_by_recipient,
+        # The sender's own id for it, so an app can match it to the copy it is still sending.
+        "client_id": message.client_id if message.sender_id == viewer_id else None,
         "created_at": message.created_at.isoformat() if message.created_at else None,
     }
 
@@ -564,8 +566,10 @@ def send_into_conversation(
     db.flush()
     conversation.latest_message_id = row.id
     conversation.updated_at = now
-    member.last_read_at = now
-    member.last_read_message_id = row.id
+    # Sending is not reading: a share or a retry can come from anywhere in the app.
+    if not unread_for_member(db, member):
+        member.last_read_at = now
+        member.last_read_message_id = row.id
     if auto_accepted:
         emit_event(db, conversation, "request.accepted")
     emit_event(db, conversation, "message.created", row.id)
@@ -752,6 +756,22 @@ def create_conversation(
     db.commit()
     values = member_context(db, conversation.id, context.user.id)
     return {"conversation": serialize_conversation(db, *values)}
+
+
+@router.get("/with/{username}")
+def conversation_with(
+    username: str,
+    context: AuthContext = Depends(require_auth),
+    db: Session = Depends(get_db),
+):
+    """The conversation with one person, or null. Unlike POST /conversations it creates none."""
+    target = target_user(db, username, context.user)
+    conversation = db.query(Conversation).filter(
+        Conversation.direct_key == direct_key(context.user.id, target.id),
+    ).first()
+    if not conversation:
+        return {"conversation": None}
+    return {"conversation": serialize_conversation(db, *member_context(db, conversation.id, context.user.id))}
 
 
 @router.post("/direct")

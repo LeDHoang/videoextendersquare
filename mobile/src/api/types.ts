@@ -396,6 +396,8 @@ export type Message = {
   can_delete: boolean;
   can_report: boolean;
   read_by_recipient: boolean;
+  /** The `client_id` I sent it with; null on a message of the other person. */
+  client_id: string | null;
   created_at: string | null;
 };
 
@@ -409,6 +411,9 @@ export type MessagesBootstrap = {
   event_cursor: number;
   next_cursor: string | null;
 };
+
+/** GET /api/messages/with/{username}: finds the conversation with one person and creates none. */
+export type ConversationWith = { conversation: Conversation | null };
 
 /** GET /api/messages/conversations/{id}/messages. */
 export type MessagePage = {
