@@ -310,7 +310,8 @@ def test_only_known_routes_are_left_out_of_the_schema(production_app):
         if method != "HEAD" and (method, context.path) not in operations
     )
     assert unlisted == [
-        ("APIRoute", "GET", "/.well-known/assetlinks.json"),  # Quest app asset links, 404 unless SX_ANDROID_* are set
+        ("APIRoute", "GET", "/.well-known/apple-app-site-association"),  # iPhone app links, 404 unless SX_IOS_APP_ID is set
+        ("APIRoute", "GET", "/.well-known/assetlinks.json"),  # Quest and Android app links, 404 unless SX_*ANDROID_* are set
         ("APIRoute", "GET", "/indexnow.txt"),  # IndexNow key file, 404 unless SX_INDEXNOW_KEY is set
         ("APIRoute", "GET", "/sitemap.xml"),  # crawler sitemaps: public items only (server/seo)
         ("APIRoute", "GET", "/sitemaps/{name}"),

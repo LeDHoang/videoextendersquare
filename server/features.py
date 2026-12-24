@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from functools import lru_cache
 from importlib.util import find_spec
 
@@ -24,6 +25,14 @@ def reel_pack_features() -> dict[str, bool]:
         "discovery": feature_enabled("SX_REEL_PACK_DISCOVERY_ENABLED"),
         "immersive": feature_enabled("SX_REEL_PACK_IMMERSIVE_ENABLED"),
     }
+
+
+def mobile_min_version() -> str:
+    """The oldest phone app this server still works with, like "1.2.0"; empty asks nobody to update.
+
+    An unreadable value counts as unset: it could lock every phone out."""
+    value = os.environ.get("SX_MOBILE_MIN_VERSION", "").strip()
+    return value if re.fullmatch(r"\d+(\.\d+){0,2}", value) else ""
 
 
 @lru_cache(maxsize=1)
