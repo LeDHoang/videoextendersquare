@@ -1,0 +1,121 @@
+import { QueryClientProvider } from '@tanstack/react-query';
+import { act, renderHook, waitFor } from '@testing-library/react-native';
+import type { PropsWithChildren } from 'react';
+
+import { useBlock, useFollow, useLike, useSave } from '@/api/engagement';
+import { queryClient } from '@/api/query';
+
+const mina = () => ({ id: 'u1', username: 'mina', is_following: false, follower_count: 7 });
+const post = (id: string, more = {}) => ({
+  post_id: id,
+  liked_by_me: false,
+  likes: 3,
+  saved_by_me: false,
+  saves: 0,
+  creator: mina(),
+  viewer_state: { liked: false, saved: false, following_creator: false, can_edit: false },
+  ...more,
+});
+const comment = (id: string, more = {}) => ({ id, post_id: 'p1', author_id: 'u1', author_name: 'mina', likes: 1, liked_by_me: false, ...more });
+
+const FEED = ['/api/reels/feed', { surface: 'for_you' }];
+const POST = ['/api/posts/p1'];
+const CHAT = ['/api/messages/conversations/c1/messages'];
+const COMMENTS = ['/api/posts/p1/comments'];
+
+let answers: { resolve: (body: unknown) => void; reject: () => void }[];
+const wrapper = ({ children }: PropsWithChildren) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+ 
+const cached = (key: unknown[]) => queryClient.getQueryData<any>(key);
+const calls = () => jest.mocked(fetch).mock.calls.map(([url, init]) => `${init?.method} ${new URL(String(url)).pathname}`);
+
+beforeEach(() => {
+  queryClient.clear();
+  answers = [];
+  globalThis.fetch = jest.fn(
+    () =>
+      new Promise<Response>((resolve, reject) => {
+        answers.push({
+          resolve: (body) => resolve(new Response(JSON.stringify(body))),
+          reject: () => reject(new TypeError('offline')),
+        });
+      }),
+  );
+  queryClient.setQueryData(FEED, { pages: [{ items: [post('p1'), post('p2')] }, { items: [post('p3', { creator: null })] }] });
+  queryClient.setQueryData(POST, post('p1', { id: 'p1', likes: 4 }));
+  queryClient.setQueryData(CHAT, { messages: [{ id: 'm1', post_id: 'p1', post: post('p1', { id: 'p1' }) }] });
+  queryClient.setQueryData(COMMENTS, { post_id: 'p1', comments: [comment('k1'), comment('k2', { author_id: 'u9', author_name: 'omar' })] });
+});
+afterAll(() => queryClient.clear());
+
+test('a like shows in every copy at once, then takes the count of the server', async () => {
+  const { result } = await renderHook(() => useLike(), { wrapper });
+  const untouched = cached(FEED).pages[0].items[1];
+  await act(async () => result.current.mutate({ id: 'p1', on: true, impressionId: 'i1' }));
+
+  expect(cached(FEED).pages[0].items[0]).toMatchObject({ liked_by_me: true, likes: 4, viewer_state: { liked: true } });
+  expect(cached(POST)).toMatchObject({ liked_by_me: true, likes: 5 });
+  expect(cached(CHAT).messages[0].post).toMatchObject({ liked_by_me: true });
+  // The comments carry the same post_id and a like of their own.
+  expect(cached(COMMENTS).comments[0]).toMatchObject({ liked_by_me: false, likes: 1 });
+  expect(cached(FEED).pages[0].items[1]).toBe(untouched);
+  await waitFor(() => expect(calls()).toEqual(['PUT /api/posts/p1/like']));
+  expect(jest.mocked(fetch).mock.calls[0][1]?.headers).toMatchObject({ 'X-Recommendation-Impression-Id': 'i1' });
+
+  await act(async () => answers[0].resolve({ post_id: 'p1', likes: 12, liked: true, liked_by_me: true }));
+  await waitFor(() => expect(cached(FEED).pages[0].items[0].likes).toBe(12));
+  expect(cached(POST).likes).toBe(12);
+});
+
+test('a refused save is taken back everywhere', async () => {
+  const { result } = await renderHook(() => useSave(), { wrapper });
+  await act(async () => result.current.mutate({ id: 'p1', on: true }));
+  expect(cached(POST)).toMatchObject({ saved_by_me: true, saves: 1 });
+  await waitFor(() => expect(answers).toHaveLength(1));
+  await act(async () => answers[0].reject());
+  await waitFor(() => expect(cached(POST)).toMatchObject({ saved_by_me: false, saves: 0, viewer_state: { saved: false } }));
+  expect(cached(FEED).pages[0].items[0].saved_by_me).toBe(false);
+});
+
+test('like and unlike in a hurry reach the server in order, and the first answer does not flicker', async () => {
+  const { result } = await renderHook(() => useLike(), { wrapper });
+  await act(async () => result.current.mutate({ id: 'p1', on: true }));
+  await act(async () => result.current.mutate({ id: 'p1', on: false }));
+  await waitFor(() => expect(calls()).toEqual(['PUT /api/posts/p1/like']));
+  await act(async () => answers[0].resolve({ likes: 9, liked: true }));
+  await waitFor(() => expect(calls()).toEqual(['PUT /api/posts/p1/like', 'DELETE /api/posts/p1/like']));
+  expect(cached(POST)).toMatchObject({ liked_by_me: false, likes: 4 });
+  await act(async () => answers[1].resolve({ likes: 8, liked: false }));
+  await waitFor(() => expect(cached(POST).likes).toBe(8));
+});
+
+test('a comment like touches that comment only', async () => {
+  const { result } = await renderHook(() => useLike('comment'), { wrapper });
+  await act(async () => result.current.mutate({ id: 'k1', on: true }));
+  expect(cached(COMMENTS).comments.map((row: { likes: number }) => row.likes)).toEqual([2, 1]);
+  expect(cached(POST).liked_by_me).toBe(false);
+});
+
+test('a follow shows on the person and on their reels', async () => {
+  const { result } = await renderHook(() => useFollow(), { wrapper });
+  await act(async () => result.current.mutate({ username: 'mina', on: true }));
+  expect(cached(FEED).pages[0].items[1]).toMatchObject({
+    creator: { is_following: true, follower_count: 8 },
+    viewer_state: { following_creator: true },
+  });
+  expect(cached(FEED).pages[1].items[0].viewer_state.following_creator).toBe(false);
+});
+
+test('a block empties the lists at once and puts them back when it fails', async () => {
+  const before = cached(FEED);
+  const { result } = await renderHook(() => useBlock(), { wrapper });
+  await act(async () => result.current.mutate({ username: 'mina', on: true }));
+  expect(cached(FEED).pages.map((page: { items: unknown[] }) => page.items.length)).toEqual([0, 1]);
+  expect(cached(COMMENTS).comments.map((row: { id: string }) => row.id)).toEqual(['k2']);
+  // The open post stays until its screen is left.
+  expect(cached(POST).post_id).toBe('p1');
+
+  await waitFor(() => expect(answers).toHaveLength(1));
+  await act(async () => answers[0].reject());
+  await waitFor(() => expect(cached(FEED)).toEqual(before));
+});
