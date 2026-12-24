@@ -49,15 +49,20 @@ function Page({ shown, onClose, title, right, footer, tall = false, scroll = tru
   const scrollY = useSharedValue(0);
   /** How far the finger had moved when the content reached its top: from there on it moves the sheet. */
   const origin = useSharedValue(0);
+  const headHeight = useSharedValue(0);
+  const byHead = useSharedValue(false);
 
   const pan = usePanGesture({
     activeOffsetY: 10,
     failOffsetX: [-30, 30],
+    onBegin: (event) => {
+      byHead.set(event.y < headHeight.get());
+    },
     onActivate: (event) => {
       origin.set(event.translationY);
     },
     onUpdate: (event) => {
-      if (scrollY.get() > 0) origin.set(event.translationY);
+      if (scrollY.get() > 0 && !byHead.get()) origin.set(event.translationY);
       drag.set(Math.max(0, event.translationY - origin.get()));
     },
     onDeactivate: (event) => {
@@ -97,17 +102,17 @@ function Page({ shown, onClose, title, right, footer, tall = false, scroll = tru
             },
             slide,
           ]}>
-          <View style={{ alignItems: 'center', paddingTop: 8 }}>
-            <View style={{ width: 40, height: 3, backgroundColor: color.ink3, opacity: 0.5 }} />
+          <View onLayout={(event) => headHeight.set(event.nativeEvent.layout.height)}>
+            <View style={{ alignSelf: 'center', width: 40, height: 3, marginTop: 8, backgroundColor: color.ink3, opacity: 0.5 }} />
+            <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 48, paddingLeft: space[4], paddingRight: 6, paddingBottom: 4 }}>
+              <Text variant="title" numberOfLines={1} maxFontSizeMultiplier={1.3} style={{ flex: 1 }}>
+                {title}
+              </Text>
+              {right}
+              <IconButton icon="close" label="Close" iconSize={18} onPress={onClose} />
+            </View>
+            <Rule />
           </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 48, paddingLeft: space[4], paddingRight: 6, paddingBottom: 4 }}>
-            <Text variant="title" numberOfLines={1} maxFontSizeMultiplier={1.3} style={{ flex: 1 }}>
-              {title}
-            </Text>
-            {right}
-            <IconButton icon="close" label="Close" iconSize={18} onPress={onClose} />
-          </View>
-          <Rule />
           <DragContext value={{ pan, scrollY }}>
             {scroll ? (
               <SheetScrollView style={{ flexGrow: tall ? 1 : 0 }} contentContainerStyle={{ paddingBottom: footer ? space[4] : bottom + space[4] }}>

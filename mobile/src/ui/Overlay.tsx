@@ -65,7 +65,7 @@ function Window({ open, onClose, onClosed, children }: OverlayProps & { children
         <View accessibilityViewIsModal onAccessibilityEscape={onClose} pointerEvents="box-none" style={{ flex: 1 }}>
           {children(shown)}
         </View>
-        <ToastHost offset={12} />
+        <ToastHost offset={72} />
       </GestureHandlerRootView>
     </Modal>
   );

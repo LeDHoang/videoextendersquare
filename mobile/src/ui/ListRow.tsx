@@ -12,7 +12,7 @@ type ListRowProps = {
   leading?: ReactNode;
   /** The current setting, on the right: "Dark", "3". */
   value?: string;
-  /** Instead of the arrow: a Button, a Badge, a time. A button here stays a separate target. */
+  /** Instead of the arrow: a Button, a Badge, a time. A button here stays a separate target. `null` for no arrow: the row acts, it does not lead to a page. */
   trailing?: ReactNode;
   onPress?: () => void;
   destructive?: boolean;
@@ -56,7 +56,7 @@ export function ListRow({ title, subtitle, icon, leading, value, trailing, onPre
           onPress={onPress}
           style={({ pressed }) => [row, { backgroundColor: pressed ? color.pressed : 'transparent' }]}>
           {body}
-          {checked === undefined && !trailing && !destructive ? <Icon name="chevron-right" size={16} color="ink3" /> : null}
+          {checked === undefined && trailing === undefined && !destructive ? <Icon name="chevron-right" size={16} color="ink3" /> : null}
           {checked ? <Icon name="check" size={20} active /> : null}
         </Pressable>
       ) : (
