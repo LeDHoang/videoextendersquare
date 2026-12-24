@@ -88,8 +88,7 @@ Set them on production only.
 | `SX_MOBILE_ANDROID_PACKAGE_ID` | `com.echomultiverse.app` | |
 | `SX_MOBILE_ANDROID_CERT_SHA256` | SHA-256 of the **app signing key**, not the upload key | Play Console, Test and release, App integrity |
 
-The variable names are a proposal until the server change is merged. `SX_ANDROID_PACKAGE_ID` and `SX_ANDROID_CERT_SHA256` belong to
-the Quest app: leave them alone.
+`SX_ANDROID_PACKAGE_ID` and `SX_ANDROID_CERT_SHA256` belong to the Quest app: leave them alone.
 
 Check, after the deploy:
 
@@ -99,7 +98,7 @@ curl -si https://echomultiverse.com/.well-known/assetlinks.json              # b
 adb shell pm get-app-links com.echomultiverse.app                            # "verified"
 ```
 
-Today the first address returns the web page, with status 200. Apple reads the file through its own cache, so a fix can take a day to
+Without the variables both addresses answer 404. Apple reads the file through its own cache, so a fix can take a day to
 reach phones. Links that open the app: `/reels`, one reel, `/packs/`, `/profile/`, `/explore`, `/messages`, `/notices` and the sign-in pages. The
 home page, the two search landing pages, prices, legal pages and staff pages stay in the browser.
 

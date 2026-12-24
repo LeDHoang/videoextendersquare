@@ -64,7 +64,7 @@ const config: ExpoConfig = {
   ios: {
     bundleIdentifier: APP_ID,
     supportsTablet: false,
-    associatedDomains: [`applinks:${SITE_HOST}`],
+    associatedDomains: [`applinks:${SITE_HOST}`, `webcredentials:${SITE_HOST}`],
     infoPlist: {
       ITSAppUsesNonExemptEncryption: false,
       ...(localServer ? { NSAppTransportSecurity: { NSAllowsLocalNetworking: true } } : {}),
