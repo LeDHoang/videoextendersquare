@@ -9,13 +9,17 @@ from urllib.parse import quote
 from dataclasses import dataclass
 
 DEFAULT_DESCRIPTION = (
-    "ECHO: watch, extend and create spatial video. "
-    "Turn clips into immersive 3D reels you can view on screen or in VR."
+    "Post and share VR180, 360° and 3D video for free on ECHO Multiverse, the VR social media site. "
+    "Watch on a phone or laptop, or in VR on a Meta Quest."
 )
 LOGO_PATH = "/logo-echo-glass.png"
 # The 1200x630 link-preview card (web/public/og-card.png), for pages with no picture of their own.
 CARD_PATH = "/og-card.png"
 CARD_SIZE = (1200, 630)
+
+
+class Heading(str):
+    """A PageMeta.body text that is a section heading (an <h2>), not a paragraph."""
 
 
 @dataclass(frozen=True)
@@ -31,7 +35,7 @@ class PageMeta:
     image_height: int | None = None
     video: str = ""
     json_ld: tuple[dict, ...] = ()
-    # (text, href or None); the first entry is the page heading.
+    # (text, href or None); the first entry is the page heading, a Heading is a section heading.
     body: tuple[tuple[str, str | None], ...] = ()
 
     @property
