@@ -1,4 +1,4 @@
-export type StereoLayout = 'mono' | 'sbs' | 'tb';
+import type { Geometry, StereoLayout } from '@/api/types';
 
 /** What the page draws. Made by lookMedia. */
 export type LookMedia = {
@@ -7,7 +7,7 @@ export type LookMedia = {
   sources: { url: string; layout: StereoLayout }[];
   projection: 'equirect180' | 'equirect360';
   /** The post's lens labels, read by ui/assets/vr_lens.js inside the page. */
-  geometry: object | null;
+  geometry: Geometry | null;
   /** Width over height of one eye in the post's own file; 0 when unknown. */
   windowAspect: number;
 };

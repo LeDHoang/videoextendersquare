@@ -1,18 +1,16 @@
 import { API_ORIGIN } from '@/config';
-import type { Reel } from '@/features/reels/types';
-import { canLookAround, lookMedia } from './media';
+import type { ImageEntry, Reel } from '@/api/types';
+import { lookMedia } from './media';
 
-const reel = (fields: Partial<Reel>): Reel => ({
-  post_id: 'p', title: 't', caption: null, author_name: 'a', author_avatar_url: null, views: 0, likes: 0, saves: 0,
-  duration_ms: 1000, width: 5760, height: 2880, aspect: 2, media_type: 'video', projection: 'equirect360',
+const reel = (fields: Partial<Reel>) => ({
+  width: 5760, height: 2880, media_type: 'video', projection: 'equirect360', geometry: null,
   stereo_layout: 'mono', stereo_url: null, stereo_crop: false, url: '/media/o.mp4', display_url: '/media/o-mono.mp4',
-  vr2k_url: '/media/o-2k.mp4', poster_url: null, master_codec: 'hevc', ...fields,
-});
+  vr2k_url: '/media/o-2k.mp4', master_codec: 'hevc', ...fields,
+}) as Reel;
 const files = (value: Reel, slide?: number) =>
   lookMedia(value, slide)?.sources.map(({ url, layout }) => `${url.replace(API_ORIGIN, '')} ${layout}`);
 
 test('a flat post has no look around', () => {
-  expect(canLookAround(reel({ projection: 'flat' }))).toBe(false);
   expect(lookMedia(reel({ projection: 'flat' }))).toBeNull();
 });
 
@@ -34,10 +32,10 @@ test('a 3D post without its left-eye copy is cropped from the pair', () => {
 });
 
 test('a photo shows its large copy of the slide on screen, then the original', () => {
-  const photo = (n: number, fields = {}) => ({
-    url: `/media/${n}.jpg`, poster_url: null, display_url: null, vr_url: `/media/${n}-vr.webp`, width: 8192, height: 4096, aspect: 2,
-    stereo_layout: 'mono' as const, stereo_url: null, stereo_crop: false, ...fields,
-  });
+  const photo = (n: number, fields: Partial<ImageEntry> = {}) => ({
+    url: `/media/${n}.jpg`, vr_url: `/media/${n}-vr.webp`, width: 8192, height: 4096,
+    stereo_layout: 'mono', stereo_url: null, stereo_crop: false, ...fields,
+  }) as ImageEntry;
   const post = reel({ media_type: 'image', images: [photo(1), photo(2, { stereo_layout: 'sbs', stereo_url: '/media/2-pair.jpg' })] });
   expect(files(post)).toEqual(['/media/1-vr.webp mono', '/media/1.jpg mono']);
   expect(files(post, 1)).toEqual(['/media/2-vr.webp mono', '/media/2-pair.jpg sbs']);
