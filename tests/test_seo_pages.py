@@ -139,7 +139,7 @@ def test_place_page_and_unknown_place(seo_world):
 
 def test_about_and_home(seo_world):
     about = page(seo_world, "/about")
-    assert about.title == "About ECHO" and {"Organization", "FAQPage"} <= {d["@type"] for d in about.json_ld}
+    assert about.title == "About ECHO Multiverse" and {"Organization", "FAQPage"} <= {d["@type"] for d in about.json_ld}
     home = page(seo_world, "/")
     assert {"WebSite", "Organization"} <= {d["@type"] for d in home.json_ld}
     assert any(h == "/about" for _, h in home.body)
@@ -198,12 +198,13 @@ def test_video_without_preview_copy_has_no_og_video(seo_world):
     assert "contentUrl" not in next(d for d in m.json_ld if d["@type"] == "VideoObject")
 
 
-def test_brand_alternate_name_on_home_and_about(seo_world):
+def test_brand_name_on_home_and_about(seo_world):
+    # Google showed the bare domain as the site name while it was "ECHO", a name many brands share (2026-12-23).
     for path in ("/", "/about"):
         org = next(d for d in page(seo_world, path).json_ld if d["@type"] == "Organization")
-        assert "ECHO Multiverse" in org["alternateName"]
+        assert org["name"] == "ECHO Multiverse" and "ECHO" in org["alternateName"]
     site = next(d for d in page(seo_world, "/").json_ld if d["@type"] == "WebSite")
-    assert "ECHO Multiverse" in site["alternateName"]
+    assert site["name"] == "ECHO Multiverse" and "ECHO" in site["alternateName"]
 
 
 def test_organization_links_its_social_profiles(seo_world):
@@ -271,10 +272,61 @@ def test_reels_feed_page_has_its_own_text_not_a_copy_of_explore(seo_world):
     assert f"{ROOT}/reels/{seo_world.posts.video.id}" in {part["url"] for part in collection["hasPart"]}
 
 
-def test_home_title_carries_the_tagline_and_the_site_name_stays_echo(seo_world):
-    # Site name = the brand (Google ignores taglines there); the tagline goes in the title. Decided 2026-12-14.
+def test_home_says_what_echo_is_and_links_the_landing_pages(seo_world):
     m = page(seo_world, "/")
-    assert m.title == "ECHO: immersive VR social media and spatial video reels"
-    assert m.body[0][0] == m.title
-    site = next(d for d in m.json_ld if d["@type"] == "WebSite")
-    assert site["name"] == "ECHO" and "ECHO Multiverse" in site["alternateName"]
+    assert m.title == "ECHO Multiverse: VR social media for VR180 and 360° video"
+    assert len(m.title) <= 60 and len(m.description) <= 160
+    assert "ECHO Multiverse" in m.body[0][0]
+    text = " ".join(t for t, _ in m.body)
+    assert "VR180" in text and "360°" in text
+    assert {"/share-vr180-360-video", "/vr-social-media", "/reels", "/explore", "/about"} <= {h for _, h in m.body}
+
+
+@pytest.mark.parametrize("path", ["/share-vr180-360-video", "/vr-social-media"])
+def test_landing_pages_are_indexable_and_distinct(seo_world, path):
+    from server.seo.meta import Heading
+    from server.seo.sitemap import STATIC_PATHS
+
+    m = page(seo_world, path)
+    assert m.status == 200 and m.robots == "index,follow" and m.canonical == ROOT + path
+    assert len(m.title) <= 60 and len(m.description) <= 160
+    assert path in STATIC_PATHS
+    faq = next(d for d in m.json_ld if d["@type"] == "FAQPage")
+    questions = [q["name"] for q in faq["mainEntity"]]
+    assert questions and set(questions) <= {t for t, _ in m.body}
+    assert any(isinstance(t, Heading) for t, _ in m.body)
+    other = page(seo_world, "/vr-social-media" if path != "/vr-social-media" else "/share-vr180-360-video")
+    shared = {t for t, h in m.body if h is None} & {t for t, h in other.body if h is None}
+    assert shared == {"Questions"}
+
+
+def test_landing_copy_matches_react():
+    import json
+    from pathlib import Path
+
+    from server.seo import landing_text
+
+    def strings(value):
+        return [value] if isinstance(value, str) else [text for part in value for text in strings(part)]
+
+    copy = [text for name in dir(landing_text) if name.startswith(("HOME_", "SHARE_", "SOCIAL_"))
+            for text in strings(getattr(landing_text, name))]
+    js = (Path(__file__).resolve().parents[1] / "web/src/pages/landingText.js").read_text()
+    assert len(copy) > 30
+    for text in copy:
+        assert json.dumps(text, ensure_ascii=False) in js, text
+    assert js.count('"') == 2 * len(copy)  # and React says nothing more
+
+
+@pytest.mark.parametrize("projection, stereo_layout, label", [
+    ("equirect360", "mono", "360° video"), ("equirect180", "sbs", "VR180 video"), ("flat", "sbs", "3D video"),
+])
+def test_vr_reel_names_its_format(seo_world, projection, stereo_layout, label):
+    # People search for the format; most captions do not say it.
+    _set(seo_world, seo_world.posts.video, projection=projection, stereo_layout=stereo_layout)
+    m = page(seo_world, f"/reels/{seo_world.posts.video.id}")
+    assert m.title == f"Rain in Tokyo · {label} by @alice · ECHO"
+    assert m.description.startswith(f"{label} by @alice: Night rain")
+    media = next(d for d in m.json_ld if d["@type"] == "VideoObject")
+    assert media["keywords"].split(", ")[0] == label
+    assert (f"{label} by Alice Ng (@alice)", "/profile/alice") in m.body

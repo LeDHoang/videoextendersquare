@@ -211,11 +211,14 @@ jobs:
         with:
           node-version: "22"
       - name: pip-audit (runtime requirements)
-        # No ignores today. To accept a finding that has no fix yet, add
-        # `--ignore-vuln <ID>` here with a comment saying why and when to revisit.
+        # To accept a finding that has no fix yet, add `--ignore-vuln <ID>` here
+        # with a comment saying why and when to revisit.
+        # CVE-2026-137940 (2026-12-23): Pillow's ImageMath divide and modulo can crash
+        # on a crafted TIFF. All releases up to 13.0.0 (the latest) are affected; nothing
+        # here or inside Pillow uses ImageMath. Remove once a fixed Pillow is released.
         run: |
           python -m pip install --quiet pip-audit
-          pip-audit -r requirements.txt
+          pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940
       - name: npm audit (production deps, high and above)
         run: npm audit --audit-level=high --omit=dev
         working-directory: web

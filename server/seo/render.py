@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from html import escape
 
-from .meta import CARD_PATH, CARD_SIZE, PageMeta
+from .meta import CARD_PATH, CARD_SIZE, Heading, PageMeta
 
 HEAD_START = "<!--seo:head-->"
 HEAD_END = "<!--/seo:head-->"
@@ -35,7 +35,7 @@ def render_head(meta: PageMeta) -> str:
     ]
     if meta.canonical:
         lines.append(f'<link rel="canonical" href="{_attr(meta.canonical)}">')
-    og = [("og:type", meta.og_type), ("og:site_name", "ECHO"), ("og:title", meta.title), ("og:description", meta.description)]
+    og = [("og:type", meta.og_type), ("og:site_name", "ECHO Multiverse"), ("og:title", meta.title), ("og:description", meta.description)]
     if meta.canonical:
         og.append(("og:url", meta.canonical))
     if meta.image:
@@ -68,6 +68,8 @@ def render_body(meta: PageMeta) -> str:
     for text, href in rest:
         if href:
             parts.append(f'<p><a href="{_attr(href)}">{_attr(text)}</a></p>')
+        elif isinstance(text, Heading):
+            parts.append(f"<h2>{_attr(text)}</h2>")
         else:
             parts.append(f"<p>{_attr(text)}</p>")
     return '<main class="sx-seo">' + "".join(parts) + "</main>"

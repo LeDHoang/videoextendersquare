@@ -2,7 +2,7 @@
   "id": "/",
   "name": "ECHO",
   "short_name": "ECHO",
-  "description": "ECHO is a reels app for spatial video. Watch on your phone or laptop, or step inside in VR on a Meta Quest. No app to install.",
+  "description": "Post and share VR180, 360° and 3D video. Watch on your phone or laptop, or step inside in VR on a Meta Quest.",
   "lang": "en",
   "start_url": "/reels",
   "scope": "/",

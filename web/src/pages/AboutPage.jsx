@@ -1,37 +1,24 @@
-import { Link } from 'react-router-dom';
-import { Section } from '../components/legal/LegalKit.jsx';
+import {
+  FrameToView, LandingActions, LandingEnd, LandingFaq, LandingHead, LandingRow, LatestReels, OneLink,
+} from '../components/landing/LandingKit.jsx';
+import { EchoGlassLogo } from '../components/icons/EchoGlassLogo.jsx';
 import { ABOUT_FAQ, ABOUT_INTRO, ABOUT_SECTIONS } from './aboutText.js';
+
+const PICTURES = [<LatestReels />, <FrameToView />, null, <OneLink />];
 
 /* About ECHO: what the app is and does. The server sends the same copy to crawlers (server/seo). */
 export default function AboutPage() {
   return (
-    <article className="sx-legal">
-      <header className="sx-ps-head">
-        <div>
-          <h1 className="sx-ps-title">ABOUT ECHO</h1>
-          <div className="sx-ps-kicker">{ABOUT_INTRO}</div>
-        </div>
-      </header>
-
-      {ABOUT_SECTIONS.map(([heading, text], index) => (
-        <Section key={heading} id={`about-${index + 1}`} title={heading}>
-          <p>{text}</p>
-        </Section>
+    <article className="sx-ld">
+      <div className="sx-ld-opener">
+        <LandingHead title="About ECHO Multiverse" intro={ABOUT_INTRO}><LandingActions /></LandingHead>
+        <EchoGlassLogo className="sx-ld-mark" aria-hidden="true" />
+      </div>
+      {ABOUT_SECTIONS.map(([title, text], index) => (
+        <LandingRow key={title} title={title} paragraphs={[text]}>{PICTURES[index]}</LandingRow>
       ))}
-
-      <Section id="about-faq" title="Questions">
-        <dl>
-          {ABOUT_FAQ.map(([question, answer]) => (
-            <div key={question}>
-              <dt><strong>{question}</strong></dt>
-              <dd>{answer}</dd>
-            </div>
-          ))}
-        </dl>
-        <p>
-          <Link to="/pricing">Pricing</Link> · <Link to="/reels">Watch reels</Link> · <Link to="/explore">Explore</Link>
-        </p>
-      </Section>
+      <LandingFaq faq={ABOUT_FAQ} />
+      <LandingEnd page="about" />
     </article>
   );
 }
