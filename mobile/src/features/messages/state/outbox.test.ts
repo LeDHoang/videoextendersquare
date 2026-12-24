@@ -183,15 +183,15 @@ test('a waiting message can be given up', async () => {
   expect(attempts).toHaveLength(before);
 });
 
-test('an entry leaves when the loaded thread contains its message', async () => {
-  const { outbox } = setup();
+test('an entry leaves when the loaded thread covers it, also while it waits for another try', async () => {
+  const { outbox, attempts, storage } = setup({ answer: () => { throw offline(); } });
   const one = outbox.add('c1', text('one'));
-  const two = outbox.add('c1', text('two'));
-  await pass(100);
-  outbox.settle([message(`server-${one}`, 1)]);
-  expect(outbox.get().map((entry) => entry.clientId)).toEqual([two]);
-  outbox.settle([message('another-row', 2, { client_id: two })]);
+  await pass(20);
+  outbox.settle((entry) => entry.clientId === one);
+  await pass(60_000);
   expect(outbox.get()).toEqual([]);
+  expect(storage.entries()).toEqual([]);
+  expect(attempts).toHaveLength(1);
 });
 
 test('nothing goes out after sign-out', async () => {

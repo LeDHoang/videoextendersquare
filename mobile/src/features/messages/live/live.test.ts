@@ -4,7 +4,7 @@ import { retryDelay, startLive, type LiveStatus } from './live';
 
 type Attempt = { cursor: number; onOpen: () => void; onEvent: (event: string) => void; signal: AbortSignal; end: () => void; fail: () => void };
 
-function setup(check: () => Promise<number> = async () => 5) {
+function setup(check: (missed: boolean) => Promise<number> = async () => 5) {
   const attempts: Attempt[] = [];
   const events: string[] = [];
   const statuses: LiveStatus[] = [];
@@ -90,6 +90,19 @@ test('checks once a minute beside a healthy stream, and not after it ended', asy
   stop();
   await pass(180_000);
   expect(checked).toHaveBeenCalledTimes(4);
+});
+
+test('says when events may have been missed: at the start and after a stream, not at a minute check or a repeated try', async () => {
+  const { checked, last, stop } = setup();
+  await pass(0);
+  last().fail();
+  await pass(2_000);
+  last().onOpen();
+  await pass(60_000);
+  last().end();
+  await pass(1_000);
+  expect(checked.mock.calls).toEqual([[true], [false], [false], [true]]);
+  stop();
 });
 
 test('stopping closes the stream and nothing starts again', async () => {

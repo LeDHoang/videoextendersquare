@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 
 import { redirectSystemPath } from '@/app/+native-intent';
-import { openLink, packUrl, parseLink, profileUrl, reelUrl, safeNext, tagUrl } from './links';
+import { locationUrl, openLink, packUrl, parseLink, profileUrl, reelUrl, safeNext, tagUrl } from './links';
 
 jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
 jest.mock('expo-web-browser', () => ({ openBrowserAsync: jest.fn(() => Promise.resolve()) }));
@@ -17,6 +17,7 @@ test('the links the app shares', () => {
   expect(packUrl(ID)).toBe(`${SITE}/packs/${ID}`);
   expect(profileUrl('ana_1')).toBe(`${SITE}/profile/ana_1`);
   expect(tagUrl('new york')).toBe(`${SITE}/explore/tag/new%20york`);
+  expect(locationUrl('são-paulo--brazil')).toBe(`${SITE}/explore/location/s%C3%A3o-paulo--brazil`);
 });
 
 // Each path opens the same screen as an https link and as an echo:// link, in both of its spellings.
@@ -26,6 +27,7 @@ test.each([
   ['/reels/', '/reels'],
   [`/reels/${ID}`, `/reels/${ID}`],
   [`/reels/${ID}/?utm_source=mail`, `/reels/${ID}`],
+  [`/reels/${ID}?tag=tokyo&play=1`, `/reels/${ID}?tag=tokyo`],
   [`/reels?post=${ID}`, `/reels/${ID}`],
   ['/reels?tag=tokyo&sort=popular&codec=hevc', '/reels?tag=tokyo&sort=popular'],
   ['/reels?search=salt%20%26%20stone', '/reels?search=salt+%26+stone'],
@@ -68,7 +70,7 @@ test('sign-in tokens count in https links only', () => {
 
 test.each([
   '/wallet', '/pricing', '/moderation', '/image', '/video', '/reels/immersive-preview', '/api/healthz',
-  '/media/output/a.mp4', '/avatars/a.webp', '/assets/index.js', '/sitemap.xml', '/no-such-page',
+  '/share-vr180-360-video', '/vr-social-media', '/media/output/a.mp4', '/avatars/a.webp', '/assets/index.js', '/sitemap.xml', '/no-such-page',
   // Screens of the app that the site does not have: a link cannot open them.
   '/settings', '/settings/delete-account', '/notices', `/look/${ID}`, '/profile/ana_1/followers',
 ])('%s stays in the browser', (path) => {

@@ -1,5 +1,5 @@
 import type { Box, BoxData, Conversation } from '../types';
-import { later } from './thread';
+import { compareTimes, later } from './thread';
 
 /** Puts one conversation in a loaded list, or takes it out when it belongs elsewhere. */
 export function putConversation(data: BoxData, conversation: Conversation, box: Box): BoxData {
@@ -32,5 +32,5 @@ export function conversationsOf(data: BoxData): Conversation[] {
     const known = rows.get(row.id);
     rows.set(row.id, known ? later(row, known) : row);
   }
-  return [...rows.values()].sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
+  return [...rows.values()].sort((a, b) => compareTimes(b.updated_at, a.updated_at));
 }

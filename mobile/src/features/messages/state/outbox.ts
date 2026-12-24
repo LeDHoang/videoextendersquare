@@ -21,7 +21,7 @@ export type OutboxEntry = {
   /** waiting: goes out by itself when it can. failed: needs a tap. */
   status: 'sending' | 'waiting' | 'failed';
   error?: string;
-  /** The server's copy. The entry stays until the loaded thread contains it. */
+  /** The server's copy. The entry stays until the loaded thread covers it. */
   message?: Message;
 };
 
@@ -152,11 +152,9 @@ export function createOutbox({ userId, storage, post, onSent, onRefused }: Optio
         }
       });
     },
-    /** These messages are in the loaded thread now. */
-    settle(messages: Message[]) {
-      const ids = new Set(messages.map((message) => message.id));
-      const clientIds = new Set(messages.map((message) => message.client_id));
-      const left = entries.filter((entry) => !(entry.message && ids.has(entry.message.id)) && !clientIds.has(entry.clientId));
+    /** Lets go of the messages that the loaded thread answers for. */
+    settle(isCovered: (entry: OutboxEntry) => boolean) {
+      const left = entries.filter((entry) => !isCovered(entry));
       if (left.length !== entries.length) change(left);
     },
     stop() {

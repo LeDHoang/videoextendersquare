@@ -1,7 +1,7 @@
 import { ana, conversation, ME, message } from '../testing';
 import type { Message } from '../types';
 import type { OutboxEntry } from './outbox';
-import { addOlder, deleteMessage, joinThread, markReadUpTo, threadRows, type Thread } from './thread';
+import { addOlder, covers, deleteMessage, joinThread, markReadUpTo, threadRows, type Thread } from './thread';
 
 const thread = (messages: Message[], before: string | null = null): Thread => ({ conversation: conversation(), messages, before });
 const ids = (value: Thread) => value.messages.map((row) => row.id);
@@ -47,6 +47,15 @@ test('a message that was stored late lands in its place', () => {
 test('messages within one millisecond keep the server\'s order', () => {
   const at = (micro: string, id: string) => message(id, 0, { created_at: `2026-01-01T00:00:00.123${micro}+00:00` });
   expect(ids(joinThread(thread([at('100', 'z')]), thread([at('100', 'z'), at('900', 'a')])))).toEqual(['z', 'a']);
+});
+
+test('a whole read replaces what is older than its first message, and keeps what came in meanwhile', () => {
+  const loaded = thread(history.slice(0, 10));
+  const read = { ...thread([history[4]!, { ...history[5]!, deleted: true }, ...history.slice(6, 9)], 'before-4'), whole: true };
+  const joined = joinThread(loaded, read);
+  expect(ids(joined)).toEqual(ids(thread(history.slice(4, 10))));
+  expect(joined).toMatchObject({ before: 'before-4', messages: [{}, { deleted: true }, {}, {}, {}, {}] });
+  expect(joined).not.toHaveProperty('whole');
 });
 
 test('older pages go in front, once, and only where they were asked for', () => {
@@ -105,6 +114,16 @@ describe('rows', () => {
     ];
     expect(seen.map((rows) => rows.map((row) => row.key))).toEqual([['one'], ['one'], ['one'], ['one'], ['one']]);
     expect(seen.map((rows) => rows[0]!.status)).toEqual(['sending', 'sent', 'sent', 'sent', 'sent']);
+  });
+
+  test('the thread covers a message that it contains, and one from before its loaded part', () => {
+    const loaded = newest(12);
+    expect(covers(loaded, entry('x', { message: history[9]! }))).toBe(true);
+    expect(covers(loaded, entry('x', { message: history[2]! }))).toBe(true);
+    expect(covers(thread([{ ...history[9]!, client_id: 'x' }]), entry('x', { status: 'waiting' }))).toBe(true);
+    expect(covers(loaded, entry('x', { message: message('later', 99) }))).toBe(false);
+    expect(covers(loaded, entry('x'))).toBe(false);
+    expect(covers(loaded, entry('x', { to: 'c2', message: history[2]! }))).toBe(false);
   });
 });
 

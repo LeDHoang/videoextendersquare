@@ -9,8 +9,11 @@ const HEALTHY_MS = 5_000;
 export type LiveStatus = 'connecting' | 'live';
 
 export type LiveOptions<Event> = {
-  /** One cheap request: catch up on whatever was missed and return the newest event id. Throws without a connection. */
-  check: () => Promise<number>;
+  /**
+   * One cheap request: catch up and return the newest event id. Throws without a connection.
+   * `missed` is true when events may have passed unseen: at the start, and after a stream has ended.
+   */
+  check: (missed: boolean) => Promise<number>;
   /** Read events after `cursor` until the stream ends. */
   stream: (cursor: number, on: { onOpen: () => void; onEvent: (event: Event) => void; signal: AbortSignal }) => Promise<void>;
   onEvent: (event: Event) => void;
@@ -43,16 +46,19 @@ export function startLive<Event>({ check, stream, onEvent, onStatus }: LiveOptio
 
   const run = async () => {
     let failures = 0;
+    let missed = true;
     while (!stopped.signal.aborted) {
       let openedAt = Infinity;
       let checking: ReturnType<typeof setInterval> | undefined;
       try {
-        const cursor = await check();
+        const cursor = await check(missed);
+        missed = false;
         if (stopped.signal.aborted) return;
         await stream(cursor, {
           onOpen: () => {
             openedAt = Date.now();
-            checking = setInterval(() => { check().catch(() => {}); }, CHECK_EVERY_MS);
+            missed = true;
+            checking = setInterval(() => { check(false).catch(() => {}); }, CHECK_EVERY_MS);
             onStatus('live');
           },
           onEvent,

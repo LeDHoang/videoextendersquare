@@ -7,6 +7,7 @@ export const reelUrl = (id: string) => `${SITE_ORIGIN}/reels/${encodeURIComponen
 export const packUrl = (id: string) => `${SITE_ORIGIN}/packs/${encodeURIComponent(id)}`;
 export const profileUrl = (username: string) => `${SITE_ORIGIN}/profile/${encodeURIComponent(username)}`;
 export const tagUrl = (tag: string) => `${SITE_ORIGIN}/explore/tag/${encodeURIComponent(tag)}`;
+export const locationUrl = (key: string) => `${SITE_ORIGIN}/explore/location/${encodeURIComponent(key)}`;
 
 export type LinkTarget =
   /** A screen of this app. */
@@ -17,7 +18,7 @@ export type LinkTarget =
 // Every page of the site that the app has a screen for, with the query parameters the screen reads.
 const SCREENS: [path: RegExp, params?: string[]][] = [
   [/^\/reels$/, ['author', 'tag', 'location', 'search', 'sort', 'feed']],
-  [/^\/reels\/(?!immersive-preview$)[^/]+$/],
+  [/^\/reels\/(?!immersive-preview$)[^/]+$/, ['author', 'tag', 'location']],
   [/^\/explore$/, ['search', 'type']],
   [/^\/explore\/(tag|location)\/[^/]+$/],
   [/^\/profile\/[^/]+$/, ['tab']],

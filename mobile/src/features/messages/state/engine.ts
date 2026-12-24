@@ -2,16 +2,18 @@ import type { QueryClient } from '@tanstack/react-query';
 
 import { ApiError, api } from '@/api/client';
 
-import { startLive, type LiveOptions, type LiveStatus } from '../live/live';
+import { retryDelay, startLive, type LiveOptions, type LiveStatus } from '../live/live';
 import type { SseEvent } from '../live/sse';
-import type { Box, BoxData, Conversation, Message, MessageEvent } from '../types';
+import type { Box, BoxData, Conversation, Message } from '../types';
 import { putConversation, removeConversation } from './boxes';
 import { createOutbox, type OutboxEntry, type SendResult } from './outbox';
 import { boxQuery, isBoxKey, readThread, threadOf, threadQuery, unreadQuery } from './queries';
-import { addOlder, deleteMessage, inOrder, markReadUpTo, type Thread } from './thread';
+import { addOlder, covers, deleteMessage, fromPage, inOrder, joinThread, markReadUpTo, type Thread } from './thread';
 
 // Events come in bursts (a message, a read mark, a second device). One read answers them together.
 const GATHER_MS = 100;
+
+const isGone = (error: unknown) => error instanceof ApiError && error.status === 404;
 
 type Options = {
   queryClient: QueryClient;
@@ -28,9 +30,14 @@ export function createMessaging({ queryClient, userId, storage, stream }: Option
   let cursor = 0;
   // Something may have been missed: the next check reads everything on screen again.
   let behind = true;
+  let settleFirst = () => {};
+  const firstCheck = new Promise<void>((resolve) => { settleFirst = resolve; });
+  let stopped = false;
   let gathering: ReturnType<typeof setTimeout> | undefined;
-  /** Conversations to read again, each with the messages that must be there afterwards. */
-  const changes = new Map<string, Set<string>>();
+  let again: ReturnType<typeof setTimeout> | undefined;
+  let failures = 0;
+  /** Conversations to read again. */
+  const changes = new Set<string>();
   /** Read marks the server does not have yet. */
   const marks = new Map<string, Message>();
   const marked = new Map<string, Message>();
@@ -60,6 +67,13 @@ export function createMessaging({ queryClient, userId, storage, stream }: Option
     if (queryClient.getQueryData(queryKey)) queryClient.resetQueries({ queryKey, exact: true });
   };
 
+  /** What this phone marked as read counts at once, also when an answer from before the mark comes in late. */
+  const withMark = (conversation: Conversation): Conversation => {
+    const mark = marked.get(conversation.id);
+    const last = conversation.last_message;
+    return mark && last && inOrder(last, mark) <= 0 ? { ...conversation, unread_count: 0 } : conversation;
+  };
+
   // Whoever read a conversation, its row in the lists and the outbox follow.
   const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
     if (event.type !== 'updated') return;
@@ -67,39 +81,45 @@ export function createMessaging({ queryClient, userId, storage, stream }: Option
     if (!id) return;
     if (event.action.type === 'success') {
       const thread = event.query.state.data as Thread;
-      outbox.settle(thread.messages);
-      editBoxes((data, box) => putConversation(data, thread.conversation, box));
-    } else if (event.action.type === 'error' && event.action.error instanceof ApiError && event.action.error.status === 404) {
+      outbox.settle((entry) => covers(thread, entry));
+      editBoxes((data, box) => putConversation(data, withMark(thread.conversation), box));
+    } else if (event.action.type === 'error' && isGone(event.action.error)) {
       forget(id);
     }
   });
 
-  const refresh = async (id: string, expected: Set<string>) => {
-    const query = threadQuery(id);
-    // Twice at most: the first answer may come from a request that left before the message existed.
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      await queryClient.fetchQuery({ ...query, staleTime: 0 });
-      const ids = new Set(queryClient.getQueryData(query.queryKey)?.messages.map((message) => message.id));
-      if ([...expected].every((messageId) => ids.has(messageId))) return;
+  const refresh = async (id: string) => {
+    try {
+      // Not through the query: a read that is already on its way may be older than the event.
+      const page = await readThread(id, null);
+      queryClient.setQueryData(threadQuery(id).queryKey, (thread: Thread | undefined) => joinThread(thread, fromPage(page)));
+    } catch (error) {
+      if (!isGone(error)) throw error;
+      forget(id);
     }
   };
 
   const flush = async () => {
+    clearTimeout(gathering);
     gathering = undefined;
-    const work = [...changes];
+    const ids = [...changes];
     changes.clear();
-    try {
-      await Promise.all(work.map(([id, expected]) => refresh(id, expected)));
-      await readUnread();
-    } catch (error) {
-      if (!(error instanceof ApiError && error.status === 404)) behind = true;
+    const reads = await Promise.allSettled([...ids.map(refresh), readUnread()]);
+    if (stopped || reads.every((read) => read.status === 'fulfilled')) {
+      failures = 0;
+      return;
     }
+    // Again when a check gets through: soon, or as soon as the connection is back.
+    ids.forEach((id) => changes.add(id));
+    failures += 1;
+    again ??= setTimeout(() => {
+      again = undefined;
+      check(false).catch(() => {});
+    }, retryDelay(failures));
   };
 
-  const changed = (id: string, messageId?: string | null) => {
-    const expected = changes.get(id) ?? new Set();
-    if (messageId) expected.add(messageId);
-    changes.set(id, expected);
+  const changed = (id: string) => {
+    changes.add(id);
     gathering ??= setTimeout(flush, GATHER_MS);
   };
 
@@ -109,19 +129,15 @@ export function createMessaging({ queryClient, userId, storage, stream }: Option
     post: ({ to, body, clientId }: OutboxEntry) => (to.startsWith('user:')
       ? api.post<SendResult>('/api/messages/direct', { ...body, username: to.slice('user:'.length), client_id: clientId })
       : api.post<SendResult>(`/api/messages/conversations/${encodeURIComponent(to)}/messages`, { ...body, client_id: clientId })),
-    onSent: (id, message) => changed(id, message.id),
+    onSent: changed,
     onRefused: (to) => { if (!to.startsWith('user:')) changed(to); },
   });
 
   const onEvent = ({ event: type, data }: SseEvent) => {
-    let event: MessageEvent;
-    try {
-      event = { ...JSON.parse(data), type };
-    } catch {
-      return;
-    }
+    const { id, conversation_id: conversationId, message_id: messageId } = JSON.parse(data) as {
+      id?: number; conversation_id?: string | null; message_id?: string | null;
+    };
     // The server announces the end of a stream as an event without an id.
-    const { id, conversation_id: conversationId, message_id: messageId } = event;
     if (!id || !conversationId) return;
     cursor = Math.max(cursor, id);
     if (type === 'conversation.blocked') {
@@ -140,32 +156,34 @@ export function createMessaging({ queryClient, userId, storage, stream }: Option
       // Gone from the screen at once; the unread count and the list follow with the answer.
       if (type === 'message.deleted') editThread(conversationId, (current) => deleteMessage(current, messageId));
     }
-    changed(conversationId, type === 'message.created' ? messageId : null);
+    changed(conversationId);
   };
 
   const sendMark = async (conversationId: string, message: Message) => {
     try {
-      const { unread_count } = await api.post<{ unread_count: number }>(
-        `/api/messages/conversations/${encodeURIComponent(conversationId)}/read`, { message_id: message.id },
-      );
+      await api.post(`/api/messages/conversations/${encodeURIComponent(conversationId)}/read`, { message_id: message.id });
       if (marks.get(conversationId) === message) marks.delete(conversationId);
-      editThread(conversationId, (thread) => ({ ...thread, conversation: { ...thread.conversation, unread_count } }));
       await readUnread();
+      // The count of what is left may have been read before the mark arrived.
+      const last = queryClient.getQueryData(threadQuery(conversationId).queryKey)?.conversation.last_message;
+      if (last && inOrder(last, message) > 0) changed(conversationId);
     } catch (error) {
       // Kept for the next check, unless the server refuses it for good.
-      if (error instanceof ApiError && error.status === 404) marks.delete(conversationId);
+      if (isGone(error)) marks.delete(conversationId);
     }
   };
 
   /** Catches up on whatever was missed. Returns the newest event id. */
-  const check = async () => {
+  const check = async (missed: boolean) => {
     const before = queryClient.getQueryData(unreadQuery.queryKey);
-    const now = await readUnread();
-    if (behind || now.event_cursor > cursor || now.inbox !== before?.inbox || now.requests !== before.requests) {
+    const now = await readUnread().finally(settleFirst);
+    if (missed || behind || now.event_cursor > cursor || now.inbox !== before?.inbox || now.requests !== before.requests) {
       behind = false;
       cursor = Math.max(cursor, now.event_cursor);
-      queryClient.invalidateQueries({ predicate: ({ queryKey }) => isBoxKey(queryKey) || threadOf(queryKey) !== null });
+      queryClient.invalidateQueries({ predicate: ({ queryKey }) => isBoxKey(queryKey) || threadOf(queryKey) !== null }, { throwOnError: true })
+        .catch((error) => { behind ||= !isGone(error); });
     }
+    if (changes.size) flush();
     outbox.resume();
     marks.forEach((message, conversationId) => { sendMark(conversationId, message); });
     return now.event_cursor;
@@ -173,6 +191,9 @@ export function createMessaging({ queryClient, userId, storage, stream }: Option
 
   return {
     outbox,
+
+    /** Settles when the newest event id is known, or could not be read. A list read earlier could miss a message for good. */
+    firstCheck,
 
     /** Stays connected until the returned function is called. */
     connect(onStatus: (status: LiveStatus) => void) {
@@ -187,6 +208,7 @@ export function createMessaging({ queryClient, userId, storage, stream }: Option
       if (last ? inOrder(message, last) <= 0 : !conversation.unread_count) return;
       marked.set(conversation.id, message);
       marks.set(conversation.id, message);
+      editBoxes((data, box) => putConversation(data, withMark(conversation), box));
       sendMark(conversation.id, message);
     },
 
@@ -213,7 +235,9 @@ export function createMessaging({ queryClient, userId, storage, stream }: Option
     changed,
 
     stop() {
+      stopped = true;
       clearTimeout(gathering);
+      clearTimeout(again);
       unsubscribe();
       outbox.stop();
     },

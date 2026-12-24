@@ -30,9 +30,11 @@ test('an accepted request changes lists, a declined or blocked one leaves them',
 
 test('an overtaken answer does not put an older state back', () => {
   expect(conversationsOf(putConversation(data, row('d', 7, { unread_count: 5 }), 'inbox'))[0]).toMatchObject({ id: 'd', unread_count: 0 });
+  // Same time: the count from before the read mark is the older one.
+  expect(conversationsOf(putConversation(data, row('d', 8, { unread_count: 5 }), 'inbox'))[0]).toMatchObject({ id: 'd', unread_count: 0 });
 });
 
 test('a conversation that two pages contain shows once, in its later state', () => {
   const twice: BoxData = { pages: [{ conversations: [row('b', 9)], next_cursor: 'x' }, data.pages[1]!], pageParams: [null, 'x'] };
-  expect(conversationsOf(twice).map((item) => [item.id, item.updated_at.slice(8, 10)])).toEqual([['b', '09'], ['a', '02']]);
+  expect(conversationsOf(twice).map((item) => [item.id, item.updated_at?.slice(8, 10)])).toEqual([['b', '09'], ['a', '02']]);
 });

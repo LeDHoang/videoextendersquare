@@ -1,9 +1,11 @@
-import type { Conversation, Message, Person } from './types';
+import type { Conversation as Row, Message } from './types';
 
 // Sample data for the tests of this folder.
 
 export const ME = 'me';
-export const ana: Person = { id: 'ana', username: 'ana', display_name: 'Ana', avatar_url: null };
+export const ana: Row['participant'] = {
+  id: 'ana', username: 'ana', display_name: 'Ana', avatar_url: null, avatar_color: '#334455', account_type: 'real', is_me: false, status: 'active',
+};
 
 /** A message sent `at` seconds into the conversation. */
 export function message(id: string, at: number, over: Partial<Message> = {}): Message {
@@ -16,10 +18,10 @@ export function message(id: string, at: number, over: Partial<Message> = {}): Me
   };
 }
 
-export function conversation(over: Partial<Conversation> = {}): Conversation {
+export function conversation(over: Partial<Row> = {}): Row {
   return {
-    id: 'c1', state: 'active', box: 'inbox', requester_id: ME, is_request: false, can_accept: false, can_decline: false,
+    id: 'c1', kind: 'direct', state: 'active', box: 'inbox', requester_id: ME, is_request: false, can_accept: false, can_decline: false,
     participant: ana, blocked: false, can_message: true, unread_count: 0, last_message: null,
-    updated_at: '2026-01-01T00:00:00+00:00', ...over,
+    created_at: '2026-01-01T00:00:00+00:00', updated_at: '2026-01-01T00:00:00+00:00', accepted_at: null, declined_at: null, ...over,
   };
 }

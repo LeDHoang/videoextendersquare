@@ -1,5 +1,7 @@
 import { replaceEqualDeep } from '@tanstack/react-query';
 
+import { parseTime } from '@/lib/format';
+
 import type { Conversation, Message, ThreadPage } from '../types';
 import type { OutboxEntry } from './outbox';
 
@@ -10,18 +12,28 @@ export type Thread = {
   messages: Message[];
   /** Cursor for the page before the first message; null at the start of the conversation. */
   before: string | null;
+  /** On an answer that read everything again: what is older than its first message goes. */
+  whole?: boolean;
 };
 
+const timeOf = (iso: string | null) => (iso ? parseTime(iso).getTime() : 0);
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
-/** The server's order: time, then id. Times carry microseconds, which Date drops. */
+/** Compares two server times. They carry microseconds, which Date drops. */
+export function compareTimes(a: string | null, b: string | null): number {
+  return timeOf(a) - timeOf(b) || compare(a ?? '', b ?? '');
+}
+
+/** The server's order: time, then id. */
 export function inOrder(a: Message, b: Message): number {
-  return Date.parse(a.created_at) - Date.parse(b.created_at) || compare(a.created_at, b.created_at) || compare(a.id, b.id);
+  return compareTimes(a.created_at, b.created_at) || compare(a.id, b.id);
 }
 
 /** The later state of a conversation. An answer that was overtaken on the way does not win. */
 export function later(a: Conversation, b: Conversation): Conversation {
-  return Date.parse(b.updated_at) >= Date.parse(a.updated_at) ? b : a;
+  const order = compareTimes(a.updated_at, b.updated_at);
+  // Reading leaves the time as it is, and it can only make the count smaller.
+  return order > 0 ? a : order < 0 ? b : { ...b, unread_count: Math.min(a.unread_count, b.unread_count) };
 }
 
 /** Two copies of one message. Deleted and read are final, whichever copy says so. */
@@ -35,25 +47,31 @@ export function fromPage(page: ThreadPage): Thread {
   return { conversation: page.conversation, messages: page.messages, before: page.next_before };
 }
 
+/** Two loaded parts fit together when they share a message. Otherwise there may be messages between them that nobody has seen. */
+export function meets(old: Thread | undefined, next: Thread): boolean {
+  return Boolean(old?.messages.some((message) => next.messages.some((other) => other.id === message.id)));
+}
+
 /**
  * Joins what is loaded with what just arrived. The order of arrival does not matter, and joining twice changes nothing,
  * so a slow answer can never remove a message.
  */
 export function joinThread(old: Thread | undefined, next: Thread): Thread {
-  if (!old || old === next) return next;
+  const { whole, ...read } = next;
+  if (!old) return read;
   const conversation = later(old.conversation, next.conversation);
   if (!next.messages.length) return { ...old, conversation };
-  if (!old.messages.length) return { ...next, conversation };
-  const known = new Map(old.messages.map((message) => [message.id, message]));
-  if (!next.messages.some((message) => known.has(message.id))) {
-    // Nothing in common: there may be messages between the two that nobody has seen. Keep the newer
-    // part only; scrolling back loads the rest again.
+  if (!old.messages.length) return { ...read, conversation };
+  if (!meets(old, next)) {
+    // Never show a hidden gap. Keep the newer part; scrolling back loads the rest again.
     const isNewer = inOrder(next.messages[next.messages.length - 1]!, old.messages[old.messages.length - 1]!) > 0;
-    return isNewer ? next : { ...old, conversation };
+    return isNewer ? read : { ...old, conversation };
   }
+  const known = new Map(old.messages.map((message) => [message.id, message]));
   for (const message of next.messages) known.set(message.id, joinMessage(known.get(message.id), message));
-  const messages = [...known.values()].sort(inOrder);
-  return { conversation, messages, before: messages[0]!.id === old.messages[0]!.id ? old.before : next.before };
+  let messages = [...known.values()].sort(inOrder);
+  if (whole) messages = messages.slice(messages.findIndex((message) => message.id === next.messages[0]!.id));
+  return { conversation, messages, before: messages[0]!.id === next.messages[0]!.id ? next.before : old.before };
 }
 
 /** Adds the page that was asked for with `cursor`. */
@@ -90,6 +108,13 @@ export function markReadUpTo(thread: Thread, messageId: string): Thread {
       row.sender_id !== other && !row.read_by_recipient && inOrder(row, last) <= 0 ? { ...row, read_by_recipient: true } : row
     )),
   };
+}
+
+/** The loaded thread answers for this message: it contains it, or it starts after it. */
+export function covers({ conversation, messages, before }: Thread, { to, clientId, message }: OutboxEntry): boolean {
+  if (to !== conversation.id) return false;
+  return messages.some((row) => row.id === message?.id || row.client_id === clientId)
+    || Boolean(before && message && inOrder(message, messages[0]!) < 0);
 }
 
 export type ThreadRow = {
