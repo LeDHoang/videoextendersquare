@@ -161,13 +161,31 @@ def serialize_creator(user: User, viewer_id: str | None, following_ids: set[str]
     return public_user(user, viewer_id=viewer_id, is_following=following)
 
 
+# Comments in one page, by default and at most. The player feed embeds a first page.
+COMMENTS_PAGE = 30
+COMMENTS_PAGE_MAX = 100
+
+
+def comments_cursor(comment: dict) -> str:
+    """The GET /api/posts/{id}/comments cursor for the comments after this serialized one."""
+    payload = json.dumps({"created_at": comment["created_at"], "id": comment["id"]}, separators=(",", ":"))
+    return base64.urlsafe_b64encode(payload.encode("utf-8")).decode("ascii").rstrip("=")
+
+
 def serialize_comment(
     comment: Comment,
     viewer_id: str | None = None,
     liked_ids: set[str] | None = None,
 ) -> dict:
-    video_path = comment.post.media_path if getattr(comment, "post", None) else None
-    return _comment_fields(comment, comment.author, video_path, viewer_id, liked_ids)
+    post = getattr(comment, "post", None)
+    return _comment_fields(
+        comment, comment.author, post.media_path if post else None, viewer_id, liked_ids, post.owner_id if post else None,
+    )
+
+
+def can_delete_comment(viewer_id: str | None, author_id: str, post_owner_id: str | None) -> bool:
+    """A comment's author may delete it, and so may the creator of the post it is on."""
+    return viewer_id is not None and viewer_id in (author_id, post_owner_id)
 
 
 def _comment_fields(
@@ -176,6 +194,7 @@ def _comment_fields(
     video_path: str | None,
     viewer_id: str | None = None,
     liked_ids: set[str] | None = None,
+    post_owner_id: str | None = None,
 ) -> dict:
     """serialize_comment for any objects with the comment's and author's columns as attributes."""
     timestamp = None if comment.timestamp_ms is None else round(comment.timestamp_ms / 1000, 2)
@@ -194,7 +213,7 @@ def _comment_fields(
         "text": comment.text,
         "likes": comment.like_count,
         "liked_by_me": bool(liked_ids and comment.id in liked_ids),
-        "can_delete": viewer_id == comment.author_id,
+        "can_delete": can_delete_comment(viewer_id, comment.author_id, post_owner_id),
         "created_at": comment.created_at.isoformat() if comment.created_at else None,
     }
 
@@ -395,7 +414,7 @@ def _load_reel_records(db: Session, normalized: list[str], include_comments: boo
             db.query(_RECORD_COMMENT, _RECORD_CREATOR)
             .join(User, User.id == Comment.author_id)
             .filter(Comment.post_id.in_(post_ids), Comment.deleted_at.is_(None), User.status == "active")
-            .order_by(Comment.created_at.asc())
+            .order_by(Comment.created_at.asc(), Comment.id.asc())
             .all()
         )
         for comment, author in comments:
@@ -516,7 +535,7 @@ def _reel_records_for_viewer(
                 {
                     **comment,
                     "liked_by_me": comment["id"] in liked_comments,
-                    "can_delete": viewer_id == comment["author_id"],
+                    "can_delete": can_delete_comment(viewer_id, comment["author_id"], owner_id),
                 }
                 for comment in comments_by_path[path]
             ],

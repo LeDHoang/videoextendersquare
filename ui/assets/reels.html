@@ -1479,6 +1479,21 @@
     letter-spacing: 0.06em;
   }
   .comment-delete-btn:hover { color: var(--sx-accent); }
+  .comment-load-more {
+    width: 100%;
+    min-height: 44px;
+    flex-shrink: 0;
+    padding: 12px 16px;
+    border: 1px solid var(--sx-rule-strong);
+    border-radius: 0;
+    background: var(--sx-surface-3);
+    color: var(--sx-ink);
+    cursor: pointer;
+    font: 700 13px/1 'JetBrains Mono', monospace;
+    letter-spacing: 0.08em;
+  }
+  .comment-load-more:hover { border-color: var(--sx-accent); color: var(--sx-accent); }
+  .comment-load-more:disabled { color: var(--sx-ink-3); cursor: default; }
   .comment-reply-cancel {
     border: 0;
     padding: 0 14px;
@@ -4039,10 +4054,11 @@
         .flatMap((comment) => [comment].concat(replies.get(comment.id) || []));
     }
 
-    // Until a paged row's comments arrive, its count comes from comments_count.
+    // Until all of a reel's comments are here, their number comes from comments_count.
     function currentCommentCount() {
       const item = videoData[idx];
-      return item && item.comments === undefined ? Number(item.comments_count || 0) : getCurrentComments().length;
+      if (item && (item.comments === undefined || item.comments_next_cursor)) return Number(item.comments_count || 0);
+      return getCurrentComments().length;
     }
 
     function ensureComments(item) {
@@ -4054,6 +4070,30 @@
         renderCommentMarkers();
         updateSideLive();
       });
+    }
+
+    async function loadMoreComments(button) {
+      const item = videoData[idx];
+      const loading = FeedState.loadMoreComments(item, requestJson);
+      if (!loading) return;
+      button.disabled = true;
+      button.textContent = 'LOADING…';
+      const shown = new Set(item.comments.map((comment) => comment.id));
+      try {
+        await loading;
+        if (videoData[idx] !== item) return;
+        const hadFocus = document.activeElement === button || document.activeElement === document.body;
+        renderDrawerComments();
+        renderCommentMarkers();
+        // The key was redrawn: a keyboard or screen reader goes on at the first new comment.
+        const added = item.comments.find((comment) => !shown.has(comment.id));
+        const row = added && document.getElementById('comment-' + added.id);
+        if (hadFocus && row) row.querySelector('.comment-name').focus({ preventScroll: true });
+      } catch (error) {
+        if (videoData[idx] !== item) return;
+        renderDrawerComments();
+        showFlash('COMMENTS FAILED TO LOAD');
+      }
     }
 
     function getCookie(name) {
@@ -6601,7 +6641,9 @@
       const shownIds = new Set(filtered.map((comment) => comment.id));
 
       commentsList.replaceChildren();
-      if (!filtered.length) {
+      const reel = videoData[idx];
+      const hasMore = !!(reel && reel.comments_next_cursor);
+      if (!filtered.length && !hasMore) {
         const empty = document.createElement('div');
         empty.className = 'comment-empty';
         const qualifier = activeTab === 'general' ? 'general ' : '';
@@ -6697,7 +6739,7 @@
 
         head.append(left, actions);
         const message = document.createElement('p');
-        if (!comment.can_delete) {
+        if (!currentUser || comment.author_id !== currentUser.id) {
           const report = document.createElement('button');
           report.type = 'button';
           report.className = 'comment-delete-btn';
@@ -6710,6 +6752,15 @@
         item.append(head, message);
         commentsList.appendChild(item);
       });
+
+      if (hasMore) {
+        const more = document.createElement('button');
+        more.type = 'button';
+        more.className = 'comment-load-more';
+        more.textContent = 'LOAD MORE COMMENTS';
+        more.addEventListener('click', () => loadMoreComments(more));
+        commentsList.appendChild(more);
+      }
     }
 
     let drawerOpener = null;
@@ -8915,7 +8966,7 @@
         onPreviewLocation: loadLocationHoverPreview,
         onSelectLocation: function(locationRow) { return switchToLocationFeed(locationRow); },
         onRestoreAllLocations: restoreAllLocations,
-        getComments: function() { return getCurrentComments(); },
+        getComments: function() { FeedState.loadRestOfComments(videoData[idx], requestJson); return getCurrentComments(); },
         getCurrentUser: function() { return currentUser; },
         onOpenAccount: function() {
           if (currentUser) openProfile(currentUser.username);

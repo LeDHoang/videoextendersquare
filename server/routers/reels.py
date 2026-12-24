@@ -43,6 +43,8 @@ from server.social.models import Comment, EngagementEvent, Post, PostLike, PostS
 from server.social.recommendations import RecommendationCursorError, actor_identity, get_reel_page, rank_grid
 from server.social.recommendations.types import ActorIdentity
 from server.social.services import (
+    COMMENTS_PAGE,
+    comments_cursor,
     post_media_items,
     published_media_paths,
     IMAGE_POST_DWELL_MS,
@@ -1512,6 +1514,19 @@ def _build_payload(
     return payload
 
 
+def _player_payload(videos: list[dict], codec: str | None, **kwargs) -> list[dict]:
+    """Entries for the player: the first page of comments, their number, and the cursor for the rest."""
+    payload = _build_payload(videos, codec, **kwargs)
+    for entry in payload:
+        comments = entry.get("comments") or []
+        entry["comments_count"] = len(comments)
+        entry["comments_next_cursor"] = None
+        if len(comments) > COMMENTS_PAGE:
+            entry["comments"] = comments[:COMMENTS_PAGE]
+            entry["comments_next_cursor"] = comments_cursor(entry["comments"][-1])
+    return payload
+
+
 def _master_mbps(src_path: str, files: dict | None, duration_ms: int | None) -> float | None:
     """The master's average bitrate in Mbit/s, from the post's media record; None when unknown."""
     size = ((files or {}).get(media_store.rel_path(src_path)) or {}).get("bytes")
@@ -1732,7 +1747,7 @@ def _pack_feed_data(
         if item.post and item.post.media_path in scanned
         and member_available_for_viewer(db, item, viewer_id)
     ]
-    hydrated = _build_payload(available_scan, codec, tunnel=tunnel, viewer_id=viewer_id, db=db)
+    hydrated = _player_payload(available_scan, codec, tunnel=tunnel, viewer_id=viewer_id, db=db)
     by_path = {item.get("path"): item for item in hydrated}
     # DB fallback for active items whose media file is not (or not yet) in the
     # output/ scan — e.g. fresh uploads, test fixtures, cache TTL gaps. Without
@@ -2087,7 +2102,7 @@ def _recommendation_feed_data(
         for item in page.items
         if item.target_id in post_id_to_video
     ]
-    hydrated = _build_payload(selected_videos, codec, tunnel=tunnel, viewer_id=viewer_id, db=db)
+    hydrated = _player_payload(selected_videos, codec, tunnel=tunnel, viewer_id=viewer_id, db=db)
     payload_by_post = {item.get("post_id"): item for item in hydrated if item.get("post_id")}
     items = []
     for recommendation in page.items:
@@ -3670,7 +3685,7 @@ def reels_player_inline(
                 None,
             )
             if video:
-                payload[:0] = _build_payload([video], codec, tunnel=tunnel, viewer_id=viewer_id, db=db)
+                payload[:0] = _player_payload([video], codec, tunnel=tunnel, viewer_id=viewer_id, db=db)
                 play_idx = 0
     try:
         if pack_id and not restart and (feed_data.get("resume") or {}).get("current_item_id"):

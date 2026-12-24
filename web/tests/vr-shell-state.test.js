@@ -413,6 +413,27 @@ test('search field: focus, type, backspace, enter opens the search route', () =>
   assert.equal(s.getRenderState().field.focused, false);
 });
 
+test('a tag or place page past its first page asks for the next one', async () => {
+  const reel = (n) => ({ path: 'r' + n + '.mp4', post_id: 'p' + n });
+  for (const [path, api] of [['/explore/tag/sun', '/api/reels/tags/sun'], ['/explore/location/paris', '/api/reels/locations/paris']]) {
+    const calls = [];
+    const s = loadShell().create({
+      request: (url, query) => {
+        calls.push([url, { ...query }]);
+        return Promise.resolve(query.cursor
+          ? { videos: [reel(23), reel(24)], next_cursor: null }
+          : { videos: Array.from({ length: 24 }, (_, i) => reel(i)), next_cursor: 'c1' });
+      },
+    });
+    s.open(path);
+    await tick();
+    s.scroll(10);
+    await tick();
+    assert.deepEqual(calls, [[api, { limit: 24 }], [api, { limit: 24, cursor: 'c1' }]]);
+    assert.equal(s.getRenderState().route.items.length, 25);
+  }
+});
+
 test('search field on a tag page: starts with the tag; erasing it goes back to explore', () => {
   const s = loadShell().create({});
   s.open('/explore');

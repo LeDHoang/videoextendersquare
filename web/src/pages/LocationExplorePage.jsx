@@ -27,6 +27,7 @@ import { useConfigContext } from '../hooks/ConfigContext.jsx';
 import { useDocumentTitle } from '../hooks/useDocumentTitle.js';
 import { FORMAT_FILTER_LABELS } from '../utils/mediaFormat.js';
 import useMasonry from '../hooks/useMasonry.js';
+import useMoreReels from '../hooks/useMoreReels.js';
 import { tileAspect } from '../utils/aspect.js';
 import { reelPath } from '../utils/profileLinks.js';
 
@@ -37,6 +38,9 @@ const SORT_OPTIONS = [
   { label: 'MOST LIKED', value: 'likes' },
 ];
 
+// The feed comes in pages of this many reels; LOAD MORE REELS fetches the next.
+const REEL_PAGE_SIZE = 48;
+
 const CODEC_OPTIONS = [
   { label: FORMAT_FILTER_LABELS.hevc, value: 'hevc' },
   { label: FORMAT_FILTER_LABELS.h264, value: 'h264' },
@@ -45,15 +49,6 @@ const CODEC_OPTIONS = [
 
 function readableKey(value) {
   return String(value || '').normalize('NFC').trim().toLowerCase();
-}
-
-function shuffled(items) {
-  const next = [...items];
-  for (let index = next.length - 1; index > 0; index -= 1) {
-    const swapIndex = Math.floor(Math.random() * (index + 1));
-    [next[index], next[swapIndex]] = [next[swapIndex], next[index]];
-  }
-  return next;
 }
 
 export default function LocationExplorePage() {
@@ -80,23 +75,23 @@ export default function LocationExplorePage() {
   const { items: videos, previewMessage } = useExplorePreviews(data?.videos);
   const masonryRef = useMasonry(videos.map((video) => ({ key: video.path, aspect: tileAspect(video) })), density);
 
+  // SHUFFLE rescans and asks for a shuffled feed, whose cursor keeps that order for the later pages.
+  const feedSort = refreshKey > 0 ? 'shuffle' : sort;
+  const fetchFeed = (params) => api.get('/api/reels/locations/' + encodeURIComponent(requestedKey), {
+    codec,
+    sort: feedSort,
+    limit: REEL_PAGE_SIZE,
+    ...params,
+  });
+
   useEffect(() => {
     let alive = true;
     setData(null);
     setError(null);
 
-    api
-      .get('/api/reels/locations/' + encodeURIComponent(requestedKey), {
-        codec,
-        sort,
-        refresh: refreshKey > 0,
-      })
+    fetchFeed({ refresh: refreshKey > 0 })
       .then((response) => {
-        if (!alive) return;
-        // REFRESH rescans and re-randomizes the feed order, mirroring the
-        // main explore page's SHUFFLE button (Fisher-Yates over the payload).
-        const shuffleOnRefresh = refreshKey > 0 && Array.isArray(response?.videos);
-        setData(shuffleOnRefresh ? { ...response, videos: shuffled(response.videos) } : response);
+        if (alive) setData(response);
       })
       .catch((requestError) => {
         if (!alive) return;
@@ -177,13 +172,15 @@ export default function LocationExplorePage() {
   const reelsVisible = contentType !== 'packs';
   const packsVisible = packDiscoveryEnabled && contentType !== 'reels';
   const loading = data === null || (packDiscoveryEnabled && packData === null);
+  const reelCount = data ? data.count ?? videos.length : null;
+  const { loadingMore, loadMore, moreRef } = useMoreReels(data, setData, !loading && reelsVisible, (cursor) => fetchFeed({ cursor }));
   const tabs = [
-    { label: 'ALL', value: 'all', count: data ? videos.length + (packDiscoveryEnabled ? packData?.total ?? 0 : 0) : null },
-    { label: 'REELS', value: 'reels', count: data ? videos.length : null },
+    { label: 'ALL', value: 'all', count: data ? reelCount + (packDiscoveryEnabled ? packData?.total ?? 0 : 0) : null },
+    { label: 'REELS', value: 'reels', count: reelCount },
     ...(packDiscoveryEnabled ? [{ label: 'PACKS', value: 'packs', count: packData ? packData.total : null }] : []),
   ];
   const stats = [
-    { label: 'TOTAL REELS', value: data ? videos.length : '—' },
+    { label: 'TOTAL REELS', value: reelCount ?? '—' },
     ...(packDiscoveryEnabled ? [{ label: 'CURATED PACKS', value: packData ? packData.total : '—' }] : []),
     { label: 'VIEWS', value: location ? formatCompactCount(location.views) : '—', accent: true, phone: true },
     { label: 'LIKES', value: location ? formatCompactCount(location.likes) : '—', phone: true },
@@ -297,7 +294,7 @@ export default function LocationExplorePage() {
             <>
               <div className="sx-tag-grid-heading">
                 <h2>{sort === 'trending' ? 'TOP REELS' : 'LOCATION REELS'}</h2>
-                <span>{videos.length + ' RESULT' + (videos.length === 1 ? '' : 'S')}</span>
+                <span>{reelCount + ' RESULT' + (reelCount === 1 ? '' : 'S')}</span>
               </div>
               <div ref={masonryRef} className={gridClassName(density)}>
                 {videos.map((video) => (
@@ -309,6 +306,11 @@ export default function LocationExplorePage() {
                   />
                 ))}
               </div>
+              {data?.next_cursor ? (
+                <div ref={moreRef} className="sx-profile-load-more">
+                  <Button loading={loadingMore} disabled={loadingMore} onClick={loadMore}>LOAD MORE REELS</Button>
+                </div>
+              ) : null}
             </>
           ) : null}
           {(!reelsVisible || !videos.length) && (!packsVisible || !packs.length) ? (
