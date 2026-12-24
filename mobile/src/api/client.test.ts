@@ -70,6 +70,21 @@ test('a stopped request keeps its own error', async () => {
   await expect(api.get('/api/auth/me', {}, { signal: stop.signal })).rejects.toThrow('aborted');
 });
 
+test('a call without an answer ends after 30 seconds, a piece of an upload does not', async () => {
+  jest.useFakeTimers();
+  globalThis.fetch = jest.fn(
+    (_url: RequestInfo | URL, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('aborted')))),
+  );
+  const call = api.get('/api/reels/feed').catch((error: unknown) => error);
+  const done = jest.fn();
+  void api.put('/api/uploads/parts/1?offset=0', new Uint8Array([1])).catch(done);
+  await jest.advanceTimersByTimeAsync(30_000);
+  await expect(call).resolves.toMatchObject({ status: 0, code: 'NETWORK_ERROR' });
+  expect(done).not.toHaveBeenCalled();
+  jest.useRealTimers();
+});
+
 test('a session the server refuses is dropped and announced once; a wrong password is not', async () => {
   const lost = jest.fn();
   const stop = onSessionLost(lost);
@@ -131,6 +146,14 @@ test('a form reports its progress and takes over cookies like any answer', async
   expect(headers).toEqual({ Cookie: 'echo_session=s1; echo_csrf=c1', 'X-CSRF-Token': 'c1' });
   expect(onProgress).toHaveBeenCalledWith(0.25);
   expect(Object.keys(await ready())).toContain('echo_anon');
+});
+
+test('a form that was stopped before it started is never sent', async () => {
+  const stop = new AbortController();
+  stop.abort();
+  globalThis.XMLHttpRequest = jest.fn() as unknown as typeof XMLHttpRequest;
+  await expect(api.form('/api/image/upload', new FormData(), { signal: stop.signal })).rejects.toBeTruthy();
+  expect(XMLHttpRequest).not.toHaveBeenCalled();
 });
 
 test('media paths resolve against the server, absolute URLs stay', () => {

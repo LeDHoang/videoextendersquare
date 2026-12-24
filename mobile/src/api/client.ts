@@ -30,6 +30,9 @@ type FormOptions = Options & {
 const SESSION_GONE = new Set(['AUTH_REQUIRED', 'CSRF_FAILED']);
 const listeners = new Set<() => void>();
 
+// The native fetch waits for ever, and a later read of the same query would join the one that hangs.
+const ANSWER_LIMIT_MS = 30_000;
+
 /** Calls `listener` when the server no longer accepts the session. Returns the unsubscribe function. */
 export function onSessionLost(listener: () => void): () => void {
   listeners.add(listener);
@@ -93,7 +96,21 @@ async function read<T>(res: Response): Promise<T> {
 }
 
 async function request<T>(method: string, path: string, init: RequestInit): Promise<T> {
-  return read<T>(await send(method, path, init));
+  const { signal, body } = init;
+  const stop = new AbortController();
+  const abort = () => stop.abort();
+  if (signal?.aborted) abort();
+  signal?.addEventListener('abort', abort);
+  // A piece of an upload takes as long as the connection needs: its sender decides when to give up.
+  const timer = !body || typeof body === 'string' ? setTimeout(abort, ANSWER_LIMIT_MS) : undefined;
+  try {
+    return await read<T>(await send(method, path, { ...init, signal: stop.signal }));
+  } catch (error) {
+    throw stop.signal.aborted && !signal?.aborted ? unreachable() : error;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', abort);
+  }
 }
 
 /** Objects go as JSON; bytes (a piece of an upload) go as they are. */
@@ -112,6 +129,8 @@ function withBody(body: unknown, { headers, signal }: Options): RequestInit {
 async function form<T>(path: string, body: FormData, { onProgress, signal, headers }: FormOptions = {}): Promise<T> {
   const target = url(path);
   const sent = await ready();
+  const stopped = () => signal?.reason ?? new Error('Upload stopped');
+  if (signal?.aborted) throw stopped();
   const res = await new Promise<Response>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', target);
@@ -129,8 +148,7 @@ async function form<T>(path: string, body: FormData, { onProgress, signal, heade
       resolve(new Response(xhr.responseText || null, { status: xhr.status, statusText: xhr.statusText, headers: answer }));
     };
     xhr.onerror = () => reject(unreachable());
-    xhr.onabort = () => reject(signal?.reason ?? new Error('Upload stopped'));
-    if (signal?.aborted) xhr.abort();
+    xhr.onabort = () => reject(stopped());
     signal?.addEventListener('abort', () => xhr.abort());
     xhr.send(body);
   });
