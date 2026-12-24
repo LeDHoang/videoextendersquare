@@ -117,13 +117,14 @@
   // Laser/mouse drag on the main panel: canvas px of drag become whole scroll
   // steps (dragging up scrolls down), or fractions of one while `whole()` is
   // false (masonry grids follow the ray px for px). Under `threshold` px it
-  // stays a click. A release mid-motion keeps scrolling with the last velocity, decaying.
+  // stays a click; begin() can widen that for one press. A release mid-motion keeps
+  // scrolling with the last velocity, decaying.
   function createDragScroll(opts) {
     const o = opts || {};
     const step = o.step || 140;
     const threshold = o.threshold || 12;
     const friction = o.friction || 0.004; // velocity lost per ms
-    let start = null, last = null, acc = 0, vel = 0, moved = false, flingT = 0;
+    let start = null, last = null, acc = 0, vel = 0, moved = false, flingT = 0, slop = threshold;
     function take(d) {
       if (o.whole && !o.whole()) { acc = 0; return d / step; }
       acc += d;
@@ -132,12 +133,12 @@
       return n;
     }
     return {
-      begin(y, t) { start = y; last = { y, t }; acc = 0; vel = 0; moved = false; },
+      begin(y, t, room) { start = y; last = { y, t }; acc = 0; vel = 0; moved = false; slop = room || threshold; },
       active() { return start !== null; },
       moved() { return moved; },
       move(y, t) {
         if (start === null) return 0;
-        if (!moved && Math.abs(y - start) < threshold) return 0;
+        if (!moved && Math.abs(y - start) < slop) return 0;
         moved = true;
         const dy = last.y - y;
         vel = 0.7 * vel + 0.3 * (dy / Math.max(1, t - last.t));
