@@ -1,0 +1,6 @@
+<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" stroke="currentColor" stroke-width="1.5" stroke-linejoin="bevel">
+  <!-- A view turning about its centre: chamfered orbit, accent diamond -->
+  <path d="M15.5 17L19.5 15.5L21.5 12L19.5 8.5L15.5 7H8.5L4.5 8.5L2.5 12L4.5 15.5L8.5 17H11"/>
+  <path d="M8.5 14L11.5 17L8.5 20"/>
+  <path d="M12 9L15 12L12 15L9 12Z" fill="var(--sx-accent, #ff3b1f)" stroke="none"/>
+</svg>
