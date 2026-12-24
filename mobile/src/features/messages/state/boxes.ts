@@ -1,0 +1,29 @@
+import type { Box, BoxData, Conversation } from '../types';
+import { later } from './thread';
+
+/** Puts one conversation in a loaded list, or takes it out when it belongs elsewhere. */
+export function putConversation(data: BoxData, conversation: Conversation, box: Box): BoxData {
+  const known = data.pages.flatMap((page) => page.conversations).find((row) => row.id === conversation.id);
+  const row = known ? later(known, conversation) : conversation;
+  const pages = data.pages.map((page) => ({ ...page, conversations: page.conversations.filter((other) => other.id !== row.id) }));
+  // `conversationsOf` sorts, so any page will do.
+  if (row.box === box && pages[0]) pages[0].conversations.push(row);
+  return { ...data, pages };
+}
+
+export function removeConversation(data: BoxData, conversationId: string): BoxData {
+  return {
+    ...data,
+    pages: data.pages.map((page) => ({ ...page, conversations: page.conversations.filter((row) => row.id !== conversationId) })),
+  };
+}
+
+/** The rows of a list, latest first. A conversation that moved up between two pages comes back twice from the server. */
+export function conversationsOf(data: BoxData): Conversation[] {
+  const rows = new Map<string, Conversation>();
+  for (const row of data.pages.flatMap((page) => page.conversations)) {
+    const known = rows.get(row.id);
+    rows.set(row.id, known ? later(row, known) : row);
+  }
+  return [...rows.values()].sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
+}
