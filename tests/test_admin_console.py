@@ -618,8 +618,8 @@ def test_purge_deletes_a_removed_posts_media_and_blocks_restore(app, staff, tmp_
     deleted: list = []
     failing = {"on": True}
 
-    def fake_delete(rels, *, strict=False):
-        assert strict
+    def fake_delete(rels, *, strict=False, any_path=False):
+        assert strict and any_path
         if failing["on"]:
             raise admin.media_store.MediaStoreError("down")
         deleted.extend(sorted(rels))

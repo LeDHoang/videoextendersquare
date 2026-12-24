@@ -188,7 +188,7 @@ def removal_state(db: Session, target_type: str, row) -> dict:
         removed_by = "staff"
     else:
         removed_by = "author"
-    return {"removed_by": removed_by, "restorable": removed_by == "staff" and last == REMOVE_ACTION}
+    return {"removed_by": removed_by, "restorable": removed_by == "staff" and last == REMOVE_ACTION and not getattr(row, "media_purged_at", None)}
 
 
 def restore_target(db: Session, target_type: str, target_id: str) -> list:
@@ -210,7 +210,7 @@ def restore_target(db: Session, target_type: str, target_id: str) -> list:
     if row.deleted_at is None:
         fail(409, "CONTENT_NOT_REMOVED", "This content is not removed.")
     last = _last_removal_action(db, target_type, target_id)
-    if last == PURGE_ACTION:
+    if last == PURGE_ACTION or getattr(row, "media_purged_at", None):
         fail(409, "MEDIA_PURGED", "This post's media was purged; it cannot be restored.")
     if last != REMOVE_ACTION:
         fail(409, "NOT_REMOVED_BY_STAFF", "Only content removed by staff can be restored.")

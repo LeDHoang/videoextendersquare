@@ -16,10 +16,10 @@ from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends
 from pydantic import BaseModel
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session
 
-from server import alert_sensitivity, kill_switch, media_store, metrics, upload_log
+from server import alert_sensitivity, file_deletions, kill_switch, media_store, metrics, upload_log
 from server.billing.service import debit_credits, get_wallet, grant_credits, list_transactions
 from server.extend_plus import config as extend_plus_config
 from server.jobs import job_manager
@@ -39,6 +39,7 @@ from server.social.models import (
     AppSetting,
     AuthSession,
     Comment,
+    FileDeletion,
     Post,
     PostTag,
     ReelPack,
@@ -53,7 +54,7 @@ from server.social.models import (
     utcnow,
 )
 from server.social.notices import can_receive, send_account_closed_email, send_queued_emails
-from server.social.services import decode_cursor, encode_cursor, post_media_files, tag_slug
+from server.social.services import decode_cursor, encode_cursor, tag_slug
 from server.social.staff import (
     CONTENT_MODELS,
     PURGE_ACTION,
@@ -83,6 +84,11 @@ DETAIL_ROWS = 20
 
 class ReasonRequest(BaseModel):
     reason: str = ""
+
+
+class PurgeRequest(ReasonRequest):
+    # Leave the staff-only copies of the post's uploads in the log bucket, as evidence.
+    keep_source: bool = False
 
 
 class RuleReasonRequest(ReasonRequest):
@@ -430,6 +436,7 @@ def delete_user(
     # Erasure clears the address, so it is read first; the email goes after the commit.
     recipient, username = (user.email if can_receive(user) else None), user.username
     erase_account(db, user)
+    background_tasks.add_task(file_deletions.run_due, db.get_bind())
     if recipient:
         background_tasks.add_task(send_account_closed_email, recipient, username)
     return {"user": staff_user(user)}
@@ -594,10 +601,7 @@ def serialize_content(db: Session, content_type: str, row) -> dict:
     }
     if content_type == "post":
         item.update(text=row.title or row.caption[:120], status=row.status, link=f"/reels/{row.id}")
-        # A purge cannot be undone, so one purge row means the media is gone.
-        item["purged"] = row.deleted_at is not None and db.query(StaffAction.id).filter(
-            StaffAction.action == PURGE_ACTION, StaffAction.target_type == "post", StaffAction.target_id == row.id,
-        ).first() is not None
+        item["purged"] = row.media_purged_at is not None
     elif content_type == "pack":
         item.update(text=row.title, status=row.status, link=f"/packs/{row.id}")
     else:
@@ -701,41 +705,74 @@ def restore_content(
 @router.post("/content/post/{content_id}/purge")
 def purge_post_media(
     content_id: str,
-    req: ReasonRequest,
+    req: PurgeRequest,
     context: AuthContext = Depends(require_admin_csrf),
     db: Session = Depends(get_db),
 ):
-    """Delete a removed post's published media from the bucket and this disk (illegal content, legal and privacy requests).
+    """Delete a removed post's files for good (illegal content, legal and privacy requests).
+
+    That is its published media, its job results under ``jobs/`` and the copies of its
+    uploads in the log bucket. *keep_source* leaves those last ones, staff-only, as evidence
+    for a report to the authorities; purging the post again without it deletes them.
 
     It cannot be undone and the post cannot be restored afterwards. The edge can
     serve a cached copy for up to a day: the response lists every URL to purge there.
-
-    Two processing copies are not touched (see the post under UPLOAD LOGS): the
-    job result in the public bucket under ``jobs/``, which its lifecycle rule
-    deletes after 30 days, and the staff-only source copy in the log bucket.
+    The published media must go now or the request fails; what else could not be deleted
+    is queued and tried again (``log_files.waiting``).
     """
     reason = staff_reason(db, context.user, req.reason)
     post = get_content(db, "post", content_id)
     if post.deleted_at is None:
         fail(409, "CONTENT_NOT_REMOVED", "Remove the post before purging its media.")
-    local_files = post_media_files([post])
-    rels = set(post.media_files or {})
-    rels.update(rel for rel in map(media_store.rel_path, local_files) if rel)
     try:
-        deleted = media_store.delete(rels, strict=True)
+        keys, deleted = file_deletions.delete_post_media(db, post)
     except media_store.MediaStoreError:
+        db.rollback()
         fail(503, "MEDIA_STORE_UNAVAILABLE", "The post's media could not be deleted from the bucket. Try later.")
-    for path in local_files:
-        path.unlink(missing_ok=True)
     record_action(
         db, context.user, PURGE_ACTION, "post", post.id,
-        reason=reason, details={"objects": deleted},
+        reason=reason, details={"objects": deleted, **({"kept_source": True} if req.keep_source else {})},
     )
+    # Once more after any media worker job that was still making copies of it.
+    file_deletions.enqueue(
+        db, "post", [post.id], user_id=post.owner_id, reason="purge",
+        not_before=utcnow() + file_deletions.POST_AGAIN,
+    )
+    queued = file_deletions.enqueue_post_uploads(db, post, reason="purge", sources=not req.keep_source)
+    job_files = file_deletions.job_result_keys(db, [row.target for row in queued if row.kind == "render"])
+    row_ids, traces = [row.id for row in queued], {row.id for row in queued if row.kind == "trace"}
     db.commit()
+    file_deletions.run(db, only=row_ids)
+    waiting = db.query(FileDeletion.id).filter(FileDeletion.id.in_(traces)).count()
     return {
         "item": serialize_content(db, "post", post),
         "deleted": deleted,
-        "urls": sorted(media_store.public_url(rel) for rel in rels if media_store.is_published(rel)),
+        "log_files": {"deleted": len(traces) - waiting, "waiting": waiting, "kept": req.keep_source},
+        "urls": sorted(media_store.public_url(key) for key in {*keys, *job_files}),
+    }
+
+
+@router.get("/file-deletions")
+def list_file_deletions(context: AuthContext = Depends(require_admin), db: Session = Depends(get_db)):
+    """Files still to delete (failed ones first), and what the retention job does or would delete."""
+    del context
+    counts = dict(db.query(FileDeletion.status, func.count()).group_by(FileDeletion.status).all())
+    rows = db.query(FileDeletion).order_by(
+        case((FileDeletion.status == "failed", 0), (FileDeletion.status == "held", 1), else_=2), FileDeletion.created_at,
+    ).limit(100)
+    days = file_deletions.retention_days()
+    return {
+        "counts": {status: counts.get(status, 0) for status in ("failed", "held", "pending")},
+        "items": [{
+            "kind": row.kind, "target": row.target, "reason": row.reason, "status": row.status,
+            "attempts": row.attempts, "error": row.last_error,
+            "next_try_at": iso(row.not_before), "created_at": iso(row.created_at),
+        } for row in rows],
+        # With the job off, the report answers for the recommended period.
+        "retention": {
+            "enabled": bool(days), **file_deletions.retention_report(db, days or file_deletions.SUGGESTED_DAYS),
+        },
+        "closed_accounts": len(file_deletions.closed_accounts(db)),
     }
 
 
