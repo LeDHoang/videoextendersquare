@@ -104,7 +104,7 @@ def test_record_changing_writes_are_not_exempt():
     for method, path in [
         ("POST", "/api/posts/x/comments"), ("DELETE", "/api/comments/x"), ("PATCH", "/api/posts/x"),
         ("DELETE", "/api/posts/x"), ("PATCH", "/api/users/me"), ("POST", "/api/users/me/avatar"),
-        ("POST", "/api/uploads/publish"), ("PATCH", "/api/packs/x"), ("POST", "/api/reels/comments"),
+        ("POST", "/api/uploads/publish"), ("PATCH", "/api/packs/x"),
     ]:
         assert fresh_pin.pins(method, path), (method, path)
 

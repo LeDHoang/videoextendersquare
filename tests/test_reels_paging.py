@@ -14,7 +14,7 @@ from server.routers import reels
 from server.social import database, safety
 from server.social.database import Base
 from server.social.models import Comment, Post, User
-from server.social.services import create_or_update_post
+from server.social.services import create_or_update_post, invalidate_reel_records
 
 
 def item(name: str, mtime: float, folder: str = "uploads") -> dict:
@@ -76,7 +76,7 @@ def all_pages(db, limit: int, cursor: str | None = None, **params) -> list[dict]
 
 @pytest.mark.parametrize("sort", ["newest", "oldest", "alphabetical", "views", "likes", "trending"])
 def test_pages_follow_the_whole_list_order(db, scan, sort):
-    whole = paths(call(db, sort=sort))
+    whole = paths(call(db, sort=sort, limit=100))
 
     pages = all_pages(db, 3, sort=sort)
 
@@ -86,12 +86,18 @@ def test_pages_follow_the_whole_list_order(db, scan, sort):
     assert pages[-1]["next_cursor"] is None
 
 
-def test_the_whole_list_keeps_its_shape(db, scan):
+def test_without_a_limit_the_list_is_one_default_page_without_comments(db, monkeypatch):
+    # One anonymous request used to return the whole catalogue with every comment (1 MB on production).
+    many = [item(f"n{index:03d}", index) for index in range(130)]
+    monkeypatch.setattr(reels, "_scan_cached", lambda db=None: many)
+
     response = call(db)
 
-    assert len(response["videos"]) == len(NAMES)
-    assert response["next_cursor"] is None
-    assert all("comments" in entry for entry in response["videos"])
+    assert len(response["videos"]) == reels._REELS_PAGE_DEFAULT < reels._REELS_PAGE_MAX
+    assert response["count"] == 130
+    assert not any("comments" in entry for entry in response["videos"])
+    rest = all_pages(db, 100, cursor=response["next_cursor"])
+    assert len(set(paths(response)).union(*map(paths, rest))) == 130
 
 
 def test_a_shuffle_keeps_its_order_across_pages_and_minutes(db, scan, monkeypatch):
@@ -124,7 +130,7 @@ def test_posts_added_after_the_first_page_neither_repeat_nor_shift_it(db, scan):
 
 
 def test_removing_the_cursor_item_keeps_the_next_page_in_place(db, scan):
-    whole = paths(call(db))
+    whole = paths(call(db, limit=100))
     first = call(db, limit=4)
     anchor = paths(first)[-1]
 
@@ -157,14 +163,11 @@ def test_a_page_counts_comments_without_embedding_them(db, scan):
     db.add_all([Comment(post_id=post.id, author_id="ann", text=f"hi {index}") for index in range(2)])
     db.commit()
 
-    whole = call(db)["videos"][0]
-    paged = call(db, limit=2)["videos"][0]
-
-    assert paged["path"] == whole["path"] == scan[-1]["rel_path"]
-    assert len(whole["comments"]) == 2
-    assert "comments" not in paged
-    assert paged["comments_count"] == 2
-    assert {key for key in whole if key != "comments"} <= set(paged)
+    for params in ({"limit": 2}, {}, {"post": post.id}):
+        paged = call(db, **params)["videos"][0]
+        assert paged["path"] == scan[-1]["rel_path"]
+        assert "comments" not in paged
+        assert paged["comments_count"] == 2
 
 
 def test_an_author_feed_pages_newest_first(db, scan):
@@ -194,11 +197,12 @@ def test_an_author_feed_pages_by_post_time_not_file_time(db, scan):
     assert sum((paths(page) for page in pages), []) == whole
 
 
-def test_a_post_deep_link_with_a_limit_is_one_page(db, scan):
+@pytest.mark.parametrize("limit", [None, 5])
+def test_a_post_deep_link_is_exactly_that_reel(db, scan, limit):
     post = create_or_update_post(db, media_path=scan[2]["rel_path"], media_type="image", owner=db.get(User, "ann"))
     db.commit()
 
-    response = call(db, post=post.id, limit=5)
+    response = call(db, post=post.id, limit=limit)
 
     assert paths(response) == [scan[2]["rel_path"]]
     assert response["next_cursor"] is None
@@ -219,3 +223,83 @@ def test_each_page_is_built_once_from_the_payload_cache(db, scan, monkeypatch):
 
     assert builds == [paths(first), paths(second)]
     assert json.dumps(again) == json.dumps(first)
+
+
+@pytest.mark.parametrize("sort", ["views", "likes", "trending"])
+def test_counts_that_move_between_pages_neither_repeat_nor_skip_a_reel(db, scan, sort):
+    owner = db.get(User, "ann")
+    posts = {}
+    for index, entry in enumerate(scan):
+        post = create_or_update_post(db, media_path=entry["rel_path"], media_type="image", owner=owner)
+        post.view_count = post.like_count = 100 - index * 10
+        posts[entry["rel_path"]] = post
+    db.commit()
+    first = call(db, sort=sort, limit=4)
+    expected = paths(call(db, sort=sort, limit=100))
+
+    # The last reel becomes the most viewed and the first one the least.
+    for path, count in ((expected[-1], 9999), (expected[0], 0)):
+        posts[path].view_count = posts[path].like_count = count
+    db.commit()
+    invalidate_reel_records()
+    rest = all_pages(db, 4, sort=sort, cursor=first["next_cursor"])
+
+    assert paths(first) + sum((paths(page) for page in rest), []) == expected
+
+
+FEEDS = {
+    "tag": lambda db, **params: reels.get_reel_tag("neon", viewer=None, db=db, **params),
+    "place": lambda db, **params: reels.get_reel_location("miami--usa", viewer=None, db=db, **params),
+}
+
+
+@pytest.fixture
+def tagged(db, monkeypatch):
+    """130 reels with one tag in one place, each with a comment."""
+    many = [item(f"n{index:03d}", index) for index in range(130)]
+    monkeypatch.setattr(reels, "_scan_cached", lambda db=None: many)
+    owner = db.get(User, "ann")
+    posts = []
+    for index, entry in enumerate(many):
+        post = create_or_update_post(
+            db, media_path=entry["rel_path"], media_type="image", owner=owner,
+            tags=["neon"], location={"city": "Miami", "country": "USA"},
+        )
+        post.view_count = index % 7
+        db.add(Comment(post_id=post.id, author_id="ann", text="hi"))
+        posts.append(post)
+    db.commit()
+    return posts
+
+
+@pytest.mark.parametrize("feed", FEEDS)
+def test_tag_and_place_feeds_come_in_pages(db, tagged, feed):
+    fetch = FEEDS[feed]
+    first = fetch(db)
+    assert len(first["videos"]) == reels._REELS_PAGE_DEFAULT
+    assert first["count"] == 130
+    assert first["videos"][0]["comments_count"] == 1 and "comments" not in first["videos"][0]
+    assert len(fetch(db, limit=5000)["videos"]) == reels._REELS_PAGE_MAX
+
+    pages = [first]
+    while pages[-1]["next_cursor"]:
+        # Views move between pages; the order the first page drew holds.
+        for post in tagged[::9]:
+            post.view_count += 50
+        db.commit()
+        invalidate_reel_records()
+        pages.append(fetch(db, limit=30, cursor=pages[-1]["next_cursor"]))
+    seen = sum((paths(page) for page in pages), [])
+    assert len(seen) == len(set(seen)) == 130
+
+
+def test_a_tag_cursor_is_refused_by_another_feed_or_sort(db, tagged):
+    cursor = FEEDS["tag"](db, limit=2)["next_cursor"]
+    for fetch in (
+        lambda: FEEDS["place"](db, limit=2, cursor=cursor),
+        lambda: FEEDS["tag"](db, limit=2, cursor=cursor, sort="newest"),
+        lambda: call(db, limit=2, cursor=cursor, tag="neon", sort="trending"),
+    ):
+        with pytest.raises(HTTPException) as caught:
+            fetch()
+        assert caught.value.detail["code"] == "INVALID_CURSOR"

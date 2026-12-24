@@ -253,7 +253,6 @@ SWEEP = [
     ("/api/reels/locations", ("anon", "bob", "alice"), False),
     ("/api/reels/locations/activity", ("anon", "bob", "alice"), False),
     ("/api/reels/tags?q=sweep", ("anon", "bob", "alice"), False),
-    ("/api/feed", ("anon", "bob", "alice"), True),
     ("/api/search/suggestions?q=sweep", ("anon", "bob", "alice"), True),
     ("/api/users/alice/posts", ("anon", "bob"), True),
     # Returns creators, not posts; bob follows alice, so she is not among them.

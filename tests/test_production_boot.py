@@ -146,7 +146,7 @@ def test_sentry_event_carries_no_credentials(monkeypatch):
 def test_sentry_skips_health_checks(monkeypatch):
     monkeypatch.delenv("SENTRY_TRACES_SAMPLE_RATE", raising=False)
     assert app_module._sentry_traces_sampler({"asgi_scope": {"path": "/api/readyz"}}) == 0
-    assert app_module._sentry_traces_sampler({"asgi_scope": {"path": "/api/feed"}}) == 0.2
+    assert app_module._sentry_traces_sampler({"asgi_scope": {"path": "/api/reels/feed"}}) == 0.2
 
 
 def test_dev_media_is_cacheable_and_keeps_range_support(monkeypatch, tmp_path):

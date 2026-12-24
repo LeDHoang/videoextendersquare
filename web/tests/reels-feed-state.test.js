@@ -121,6 +121,84 @@ test('a failed comment fetch is not retried on every redraw', async () => {
   assert.equal(item.comments, undefined);
 });
 
+const at = (second) => '2026-12-01T00:00:0' + second + '+00:00';
+
+test('a long comment list keeps the server count and its cursor until the last page is in', async () => {
+  const state = loadFeedState();
+  const calls = [];
+  const pages = [
+    { comments: [{ id: 'a', created_at: at(1) }, { id: 'b', created_at: at(2) }], next_cursor: 'c 1' },
+    { comments: [{ id: 'c', created_at: at(3) }], next_cursor: null },
+  ];
+  const request = async (path) => { calls.push(path); return pages[calls.length - 1]; };
+  const item = { post_id: 'p', comments_count: 9 };
+
+  await state.loadComments(item, request);
+  assert.equal(item.comments_next_cursor, 'c 1');
+  assert.equal(item.comments_count, 9);
+
+  item.comments.push({ id: 'mine', created_at: at(8) }); // posted while pages are still missing
+  const more = state.loadMoreComments(item, request);
+  assert.equal(state.loadMoreComments(item, request), more, 'one page at a time');
+  assert.equal(await more, item);
+
+  assert.deepEqual(calls, ['/api/posts/p/comments', '/api/posts/p/comments?cursor=c%201']);
+  assert.deepEqual([...item.comments.map((comment) => comment.id)], ['a', 'b', 'c', 'mine']);
+  assert.equal(item.comments_next_cursor, null);
+  assert.equal(item.comments_count, 4, 'every comment is here, so the list is the count');
+  assert.equal(state.loadMoreComments(item, request), null, 'nothing left');
+});
+
+test('a posted comment is not doubled by the page that brings it', async () => {
+  const state = loadFeedState();
+  const item = {
+    post_id: 'p', comments_count: 3, comments_next_cursor: 'c',
+    comments: [{ id: 'a', created_at: at(1) }, { id: 'mine', created_at: at(3) }],
+  };
+  const page = [{ id: 'b', created_at: at(2) }, { id: 'mine', created_at: at(3) }, { id: 'd', created_at: at(4) }];
+  await state.loadMoreComments(item, async () => ({ comments: page, next_cursor: null }));
+  assert.deepEqual([...item.comments.map((comment) => comment.id)], ['a', 'b', 'mine', 'd']);
+});
+
+test('a failed page of comments can be asked for again', async () => {
+  const state = loadFeedState();
+  const item = { post_id: 'p', comments_count: 5, comments: [{ id: 'a' }], comments_next_cursor: 'c' };
+  await assert.rejects(state.loadMoreComments(item, () => Promise.reject(new Error('down'))));
+  assert.equal(item.comments_next_cursor, 'c');
+  await state.loadMoreComments(item, async () => ({ comments: [{ id: 'b' }], next_cursor: null }));
+  assert.equal(item.comments.length, 2);
+});
+
+test('the headset, which has no load-more key, gets the rest by itself, once and within bounds', async () => {
+  const state = loadFeedState();
+  const calls = [];
+  const endless = async (path) => { calls.push(path); return { comments: [{ id: 'c' + calls.length }], next_cursor: 'n' + calls.length }; };
+  const item = { post_id: 'p', comments_count: 5000, comments: [{ id: 'a' }], comments_next_cursor: 'n0' };
+  const loading = state.loadRestOfComments(item, endless);
+  assert.equal(state.loadRestOfComments(item, endless), null, 'asked on every frame, started once');
+  await loading;
+  assert.equal(calls.length, 5);
+  assert.equal(calls[1], '/api/posts/p/comments?cursor=n1&limit=100');
+
+  const down = { post_id: 'q', comments: [{ id: 'a' }], comments_next_cursor: 'c' };
+  await state.loadRestOfComments(down, () => Promise.reject(new Error('down')));
+  assert.equal(state.loadRestOfComments(down, endless), null, 'a failure is not retried on every frame');
+  assert.equal(state.loadRestOfComments({ post_id: 'r', comments: [], comments_next_cursor: null }, endless), null);
+});
+
+test('the drawer pages its comments and offers DELETE by permission, REPORT by authorship', () => {
+  const html = readFileSync(new URL('../../ui/assets/reels.html', import.meta.url), 'utf8');
+  const start = html.indexOf('function renderDrawerComments()');
+  const drawer = html.slice(start, html.indexOf('let drawerOpener', start));
+  assert.match(drawer, /comments_next_cursor/);
+  assert.match(drawer, /'LOAD MORE COMMENTS'/);
+  assert.match(drawer, /if \(comment\.can_delete\)/);
+  assert.match(drawer, /if \(!currentUser \|\| comment\.author_id !== currentUser\.id\)/);
+  // The account arrives after the first draw, and REPORT depends on it.
+  assert.match(html, /async function loadCurrentUser\(\) \{[^}]*\}[^}]*\}[^}]*renderDrawerComments\(\);/);
+  assert.match(html, /getComments: function\(\) \{ FeedState\.loadRestOfComments\(/);
+});
+
 test('fetchNewItems asks again when a page adds nothing new, and stops at the end', async () => {
   const state = loadFeedState();
   const pages = {

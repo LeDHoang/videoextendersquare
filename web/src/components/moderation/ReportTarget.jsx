@@ -5,7 +5,7 @@ function LiveLink({ href, children = 'VIEW LIVE ↗' }) {
 }
 
 // Who took the content down, as the API's removed_by says; staff removals are the only restorable ones.
-export const REMOVED_LABEL = { author: 'DELETED BY AUTHOR', account: 'ACCOUNT DELETED' };
+export const REMOVED_LABEL = { author: 'DELETED BY AUTHOR', creator: 'DELETED BY POST CREATOR', account: 'ACCOUNT DELETED' };
 
 // Square like all our media; videos play in place so reviewers need not open the reel.
 function Media({ target }) {
@@ -44,7 +44,7 @@ export default function ReportTarget({ report }) {
     return (
       <div className="sx-report-target">
         <blockquote className={'sx-report-quote' + (target.removed ? ' sx-report-removed' : '')}>
-          <span>@{target.author || 'deleted'} COMMENTED{target.removed ? ' · REMOVED' : ''}</span>
+          <span>@{target.author || 'deleted'} COMMENTED{target.removed ? ' · ' + (REMOVED_LABEL[target.removed_by] || 'REMOVED') : ''}</span>
           <p>{target.text}</p>
         </blockquote>
         {target.post ? (

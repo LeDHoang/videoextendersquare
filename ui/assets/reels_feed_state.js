@@ -1,5 +1,5 @@
-// An older copy kept by a long-lived window lacks fetchNewItems: replace it.
-window.ReelsFeedState = (window.ReelsFeedState && window.ReelsFeedState.fetchNewItems) || (function () {
+// An older copy kept by a long-lived window lacks loadMoreComments: replace it.
+window.ReelsFeedState = (window.ReelsFeedState && window.ReelsFeedState.loadMoreComments) || (function () {
   'use strict';
 
   function capture(state) {
@@ -60,23 +60,63 @@ window.ReelsFeedState = (window.ReelsFeedState && window.ReelsFeedState.fetchNew
     return Number(expected) === Number(current);
   }
 
-  // Paged /api/reels rows carry comments_count, not comments: the list is fetched once,
+  function commentsPath(item, params) {
+    return '/api/posts/' + encodeURIComponent(item.post_id) + '/comments' + (params || '');
+  }
+
+  // Puts a page (oldest first) after the comments already loaded and before the ones posted
+  // since. While pages are missing the server's count stands; after the last the list is the count.
+  function addCommentPage(item, page) {
+    const fetched = page && Array.isArray(page.comments) ? page.comments : [];
+    const ids = new Set(fetched.map((comment) => comment && comment.id));
+    const kept = (item.comments || []).filter((comment) => comment && !ids.has(comment.id));
+    const first = fetched[0] && fetched[0].created_at;
+    const posted = kept.filter((comment) => item.comments_next_cursor ? comment.created_at > first : true);
+    item.comments = kept.filter((comment) => !posted.includes(comment)).concat(fetched, posted);
+    item.comments_next_cursor = (page && page.next_cursor) || null;
+    if (!item.comments_next_cursor) item.comments_count = item.comments.length;
+    return item;
+  }
+
+  // Paged /api/reels rows carry comments_count, not comments: the first page is fetched once,
   // when the reel is viewed. A failed fetch is not retried; a comment posted meanwhile is kept.
   const commentLoads = new WeakMap();
   function loadComments(item, request) {
     if (!item || item.comments !== undefined || !item.post_id) return null;
     if (!commentLoads.has(item)) {
       commentLoads.set(item, Promise.resolve()
-        .then(() => request('/api/posts/' + encodeURIComponent(item.post_id) + '/comments'))
-        .then((res) => {
-          const fetched = res && Array.isArray(res.comments) ? res.comments : [];
-          const ids = new Set(fetched.map((comment) => comment && comment.id));
-          item.comments = fetched.concat((item.comments || []).filter((comment) => comment && !ids.has(comment.id)));
-          item.comments_count = item.comments.length;
-          return item;
-        }, () => null));
+        .then(() => request(commentsPath(item)))
+        .then((page) => addCommentPage(item, page), () => null));
     }
     return commentLoads.get(item);
+  }
+
+  // The next page of a long list; null when there is none. Rejects when the request fails,
+  // and the same page can then be asked for again.
+  const morePages = new WeakMap();
+  function loadMoreComments(item, request, limit) {
+    if (!item || !item.comments_next_cursor || !item.post_id) return null;
+    if (!morePages.has(item)) {
+      const params = '?cursor=' + encodeURIComponent(item.comments_next_cursor) + (limit ? '&limit=' + limit : '');
+      morePages.set(item, Promise.resolve()
+        .then(() => request(commentsPath(item, params)))
+        .then((page) => addCommentPage(item, page))
+        .finally(() => morePages.delete(item)));
+    }
+    return morePages.get(item);
+  }
+
+  // For the headset, whose panel has no load-more key and reads the list on every frame:
+  // up to five long pages, started once per reel, whether or not they arrive.
+  const restLoads = new WeakSet();
+  function loadRestOfComments(item, request) {
+    if (!item || !item.comments_next_cursor || restLoads.has(item)) return null;
+    restLoads.add(item);
+    return (async () => {
+      for (let page = 0; page < 5 && item.comments_next_cursor; page += 1) {
+        await loadMoreComments(item, request, 100);
+      }
+    })().catch(() => {});
   }
 
   // Asks for pages until one adds a reel not already queued, or the feed ends. A page can
@@ -100,5 +140,5 @@ window.ReelsFeedState = (window.ReelsFeedState && window.ReelsFeedState.fetchNew
     return { additions, cursor: next, hasMore };
   }
 
-  return { capture, locationParams, fromPage, restore, nextGeneration, isCurrent, loadComments, fetchNewItems };
+  return { capture, locationParams, fromPage, restore, nextGeneration, isCurrent, loadComments, loadMoreComments, loadRestOfComments, fetchNewItems };
 })();

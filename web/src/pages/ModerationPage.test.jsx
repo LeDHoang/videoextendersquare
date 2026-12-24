@@ -445,6 +445,16 @@ describe('ModerationPage reports', () => {
     expect(screen.queryByText('RESTORE CONTENT')).toBeNull();
   });
 
+  it('tells a comment the post creator deleted from one its author did', async () => {
+    mocks.api.get.mockResolvedValue({ reports: [{
+      ...report('r1', 'resolved', 'admin'), target_type: 'comment', target_id: 'c1',
+      target: { text: 'gone', author: 'x', removed: true, removed_by: 'creator', restorable: false },
+    }] });
+    renderReports();
+    await waitFor(() => expect(screen.getByText(/DELETED BY POST CREATOR/)).toBeTruthy());
+    expect(screen.queryByText('RESTORE CONTENT')).toBeNull();
+  });
+
   it('does not offer restore to a moderator', async () => {
     mocks.api.get.mockResolvedValue({ reports: [{ ...report('r1', 'resolved', 'mod'), target_type: 'comment', target_id: 'c1', target: { text: 'gone', author: 'x', removed: true } }] });
     renderReports();

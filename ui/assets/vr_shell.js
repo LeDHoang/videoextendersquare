@@ -214,12 +214,12 @@
         related: (r, pl) => chips(pl && pl.locations, '/explore/location/'),
       };
       case 'tag': return {
-        path: '/api/reels/tags/' + enc(route.arg), query: {},
+        path: '/api/reels/tags/' + enc(route.arg), query: { limit: REEL_PAGE }, paged: true,
         related: (r) => chips(r.related_tags, '/explore/tag/'),
         label: () => '#' + route.arg,
       };
       case 'location': return {
-        path: '/api/reels/locations/' + enc(route.arg), query: {},
+        path: '/api/reels/locations/' + enc(route.arg), query: { limit: REEL_PAGE }, paged: true,
         related: (r) => chips(r.related_locations, '/explore/location/'),
         label: (r) => (r.location && r.location.name) || route.arg,
       };

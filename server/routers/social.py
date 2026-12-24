@@ -78,8 +78,12 @@ from server.social.models import (
 from server.social.safety import blocked_user_ids, users_blocked
 from server.social.turnstile import verify_turnstile
 from server.social.services import (
+    COMMENTS_PAGE,
+    COMMENTS_PAGE_MAX,
     apply_cursor,
+    can_delete_comment,
     clamp_playback,
+    comments_cursor,
     create_or_update_post,
     encode_cursor,
     event_dict_is_valid,
@@ -94,7 +98,6 @@ from server.social.services import (
     stereo_half_for,
     sync_post_tags,
     tag_slug,
-    viewer_post_state,
 )
 
 logger = logging.getLogger(__name__)
@@ -1446,22 +1449,37 @@ def unsave_post(post_id: str, request: Request, context: AuthContext = Depends(r
 @router.get("/api/posts/{post_id}/comments")
 def list_comments(
     post_id: str,
+    cursor: str | None = None,
+    limit: int = COMMENTS_PAGE,
     db: Session = Depends(get_db),
     context: AuthContext | None = Depends(get_optional_auth),
 ):
-    post = get_visible_post(db, post_id, auth_user_id(context))
+    """One page of the comments the viewer may see, oldest first, so a reply never comes before its thread."""
+    viewer_id = auth_user_id(context)
+    post = get_visible_post(db, post_id, viewer_id)
+    after = decode_relationship_cursor(cursor)
+    if cursor and not after:
+        error(422, "INVALID_CURSOR", "This comment list cursor is not valid.", "cursor")
+    limit = max(1, min(limit, COMMENTS_PAGE_MAX))
     # Inactive authors' comments are hidden, as in the feed's records.
-    rows = db.query(Comment).options(joinedload(Comment.author), joinedload(Comment.post)).join(
+    query = db.query(Comment).options(joinedload(Comment.author), joinedload(Comment.post)).join(
         User, User.id == Comment.author_id
     ).filter(
         Comment.post_id == post.id,
         Comment.deleted_at.is_(None),
         User.status == "active",
-    ).order_by(Comment.created_at.asc()).all()
-    viewer_id = auth_user_id(context)
+    )
     hidden_ids = blocked_user_ids(db, viewer_id)
     if hidden_ids:
-        rows = [row for row in rows if row.author_id not in hidden_ids]
+        query = query.filter(Comment.author_id.notin_(hidden_ids))
+    if after:
+        query = query.filter(or_(
+            Comment.created_at > after[0],
+            and_(Comment.created_at == after[0], Comment.id > after[1]),
+        ))
+    rows = query.order_by(Comment.created_at.asc(), Comment.id.asc()).limit(limit + 1).all()
+    more = len(rows) > limit
+    rows = rows[:limit]
     liked_ids = set()
     if viewer_id and rows:
         ids = [row.id for row in rows]
@@ -1471,7 +1489,12 @@ def list_comments(
             .filter(CommentLike.user_id == viewer_id, CommentLike.comment_id.in_(ids))
             .all()
         }
-    return {"post_id": post.id, "comments": [serialize_comment(row, viewer_id, liked_ids) for row in rows]}
+    comments = [serialize_comment(row, viewer_id, liked_ids) for row in rows]
+    return {
+        "post_id": post.id,
+        "comments": comments,
+        "next_cursor": comments_cursor(comments[-1]) if more else None,
+    }
 
 
 @router.post("/api/posts/{post_id}/comments")
@@ -1538,10 +1561,11 @@ def delete_social_comment(
     comment = db.query(Comment).filter(Comment.id == comment_id, Comment.deleted_at.is_(None)).first()
     if not comment:
         error(404, "COMMENT_NOT_FOUND", "Comment not found.")
-    if comment.author_id != context.user.id:
-        error(403, "FORBIDDEN", "Only the comment author can delete this comment.")
-    comment.deleted_at = utcnow()
     post = db.get(Post, comment.post_id)
+    if not can_delete_comment(context.user.id, comment.author_id, post.owner_id if post else None):
+        error(403, "FORBIDDEN", "Only the comment's author or the post's creator can delete this comment.")
+    comment.deleted_at = utcnow()
+    comment.deleted_by_id = context.user.id
     if post:
         post.comment_count = max(0, int(post.comment_count or 0) - 1)
     record_event(db, event_type="delete_comment", post_id=comment.post_id, user_id=context.user.id, source="reels")
@@ -1856,42 +1880,6 @@ def recommended_creators(
         "next_cursor": page.next_cursor,
         "has_more": page.has_more,
         "restarted": page.restarted,
-    }
-
-
-@router.get("/api/feed")
-def get_feed(
-    scope: str = "discover",
-    media: str = "all",
-    cursor: str | None = None,
-    limit: int = 24,
-    db: Session = Depends(get_db),
-    context: AuthContext | None = Depends(get_optional_auth),
-):
-    viewer_id = auth_user_id(context)
-    if scope == "following" and not viewer_id:
-        error(401, "AUTH_REQUIRED", "Sign in to view posts from people you follow.")
-    limit = max(1, min(int(limit), 50))
-    hidden_ids = blocked_user_ids(db, viewer_id)
-    query = post_query(db).options(selectinload(Post.slides)).join(User, User.id == Post.owner_id).filter(User.status == "active")
-    if hidden_ids:
-        query = query.filter(~Post.owner_id.in_(hidden_ids))
-    if media in {"video", "image"}:
-        query = query.filter(Post.media_type == media)
-    if scope == "following":
-        followed = db.query(Follow.followee_id).filter(Follow.follower_id == viewer_id)
-        query = query.filter(or_(Post.owner_id == viewer_id, Post.owner_id.in_(followed)))
-    elif scope != "discover":
-        error(422, "INVALID_FEED", "Feed scope must be discover or following.")
-    query = apply_cursor(query, cursor).order_by(Post.created_at.desc(), Post.id.desc())
-    rows = query.limit(limit + 1).all()
-    has_more = len(rows) > limit
-    rows = rows[:limit]
-    state = viewer_post_state(db, viewer_id, rows) if viewer_id else None
-    return {
-        "scope": scope,
-        "items": [media_card(post, db, viewer_id, state) for post in rows],
-        "next_cursor": encode_cursor(rows[-1]) if has_more and rows else None,
     }
 
 

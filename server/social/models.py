@@ -443,8 +443,10 @@ class Comment(Base):
     like_count = Column(Integer, nullable=False, default=0)
     created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, index=True)
     deleted_at = Column(DateTime(timezone=True), nullable=True)
+    # The author or the post's creator; a staff removal is in staff_actions instead.
+    deleted_by_id = Column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
 
-    author = relationship("User")
+    author = relationship("User", foreign_keys=[author_id])
     post = relationship("Post")
 
     __table_args__ = (Index("ix_comments_post_created", "post_id", "created_at", "id"),)
