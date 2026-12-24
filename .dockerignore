@@ -60,3 +60,6 @@ web/tests/
 scripts/
 *.cjs
 test_*.py
+
+# Mobile app: built by Expo, not part of the server image
+mobile/
