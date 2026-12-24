@@ -112,12 +112,12 @@ type PostFields = {
   created_at: string | null;
 };
 
-/** A post in lists outside the player: profiles, saved, packs, messages, GET /api/posts/{id}. */
+/** A post outside the player: profiles, saved, packs, messages. GET /api/posts/{id} answers `{ post: PostCard }`. */
 export type PostCard = PostFields & {
   id: string;
   post_id: string;
   media_type: 'image' | 'video';
-  visibility: 'public' | 'unlisted' | 'private';
+  visibility: 'public' | 'private';
   creator: PublicUser;
   comments_count: number;
   url: string;
@@ -126,6 +126,11 @@ export type PostCard = PostFields & {
   poster_url: string | null;
   images: ImageEntry[];
   dwell_ms: number | null;
+  /** Missing inside packs and messages. */
+  filename?: string;
+  folder?: string;
+  size?: string;
+  codec?: string;
 };
 
 /** An own post that is still being prepared, or failed. It has no media yet. */
@@ -259,7 +264,7 @@ export type Tag = {
   video_count: number;
   score: number;
   reason: string;
-  related_tags: string[];
+  related_tags: { name: string; slug: string; shared_reels: number; reel_count: number }[];
 };
 
 export type Place = {
@@ -301,7 +306,7 @@ export type Pack = {
   title: string;
   description: string;
   status: 'draft' | 'published' | 'hidden';
-  visibility: 'public' | 'unlisted' | 'private';
+  visibility: 'public' | 'unlisted';
   creator: PublicUser;
   cover_post_id: string | null;
   cover_url: string | null;
@@ -342,10 +347,14 @@ export type PackProgress = {
   updated_at: string | null;
 };
 
-/** GET /api/packs/{id}. */
+/** GET /api/packs/{id} answers `{ pack: PackDetail }`, and so does every route that changes a pack. */
 export type PackDetail = Pack & { items: PackItem[]; progress: PackProgress | null };
 
-export type PackPage = { items: Pack[]; next_offset: number | null; total: number };
+/**
+ * GET /api/packs, and /api/users/me/saved-packs, which has no `total`. The packs of one person
+ * (/api/users/me/packs, /api/users/{username}/packs) come all at once, with `items` alone.
+ */
+export type PackPage = { items: Pack[]; next_offset?: number | null; total?: number };
 
 /* Messages */
 
@@ -458,5 +467,6 @@ export type Config = {
   /** The oldest app version the server works with, like "1.2.0"; empty means every version. See `useUpdateRequired`. */
   mobile_min_version: string;
   processing: { free: boolean; paid: boolean };
+  models: unknown;
   features: Record<string, unknown> & { reel_packs: { creation: boolean; discovery: boolean; immersive: boolean } };
 };
