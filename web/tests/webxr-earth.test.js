@@ -6578,7 +6578,9 @@ test('a ray resting on the location panel re-hovers the zone it left once, not e
   const gl = makeMockGl({ deleted: 0 });
   let clock = 1000;
   let calls = 0;
-  const renderer = loadRenderer({ gl, now: () => clock });
+  // The activity refetch would run on real time: on a slow machine it fired mid-test
+  // and emptied the locations.
+  const renderer = loadRenderer({ gl, now: () => clock, globals: { setTimeout: () => 0, clearTimeout() {} } });
   renderer.init(null, {
     onPreviewLocation: async () => { calls += 1; return [{ url: '/media/one.mp4', title: 'One' }]; },
   });
