@@ -1,11 +1,12 @@
-# ECHO
+# ECHO Multiverse
 
-> ECHO, also called ECHO Multiverse (https://echomultiverse.com), is a reels app for spatial video. People watch short videos and photos on a phone or laptop, or step inside them in VR on a Meta Quest. It is made for people who love new tech, VR and immersive experiences: creators, travellers, gamers and anyone who wants to feel like they are there.
+> ECHO Multiverse, or ECHO for short (https://echomultiverse.com), is a social media site for VR180, 360° and 3D video. Creators post immersive clips for free and share the link; people watch on a phone or laptop, or step inside in VR on a Meta Quest, with no app to install. It has been open to everyone since November 2026 and is in beta. It is not related to Echo VR (Echo Arena), the VR sports game that closed in 2023.
 
 ## What you can do
 
-- Watch reels on screen or in VR. 3D and VR180 reels fill your view in a headset and play as normal reels on a flat screen.
-- Post a clip or photo for free, and follow, like, comment and message other people.
+- Post VR180, 360°, 3D or flat video and photos for free. Video up to 95 MB: MP4, MOV, WebM, MKV, AVI, WMV or Insta360 INSV. Photos up to 50 MB.
+- Share one link per reel. It opens in a browser with no account: LOOK AROUND drags the view on a flat screen, Enter VR opens it in a headset.
+- Watch reels on screen or in VR, and follow, like, comment and message other people.
 - Extend and Extend+: AI tools that widen a clip and turn a flat video into a 180° VR video, paid with ECHO Credits.
 - Reel Packs: collections of reels you can share.
 - Explore reels by place on an Earth map, and by tag.
@@ -16,6 +17,8 @@ Open https://echomultiverse.com in the Quest Browser and choose VR on any reel. 
 
 ## Key pages
 
+- [Share VR180 and 360° video](https://echomultiverse.com/share-vr180-360-video): which files work, size limits, and how people watch
+- [VR social media for VR180 and 360° video](https://echomultiverse.com/vr-social-media): what ECHO is for, next to VRChat, YouTube and Vimeo
 - [About ECHO](https://echomultiverse.com/about): what ECHO is, with a short FAQ
 - [Pricing](https://echomultiverse.com/pricing): what is free and what ECHO Credits pay for
 - [Explore](https://echomultiverse.com/explore): reels, Reel Packs, tags and places

@@ -273,9 +273,9 @@ Copy comes from `docs/seo-presence.md` section 1, so the Store says what every o
 listing says. One change: drop "No app to install" from the Store text, because in
 the Store ECHO is an app you install.
 
-- **Name** (30 chars max): `ECHO`
+- **Name** (30 chars max): `ECHO Multiverse`
 - **Short description** (150 chars max):
-  `ECHO is a reels app for spatial video. Watch on your phone or laptop, or step inside in VR on a Meta Quest.`
+  `Post and share VR180, 360° and 3D video. Watch on your phone or laptop, or step inside in VR on a Meta Quest.`
 - **Long description** (4000 chars max): the long text from `docs/seo-presence.md`
   section 1, without "with no app to install".
 - **Category**: Entertainment, or the closest video category the dashboard offers.

@@ -1,10 +1,12 @@
 import { Suspense, lazy, useEffect } from 'react';
-import { Routes, Route, Navigate, useLocation, useNavigationType } from 'react-router-dom';
+import { Routes, Route, useLocation, useNavigationType } from 'react-router-dom';
 import AppShell from './components/layout/AppShell.jsx';
 import { SectionSkeleton } from './components/ui/Skeleton.jsx';
 import RequireAuth from './components/auth/RequireAuth.jsx';
 import { useDocumentTitle, routeTitle, leaveServerTitle } from './hooks/useDocumentTitle.js';
 
+const HomePage = lazy(() => import('./pages/HomePage.jsx'));
+const LandingPage = lazy(() => import('./pages/LandingPage.jsx'));
 const ImagePage = lazy(() => import('./pages/ImagePage.jsx'));
 const VideoPage = lazy(() => import('./pages/VideoPage.jsx'));
 const ReelsPage = lazy(() => import('./pages/ReelsPage.jsx'));
@@ -34,7 +36,7 @@ const NotFoundPage = lazy(() => import('./pages/NotFoundPage.jsx'));
 export default function App() {
   const { pathname } = useLocation();
   const navigationType = useNavigationType();
-  // A link click (PUSH) leaves the page the server titled; the "/" -> "/reels" redirect is a REPLACE and does not.
+  // A link click (PUSH) leaves the page the server titled; the "/" -> "/reels" redirect of a signed-in visitor is a REPLACE and does not.
   useEffect(() => {
     if (navigationType === 'PUSH') leaveServerTitle();
   }, [navigationType, pathname]);
@@ -43,7 +45,9 @@ export default function App() {
     <Suspense fallback={<SectionSkeleton label="Loading page" />}>
       <Routes>
         <Route element={<AppShell />}>
-          <Route index element={<Navigate to="/reels" replace />} />
+          <Route index element={<HomePage />} />
+          <Route path="/share-vr180-360-video" element={<LandingPage page="share" />} />
+          <Route path="/vr-social-media" element={<LandingPage page="social" />} />
           <Route path="/image" element={<RequireAuth adminOnly><ImagePage /></RequireAuth>} />
           <Route path="/video" element={<RequireAuth adminOnly><VideoPage /></RequireAuth>} />
           <Route path="/reels" element={<ReelsPage />} />

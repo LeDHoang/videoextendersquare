@@ -92,3 +92,10 @@ def test_absolute_escapes_spaces_and_keeps_existing_escapes():
     assert absolute("https://x.test", "/a%20b.jpg") == "https://x.test/a%20b.jpg"
     assert absolute("https://x.test", "https://m.test/u/a b.mp4?v=1 2") == "https://m.test/u/a%20b.mp4?v=1%202"
     assert absolute("https://x.test", "/tag/東京") == "https://x.test/tag/%E6%9D%B1%E4%BA%AC"
+
+
+def test_section_headings_are_h2_and_paragraphs_stay_paragraphs():
+    from server.seo.meta import Heading
+
+    body = render_body(PageMeta(body=(("Page", None), (Heading("Files & sizes"), None), ("MP4", None))))
+    assert "<h1>Page</h1><h2>Files &amp; sizes</h2><p>MP4</p>" in body
