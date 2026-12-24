@@ -56,6 +56,7 @@ def seo_world(tmp_path):
         alice = _user(db, "alice", display_name="Alice Ng", bio="Rain, neon and VR180.")
         bob = _user(db, "bob", display_name="Bob", status="suspended")
         archive = _user(db, "echo_archive", display_name="ECHO Archive", account_type="system")
+        carol = _user(db, "carol", display_name="Carol")  # has posted nothing public
         tokyo_place = {"city": "Tokyo", "country": "Japan", "lat": 35.68, "lon": 139.76}
         posts = SimpleNamespace(
             video=_post(db, alice, "rain", title="Rain in Tokyo", caption="Night rain in Shinjuku #tokyo #vr180",
@@ -69,7 +70,9 @@ def seo_world(tmp_path):
             draft=_post(db, alice, "draft", title="Draft", status="draft", files={}),
             bobs=_post(db, bob, "bobclip", title="Bob clip", files={}),
             noposter=_post(db, alice, "noposter", files={}),
-            archived=_post(db, archive, "old", title="From the archive", files={}),
+            archived=_post(db, archive, "old", title="From the archive", location=tokyo_place, files={}),
+            carols=_post(db, carol, "hidden", title="Carol draft", status="draft", files={}),
+            lone=_post(db, archive, "lone", title="Alone in Oslo", location={"city": "Oslo", "country": "Norway"}, files={}),
         )
         tags = SimpleNamespace(
             tokyo=Tag(name="tokyo", slug="tokyo"),
@@ -80,7 +83,9 @@ def seo_world(tmp_path):
         db.flush()
         for tag in (tags.tokyo, tags.vr180, tags.banned):
             db.add(PostTag(post_id=posts.video.id, tag_id=tag.id))
-        db.add(PostTag(post_id=posts.private.id, tag_id=tags.tokyo.id))
+        # Tokyo has three public reels, as a tag and as a place; #vr180 and Oslo have one each.
+        for post in (posts.private, posts.image, posts.noposter):
+            db.add(PostTag(post_id=post.id, tag_id=tags.tokyo.id))
         packs = SimpleNamespace(
             public_pack=_pack(db, alice, "Tokyo nights", [posts.video, posts.private, posts.bobs],
                               description="Rainy nights in Tokyo."),

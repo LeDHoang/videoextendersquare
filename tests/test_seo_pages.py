@@ -93,6 +93,18 @@ def test_system_account_profile_is_indexed(seo_world):
     assert page(seo_world, "/profile/echo_archive").robots == "index,follow"
 
 
+@pytest.mark.parametrize("path", ["/profile/carol", "/explore/tag/vr180", "/explore/location/oslo--norway"])
+def test_empty_profiles_and_thin_lists_open_but_are_noindex(seo_world, path):
+    # Google spent its first visits on test accounts and one-reel tags (Search Console, 2026-12-24).
+    m = page(seo_world, path)
+    assert m.status == 200 and m.robots == "noindex,follow"
+
+
+@pytest.mark.parametrize("path", ["/profile/alice", "/explore/tag/tokyo", "/explore/location/tokyo--japan"])
+def test_profiles_and_lists_with_enough_reels_are_indexed(seo_world, path):
+    assert page(seo_world, path).robots == "index,follow"
+
+
 def test_public_pack_lists_only_public_items(seo_world):
     m = page(seo_world, f"/packs/{seo_world.packs.public_pack.id}")
     assert m.status == 200 and m.title.endswith("· Reel Pack by @alice · ECHO")

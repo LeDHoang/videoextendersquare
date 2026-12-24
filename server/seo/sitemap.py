@@ -78,7 +78,8 @@ def _entries(db: Session, root: str, kind: str) -> list[dict]:
             .with_entities(Post.owner_id, func.max(Post.created_at)).group_by(Post.owner_id).all()
         )
         users = db.query(User).filter(User.status == "active").order_by(User.id)
-        return [{"loc": f"{root}/profile/{quote(user.username_norm)}", "lastmod": _lastmod(latest.get(user.id))} for user in users]
+        return [{"loc": f"{root}/profile/{quote(user.username_norm)}", "lastmod": _lastmod(latest[user.id])}
+                for user in users if user.id in latest]
     if kind == "packs":
         return [{"loc": f"{root}/packs/{pack.id}", "lastmod": _lastmod(pack.updated_at)} for pack, _ in pages.public_packs(db)]
     if kind == "tags":
@@ -89,6 +90,7 @@ def _entries(db: Session, root: str, kind: str) -> list[dict]:
             .filter(Tag.blocked_at.is_(None))
             .with_entities(Tag.slug, func.max(Post.created_at))
             .group_by(Tag.slug)
+            .having(func.count(Post.id) >= pages.MIN_LIST_REELS)
             .order_by(Tag.slug)
             .all()
         )
@@ -97,7 +99,7 @@ def _entries(db: Session, root: str, kind: str) -> list[dict]:
         places = pages.public_places(db)
         return [
             {"loc": f"{root}/explore/location/{quote(key)}", "lastmod": _lastmod(max(p.created_at for p in place["posts"]))}
-            for key, place in sorted(places.items())
+            for key, place in sorted(places.items()) if len(place["posts"]) >= pages.MIN_LIST_REELS
         ]
     raise KeyError(kind)
 
