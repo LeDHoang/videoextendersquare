@@ -12,23 +12,47 @@ other: the same name, the same one-line description and the same URL everywhere.
 
 ## 1. Name and description (use these exact words everywhere)
 
-- Name: **ECHO** (alternate name: **ECHO Multiverse**). URL: `https://echomultiverse.com`
-- Home page title (decided 2026-12-14): **ECHO: immersive VR social media and spatial video reels**.
-  The site name Google shows above the URL stays the brand, "ECHO" (alternate "ECHO Multiverse"):
-  Google ignores taglines as site names and falls back to the domain.
-- One line (under 60 characters): **Spatial video and VR reels.**
-- Short (under 160 characters, fits a bio or meta description):
-  **ECHO is a reels app for spatial video. Watch on your phone or laptop, or step inside in VR on a Meta Quest. No app to install.**
-- Long (for directories and launch posts):
-  ECHO (echomultiverse.com) is a reels app for spatial video. Short videos and photos
-  play as normal reels on a phone or laptop; 3D and VR180 reels fill your view on a
-  Meta Quest, straight from the Quest Browser with no app to install. Anyone can post
-  for free, follow creators, explore reels by place on an Earth map and by tag, and
-  collect reels into shareable Reel Packs. Extend and Extend+ are AI tools that widen
-  a clip or turn a flat video into a 180° VR video.
+Changed 2026-12-23. The 2026-12-14 wording ("ECHO", "reels app for spatial video") left out the
+words people search for (VR180, 360°, share, post), and Google showed the bare domain as the site
+name instead of "ECHO".
 
-Keep these in step with `web/public/llms.txt` and the About page
-(`server/seo/about_text.py`, `web/src/pages/aboutText.js`).
+- Name: **ECHO Multiverse** (short name: **ECHO**). URL: `https://echomultiverse.com`.
+  Use the full name in every title, profile name and listing; "ECHO" alone is fine after that.
+- Home page title: **ECHO Multiverse: VR social media for VR180 and 360° video**.
+- One line (under 60 characters): **Share your VR180 and 360° video.**
+- Short (under 160 characters, fits a bio or meta description):
+  **Post and share VR180, 360° and 3D video for free on ECHO Multiverse, the VR social media site. Watch on a phone or laptop, or in VR on a Meta Quest.**
+- Long (for directories and launch posts):
+  ECHO Multiverse (echomultiverse.com) is a social media site for VR180, 360° and 3D video.
+  Creators post immersive clips for free and share one link per reel. People watch in the
+  browser on a phone or laptop and drag the view, or step inside on a Meta Quest from the
+  Quest Browser, with no app to install. Follow creators, comment, explore reels by place on
+  an Earth map and by tag, and collect reels into Reel Packs. Extend and Extend+ are AI tools
+  that widen a clip or turn a flat video into a 180° VR video.
+
+Keep these in step with `web/public/llms.txt`, the About page (`server/seo/about_text.py`,
+`web/src/pages/aboutText.js`) and the home and landing pages (`server/seo/landing_text.py`,
+`web/src/pages/landingText.js`). The landing copy and `llms.txt` state the production upload
+limits (95 MB video, 50 MB photo): change them together with `SX_MAX_*_UPLOAD_MB`.
+
+### Which page answers which search
+
+| Search | Page | Chance |
+|--------|------|--------|
+| echo multiverse, echomultiverse | `/` | Good: nothing on the site or in its data used the full name as its main name before |
+| share vr180 video, share 360 video, upload vr180, where to post vr180 | `/share-vr180-360-video` | Fair: YouTube and Vimeo help pages lead, few pages answer the question directly |
+| vr social media, vr video social network | `/vr-social-media`, `/` | Hard: store listings, VRChat and long articles lead. Needs links from other sites (sections 3, 4 and 6) |
+| echo | none | Not realistic: a common word and many larger brands |
+
+Do not add more pages for near-identical phrases: Google treats those as doorway pages. Add a
+page only when it answers a different question with facts from ECHO.
+
+### What Google says about AI answers
+
+Checked in Google's own documentation on 2026-12-23: AI answers in Search use the normal index and
+ranking. There is no special file or schema to add, and Google Search does not use `llms.txt`. It
+stays for other assistants, and costs nothing. What helps is the same as for search: original
+information, clear headings, and other sites that mention ECHO by its full name.
 
 ## 2. Social profiles, then `sameAs`
 
@@ -61,7 +85,7 @@ In this order; each is a link from a site the engines already trust.
    manifest and icons (the site has none yet), a Meta developer account and app,
    the Android package built with Bubblewrap, a signing key and Digital Asset
    Links file, store art, and store review. The privacy policy URL exists.
-2. **Product Hunt** launch, once beta sign-up is open to the public. Use the long
+2. **Product Hunt** launch (sign-up has been open since 2026-11-15). Use the long
    description and a 30-60 s screen recording (phone to headset).
 3. **AlternativeTo**: list ECHO as an alternative to the VR video apps people
    already search for. Free, crawled often.
@@ -69,6 +93,11 @@ In this order; each is a link from a site the engines already trust.
    Many LLM knowledge sources pull from Wikidata. Add it only once ECHO has at
    least one independent source to cite (press or a review), or it may be deleted.
 5. **Crunchbase** company profile (the company "ECHO Inc." as in the footer).
+6. **"Where to share VR video" articles.** Assistants quote these lists, so one mention can do
+   more than a page of ours. Found 2026-12-23: the 2026 comparison of 360° sharing sites on
+   mirame360.com (contact details in its footer; it promotes its own service), and "8 great
+   places" on hoppin.world (last updated 2020, so a low chance). Offer ECHO with the short
+   text from section 1 and one good VR180 reel.
 
 ## 4. Communities (where the audience already is)
 
@@ -109,3 +138,26 @@ free posting are the hook. Write posts in the local language where possible.
 | 2026-12-16 | Search Console sitemaps | Index read 2026-12-15, Success: 423 pages, 102 videos (reels 261, tags 98, places 27, profiles 27, static 9, packs 1) |
 | 2026-12-16 | Search Console URL Inspection | Indexed: `/` (1 video), `/explore`, `/about`. Not indexed: `/reels`, "Crawled - currently not indexed" (crawled 2026-12-14); its server text is close to `/explore`'s |
 | 2026-12-16 | Search Console Pages, Video pages, Performance | Pages and Video pages still processing (data from 2026-12-13). Performance 12-13 to 12-14: 5 impressions, 0 clicks, position 5.2, all on `/` (plus 1 on the old `/view`, now 404) |
+| 2026-12-23 | Google, by the owner | ECHO shows for "echo multiverse VR", not for "echo" or "echo multiverse". Site name shown: `echomultiverse.com` |
+| 2026-12-23 | Web search (not Google) | `echomultiverse.com`: no ECHO page. "VR social media" and "share VR180" queries: other apps, YouTube and Vimeo |
+| 2026-12-23 | DNS | `www.echomultiverse.com` does not resolve |
+
+## 6. Next steps (from the 2026-12-23 review)
+
+After the new home and landing pages are on production:
+
+1. Search Console, URL Inspection: request indexing for `/`, `/share-vr180-360-video` and
+   `/vr-social-media`. Resubmit the sitemap. Do the same in Bing Webmaster Tools.
+2. Search Console settings: check that the site is included in Google's generative-AI features.
+3. Cloudflare: add a DNS record for `www` and a 301 redirect to `https://echomultiverse.com`.
+   People and directories type `www`, and today that link is dead.
+4. Rename the X profile to "ECHO Multiverse" and use the short text as its bio. Then create the
+   other profiles in section 2, YouTube first: VR180 creators already search there.
+5. Do the listings in section 3 and the community posts in section 4, one a week.
+6. Post more real VR180. On 2026-12-23 only 1 of the newest 100 public reels was VR180, and 99
+   were 360°. A visitor who searched for VR180 should find it on the first screen.
+7. In 2 to 4 weeks, read the Performance report by query. Check that "echo multiverse" has
+   impressions and that Google shows the new site name. Google can take weeks to change it.
+8. Thin tag pages: 260 tag pages are in the sitemap, many with one or two reels. If the Pages
+   report shows them as "Crawled - currently not indexed", set `noindex` on tags with fewer than
+   3 reels and drop them from the sitemap.

@@ -29,6 +29,9 @@ function cookie(name) {
   return row ? decodeURIComponent(row.slice(prefix.length)) : '';
 }
 
+// The CSRF cookie comes with a session, so it says the visitor is probably signed in before /api/auth/me answers.
+export const hasSessionHint = () => cookie('echo_csrf') !== '';
+
 async function handle(res) {
   if (res.status === 204) return null;
   let body = null;

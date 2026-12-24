@@ -23,6 +23,8 @@ const STATIC_TITLES = {
   '/support': 'Support',
   '/rules': 'Community rules',
   '/about': 'About',
+  '/share-vr180-360-video': 'Share VR180 and 360° video',
+  '/vr-social-media': 'VR social media',
   '/pricing': 'Pricing',
   '/verify-email': 'Verify email',
 };
@@ -31,7 +33,7 @@ function decode(part) {
   try { return decodeURIComponent(part); } catch (_) { return part; }
 }
 
-// Page name for a pathname, or '' for the bare brand title (only the root redirect).
+// Page name for a pathname, or '' for the bare brand title (only the home page).
 export function routeTitle(pathname) {
   const path = (pathname || '/').replace(/\/+$/, '') || '/';
   if (STATIC_TITLES[path]) return STATIC_TITLES[path];

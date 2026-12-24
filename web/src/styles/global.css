@@ -1729,6 +1729,434 @@ button:hover .sx-sidebar-hero-logo,
   color: var(--sx-accent);
 }
 
+/* Landing pages: home, About and the search landing pages (components/landing/) */
+.sx-ld {
+  color: var(--sx-ink);
+  font-size: 1.0625rem;
+  line-height: 1.6;
+}
+
+.sx-ld h1,
+.sx-ld h2,
+.sx-ld p,
+.sx-ld figure,
+.sx-ld dl,
+.sx-ld dd {
+  margin: 0;
+}
+
+.sx-ld img {
+  display: block;
+  width: 100%;
+}
+
+.sx-ld-head {
+  display: grid;
+  grid-template-columns: minmax(0, 8fr) minmax(0, 5fr);
+  gap: var(--sx-6);
+  align-items: end;
+  padding: var(--sx-4) 0 var(--sx-6);
+}
+
+.sx-ld-head h1 {
+  font: 900 clamp(2.3rem, 4.1vw, 3.8rem)/1 var(--sx-font-display);
+  font-variation-settings: 'opsz' 72, 'SOFT' 0, 'WONK' 1;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+
+.sx-ld-intro {
+  max-width: 52ch;
+  font-size: 1.15rem;
+  line-height: 1.5;
+}
+
+.sx-ld-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sx-3);
+  margin-top: var(--sx-4);
+}
+
+.sx-ld .sx-btn.sx-btn--lg {
+  width: auto;
+  text-decoration: none;
+}
+
+/* The 360° window. Screens stay carbon in both modes, like the reels player. */
+.sx-ld-look-view {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 12 / 5;
+  border-radius: var(--sx-radius);
+  background: var(--sx-carbon);
+}
+
+.sx-ld-look-view img,
+.sx-ld-look-view canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.sx-ld-look-view canvas {
+  opacity: 0;
+  transition: opacity 400ms ease;
+}
+
+.sx-ld-look-view.is-live {
+  cursor: grab;
+  /* A sideways swipe turns the view; an up or down swipe still scrolls the page. */
+  touch-action: pan-y;
+  user-select: none;
+}
+
+.sx-ld-look-view.is-live:active {
+  cursor: grabbing;
+}
+
+.sx-ld-look-view.is-live canvas {
+  opacity: 1;
+}
+
+.sx-ld-look-view:focus-visible {
+  outline: var(--sx-focus-ring);
+  outline-offset: var(--sx-focus-offset);
+}
+
+.sx-ld-look-hint,
+.sx-ld-format {
+  position: absolute;
+  border-radius: var(--sx-radius);
+  background: var(--sx-spot);
+  color: var(--sx-on-spot);
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.sx-ld-look-hint {
+  left: 16px;
+  bottom: 16px;
+  padding: 6px 14px;
+  font-size: 1rem;
+}
+
+.sx-ld figcaption {
+  padding-top: var(--sx-2);
+  font-size: 0.95rem;
+  line-height: 1.4;
+}
+
+.sx-ld-look figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--sx-4);
+}
+
+.sx-ld-look figcaption span:last-child,
+.sx-ld-credit {
+  color: var(--sx-ink-3);
+}
+
+/* Sections open like a magazine's: a heavy rule, the heading left, the text right. */
+.sx-ld-row {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: var(--sx-5) var(--sx-6);
+  margin-top: clamp(56px, 7vw, 104px);
+  padding-top: var(--sx-4);
+  border-top: 2px solid var(--sx-ink);
+}
+
+.sx-ld-head + .sx-ld-row {
+  margin-top: var(--sx-4);
+}
+
+.sx-ld-row h2 {
+  font: 700 clamp(1.7rem, 2.9vw, 2.6rem)/1.06 var(--sx-font-display);
+  font-variation-settings: 'opsz' 72, 'SOFT' 0, 'WONK' 1;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+.sx-ld-text {
+  display: grid;
+  gap: var(--sx-3);
+  align-content: start;
+  max-width: 66ch;
+  padding-top: 0.35rem;
+  font-size: 1.15rem;
+  line-height: 1.55;
+}
+
+.sx-ld-text:empty {
+  display: none;
+}
+
+.sx-ld-frame,
+.sx-ld-screens,
+.sx-ld-files,
+.sx-ld-reels {
+  grid-column: 1 / -1;
+}
+
+.sx-ld-frame img,
+.sx-ld-screens img,
+.sx-ld-files img,
+.sx-ld-poster {
+  border-radius: var(--sx-radius);
+}
+
+/* The column shares are the pictures' own width/height ratios, so a row of them has one height. */
+.sx-ld-frame {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: var(--sx-4);
+}
+
+.sx-ld-screens {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 0.5fr) minmax(0, 1.0714fr);
+  gap: var(--sx-4);
+}
+
+.sx-ld-screens img,
+.sx-ld-frame img {
+  height: auto;
+}
+
+.sx-ld-files {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 2fr);
+  gap: var(--sx-4);
+}
+
+.sx-ld-files img {
+  height: auto;
+}
+
+.sx-ld-credit {
+  grid-column: 1 / -1;
+  font-size: 0.875rem;
+}
+
+.sx-ld-credit a,
+.sx-ld-look figcaption a {
+  color: inherit;
+}
+
+.sx-ld-steps {
+  display: grid;
+  gap: var(--sx-4);
+  margin: 0;
+  padding: 0.35rem 0 0 1.6em;
+  font-size: 1.15rem;
+  line-height: 1.5;
+}
+
+.sx-ld-steps li {
+  max-width: 60ch;
+  padding-left: 0.5em;
+}
+
+.sx-ld-steps li::marker {
+  color: var(--sx-accent);
+  font-family: var(--sx-font-display);
+  font-weight: 800;
+}
+
+.sx-ld-reels {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--sx-4) var(--sx-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sx-ld-reels a {
+  display: block;
+  color: var(--sx-ink);
+  font-size: 0.95rem;
+  line-height: 1.35;
+  text-decoration: none;
+}
+
+.sx-ld-reels b {
+  display: block;
+  font-weight: 600;
+}
+
+.sx-ld-reels a > span:last-child {
+  color: var(--sx-ink-3);
+}
+
+.sx-ld-poster {
+  position: relative;
+  display: block;
+  aspect-ratio: 3 / 4;
+  margin-bottom: var(--sx-2);
+  overflow: hidden;
+  background: var(--sx-carbon);
+}
+
+.sx-ld-poster img {
+  height: 100%;
+  object-fit: cover;
+  transition: transform 300ms ease;
+}
+
+/* Posters of 180° and 360° reels are the whole stretched frame: show its middle, which looks normal. */
+.sx-ld-poster.is-wide img {
+  transform: scale(1.6);
+}
+
+@media (hover: hover) {
+  .sx-ld-reels a:hover b {
+    color: var(--sx-accent);
+  }
+
+  .sx-ld-reels a:hover .sx-ld-poster img {
+    transform: scale(1.06);
+  }
+
+  .sx-ld-reels a:hover .sx-ld-poster.is-wide img {
+    transform: scale(1.7);
+  }
+}
+
+.sx-ld-format {
+  left: 8px;
+  top: 8px;
+  padding: 2px 8px;
+  font-size: 0.8rem;
+}
+
+.sx-ld-faq {
+  display: grid;
+  gap: var(--sx-5);
+  max-width: 66ch;
+  padding-top: 0.35rem;
+}
+
+.sx-ld-faq dt {
+  font-size: 1.15rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.sx-ld-faq dd {
+  margin-top: var(--sx-1);
+}
+
+.sx-ld-end {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sx-5);
+  align-items: end;
+  justify-content: space-between;
+  margin-top: clamp(56px, 7vw, 104px);
+  padding: clamp(24px, 3.4vw, 48px);
+  border-radius: var(--sx-radius);
+  background: var(--sx-ink);
+}
+
+.sx-ld-end nav {
+  display: grid;
+  justify-items: start;
+  gap: var(--sx-3);
+}
+
+.sx-ld-end nav a {
+  color: var(--sx-bg);
+  font: 700 clamp(1.35rem, 2.6vw, 2.3rem)/1.12 var(--sx-font-display);
+  letter-spacing: -0.025em;
+  text-decoration: none;
+}
+
+.sx-ld-end nav a:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.14em;
+}
+
+/* About opens on the mark itself. */
+.sx-ld-opener {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 4fr);
+  gap: var(--sx-6);
+  align-items: center;
+}
+
+.sx-ld-opener .sx-ld-head {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sx-5);
+}
+
+.sx-ld-mark {
+  width: 100%;
+  max-width: 400px;
+  height: auto;
+  justify-self: center;
+}
+
+@media (max-width: 899px) {
+  .sx-ld-head,
+  .sx-ld-row,
+  .sx-ld-opener {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sx-4);
+  }
+
+  .sx-ld-head {
+    padding: var(--sx-2) 0 var(--sx-5);
+  }
+
+  .sx-ld-reels {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .sx-ld-mark {
+    order: -1;
+    max-width: 140px;
+    justify-self: start;
+  }
+}
+
+@media (max-width: 599px) {
+  .sx-ld-look-view {
+    aspect-ratio: 1;
+  }
+
+  .sx-ld-files,
+  .sx-ld-frame {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Laptop across, then phone and headset side by side at one height. */
+  .sx-ld-screens {
+    grid-template-columns: minmax(0, 0.5fr) minmax(0, 1.0714fr);
+  }
+
+  .sx-ld-screens figure:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .sx-ld-reels {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sx-ld-look-view canvas,
+  .sx-ld-poster img {
+    transition: none;
+  }
+}
+
 /* Support form (pages/SupportPage.jsx) */
 .sx-support-ref code {
   padding: 4px 8px;
