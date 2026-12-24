@@ -149,7 +149,7 @@ class ReelDiscoveryTests(unittest.TestCase):
                 reels,
                 "_build_payload",
                 side_effect=lambda items, codec, viewer_id=None, db=None: [
-                    item["rel_path"] for item in items
+                    {"path": item["rel_path"], "comments": []} for item in items
                 ],
             ),
         ):
@@ -158,7 +158,7 @@ class ReelDiscoveryTests(unittest.TestCase):
         self.assertEqual(response["tag"]["slug"], "cyberpunk")
         self.assertEqual(response["count"], 2)
         self.assertEqual(
-            set(response["videos"]),
+            {entry["path"] for entry in response["videos"]},
             {"uploads/night-runner.mp4", "uploads/grid-arena.mp4"},
         )
     def test_activity_decay_uses_a_48_hour_half_life(self):
@@ -307,14 +307,14 @@ class ReelDiscoveryTests(unittest.TestCase):
                 reels,
                 "_build_payload",
                 side_effect=lambda items, codec, viewer_id=None, db=None: [
-                    item["rel_path"] for item in items
+                    {"path": item["rel_path"], "comments": []} for item in items
                 ],
             ),
         ):
             response = reels.list_reels(post="post-123", viewer=None, db=object())
 
         self.assertEqual(response["count"], 1)
-        self.assertEqual(response["videos"], ["uploads/grid-arena.mp4"])
+        self.assertEqual([entry["path"] for entry in response["videos"]], ["uploads/grid-arena.mp4"])
 
 
 if __name__ == "__main__":

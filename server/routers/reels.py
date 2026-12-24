@@ -2129,43 +2129,148 @@ def _recommendation_feed_data(
     }
 
 
+# One page of /api/reels, a tag feed or a place feed: without ``limit``, and at most.
+_REELS_PAGE_DEFAULT = 48
 _REELS_PAGE_MAX = 100
+# Sorts whose order moves between two pages (counts, the ranking) or differs
+# between processes. Their cursor carries the order the first page drew.
+_MOVING_SORTS = frozenset({"for_you", "views", "likes", "trending", "recent_trending"})
+# Reels a cursor's order covers, as many as the ranking does (MAX_CATALOG_SIZE);
+# the ones past it follow, newest first. Three bytes a reel keep the cursor
+# under 4.2 KB.
+_ORDER_MAX = 1000
+_ORDER_MARK_BYTES = 3
 
 
 def _invalid_cursor() -> HTTPException:
     return HTTPException(status_code=400, detail={"code": "INVALID_CURSOR", "message": "This list cursor is invalid. Reload the list."})
 
 
-def _encode_list_cursor(filters: str, key: tuple, seed: int | None) -> str:
+def _list_filters_hash(*values) -> str:
+    return hashlib.blake2b(json.dumps(values).encode("utf-8"), digest_size=8).hexdigest()
+
+
+def _urlsafe_b64(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+
+
+def _encode_list_cursor(filters: str, key: tuple, seed: int | None, order: bytes | None = None) -> str:
     body = json.dumps({"v": 1, "f": filters, "k": list(key), "seed": seed}, separators=(",", ":"))
-    return base64.urlsafe_b64encode(body.encode("utf-8")).decode("ascii").rstrip("=")
+    return _urlsafe_b64(body.encode("utf-8")) + ("" if order is None else "." + _urlsafe_b64(order))
 
 
-def _decode_list_cursor(cursor: str, filters: str) -> tuple[tuple, int | None]:
+def _decode_list_cursor(cursor: str, filters: str, ordered: bool) -> tuple[tuple, int | None, bytes | None]:
+    """The last item's key, the shuffle seed and, for an ``ordered`` list, the packed order."""
+    head, dot, tail = cursor.partition(".")
     try:
-        body = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
+        body = json.loads(base64.urlsafe_b64decode(head + "=" * (-len(head) % 4)))
         key, seed = tuple(body["k"]), body["seed"]
+        order = base64.b64decode(tail + "=" * (-len(tail) % 4), altchars=b"-_", validate=True) if dot else None
         valid = body["v"] == 1 and body["f"] == filters and (seed is None or isinstance(seed, int))
     except (ValueError, TypeError, KeyError):
         raise _invalid_cursor()
-    if not valid:
+    if ordered:
+        valid = valid and bool(order) and len(order) % _ORDER_MARK_BYTES == 0 and len(order) <= _ORDER_MAX * _ORDER_MARK_BYTES
+    if not valid or (order is not None and not ordered):
         raise _invalid_cursor()
-    return key, seed
+    return key, seed, order
+
+
+def _order_mark(item: dict) -> bytes:
+    return hashlib.blake2b(item["rel_path"].encode("utf-8"), digest_size=_ORDER_MARK_BYTES).digest()
+
+
+def _ordered_key(order: bytes):
+    """Sort key for a packed order. Reels it does not name come last, newest first.
+
+    Two reels with the same mark share a rank and fall back to time and path,
+    so every page, the first included, must sort with this key.
+    """
+    ranks: dict[bytes, int] = {}
+    for at in range(0, len(order), _ORDER_MARK_BYTES):
+        ranks.setdefault(order[at:at + _ORDER_MARK_BYTES], at // _ORDER_MARK_BYTES)
+    last = len(order) // _ORDER_MARK_BYTES
+    return lambda item: (ranks.get(_order_mark(item), last), -float(item.get("mtime") or 0.0), item["rel_path"])
+
+
+def _list_page(
+    videos: list[dict],
+    *,
+    sort: str,
+    filters: str,
+    limit: int | None,
+    cursor: str | None,
+    db: Session,
+    scoped: bool = False,
+    recent_activity: dict[str, dict] | None = None,
+    first_key=None,
+) -> tuple[list[dict], str | None, int]:
+    """Sort ``videos`` in place; return one page, the next cursor and the page's start.
+
+    A cursor needs nothing kept on the server: the sort is a total order, and
+    where it could move between pages (``_MOVING_SORTS``) the first page packs
+    the order it drew into the cursor. So any process answers any page, and no
+    reel comes twice or is left out. ``first_key`` (only called for a first
+    page) replaces the order of the sort.
+    """
+    limit = _REELS_PAGE_DEFAULT if limit is None else max(1, min(int(limit), _REELS_PAGE_MAX))
+    ordered = sort in _MOVING_SORTS and not scoped
+    anchor, seed, order = _decode_list_cursor(cursor, filters, ordered) if cursor else (None, None, None)
+    if sort == "shuffle" and seed is None:
+        seed = int(time.time()) // 60
+    if order is None:
+        key = first_key() if first_key else _list_page_key(sort, scoped, seed, videos, recent_activity, db)
+        if ordered:
+            order = b"".join(_order_mark(item) for item in sorted(videos, key=key)[:_ORDER_MAX])
+    if ordered:
+        key = _ordered_key(order)
+    videos.sort(key=key)
+    page = videos
+    if anchor is not None:
+        try:
+            page = [video for video in videos if key(video) > anchor]
+        except TypeError:
+            raise _invalid_cursor()
+    start = len(videos) - len(page)
+    if len(page) <= limit:
+        return page, None, start
+    page = page[:limit]
+    return page, _encode_list_cursor(filters, key(page[-1]), seed, order), start
+
+
+def _list_payload(videos: list[dict], codec: str | None, viewer_id: str | None, db: Session) -> list[dict]:
+    """Player entries for a list page: ``comments_count`` instead of the comments."""
+    payload = _build_payload(videos, codec, viewer_id=viewer_id, db=db)
+    for entry in payload:
+        entry["comments_count"] = len(entry.pop("comments", None) or [])
+    return payload
 
 
 _GRID_ANONYMOUS_ACTOR = ActorIdentity(actor_key="grid:anonymous", user_id=None, anonymous_id=None)
 _GRID_SEED_SECONDS = 600
 
 
-def _grid_ranks(videos: list[dict], filters: str, seed: int, viewer_id: str | None, db: Session):
-    """Rank of each post for the for_you grid, and the post id of each path."""
-    path_to_post_id = {
+def _post_ids_by_path(videos: list[dict], db: Session) -> dict[str, str]:
+    return {
         row.media_path: row.id
         for row in db.query(Post.id, Post.media_path).filter(Post.media_path.in_([v["rel_path"] for v in videos]))
     }
+
+
+def _grid_key(videos: list[dict], path_to_post_id: dict[str, str], filters: str, viewer_id: str | None, titled: set[str], db: Session):
+    """The for_you grid order: title matches of a search, then ranked posts, then the rest newest first."""
     actor = actor_identity(viewer_id, None) if viewer_id else _GRID_ANONYMOUS_ACTOR
-    ids = rank_grid(db, actor=actor, allowed_post_ids=set(path_to_post_id.values()), filters_key=filters, seed=seed)
-    return {post_id: index for index, post_id in enumerate(ids)}, path_to_post_id
+    ids = rank_grid(
+        db, actor=actor, allowed_post_ids=set(path_to_post_id.values()), filters_key=filters,
+        seed=int(time.time()) // _GRID_SEED_SECONDS,
+    )
+    ranks = {post_id: index for index, post_id in enumerate(ids)}
+    return lambda item: (
+        item["rel_path"] not in titled,
+        ranks.get(path_to_post_id.get(item["rel_path"]), len(ranks)),
+        -float(item.get("mtime") or 0.0),
+        item["rel_path"],
+    )
 
 
 # A pack's place in the grid: the mean rank of its best few member reels, with
@@ -2212,15 +2317,13 @@ def _pack_slots(db: Session, viewer_id: str | None, videos: list[dict], path_to_
 
 
 def _list_page_key(sort: str, scoped: bool, seed: int | None, videos: list[dict],
-                   recent_activity: dict[str, dict] | None, db: Session,
-                   ranks: dict[str, int] | None = None, path_to_post_id: dict[str, str] | None = None):
+                   recent_activity: dict[str, dict] | None, db: Session):
     """A total order for one page of the list, in the order _apply_filters gives.
 
     Each key ends with the path, so the cursor (the last item's key) still
     marks its place after that item or any other is added or removed. A
     shuffle orders by a hash of the path with the seed the first page drew.
-    Engagement scores can move between pages, so those sorts may repeat or
-    skip an item at a page boundary.
+    The ``_MOVING_SORTS`` use this key for the first page only.
     """
     def mtime(item: dict) -> float:
         return float(item.get("mtime") or 0.0)
@@ -2239,10 +2342,6 @@ def _list_page_key(sort: str, scoped: bool, seed: int | None, videos: list[dict]
             .filter(Post.media_path.in_([item["rel_path"] for item in videos]))
         }
         return lambda item: (*posts[item["rel_path"]], item["rel_path"])
-    if ranks is not None:
-        # Ranked posts first; the rest (no post, past the cap) follow, newest first.
-        lookup = path_to_post_id or {}
-        return lambda item: (ranks.get(lookup.get(item["rel_path"]), len(ranks)), -mtime(item), item["rel_path"])
     if sort not in ("oldest", "alphabetical", "shuffle", "recent_trending", "views", "likes", "trending"):
         return lambda item: (-mtime(item), item["rel_path"])
     if sort == "oldest":
@@ -2260,8 +2359,8 @@ def _list_page_key(sort: str, scoped: bool, seed: int | None, videos: list[dict]
     return lambda item: (-_engagement_score(sort, _item_meta(item, metadata)), -mtime(item), item["rel_path"])
 
 
-# response_model makes FastAPI serialize the ~600 KB list with pydantic-core
-# instead of walking it with jsonable_encoder (about 4 ms vs 42 ms in production).
+# response_model makes FastAPI serialize the list with pydantic-core instead of
+# walking it with jsonable_encoder (about 10 times faster).
 @router.get("", response_model=dict, dependencies=[HEAVY_READ])
 def list_reels(
     folder: str | None = None,
@@ -2287,12 +2386,11 @@ def list_reels(
     media: all (default) | video | image — lets callers filter to one kind;
     stereo keeps only 3D (SBS/TB) reels, a testing filter for now.
 
-    With ``limit`` (1-100) the list comes in pages: ``videos`` holds one page
-    without comments (each entry has ``comments_count``; clients load the
-    comments from /api/posts/{id}/comments), ``count`` stays the whole
-    filtered count, and ``next_cursor`` (null on the last page) fetches the
-    next page with the same filters. Without ``limit`` the whole list comes
-    with comments, as before; that form is deprecated.
+    The list always comes in pages of ``limit`` (1-100, default 48): ``videos``
+    holds one page without comments (each entry has ``comments_count``;
+    clients load the comments from /api/posts/{id}/comments), ``count`` stays
+    the whole filtered count, and ``next_cursor`` (null on the last page)
+    fetches the next page with the same filters. ``post`` returns that one reel.
 
     ``packs`` (paged ``sort=for_you`` only) adds ``packs``: the Reel Packs that
     belong on this page, each with ``slot``, the index in the whole ranked list
@@ -2337,72 +2435,39 @@ def list_reels(
     count = len(videos)
     next_cursor = None
     pack_page = None
-    filters = hashlib.blake2b(
-        json.dumps([folder, search, sort, window_days, media, tag, location, feed, author]).encode("utf-8"),
-        digest_size=8,
-    ).hexdigest()
-    grid = sort == "for_you" and scoped_paths is None and not post
-    if limit is not None or cursor:
-        if not post:
-            limit = _REELS_PAGE_MAX if limit is None else max(1, min(int(limit), _REELS_PAGE_MAX))
-            anchor, seed = _decode_list_cursor(cursor, filters) if cursor else (None, None)
-            if sort == "shuffle" and seed is None:
-                seed = int(time.time()) // 60
-            ranks = path_to_post_id = None
-            if grid:
-                current_bucket = int(time.time()) // _GRID_SEED_SECONDS
-                if seed is None:
-                    seed = current_bucket
-                elif seed not in (current_bucket, current_bucket - 1):
-                    # Older buckets have expired from the cache; a forged seed
-                    # would only churn it.
-                    raise _invalid_cursor()
-                ranks, path_to_post_id = _grid_ranks(videos, filters, seed, viewer_id, db)
-            key = _list_page_key(sort, scoped_paths is not None, seed, videos, recent_activity, db, ranks, path_to_post_id)
-            titled = set()
-            if grid and search.strip():
+    if not post:
+        filters = _list_filters_hash(folder, search, sort, window_days, media, tag, location, feed, author)
+        grid = sort == "for_you" and scoped_paths is None
+        first_key = path_to_post_id = None
+        titled: set[str] = set()
+        if grid and (packs or not cursor):
+            path_to_post_id = _post_ids_by_path(videos, db)
+            if search.strip():
                 # A search lists the reels with the query in their title first.
                 metadata = _metadata_snapshot(videos, db)
                 titled = {
                     video["rel_path"] for video in videos
                     if _title_matches(_item_meta(video, metadata).get("title", ""), search)
                 }
-                if titled:
-                    rank_key = key
-                    key = lambda item: (item["rel_path"] not in titled, *rank_key(item))
-            videos.sort(key=key)
-            pack_slots = None
-            if packs and grid:
-                from server.features import reel_pack_features
+        if grid:
+            first_key = lambda: _grid_key(videos, path_to_post_id, filters, viewer_id, titled, db)
+        ranked = videos
+        videos, next_cursor, page_start = _list_page(
+            ranked, sort=sort, filters=filters, limit=limit, cursor=cursor, db=db,
+            scoped=scoped_paths is not None, recent_activity=recent_activity, first_key=first_key,
+        )
+        if packs and grid:
+            from server.features import reel_pack_features
 
-                if reel_pack_features()["discovery"]:
-                    pack_slots = _pack_slots(db, viewer_id, videos, path_to_post_id, search, tag, location, len(titled))
-            ranked_count = len(videos)
-            if anchor is not None:
-                try:
-                    videos = [video for video in videos if key(video) > anchor]
-                except TypeError:
-                    raise _invalid_cursor()
-            page_start = ranked_count - len(videos)
-            if len(videos) > limit:
-                videos = videos[:limit]
-                next_cursor = _encode_list_cursor(filters, key(videos[-1]), seed)
-            if pack_slots is not None:
+            if reel_pack_features()["discovery"]:
                 from server.routers.packs import serialize_pack
 
                 pack_page = [
                     {**serialize_pack(db, pack, viewer_id), "slot": slot}
-                    for slot, pack in pack_slots
-                    if slot >= page_start and (next_cursor is None or slot < page_start + limit)
+                    for slot, pack in _pack_slots(db, viewer_id, ranked, path_to_post_id, search, tag, location, len(titled))
+                    if slot >= page_start and (next_cursor is None or slot < page_start + len(videos))
                 ]
-        payload = _build_payload(videos, codec, viewer_id=viewer_id, db=db)
-        for entry in payload:
-            entry["comments_count"] = len(entry.pop("comments", None) or [])
-    else:
-        if grid:
-            ranks, path_to_post_id = _grid_ranks(videos, filters, int(time.time()) // _GRID_SEED_SECONDS, viewer_id, db)
-            videos.sort(key=_list_page_key(sort, False, None, videos, None, db, ranks, path_to_post_id))
-        payload = _build_payload(videos, codec, viewer_id=viewer_id, db=db)
+    payload = _list_payload(videos, codec, viewer_id, db)
     return {
         "total": len(raw),
         "count": count,
@@ -2503,10 +2568,12 @@ def get_reel_tag(
     window_days: int = RECENT_ACTIVITY_DEFAULT_DAYS,
     folder: str | None = None,
     refresh: bool = False,
+    limit: int | None = None,
+    cursor: str | None = None,
     viewer: AuthContext | None = Depends(get_optional_auth),
     db: Session = Depends(get_db),
 ):
-    """Return one exact tag feed plus stats and co-occurring tags."""
+    """Return one page of an exact tag feed (as list_reels) plus stats and co-occurring tags."""
     slug = _tag_slug(tag_name)
     if not slug:
         raise HTTPException(status_code=400, detail="Tag cannot be empty")
@@ -2519,6 +2586,10 @@ def get_reel_tag(
     catalog, _ = _tag_catalog(raw, db)
     recent_activity = _recent_activity_by_path(db, raw, window_days) if sort == "recent_trending" else None
     videos = _apply_filters(raw, folder, "", sort, tag=slug, recent_activity=recent_activity, db=db)
+    page, next_cursor, _ = _list_page(
+        videos, sort=sort, filters=_list_filters_hash("tag", slug, sort, window_days, folder),
+        limit=limit, cursor=cursor, db=db, recent_activity=recent_activity,
+    )
     row = catalog.get(slug, {
         "name": slug,
         "slug": slug,
@@ -2537,7 +2608,8 @@ def get_reel_tag(
         "total": len(raw),
         "folders": sorted({video["folder"] for video in videos}),
         "related_tags": _related_tag_rows(slug, catalog),
-        "videos": _build_payload(videos, codec, viewer_id=viewer_id, db=db),
+        "videos": _list_payload(page, codec, viewer_id, db),
+        "next_cursor": next_cursor,
     }
 
 
@@ -2654,10 +2726,12 @@ def get_reel_location(
     window_days: int = RECENT_ACTIVITY_DEFAULT_DAYS,
     folder: str | None = None,
     refresh: bool = False,
+    limit: int | None = None,
+    cursor: str | None = None,
     viewer: AuthContext | None = Depends(get_optional_auth),
     db: Session = Depends(get_db),
 ):
-    """Return one exact city+country feed plus stats and related places."""
+    """Return one page of an exact city+country feed (as list_reels) plus stats and related places."""
     slug = _location_key(*_split_location_key(location_key))
     if not slug:
         raise HTTPException(status_code=400, detail="Location cannot be empty")
@@ -2670,6 +2744,10 @@ def get_reel_location(
     catalog = _location_catalog(raw, db)
     recent_activity = _recent_activity_by_path(db, raw, window_days) if sort == "recent_trending" else None
     videos = _apply_filters(raw, folder, "", sort, location=slug, recent_activity=recent_activity, db=db)
+    page, next_cursor, _ = _list_page(
+        videos, sort=sort, filters=_list_filters_hash("location", slug, sort, window_days, folder),
+        limit=limit, cursor=cursor, db=db, recent_activity=recent_activity,
+    )
     row = catalog.get(slug, {
         "name": slug,
         "slug": slug,
@@ -2691,7 +2769,8 @@ def get_reel_location(
         "total": len(raw),
         "folders": sorted({video["folder"] for video in videos}),
         "related_locations": _related_location_rows(slug, catalog),
-        "videos": _build_payload(videos, codec, viewer_id=viewer_id, db=db),
+        "videos": _list_payload(page, codec, viewer_id, db),
+        "next_cursor": next_cursor,
     }
 
 

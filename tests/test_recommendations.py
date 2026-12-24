@@ -2174,29 +2174,69 @@ def test_anonymous_grid_keys_cannot_evict_signed_in_entries(app, monkeypatch):
     assert len(anon_keys) == config.GRID_CACHE_ANON_MAX
 
 
-def test_grid_list_cursor_seed_must_be_current_or_previous_bucket(app):
-    import time
+def _forget_grid_like_another_process():
+    """What a second process does not have: the ranked order and the shared stats."""
+    service._grid_cache.clear()
+    service._post_stats_cache["entry"] = (0.0, {})
+    service._recent_stats_cache["entry"] = (None, 0.0, {})
+    service._catalog_base_cache["entry"] = (None, ())
 
-    seed_catalog(app, creators=4, posts_per_creator=3)
-    bucket = int(time.time()) // reels._GRID_SEED_SECONDS
+
+def _upend_ranking(app, posts):
+    """Make the reels ranked last the best ones, so a fresh ranking gives another order."""
+    with app.state.testing_session() as db:
+        for index, post in enumerate(posts):
+            db.merge(PostRecommendationStats(
+                post_id=post.id, impressions=1000, qualified_views=index * 40, completions=index * 40, likes=index * 40,
+            ))
+        db.commit()
+
+
+def test_a_grid_cursor_gives_the_same_order_in_a_process_that_never_ranked_it(app):
+    # Production answers /api/reels from one writer and three reader workers. The next page
+    # comes from another of them, which ranks on newer stats.
+    posts = seed_catalog(app, creators=6, posts_per_creator=6)
+    params = {"sort": "for_you", "limit": 7}
     with TestClient(app) as client:
-        first = client.get("/api/reels", params={"sort": "for_you", "limit": 5})
-        assert first.status_code == 200, first.text
-        cursor = first.json()["next_cursor"]
-        assert cursor
-        pad = "=" * (-len(cursor) % 4)
-        body = json.loads(base64.urlsafe_b64decode(cursor + pad))
+        expected = [row["post_id"] for row in client.get("/api/reels", params={**params, "limit": 100}).json()["videos"]]
+        body = client.get("/api/reels", params=params).json()
+        seen = [row["post_id"] for row in body["videos"]]
+        _upend_ranking(app, posts)
+        _forget_grid_like_another_process()
+        fresh = [row["post_id"] for row in client.get("/api/reels", params={**params, "limit": 100}).json()["videos"]]
+        assert fresh != expected, "the ranking inputs must really have moved"
+        while body["next_cursor"]:
+            _forget_grid_like_another_process()
+            body = client.get("/api/reels", params={**params, "cursor": body["next_cursor"]}).json()
+            seen += [row["post_id"] for row in body["videos"]]
+    assert seen == expected
 
-        def with_seed(seed):
-            body["seed"] = seed
-            raw = json.dumps(body, separators=(",", ":")).encode("utf-8")
-            return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
 
-        stale = client.get("/api/reels", params={"sort": "for_you", "limit": 5, "cursor": with_seed(bucket - 5)})
-        assert stale.status_code == 400
-        assert stale.json()["detail"]["code"] == "INVALID_CURSOR"
-        previous = client.get("/api/reels", params={"sort": "for_you", "limit": 5, "cursor": with_seed(bucket - 1)})
-        assert previous.status_code == 200, previous.text
+def test_a_grid_cursor_needs_no_ranking_and_never_expires(app, monkeypatch):
+    seed_catalog(app, creators=4, posts_per_creator=3)
+    params = {"sort": "for_you", "limit": 5}
+    with TestClient(app) as client:
+        cursor = client.get("/api/reels", params=params).json()["next_cursor"]
+        _forget_grid_like_another_process()
+        monkeypatch.setattr(reels, "rank_grid", lambda *a, **k: pytest.fail("a later page ranked again"))
+        real = reels.time.time
+        monkeypatch.setattr(reels.time, "time", lambda: real() + 7 * 86400)
+        page = client.get("/api/reels", params={**params, "cursor": cursor})
+        assert page.status_code == 200, page.text
+        assert len(page.json()["videos"]) == 5
+
+
+def test_a_grid_cursor_without_its_order_is_refused(app):
+    # Cursors handed out before the order moved into them, and mangled ones.
+    seed_catalog(app, creators=4, posts_per_creator=3)
+    params = {"sort": "for_you", "limit": 5}
+    with TestClient(app) as client:
+        cursor = client.get("/api/reels", params=params).json()["next_cursor"]
+        head, order = cursor.split(".")
+        for bad in (head, head + ".", head + ".A", head + "." + "A" * 5000, head + ".????", head + "." + order + ".x"):
+            response = client.get("/api/reels", params={**params, "cursor": bad})
+            assert response.status_code == 400, bad[:200]
+            assert response.json()["detail"]["code"] == "INVALID_CURSOR"
 
 
 def _mark_watched(app, user_id, post_ids):
