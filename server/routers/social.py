@@ -98,7 +98,6 @@ from server.social.services import (
     stereo_half_for,
     sync_post_tags,
     tag_slug,
-    viewer_post_state,
 )
 
 logger = logging.getLogger(__name__)
@@ -1881,42 +1880,6 @@ def recommended_creators(
         "next_cursor": page.next_cursor,
         "has_more": page.has_more,
         "restarted": page.restarted,
-    }
-
-
-@router.get("/api/feed")
-def get_feed(
-    scope: str = "discover",
-    media: str = "all",
-    cursor: str | None = None,
-    limit: int = 24,
-    db: Session = Depends(get_db),
-    context: AuthContext | None = Depends(get_optional_auth),
-):
-    viewer_id = auth_user_id(context)
-    if scope == "following" and not viewer_id:
-        error(401, "AUTH_REQUIRED", "Sign in to view posts from people you follow.")
-    limit = max(1, min(int(limit), 50))
-    hidden_ids = blocked_user_ids(db, viewer_id)
-    query = post_query(db).options(selectinload(Post.slides)).join(User, User.id == Post.owner_id).filter(User.status == "active")
-    if hidden_ids:
-        query = query.filter(~Post.owner_id.in_(hidden_ids))
-    if media in {"video", "image"}:
-        query = query.filter(Post.media_type == media)
-    if scope == "following":
-        followed = db.query(Follow.followee_id).filter(Follow.follower_id == viewer_id)
-        query = query.filter(or_(Post.owner_id == viewer_id, Post.owner_id.in_(followed)))
-    elif scope != "discover":
-        error(422, "INVALID_FEED", "Feed scope must be discover or following.")
-    query = apply_cursor(query, cursor).order_by(Post.created_at.desc(), Post.id.desc())
-    rows = query.limit(limit + 1).all()
-    has_more = len(rows) > limit
-    rows = rows[:limit]
-    state = viewer_post_state(db, viewer_id, rows) if viewer_id else None
-    return {
-        "scope": scope,
-        "items": [media_card(post, db, viewer_id, state) for post in rows],
-        "next_cursor": encode_cursor(rows[-1]) if has_more and rows else None,
     }
 
 

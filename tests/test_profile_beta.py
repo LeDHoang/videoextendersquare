@@ -195,7 +195,6 @@ def test_post_edit_delete_follow_save_and_block_visibility(app):
         assert blocked.status_code == 200
         assert viewer_client.get("/api/users/post_owner").status_code == 404
         assert viewer_client.get(f"/api/posts/{post_id}").status_code == 404
-        assert viewer_client.get("/api/feed").json()["items"] == []
         assert viewer_client.get("/api/users/me/saved").json()["items"] == []
 
         with app.state.testing_session() as db:

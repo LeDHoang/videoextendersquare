@@ -122,7 +122,7 @@ def test_explore_preview_is_rate_limited(app, monkeypatch):
 
 @pytest.mark.parametrize(
     "method,url",
-    [("post", "/api/reels/diag"), ("get", "/api/reels/diag"), ("get", "/api/reels/vr-video-path-ab")],
+    [("post", "/api/reels/diag"), ("get", "/api/reels/diag")],
 )
 def test_debug_routes_are_hidden_in_production(app, monkeypatch, method, url):
     monkeypatch.setenv("SX_ENV", "production")

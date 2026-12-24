@@ -12,7 +12,6 @@ import re
 import threading
 import time
 import unicodedata
-import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -214,83 +213,6 @@ def _save_comments_raw(data: dict[str, list[dict]]) -> None:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     COMMENTS_FILE.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
     _payload_cache.update(entries={})  # entries carry this file's data
-
-
-def _generate_seed_comments(rel_path: str, filename: str) -> list[dict]:
-    """Generate realistic seed comments covering:
-    - Time-synced comments
-    - Multiple concurrent comments at the exact same timestamp (e.g. t=3.0s)
-    - Non-time-synced (general) comments
-    """
-    now_iso = datetime.now(timezone.utc).isoformat()
-    return [
-        {
-            "id": f"seed_{uuid.uuid4().hex[:8]}",
-            "video_path": rel_path,
-            "timestamp": 1.2,
-            "author_name": "Kira_VR",
-            "author_avatar": "🦊",
-            "avatar_color": "#FF3B1F",
-            "text": "The 4K spatial outpaint is super crisp! 🌟",
-            "likes": 14,
-            "created_at": now_iso,
-        },
-        {
-            "id": f"seed_{uuid.uuid4().hex[:8]}",
-            "video_path": rel_path,
-            "timestamp": 3.0,
-            "author_name": "CyberSamurai",
-            "author_avatar": "⚡",
-            "avatar_color": "#00FF88",
-            "text": "Look at the lighting transition here 🔥",
-            "likes": 28,
-            "created_at": now_iso,
-        },
-        {
-            "id": f"seed_{uuid.uuid4().hex[:8]}",
-            "video_path": rel_path,
-            "timestamp": 3.0,
-            "author_name": "NeonRider",
-            "author_avatar": "🚀",
-            "avatar_color": "#00E5FF",
-            "text": "Whoa that depth curvature is crazy in VR",
-            "likes": 19,
-            "created_at": now_iso,
-        },
-        {
-            "id": f"seed_{uuid.uuid4().hex[:8]}",
-            "video_path": rel_path,
-            "timestamp": 6.5,
-            "author_name": "AuraVibe",
-            "author_avatar": "🌌",
-            "avatar_color": "#A855F7",
-            "text": "Quest 3 90fps feels like IMAX 🥽",
-            "likes": 32,
-            "created_at": now_iso,
-        },
-        {
-            "id": f"seed_{uuid.uuid4().hex[:8]}",
-            "video_path": rel_path,
-            "timestamp": None,
-            "author_name": "PixelNomad",
-            "author_avatar": "👾",
-            "avatar_color": "#FF9900",
-            "text": "Master render quality is next level. Loving this player.",
-            "likes": 9,
-            "created_at": now_iso,
-        },
-        {
-            "id": f"seed_{uuid.uuid4().hex[:8]}",
-            "video_path": rel_path,
-            "timestamp": None,
-            "author_name": "EchoDev",
-            "author_avatar": "💎",
-            "avatar_color": "#FF0055",
-            "text": "Spatial video extending algorithm v2.0 tested & verified.",
-            "likes": 41,
-            "created_at": now_iso,
-        },
-    ]
 
 
 def _get_comments_for_video(rel_path: str, filename: str = "") -> list[dict]:
@@ -1283,18 +1205,6 @@ def _hidden_paths(
     return unavailable_media_paths_for_viewer(
         viewer_id, db=db, reveal_post_id=post, reveal_owner_id=viewer_id if own_scope else None,
     )
-
-
-# ─── Pydantic Models for Comments API ────────────────────────────────────
-
-class CommentCreate(BaseModel):
-    video_path: str
-    timestamp: float | None = None
-    text: str
-    # Retained only for wire compatibility. Identity comes from the session.
-    author_name: str | None = None
-    author_avatar: str | None = None
-    avatar_color: str | None = None
 
 
 # ─── SCAN & FILTER ───────────────────────────────────────────────────────
@@ -3028,126 +2938,6 @@ def get_diag():
     return _diag
 
 
-# ─── COMMENTS + ENGAGEMENT COMPATIBILITY ENDPOINTS ──────────────────────
-
-@router.get("/comments")
-def get_comments(
-    video_path: str,
-    viewer: AuthContext | None = Depends(get_optional_auth),
-    db: Session = Depends(get_db),
-):
-    """Return database-backed comments for the legacy player route."""
-    records = reel_records(
-        [video_path.strip().replace(chr(92), "/")],
-        viewer_id=viewer.user.id if isinstance(viewer, AuthContext) else None,
-        db=db,
-    )
-    return {"video_path": video_path, "comments": records.get(video_path, {}).get("comments", [])}
-
-
-@router.post("/comments")
-def create_comment(
-    req: CommentCreate,
-    request: Request,
-    context: AuthContext = Depends(require_auth_csrf),
-    db: Session = Depends(get_db),
-):
-    """Create a comment using the authenticated account."""
-    from server.routers.social import CommentRequest, create_post_comment
-
-    post = get_post_by_reference(db, media_path=req.video_path)
-    if not post:
-        raise HTTPException(status_code=404, detail={"code": "POST_NOT_FOUND", "message": "Post not found."})
-    return create_post_comment(
-        post.id,
-        CommentRequest(text=req.text, timestamp=req.timestamp),
-        request,
-        context,
-        db,
-    )
-
-
-@router.post("/comments/{comment_id}/like")
-def like_comment(
-    comment_id: str,
-    context: AuthContext = Depends(require_auth_csrf),
-    db: Session = Depends(get_db),
-):
-    """Like a comment through the legacy player route."""
-    from server.routers.social import like_social_comment
-
-    return like_social_comment(comment_id, context, db)
-
-
-@router.delete("/comments/{comment_id}")
-def delete_comment(
-    comment_id: str,
-    context: AuthContext = Depends(require_auth_csrf),
-    db: Session = Depends(get_db),
-):
-    from server.routers.social import delete_social_comment
-
-    return delete_social_comment(comment_id, context, db)
-
-
-class EngagementRequest(BaseModel):
-    video_path: str
-
-
-@router.post("/like")
-def like_reel(
-    req: EngagementRequest,
-    context: AuthContext = Depends(require_auth_csrf),
-    db: Session = Depends(get_db),
-):
-    from server.routers.social import set_post_like
-
-    post = get_post_by_reference(db, media_path=req.video_path)
-    if not post:
-        raise HTTPException(status_code=404, detail={"code": "POST_NOT_FOUND", "message": "Post not found."})
-    result = set_post_like(db, post, context.user.id, True)
-    return {**result, "video_path": post.media_path}
-
-
-@router.post("/unlike")
-def unlike_reel(
-    req: EngagementRequest,
-    context: AuthContext = Depends(require_auth_csrf),
-    db: Session = Depends(get_db),
-):
-    from server.routers.social import set_post_like
-
-    post = get_post_by_reference(db, media_path=req.video_path)
-    if not post:
-        raise HTTPException(status_code=404, detail={"code": "POST_NOT_FOUND", "message": "Post not found."})
-    result = set_post_like(db, post, context.user.id, False)
-    return {**result, "video_path": post.media_path}
-
-
-@router.post("/view")
-def view_reel(
-    req: EngagementRequest,
-    request: Request,
-    response: Response,
-    db: Session = Depends(get_db),
-    viewer: AuthContext | None = Depends(get_optional_auth),
-):
-    """Compatibility view route; a loaded reel qualifies as a three-second view."""
-    from server.routers.social import ViewRequest, record_view
-
-    post = get_post_by_reference(db, media_path=req.video_path)
-    if not post:
-        raise HTTPException(status_code=404, detail={"code": "POST_NOT_FOUND", "message": "Post not found."})
-    return record_view(
-        post.id,
-        ViewRequest(watch_ms=3000, source="reels"),
-        request,
-        response,
-        db,
-        viewer,
-    )
-
-
 # ─── LOCAL 2D -> SBS SPATIALIZATION ──────────────────────────────────────
 
 MAX_PROXY_PATHS = 50
@@ -3478,46 +3268,6 @@ def _scope_css(css: str, root: str = "#sxReelsRoot") -> str:
     if imports:
         return "\n".join(imports) + "\n" + "\n".join(out)
     return "\n".join(out)
-
-
-@router.get("/vr-video-path-ab", response_class=HTMLResponse)
-def vr_video_path_ab(
-    request: Request,
-    master: str | None = None,
-):
-    """Temporary diagnostic page (black-square investigation §3.6+): plays one
-    master through a direct THREE.VideoTexture — the path other Quest video
-    sites use — with no canvas proxy, no UI meshes, no readbacks.
-    `master` picks a path under the media root; defaults to the largest
-    master. The page's own `?src=` overrides the video URL client-side."""
-    _dev_only()
-    try:
-        html = (ASSETS_DIR / "vr_video_path_ab.html").read_text(encoding="utf-8")
-    except OSError as ex:
-        raise HTTPException(status_code=500, detail=f"Template missing: {ex}") from ex
-    html = nonce_request_html(request, html)
-    default_rel = master
-    if not default_rel:
-        try:
-            candidates = [
-                p for p in OUTPUT_DIR.rglob("*.mp4")
-                if not any(s in p.name for s in ("-preview", "-explore", "-quest", SM.MONO_SUFFIX + "."))
-            ]
-            if candidates:
-                biggest = max(candidates, key=lambda p: p.stat().st_size)
-                default_rel = biggest.resolve().relative_to(OUTPUT_DIR.resolve()).as_posix()
-        except (OSError, ValueError):
-            default_rel = None
-    default_src = public_url(default_rel) if default_rel else ""
-    three_js = ASSETS_DIR / "three.min.js"
-    if three_js.exists():
-        html = html.replace("__THREE_JS__", three_js.read_text(encoding="utf-8"))
-    html = html.replace("__DEFAULT_SRC__", default_src)
-    return Response(
-        content=html,
-        media_type="text/html; charset=utf-8",
-        headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"},
-    )
 
 
 @router.get("/player-script/{name}")

@@ -118,7 +118,7 @@ def test_reader_serves_the_read_routes_and_refuses_the_rest(session_factory, mon
     assert {"/api/auth/me", "/api/billing/catalog"} <= set(read_routes.READ_PATHS)
 
     refused = [
-        client.post("/api/reels/like", json={}),
+        client.put("/api/posts/x/like", json={}),
         client.post("/api/reels"),
         client.post("/api/events", json={}),
         client.post("/api/image/upload"),
