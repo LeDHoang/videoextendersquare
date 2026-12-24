@@ -8,8 +8,6 @@ import { Menu } from './Menu';
 import { Sheet } from './Sheet';
 import { ToastProvider, useToast } from './Toast';
 
-jest.mock('react-native-safe-area-context', () => jest.requireActual('react-native-safe-area-context/jest/mock').default);
-
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
 const settle = () => act(async () => void (await jest.advanceTimersByTimeAsync(1000)));
