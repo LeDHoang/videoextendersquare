@@ -21,7 +21,7 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
+from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageOps
 
 REPO = Path(__file__).resolve().parents[2]
 EARTH = REPO / "web/public/assets/earth-natural-4096x2048.jpg"
@@ -295,3 +295,243 @@ def moonrise(path: Path) -> None:
     """One frame, 4:5."""
     frames = open_sea(1080, 1350, 620, MOONRISE, (380, 330, 46, "#fdf6e3", "#c9d6f2", 0.8), seed=8, water="#0a1a2c")
     Image.fromarray(next(frames)).save(path, quality=88)
+
+
+# ---- A harbour at night. ----
+
+WINDOWS = ["#ffd9a0", "#ffc27a", "#ffe9c9", "#ffb25c", "#cfe3ff"]
+
+
+def towers(w: int, h: int, seed: int, low: int, high: int, body: str, lit: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """A row of buildings on the bottom edge: walls, lit windows and coverage."""
+    rng = np.random.default_rng(seed)
+    walls, lights, shape = (Image.new(mode, (w * 2, h * 2)) for mode in ("RGB", "RGB", "L"))
+    draw_walls, draw_lights, draw_shape = (ImageDraw.Draw(canvas) for canvas in (walls, lights, shape))
+    heights = low + (high - low) * ridge(w + 300, seed, 1, 7, 0.6)
+    x = -20
+    while x < w:
+        width = int(rng.integers(46, 124))
+        top = h - heights[max(0, x) + 60] * rng.uniform(0.5, 1)
+        tone = tuple(int(v * 255 * rng.uniform(0.8, 1.15)) for v in rgb(body))
+        blocks = [(x, top, x + width, h)]
+        kind = rng.integers(5)
+        if kind == 0:
+            blocks.append((x + width / 2 - 1, top - 64, x + width / 2 + 1, top))
+            draw_lights.ellipse([(x + width / 2 - 3) * 2, (top - 68) * 2, (x + width / 2 + 3) * 2, (top - 62) * 2], fill=(255, 60, 40))
+        elif kind in (1, 2):
+            blocks.append((x + width * 0.2, top - rng.integers(16, 50), x + width * 0.8, top))
+        for block in blocks:
+            box = [v * 2 for v in block]
+            draw_walls.rectangle(box, fill=tone)
+            draw_shape.rectangle(box, fill=255)
+        busy = lit * rng.uniform(0.3, 1.7)
+        step = (int(rng.integers(10, 14)), int(rng.integers(15, 20)))
+        for wy in range(int(top) + 12, h - 12, step[1]):
+            whole_floor = rng.random() < 0.05
+            for wx in range(x + 7, x + width - 9, step[0]):
+                if whole_floor or rng.random() < busy:
+                    colour = rgb(WINDOWS[rng.integers(len(WINDOWS))]) * 255 * rng.uniform(0.35, 1)
+                    draw_lights.rectangle([wx * 2, wy * 2, (wx + 5) * 2, (wy + 8) * 2], fill=tuple(colour.astype(int).tolist()))
+        x += width + int(rng.integers(-4, 12))
+    half = [np.asarray(c.resize((w, h), Image.Resampling.BOX), np.float32) / 255 for c in (walls, lights, shape)]
+    return half[0], half[1], half[2]
+
+
+def harbour_frames(w: int, h: int, line: int, sky_stops, count: int, seed: int, tall: int, back: str, front: str):
+    """A skyline over water, passing slowly from right to left."""
+    height = min(line, tall + 90)
+    sky = to8(np.repeat(ramp(sky_stops, np.arange(line) / line)[:, None], w, axis=1)
+              + (cloud(line, w, seed, 1.7, 5, 2) - 0.5)[..., None] * 0.06 * rgb(sky_stops[-1][1]))
+    sky = Image.fromarray(sky).convert("RGBA")
+    rows = []
+    for travel, low, high, body, lit, s in ((count // 2, 0.25, 0.62, back, 0.22, seed + 1), (count, 0.12, 1.0, front, 0.3, seed + 5)):
+        walls, lights, shape = towers(w + travel, height, s, int(tall * low), int(tall * high), body, lit)
+        haze = (np.linspace(0, 1, height) ** 3 * 0.35)[:, None, None]
+        face = mix(walls, rgb(sky_stops[-1][1]) * 0.5, haze) + lights
+        glow = blur(lights, 6) * 0.9 + blur(lights, 26) * 1.1
+        rows.append((layer(face, shape), Image.fromarray(to8(glow))))
+    depth = h - line
+    drop = np.arange(depth, dtype=np.float32)
+    dim = (0.8 * np.exp(-drop / (depth * 0.75)))[:, None, None]
+    tint = rgb(sky_stops[1][1]) * 255
+    swell = [cloud(1024, 1080, seed + i, 1.1, 9, 4)[:, :w] if w <= 1080 else cloud(1024, w, seed + i, 1.1, 9, 4) for i in (7, 8)]
+    columns = np.arange(w)
+    for n in range(count):
+        city = sky.copy()
+        for speed, (face, glow) in zip((0.5, 1.0), rows, strict=True):
+            left = int(n * speed)
+            city.alpha_composite(face, (0, line - height), (left, 0, left + w, height))
+            strip = city.crop((0, line - height, w, line)).convert("RGB")
+            city.paste(ImageChops.add(strip, glow.crop((left, 0, left + w, height))), (0, line - height))
+        upper = city.convert("RGB")
+        source = min(depth, line)
+        streaks = ImageOps.flip(upper.crop((0, line - source, w, line))).resize((w, max(2, source // 34)), Image.Resampling.BOX)
+        streaks = np.asarray(streaks.resize((w, depth), Image.Resampling.BICUBIC))
+        ripple = swell[0][(np.arange(depth) + n) % 1024] * swell[1][(np.arange(depth) - n // 2) % 1024]
+        shift = ((ripple[:, w // 3] - 0.25) * (6 + drop * 0.12)).astype(np.int32)
+        water = streaks[np.arange(depth)[:, None], np.clip(columns[None] + shift[:, None], 0, w - 1)]
+        water = water * (dim * (0.35 + 2.4 * ripple[..., None])) + tint * 0.10
+        yield np.concatenate([np.asarray(upper), (np.clip(water, 0, 254) + _GRAIN[:depth, :w]).astype(np.uint8)])
+
+
+NIGHT_SKY = [(0, "#070b1c"), (0.45, "#141b3e"), (0.74, "#3b2f5c"), (0.92, "#a5555f"), (1, "#ee9a70")]
+BLUE_HOUR = [(0, "#0b2a45"), (0.5, "#1c5a7a"), (0.8, "#6fa3ad"), (1, "#f3cfa4")]
+
+
+def last_ferry(path: Path) -> None:
+    sound = mixdown((0.8, pad(8, [55, 110, 130.8, 164.8, 246.9])), (0.5, hiss(8, 4, 1.8, 30, 1500)))
+    write_video(path, harbour_frames(1080, 1920, 1120, NIGHT_SKY, 8 * FPS, 11, 640, "#2b2648", "#0c0f20"), sound)
+
+
+def blue_hour(path: Path) -> None:
+    frame = next(harbour_frames(1080, 1350, 830, BLUE_HOUR, 1, 23, 520, "#2f5a70", "#0d2433"))
+    Image.fromarray(frame).save(path, quality=88)
+
+
+def harbour_wall(path: Path) -> None:
+    """A 3:1 panorama."""
+    frame = next(harbour_frames(2700, 900, 600, NIGHT_SKY, 1, 41, 430, "#2b2648", "#0c0f20"))
+    Image.fromarray(frame).save(path, quality=86)
+
+
+# ---- Night skies. ----
+
+def turning_sky(path: Path) -> None:
+    """Stars drawing their trails round the pole above a camp."""
+    w, h, count = 1080, 1920, 8 * FPS
+    rng = np.random.default_rng(5)
+    base = np.repeat(ramp([(0, "#050817"), (0.5, "#0d1a3a"), (0.8, "#23406b"), (1, "#6d7f9a")], np.arange(h) / 1500)[:, None], w, axis=1)
+    base += (cloud(h, w, 6, 1.9, 1.4) - 0.5)[..., None] * 0.10 * rgb("#7d8fd0")
+    many = 2300
+    radius = np.sqrt(rng.random(many)) * 1750
+    angle = rng.random(many) * 2 * np.pi
+    light = 0.16 + 0.84 * rng.random(many) ** 7
+    tint = mix(rgb("#ffd9b0"), rgb("#c4d8ff"), rng.random((many, 1), np.float32)) * light[:, None]
+    oy, ox = (o.ravel() for o in np.mgrid[-1:2, -1:2])
+    trails = np.zeros((h, w, 3), np.float32)
+
+    def pines(draw, s):
+        for line, size, seed in ((far_line, 34, 1), (near_line, 110, 2)):
+            r = np.random.default_rng(seed)
+            draw.polygon([(0, h * s), *((x * s, line[x] * s) for x in range(0, w, 4)), (w * s, h * s)], fill=255)
+            for x in np.arange(0, w, size * 0.34):
+                x = int(np.clip(x + r.uniform(-8, 8), 0, w - 1))
+                if seed == 2 and 330 < x < 660:
+                    continue  # the clearing with the tent
+                tall, foot = size * r.uniform(0.6, 1.5), line[x] + 6
+                for tier in range(4):
+                    y, half = foot - tall * (0.24 * tier), tall * 0.2 * (1 - tier * 0.2)
+                    draw.polygon([((x - half) * s, y * s), (x * s, (y - tall * 0.42) * s), ((x + half) * s, y * s)], fill=255)
+
+    far_line = 1500 - 150 * ridge(w, 31, 1, 9)
+    near_line = 1690 - 90 * ridge(w, 32, 1, 5)
+    ground = draw_mask(w, h, pines, 2)[..., None]
+    soil = np.repeat(ramp([(0, "#0f1b33"), (0.4, "#070b16"), (1, "#030408")], np.clip((np.arange(h) - 1330) / 420, 0, 1))[:, None], w, axis=1)
+    tent_y = near_line[500] + 26
+    tent = draw_mask(w, h, lambda d, s: d.polygon([(405 * s, tent_y * s), (492 * s, (tent_y - 108) * s), (600 * s, tent_y * s)], fill=255))
+    flap = draw_mask(w, h, lambda d, s: d.polygon([(470 * s, tent_y * s), (492 * s, (tent_y - 100) * s), (520 * s, tent_y * s)], fill=255))
+    shade = np.clip((np.arange(h) - tent_y + 108) / 108, 0, 1)[:, None, None]
+    warm = mix(rgb("#ff8a3a"), rgb("#ffe0a0"), shade) * (0.65 + 0.35 * flap[..., None])
+    halo = np.exp(-np.hypot(np.arange(w)[None] - 500, np.arange(h)[:, None] - tent_y + 40) / 120)[..., None] * rgb("#ff9a4a") * 0.55
+
+    def frames():
+        nonlocal trails
+        for n in range(count):
+            a = angle + n * 0.0021
+            x, y = 640 + radius * np.cos(a), 700 + radius * np.sin(a)
+            ix, iy = np.rint(x).astype(int), np.rint(y).astype(int)
+            px, py = ix[:, None] + ox, iy[:, None] + oy
+            weight = np.exp(-((px - x[:, None]) ** 2 + (py - y[:, None]) ** 2) / 0.9)
+            inside = (px >= 0) & (px < w) & (py >= 0) & (py < h)
+            trails *= 0.9865
+            spots = (weight[..., None] * tint[:, None])[inside]
+            at = (py[inside], px[inside])
+            for c in range(3):
+                np.maximum.at(trails[..., c], at, spots[:, c])
+            sky = base + trails
+            flicker = 0.92 + 0.08 * math.sin(n * 0.31) * math.sin(n * 0.17)
+            scene = mix(sky, soil, ground) + halo * flicker
+            yield to8(mix(scene, warm * flicker, tent[..., None]))
+
+    sound = mixdown((1.0, pad(8, [82.4, 123.5, 164.8, 207.7, 311.1])), (0.25, hiss(8, 9, 0.6, 2500, 7000)))
+    write_video(path, frames(), sound, crf=22)
+
+
+def curtain(x_count: int, h: int, t: float, seed: int, base: float, sway: float, tall: float) -> np.ndarray:
+    """One aurora band on a small canvas that joins up sideways. *t* runs 0..1 and loops."""
+    turn = 2 * np.pi * t
+    x = np.arange(x_count) * 2 * np.pi / x_count
+    rng = np.random.default_rng(seed)
+
+    def drift(first, last, falloff):
+        return sum(rng.uniform(0.5, 1) * f ** -falloff * np.sin(f * x + rng.uniform(0, 7) + rng.integers(1, 3) * rng.choice((-1, 1)) * turn)
+                   for f in range(first, last))
+
+    line = base + sway * drift(1, 7, 1.1)
+    veil = np.clip(0.55 + 0.4 * drift(1, 6, 0.7), 0, 1.4)
+    rays = np.clip(0.62 + 0.30 * drift(24, 90, 0.35) / 1.6, 0.1, 1.5)
+    above = line[None] - np.arange(h, dtype=np.float32)[:, None]
+    fall = np.where(above > 0, np.exp(-above / (tall * (0.5 + 0.5 * veil))[None]), np.exp(np.minimum(above, 0) / 3.5))
+    light = fall * (veil * rays)[None]
+    tone = np.clip(above / (tall * 1.7), 0, 1)
+    return light[..., None].astype(np.float32) * ramp([(0, "#d9ff9a"), (0.07, "#3dffa0"), (0.45, "#19c9a0"), (0.8, "#6a5cff"), (1, "#8a3df0")], tone)
+
+
+def aurora_sky(w: int, h: int, frames: int, seed: int, small: tuple[int, int], bands) -> "object":
+    """uint8 skies with stars and moving curtains; they join up sideways and loop."""
+    rng = np.random.default_rng(seed)
+    stars = np.zeros((h, w), np.float32)
+    count = int(w * h / 1500)
+    stars[rng.integers(0, h, count), rng.integers(0, w, count)] = 0.25 + 2.2 * rng.random(count) ** 6
+    stars = (blur(stars, 0.75) * 3.2)[..., None]
+    ground = np.repeat(ramp([(0, "#040714"), (0.6, "#0a1730"), (1, "#1c3a4c")], np.arange(h) / h)[:, None], w, axis=1) + stars
+    ground8 = to8(ground)
+    still = Image.fromarray(ground8)
+    for n in range(frames):
+        light = sum(curtain(small[0], small[1], n / frames, seed + i, *band) for i, band in enumerate(bands))
+        light = Image.fromarray(to8(1 - np.exp(-1.15 * light))).resize((w, h), Image.Resampling.BICUBIC)
+        yield np.asarray(ImageChops.add(still, light))
+
+
+def lake_below(sky: np.ndarray, line: np.ndarray, soil: np.ndarray, ripples: np.ndarray, n: int) -> np.ndarray:
+    """*sky* with a dark shore along its bottom edge, and its mirror image below."""
+    h, w = sky.shape[:2]
+    upper = (sky * (1 - line) + soil * line).astype(np.uint8)
+    rows = np.arange(h)
+    wobble = ((ripples[(rows + n) % len(ripples)] - 0.5) * (2 + rows * 0.03)).astype(np.int32)
+    lower = np.take(upper[::-1], np.arange(w), axis=1)[np.clip(rows + wobble, 0, h - 1)]
+    fade = (0.62 - 0.34 * rows / h)[:, None, None]
+    return np.concatenate([upper, (lower * fade + soil * 0.25).astype(np.uint8)])
+
+
+def shore(w: int, h: int, seed: int, tall: float) -> np.ndarray:
+    """Coverage of a mountain ridge with a line of trees, joining up sideways."""
+    line = h - tall * (0.25 + 0.75 * ridge(w, seed, 2, 40, 1.0)) - 10
+    trees = h - 16 - 14 * ridge(w, seed + 1, 40, 400, 0.2)
+    return under(np.minimum(line, trees), h)[..., None]
+
+
+def green_hour(path: Path) -> None:
+    w, h, count = 1920, 1080, 6 * FPS
+    half = 640
+    land = shore(w, half, 4, 150)
+    ripples = cloud(1024, 64, 3, 0.8)[:, 0]
+    soil = np.array([4, 8, 14], np.float32)
+    bands = [(150, 26, 62), (118, 20, 48), (176, 14, 34)]
+    skies = aurora_sky(w, half, count, 21, (960, 210), bands)
+    frames = (lake_below(sky, land, soil, ripples, n)[:h] for n, sky in enumerate(skies))
+    sound = mixdown((1.0, pad(6, [98, 146.8, 196, 293.7, 440])), (0.3, hiss(6, 12, 1.6, 60, 3000)))
+    write_video(path, frames, sound, crf=23)
+
+
+def midnight_lake_360(path: Path) -> None:
+    """All around: an equirectangular 360° video. The mirror line is the horizon."""
+    w, half, count = 2880, 720, 6 * FPS
+    land = shore(w, half, 9, 62)
+    ripples = cloud(1024, 64, 5, 0.8)[:, 0]
+    soil = np.array([4, 8, 14], np.float32)
+    bands = [(172, 24, 52), (128, 30, 44), (196, 12, 24)]
+    skies = aurora_sky(w, half, count, 33, (1440, 240), bands)
+    frames = (lake_below(sky, land, soil, ripples, n) for n, sky in enumerate(skies))
+    sound = mixdown((1.0, pad(6, [65.4, 98, 130.8, 196, 311.1])), (0.35, hiss(6, 14, 1.6, 60, 3000)))
+    write_video(path, frames, sound, crf=24, maxrate="8M")
