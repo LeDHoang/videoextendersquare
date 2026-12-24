@@ -39,7 +39,7 @@ const same: [ColorName, string][] = [
   ['surface2', 'surface-2'],
   ['surface3', 'surface-3'],
   ['pressed', 'surface-hover'],
-  ['overlay', 'overlay'],
+  ['overlay', 'surface-overlay'],
   ['rule', 'rule'],
   ['ink', 'ink'],
   ['ink2', 'ink-2'],

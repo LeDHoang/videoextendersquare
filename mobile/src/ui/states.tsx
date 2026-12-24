@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { View, type DimensionValue, type StyleProp, type ViewStyle } from 'react-native';
+import { useEffect, type ReactNode } from 'react';
+import { AccessibilityInfo, Platform, View, type DimensionValue, type StyleProp, type ViewStyle } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { ApiError } from '@/api/client';
 import { EchoMark, Icon } from '@/icons';
@@ -100,7 +100,7 @@ export function ErrorState({ error, onRetry, retrying = false, title = 'This pag
 
 type NoticeProps = {
   tone?: 'info' | 'success' | 'warn' | 'danger';
-  children: ReactNode;
+  children: string;
   action?: { label: string; onPress: () => void };
   style?: StyleProp<ViewStyle>;
 };
@@ -116,14 +116,20 @@ export function Notice({ tone = 'info', children, action, style }: NoticeProps) 
   } as const;
   const { edge, fill, icon } = look[tone];
   const ink = tone === 'info' ? 'ink' : tone;
+  const isAlert = tone === 'danger';
+  useEffect(() => {
+    // Android and browsers read a live region; iOS has none.
+    if (isAlert && Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(children);
+  }, [isAlert, children]);
   return (
     <View
-      accessibilityRole={tone === 'danger' ? 'alert' : undefined}
-      accessibilityLiveRegion={tone === 'danger' ? 'assertive' : 'polite'}
+      accessibilityLiveRegion={isAlert ? 'assertive' : 'polite'}
       style={[{ flexDirection: 'row', gap: 10, paddingVertical: 11, paddingHorizontal: 12, borderLeftWidth: 4, borderColor: edge, borderRadius: radius.sm, backgroundColor: fill }, style]}>
       <Icon name={icon} size={20} color={ink} accent={ink} />
       <View style={{ flex: 1, gap: 8 }}>
-        <Text variant="small">{children}</Text>
+        <Text variant="small" accessibilityRole={isAlert ? 'alert' : undefined}>
+          {children}
+        </Text>
         {action ? <Button label={action.label} size="sm" onPress={action.onPress} style={{ alignSelf: 'flex-start' }} /> : null}
       </View>
     </View>

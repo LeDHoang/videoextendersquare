@@ -56,7 +56,7 @@ export function ConfirmDialog({ open, onClose, title, body, confirmLabel, cancel
           {error ? <Notice tone="danger">{error}</Notice> : null}
           <View style={{ flexDirection: 'row', flexWrap: 'wrap-reverse', gap: 10, marginTop: 6 }}>
             <Button label={cancelLabel} disabled={busy} onPress={close} style={{ flexGrow: 1 }} />
-            <Button label={confirmLabel} variant={destructive ? 'danger' : 'primary'} loading={busy} onPress={confirm} style={{ flexGrow: 1 }} />
+            <Button label={confirmLabel} variant={destructive ? 'danger' : 'primary'} loading={busy} onPress={() => void confirm()} style={{ flexGrow: 1 }} />
           </View>
         </Card>
       )}

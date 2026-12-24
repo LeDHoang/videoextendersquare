@@ -10,6 +10,7 @@ export { IconButton } from './IconButton';
 export { ListRow } from './ListRow';
 export { Menu, type MenuItem } from './Menu';
 export { ProgressBar } from './ProgressBar';
+export { ReportSheet } from './ReportSheet';
 export { Kicker, Rule } from './Rule';
 export { Refresh, Screen, useBottomInset } from './Screen';
 export { Sheet, SheetScrollView } from './Sheet';
