@@ -760,7 +760,8 @@ def _capture_stage(db: Session, billing: CloudGenerationBilling, stage: CloudGen
     stage.status = "captured"
     stage.captured_credits = amount
     stage.settled_at = utcnow()
-    billing.captured_credits = int(billing.captured_credits or 0) + amount
+    # Added in SQL: another stage of this job may settle at the same moment.
+    billing.captured_credits = CloudGenerationBilling.captured_credits + amount
 
 
 def capture_stage(db: Session, job_id: str, stage_name: str) -> None:
@@ -814,14 +815,16 @@ def _release_stage(db: Session, billing: CloudGenerationBilling, stage: CloudGen
     stage.status = "released"
     stage.released_credits = amount
     stage.settled_at = utcnow()
-    billing.released_credits = int(billing.released_credits or 0) + amount
+    billing.released_credits = CloudGenerationBilling.released_credits + amount
 
 
 def fail_stage(db: Session, job_id: str, stage_name: str, *, definitive: bool = True) -> None:
     billing, stage = _load_stage(db, job_id, stage_name)
     if definitive:
         _release_stage(db, billing, stage, "provider_failed")
-        stage.status = "failed"
+        # A stage another settler captured first stays captured: its credits are spent.
+        if stage.status == "released":
+            stage.status = "failed"
     db.commit()
 
 

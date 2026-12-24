@@ -39,5 +39,7 @@ RUN --mount=type=secret,id=VROP_MODELS_R2_ENDPOINT,env=VROP_MODELS_R2_ENDPOINT \
 print(models.ensure_models(b, g, d, 'r2')); \
 [(d / s['path']).unlink() for s in json.loads((d / 'manifest.json').read_text()).get('stubs', [])]" \
       "$BUNDLE"; fi
+# handler.py reads the bundle from these. A baked image needs no -e; without BUNDLE set both when the image runs.
+ENV VROP_BUNDLE=${BUNDLE%%/*} VROP_GPU_CLASS=${BUNDLE##*/}
 
 CMD ["/opt/vrop/run/venv/bin/python", "runpod_shim.py"]

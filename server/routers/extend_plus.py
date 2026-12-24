@@ -13,7 +13,7 @@ import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import text
+from sqlalchemy import text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -119,6 +119,12 @@ def submit_job(
         raise HTTPException(
             status_code=503,
             detail={"code": "EXTEND_PLUS_PAUSED", "message": "Extend+ is paused for now. Try again later."},
+        )
+    if not config.dispatcher_alive(db, utcnow()):
+        # Nothing would run the job or release its credits until a dispatcher is back.
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "EXTEND_PLUS_OFFLINE", "message": "Extend+ is not running right now. Try again in a few minutes."},
         )
     # The stage check and the flat mono check of the quote route.
     src_path, width, height, duration, _fps, _frames = _staged_metadata("extend_plus", body.stage_id, request, context)
@@ -229,14 +235,24 @@ def cancel_job(
 ):
     validate_origin(request)
     job = _owned(db, job_id, context)
-    if job.status == "finalizing":
+    # One statement checks and sets: the dispatcher may start the delivery at any moment, and it
+    # honours every flag set before that (_check_and_finish). It then cancels the remote run and
+    # releases the credits. Once the delivery has started the job is charged, so the answer is 409.
+    accepted = db.execute(
+        update(ExtendPlusJob)
+        .where(ExtendPlusJob.id == job_id, ExtendPlusJob.status.notin_(jobs.TERMINAL | {"finalizing"}))
+        .values(cancel_requested=True, updated_at=utcnow())
+        .execution_options(synchronize_session=False)
+    ).rowcount
+    db.commit()
+    db.refresh(job)
+    if not accepted and job.status == "finalizing":
         raise HTTPException(
             status_code=409,
             detail={"code": "EXTEND_PLUS_FINALIZING", "message": "The result is being saved and can no longer be cancelled."},
         )
-    if job.status not in jobs.TERMINAL:
-        # The dispatcher cancels the remote run and releases the credits.
-        job.cancel_requested = True
-        job.updated_at = utcnow()
-        db.commit()
-    return {"job_id": job.id, "cancel_requested": bool(job.cancel_requested)}
+    if not accepted and job.status != "cancelled":
+        raise HTTPException(
+            status_code=409, detail={"code": "EXTEND_PLUS_FINISHED", "message": "This job already finished."},
+        )
+    return {"job_id": job.id, "cancel_requested": True}

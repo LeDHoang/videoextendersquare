@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AuditPanel from './AuditPanel.jsx';
 import ContentPanel from './ContentPanel.jsx';
+import ExtendPlusCard from './ExtendPlusCard.jsx';
 import SensitivityCard from './SensitivityCard.jsx';
 import TagsPanel from './TagsPanel.jsx';
 import UploadLogsPanel from './UploadLogsPanel.jsx';
@@ -305,6 +306,52 @@ describe('TagsPanel', () => {
     fireEvent.click(screen.getByText('BLOCK #newbad'));
     reasonAndSubmit('BLOCK');
     await waitFor(() => expect(mocks.api.post).toHaveBeenCalledWith('/api/admin/tags/newbad/block', { reason: 'test reason' }));
+  });
+});
+
+describe('ExtendPlusCard', () => {
+  const state = (overrides = {}) => ({
+    access: 'all', allowlist: [], enabled: true, paused: null, spend_usd_today: 12.345, in_flight_usd: 3.73,
+    ceiling_usd: 100, pauses_again: false, dispatcher_alive: true, dispatcher_seen_at: '2026-12-24T05:10:00+00:00', ...overrides,
+  });
+
+  it('shows the spend and pauses with a reason', async () => {
+    mocks.api.get.mockResolvedValue(state());
+    mocks.api.put.mockResolvedValue(state({ paused: { reason: 'admin', at: '2026-12-24T05:12:00+00:00' } }));
+    render(<ExtendPlusCard />);
+    await waitFor(() => expect(screen.getByText('$12.35 / $100.00')).toBeTruthy());
+    expect(screen.getByText('RUNNING')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'PAUSE' }));
+    reasonAndSubmit('PAUSE');
+    await waitFor(() => expect(mocks.api.put).toHaveBeenCalledWith('/api/admin/extend-plus', { pause: true, reason: 'test reason' }));
+    await waitFor(() => expect(screen.getByText('PAUSED')).toBeTruthy());
+    expect(screen.getByText(/Paused by staff\. Since 2026-12-24 05:12 UTC/)).toBeTruthy();
+  });
+
+  it('says why it paused and warns when a resume will not hold', async () => {
+    mocks.api.get.mockResolvedValue(state({ paused: { reason: 'daily_spend', at: '2026-12-24T03:00:00+00:00' }, pauses_again: true }));
+    mocks.api.put.mockResolvedValue(state());
+    render(<ExtendPlusCard />);
+    await waitFor(() => expect(screen.getByText(/no room left under today's ceiling/i)).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'RESUME' }));
+    expect(within(screen.getByRole('dialog')).getByText(/pauses again within seconds/)).toBeTruthy();
+    reasonAndSubmit('RESUME');
+    await waitFor(() => expect(mocks.api.put).toHaveBeenCalledWith('/api/admin/extend-plus', { unpause: true, reason: 'test reason' }));
+    await waitFor(() => expect(screen.getByText('RUNNING')).toBeTruthy());
+  });
+
+  it('flags a dead dispatcher', async () => {
+    mocks.api.get.mockResolvedValue(state({ dispatcher_alive: false, dispatcher_seen_at: null }));
+    render(<ExtendPlusCard />);
+    await waitFor(() => expect(screen.getByText('OFFLINE')).toBeTruthy());
+    expect(screen.getByText(/new jobs are refused/i)).toBeTruthy();
+  });
+
+  it('draws nothing while Extend+ is off', async () => {
+    mocks.api.get.mockResolvedValue(state({ enabled: false }));
+    const { container } = render(<ExtendPlusCard />);
+    await waitFor(() => expect(mocks.api.get).toHaveBeenCalled());
+    expect(container.innerHTML).toBe('');
   });
 });
 

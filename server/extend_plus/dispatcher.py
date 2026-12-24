@@ -7,7 +7,8 @@ Every 5 s tick does three passes, in this order:
    deadlines, stale ``finalizing`` jobs, and rows a crash left in ``preparing`` or
    ``submitting``.
 2. Poll: provider status of each submitted job every 15 s. A success is validated,
-   then delivered and charged by ``settle``; a failure is retried once or released.
+   then delivered and charged by ``settle``; a failure that may pass next time is retried once
+   (never while paused or without room under the daily ceiling), any other is released.
 3. Dispatch: claim the next queued job when a slot is free (one per tick, so a slow upload
    never holds back the other jobs' polls for long), upload the source to the private GPU
    bucket, mint presigned URLs and submit.
@@ -82,6 +83,17 @@ def frames_for(trim_duration: float) -> int:
 # Pause and spend
 
 
+def _beat(db: Session, now: datetime) -> None:
+    """Tell the submit route that a dispatcher runs (config.dispatcher_alive)."""
+    value = {"at": now.isoformat()}
+    row = db.get(AppSetting, config.HEARTBEAT_KEY)
+    if row:
+        row.value = value
+    else:
+        db.add(AppSetting(key=config.HEARTBEAT_KEY, value=value))
+    db.commit()
+
+
 def _pause(db: Session, reason: str, now: datetime) -> None:
     """Stop new dispatches until an admin clears the pause; an existing pause is kept as is."""
     row = db.get(AppSetting, config.PAUSED_KEY)
@@ -105,6 +117,25 @@ def daily_spend_microusd(db: Session, now: datetime) -> int:
         .scalar()
     )
     return int(total or 0) + _warm_spend(db, now)["microusd"]
+
+
+def _idle_tail_s() -> float:
+    idle = _float_env("SX_EXTEND_PLUS_IDLE_S")
+    return IDLE_S if idle is None else max(0.0, idle)
+
+
+def run_microusd() -> int:
+    """The most one attempt may book: the GPU from its submit to its deadline, and the idle tail."""
+    seconds = config.RUN_DEADLINE.total_seconds() + _idle_tail_s()
+    return int(round(seconds * (_float_env("SX_EXTEND_PLUS_GPU_USD_PER_H") or 0) / 3600 * 1_000_000))
+
+
+def in_flight_microusd(db: Session, exclude: str | None = None) -> int:
+    """The attempts at the provider whose cost is not booked yet, each at its most. *exclude* is a job
+    whose attempt is known to be over."""
+    rows = db.query(ExtendPlusJob).filter(ExtendPlusJob.status.in_(jobs.ACTIVE_REMOTE)).all()
+    unbooked = [job for job in rows if job.id != exclude and (job.result or {}).get("attempt") != job.attempts]
+    return len(unbooked) * run_microusd()
 
 
 def _warm_spend(db: Session, now: datetime) -> dict:
@@ -135,14 +166,26 @@ def _accrue_warm(db: Session, now: datetime) -> None:
     db.commit()
 
 
-def _dispatch_blocked(db: Session, now: datetime) -> bool:
+def day_is_full(db: Session, now: datetime) -> bool:
+    """No room under today's ceiling for one more run after the booked spend, which only grows today."""
+    ceiling = _float_env("SX_EXTEND_PLUS_DAILY_USD")
+    if ceiling is None:
+        return False
+    booked = daily_spend_microusd(db, now)
+    return booked >= ceiling * 1_000_000 or booked + run_microusd() > ceiling * 1_000_000
+
+
+def _dispatch_blocked(db: Session, now: datetime, exclude: str | None = None) -> bool:
+    """Whether no attempt may start now. A full day pauses dispatch. When only the runs in flight take
+    the room that is left, it waits for their real cost instead."""
     if not media_store.gpu_bucket() or config.paused(db):
         return True
-    ceiling = _float_env("SX_EXTEND_PLUS_DAILY_USD")
-    if ceiling is not None and daily_spend_microusd(db, now) >= ceiling * 1_000_000:
+    if day_is_full(db, now):
         _pause(db, "daily_spend", now)
         return True
-    return False
+    ceiling = _float_env("SX_EXTEND_PLUS_DAILY_USD")
+    committed = daily_spend_microusd(db, now) + in_flight_microusd(db, exclude)
+    return ceiling is not None and committed + run_microusd() > ceiling * 1_000_000
 
 
 def _num(value) -> float | None:
@@ -158,8 +201,7 @@ def _record_cost(job: ExtendPlusJob, report: dict | None, now: datetime) -> None
     (``container.cold``) also adds the boot and the one tail, so a container's jobs together add exactly
     what it bills. With no container report, or no report at all (a crash, a preemption, a timeout or a
     cancel: the wall clock since the attempt's submit, which holds the boot), the job adds a tail of its own."""
-    idle = _float_env("SX_EXTEND_PLUS_IDLE_S")
-    tail = IDLE_S if idle is None else max(0.0, idle)
+    tail = _idle_tail_s()
     box = (report or {}).get("container") or {}
     seconds = _num(box.get("job_s"))
     if seconds is not None:
@@ -180,10 +222,11 @@ def _record_cost(job: ExtendPlusJob, report: dict | None, now: datetime) -> None
         job.provider_cost_microusd = int(round(job.gpu_seconds * rate / 3600 * 1_000_000))
 
 
-def _cost_unpolled(db: Session, job: ExtendPlusJob, now: datetime) -> None:
-    """A run that ends with no final poll (a timeout, a cancel) still counts toward the daily ceiling, once."""
-    if job.status in ("submitted", "running") and (job.result or {}).get("attempt") != job.attempts:
-        _record_cost(job, None, now)
+def _cost_unpolled(db: Session, job: ExtendPlusJob, now: datetime, *, stopped: bool = True) -> None:
+    """A run that ends with no final poll (a timeout, a cancel, a lost submit) still counts toward the daily
+    ceiling, once: until now, or to its deadline when it was not *stopped* and may go on without us."""
+    if job.status in jobs.ACTIVE_REMOTE and (job.result or {}).get("attempt") != job.attempts:
+        _record_cost(job, None, now if stopped else max(now, aware(job.run_deadline_at)))
         job.result = {"attempt": job.attempts}
         db.commit()
 
@@ -208,13 +251,18 @@ def _fail(db: Session, job: ExtendPlusJob, code: str, detail: str | None = None)
     settle.settle(db, job, "failure", error_code=code)
 
 
-def _cancel_remote(job: ExtendPlusJob, backend_for: Callable[[str], GpuBackend]) -> None:
-    if not (job.remote_id and job.status in jobs.ACTIVE_REMOTE):
-        return
+def _cancel_remote(job: ExtendPlusJob, backend_for: Callable[[str], GpuBackend]) -> bool:
+    """False when a run may still go on at the provider: its cancel failed, or its id was lost."""
+    if job.status not in jobs.ACTIVE_REMOTE:
+        return True
+    if not job.remote_id:
+        return False
     try:
         backend_for(job.backend).cancel(job.remote_id)
     except BackendError as ex:
         logger.warning("Extend+ job %s: cancel of the remote job failed: %s", job.id, ex)
+        return False
+    return True
 
 
 def _prepare(db: Session, job: ExtendPlusJob) -> None:
@@ -238,6 +286,10 @@ def _prepare(db: Session, job: ExtendPlusJob) -> None:
 
 def _submit(db: Session, job: ExtendPlusJob, now: datetime, backend: GpuBackend) -> None:
     """Start the next attempt under its own prefix, so a late upload of an earlier one is never read."""
+    db.refresh(job, ["cancel_requested"])
+    if job.cancel_requested:  # it came during the upload or the last poll: no GPU run for it
+        settle.settle(db, job, "cancelled")
+        return
     attempt = job.attempts + 1
     prefix = f"extend-plus/{job.id}/a{attempt}/"
     run_deadline = now + config.RUN_DEADLINE
@@ -283,16 +335,18 @@ def _released(db: Session, job: ExtendPlusJob) -> bool:
 
 def _retry_or_fail(db: Session, job: ExtendPlusJob, now: datetime, backend_for, code: str,
                    detail: str | None = None) -> None:
-    # A released hold never runs again: the render would be delivered for free.
-    if job.attempts < config.MAX_ATTEMPTS and not _released(db, job):
+    # A released hold never runs again: the render would be delivered for free. A retry obeys the pause
+    # and the daily ceiling like a first attempt; its own last attempt is over and booked.
+    if job.attempts < config.MAX_ATTEMPTS and not _released(db, job) and not _dispatch_blocked(db, now, job.id):
         logger.warning("Extend+ job %s: attempt %s failed (%s), retrying", job.id, job.attempts, code)
         _submit(db, job, now, backend_for(job.backend))
     else:
         _fail(db, job, code, detail)
 
 
-def _check_and_finish(db: Session, job: ExtendPlusJob, now: datetime, backend_for) -> None:
-    """Validate the attempt's files; deliver them, or retry / fail the run."""
+def _check_and_finish(db: Session, job: ExtendPlusJob, now: datetime) -> None:
+    """Validate the attempt's files; deliver them, or fail the job. Never retried: the same clip on the
+    same worker gives the same files. A check that could not run raises, and the next poll repeats it."""
     params = job.params or {}
     ok, reason = validate.check_outputs(
         media_store.gpu_bucket(), job.result_prefix, frames=frames_for(float(params["trim_duration"])),
@@ -300,7 +354,13 @@ def _check_and_finish(db: Session, job: ExtendPlusJob, now: datetime, backend_fo
     )
     if not ok:
         logger.warning("Extend+ job %s: attempt %s failed validation: %s", job.id, job.attempts, reason)
-        _retry_or_fail(db, job, now, backend_for, "VALIDATION_FAILED", reason)
+        _fail(db, job, "VALIDATION_FAILED", reason)
+        return
+    # The cancel route sets its flag only while the job is not finalizing (routers/extend_plus.py). This row
+    # lock puts one of the two first: a cancel the route accepted is honoured, a later one is refused there.
+    db.query(ExtendPlusJob).filter(ExtendPlusJob.id == job.id).with_for_update().populate_existing().one()
+    if job.cancel_requested:
+        settle.settle(db, job, "cancelled")
         return
     jobs.transition(db, job, "finalizing", phase="saving", heartbeat_at=now)
     db.commit()
@@ -315,8 +375,7 @@ def _enforce_one(db: Session, job: ExtendPlusJob, now: datetime, backend_for) ->
     if status in jobs.TERMINAL:
         return
     if job.cancel_requested and status != "finalizing":
-        _cancel_remote(job, backend_for)
-        _cost_unpolled(db, job, now)
+        _cost_unpolled(db, job, now, stopped=_cancel_remote(job, backend_for))
         settle.settle(db, job, "cancelled")
         return
     if status == "queued":
@@ -338,8 +397,7 @@ def _enforce_one(db: Session, job: ExtendPlusJob, now: datetime, backend_for) ->
             _fail(db, job, "FINALIZE_FAILED")
         return
     if job.run_deadline_at and aware(job.run_deadline_at) <= now:
-        _cancel_remote(job, backend_for)
-        _cost_unpolled(db, job, now)
+        _cost_unpolled(db, job, now, stopped=_cancel_remote(job, backend_for))
         _fail(db, job, "TIMEOUT")
         return
     if status == "submitting":
@@ -351,8 +409,9 @@ def _enforce_one(db: Session, job: ExtendPlusJob, now: datetime, backend_for) ->
             _record_cost(job, None, now)  # no report: the wall clock since the submit
             jobs.transition(db, job, "submitted", result={"attempt": job.attempts})
             db.commit()
-            _check_and_finish(db, job, now, backend_for)
+            _check_and_finish(db, job, now)
         elif job.queued_deadline_at is None or aware(job.queued_deadline_at) <= now:
+            _cost_unpolled(db, job, now)  # it may have run and failed
             _fail(db, job, "SUBMIT_LOST")
         return
     if status == "submitted" and job.queued_deadline_at and aware(job.queued_deadline_at) <= now:
@@ -401,7 +460,7 @@ def _poll_one(db: Session, job: ExtendPlusJob, now: datetime, backend_for) -> No
     job.result = {**(report or {}), "attempt": job.attempts}
     db.commit()
     if status.state == RemoteState.SUCCEEDED:
-        _check_and_finish(db, job, now, backend_for)
+        _check_and_finish(db, job, now)
         return
     code = (report or {}).get("error_code") or "PROVIDER_FAILED"
     detail = (report or {}).get("detail") or status.error
@@ -472,6 +531,11 @@ def _warm(db: Session, now: datetime, backend_for) -> None:
 
 def tick(now: datetime, backend_for: Callable[[str], GpuBackend] = get_backend) -> None:
     with database.SessionLocal() as db:
+        try:
+            _beat(db, now)
+        except Exception:
+            db.rollback()
+            logger.exception("Could not write the GPU dispatcher's heartbeat")
         rows = db.query(ExtendPlusJob).filter(ExtendPlusJob.status.notin_(jobs.TERMINAL)).all()
         _each(db, rows, lambda job: _enforce_one(db, job, now, backend_for))
         rows = (

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+import subprocess
 from datetime import timedelta
 
 import pytest
@@ -15,13 +16,16 @@ from core.pricing import quote_extend_plus
 from server.billing.parameters import extend_plus_parameters
 from server.billing.service import (
     PricingUnavailable,
+    capture_stage,
     create_billing_job,
     create_quote,
+    fail_stage,
     get_wallet,
     grant_credits,
     mark_stage_submitted,
     price_job,
 )
+from server.extend_plus.validate import playable_seconds
 from server.social.database import Base
 from server.social.models import AppSetting, CloudGenerationBilling, CloudGenerationStage, ExtendPlusJob, User, utcnow
 
@@ -297,3 +301,36 @@ def test_video_upload_stores_the_source_verdict(tmp_path, monkeypatch):
     assert entry[6] == FLAT_MONO
     # The verdict is not a geometry label: the client and publish never see it.
     assert "projection" not in (body["geometry"] or {})
+
+
+def test_failing_a_captured_stage_leaves_it_captured(sessions):
+    with sessions() as db:
+        user, billing = _held_job(db, "epcaptured01", "ep_captured")
+        capture_stage(db, billing.job_id, "extend_plus")
+        fail_stage(db, billing.job_id, "extend_plus")
+        stage = db.query(CloudGenerationStage).filter_by(billing_id=billing.id).one()
+        assert (stage.status, stage.captured_credits, stage.released_credits) == ("captured", PRICE, 0)
+        assert get_wallet(db, user.id)["lifetime_spent"] == PRICE
+
+
+def _clip(path, seconds, *extra):
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"testsrc2=size=320x180:rate=24:duration={seconds}",
+                    *extra, "-c:v", "libx264", "-pix_fmt", "yuv420p", str(path)], check=True)
+    return path
+
+
+def test_playable_seconds_counts_the_frames_the_file_holds(tmp_path):
+    from pipeline.utils import get_video_dimensions_and_duration
+
+    whole = _clip(tmp_path / "whole.mp4", 4, "-movflags", "+faststart")
+    assert playable_seconds(str(whole)) == pytest.approx(4.0, abs=0.1)
+    cut = tmp_path / "cut.mp4"  # an upload cut short: the header still lists every frame
+    cut.write_bytes(whole.read_bytes()[: whole.stat().st_size // 2])
+    assert get_video_dimensions_and_duration(str(cut))[2] == pytest.approx(4.0, abs=0.1)
+    assert playable_seconds(str(cut)) < 3.0
+
+
+def test_playable_seconds_none_when_unreadable(tmp_path):
+    bad = tmp_path / "bad.mp4"
+    bad.write_bytes(b"not a video")
+    assert playable_seconds(str(bad)) is None

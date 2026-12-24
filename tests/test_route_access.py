@@ -36,6 +36,7 @@ user      PUT    /api/account/fal-key
 user      DELETE /api/account/fal-key
 moderator GET    /api/admin/alert-sensitivity
 admin     PUT    /api/admin/alert-sensitivity
+admin     GET    /api/admin/extend-plus
 admin     PUT    /api/admin/extend-plus
 admin     GET    /api/admin/audit
 admin     GET    /api/admin/switches

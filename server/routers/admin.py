@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 from server import alert_sensitivity, kill_switch, media_store, metrics, upload_log
 from server.billing.service import debit_credits, get_wallet, grant_credits, list_transactions
 from server.extend_plus import config as extend_plus_config
+from server.extend_plus import dispatcher as extend_plus_dispatcher
 from server.jobs import job_manager
 from server.routers.account_safety import erase_account, serialize_report
 from server.routers.social import configured_role, role_rank
@@ -109,7 +110,9 @@ class ExtendPlusRequest(ReasonRequest):
     access: Literal["admin", "allowlist", "all"] | None = None
     # User ids let in while access is "allowlist".
     allowlist: list[str] | None = None
-    # Resume dispatch that the dispatcher paused (provider auth error, spend ceiling).
+    # Stop new jobs and new GPU runs; a run in progress finishes.
+    pause: bool = False
+    # Resume dispatch that an admin or the dispatcher (provider auth error, spend ceiling) paused.
     unpause: bool = False
 
 
@@ -509,13 +512,38 @@ def extend_plus_payload(db: Session) -> dict:
     }
 
 
+def extend_plus_state(db: Session) -> dict:
+    """The settings plus what the console shows beside the pause: today's spend and the dispatcher."""
+    now = utcnow()
+    seen = extend_plus_config.dispatcher_seen(db)
+    return {
+        **extend_plus_payload(db),
+        "enabled": extend_plus_config.enabled(),
+        "spend_usd_today": extend_plus_dispatcher.daily_spend_microusd(db, now) / 1_000_000,
+        "in_flight_usd": extend_plus_dispatcher.in_flight_microusd(db) / 1_000_000,
+        "ceiling_usd": metrics.env_float("SX_EXTEND_PLUS_DAILY_USD", 0.0) or None,
+        # A cleared pause would come back on the dispatcher's next tick.
+        "pauses_again": extend_plus_dispatcher.day_is_full(db, now),
+        "dispatcher_alive": extend_plus_config.dispatcher_alive(db, now),
+        "dispatcher_seen_at": seen.isoformat() if seen else None,
+    }
+
+
+@router.get("/extend-plus")
+def get_extend_plus(context: AuthContext = Depends(require_admin), db: Session = Depends(get_db)):
+    del context
+    return extend_plus_state(db)
+
+
 @router.put("/extend-plus")
 def set_extend_plus(
     req: ExtendPlusRequest,
     context: AuthContext = Depends(require_admin_csrf),
     db: Session = Depends(get_db),
 ):
-    """Who may use Extend+, and resuming a paused dispatch."""
+    """Who may use Extend+, and pausing or resuming its dispatch."""
+    if req.pause and req.unpause:
+        fail(422, "INVALID_PAUSE", "Choose pause or unpause, not both.")
     reason = staff_reason(db, context.user, req.reason)
     before = extend_plus_payload(db)
     values = {extend_plus_config.ACCESS_KEY: req.access, extend_plus_config.ALLOWLIST_KEY: req.allowlist}
@@ -531,6 +559,11 @@ def set_extend_plus(
             row.value = value
             row.updated_by = context.user.id
             row.updated_at = utcnow()
+    if req.pause and not extend_plus_config.paused(db):
+        db.merge(AppSetting(
+            key=extend_plus_config.PAUSED_KEY, value={"reason": "admin", "at": utcnow().isoformat()},
+            updated_by=context.user.id,
+        ))
     if req.unpause:
         db.query(AppSetting).filter(AppSetting.key == extend_plus_config.PAUSED_KEY).delete(synchronize_session=False)
     db.flush()
@@ -540,7 +573,7 @@ def set_extend_plus(
         reason=reason, details={"before": before, "after": after},
     )
     db.commit()
-    return after
+    return extend_plus_state(db)
 
 
 def sensitivity_payload(db: Session) -> dict:
