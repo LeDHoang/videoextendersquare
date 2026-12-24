@@ -1,0 +1,5 @@
+<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" stroke="currentColor" stroke-width="1.5" stroke-linejoin="bevel">
+  <!-- Arrow turning back, accent head -->
+  <path d="M5 9.5H15L19.5 14V19.5"/>
+  <path d="M9.5 4.5L4.5 9.5L9.5 14.5" stroke="var(--sx-accent, #ff3b1f)" stroke-width="1.8"/>
+</svg>

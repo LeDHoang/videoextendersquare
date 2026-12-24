@@ -1,0 +1,5 @@
+<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" stroke="currentColor" stroke-width="1.5" stroke-linejoin="bevel">
+  <!-- Three finder squares, accent data -->
+  <path d="M4 4H10V10H4ZM14 4H20V10H14ZM4 14H10V20H4Z"/>
+  <path d="M14 14H17V17H20M20 14V14.8M14 20H17M20 20V19.2" stroke="var(--sx-accent, #ff3b1f)" stroke-width="1.8"/>
+</svg>
