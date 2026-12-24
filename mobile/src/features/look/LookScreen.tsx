@@ -1,31 +1,51 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { setPlayerSettings, usePlayerSettings } from '@/features/reels/settings';
 import { useReel } from '@/features/reels/useReel';
+import { DarkIsland, useTheme } from '@/theme';
+import { Button, EmptyState, ErrorState, IconButton, Loading, Text, useReduceMotion } from '@/ui';
 import { LookView } from './LookView';
 import { lookMedia } from './media';
 import { watchMotion } from './motion';
 import type { LookCommand, LookMedia, LookMessage, LookPage } from './types';
 
-/** How long the sensor may stay silent before the screen says there is none. */
+/** How long the sensor may stay silent before the screen says so. */
 const MOTION_WAIT_MS = 1500;
 
-/** A 180° or 360° post, looked at by dragging or by turning the phone. */
+/** A 180° or 360° post, looked at by dragging or by turning the phone. `t` is the second its video starts at. */
 export function LookScreen() {
   const params = useLocalSearchParams<{ postId: string; slide?: string; t?: string }>();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const reel = useReel(params.postId);
   const media = reel.data ? lookMedia(reel.data, Number(params.slide ?? 0)) : null;
-  const close = useCallback(() => (router.canGoBack() ? router.back() : router.replace('/reels')), [router]);
+  const close = () => (router.canGoBack() ? router.back() : router.replace('/reels'));
 
-  if (media) return <Look title={reel.data!.title} media={media} from={Number(params.t ?? 0)} onClose={close} />;
-  if (reel.isPending) return <Notice onClose={close} busy />;
-  if (reel.isError && reel.error.status !== 404) {
-    return <Notice onClose={close} text="This reel could not be loaded." action="Try again" onAction={() => reel.refetch()} />;
-  }
-  return <Notice onClose={close} text={reel.data ? 'This reel has nothing to look around in.' : 'This reel is not available.'} />;
+  return (
+    <DarkIsland>
+      <View style={styles.screen}>
+        {media ? (
+          <Look title={reel.data!.title} media={media} from={Number(params.t ?? 0)} onClose={close} />
+        ) : (
+          <View style={{ flex: 1, paddingTop: insets.top + 8 }}>
+            <IconButton icon="close" label="Close" variant="media" onPress={close} style={{ marginLeft: 12 }} />
+            {reel.isPending ? (
+              <Loading />
+            ) : reel.isError && reel.error.status !== 404 ? (
+              <ErrorState error={reel.error} title="This reel did not load." onRetry={() => reel.refetch()} retrying={reel.isFetching} />
+            ) : (
+              <EmptyState
+                title={reel.data ? 'Nothing to look around in.' : 'This reel is not here.'}
+                body={reel.data ? 'Look around works with 180° and 360° posts.' : 'It may have been removed.'}
+              />
+            )}
+          </View>
+        )}
+      </View>
+    </DarkIsland>
+  );
 }
 
 type Phase = 'loading' | 'shown' | 'waiting' | 'blocked' | 'failed';
@@ -44,7 +64,7 @@ function Look({ title, media, from, onClose }: LookProps) {
   const insets = useSafeAreaInsets();
   const page = useRef<LookPage>(null);
   const send = useCallback((command: LookCommand) => page.current?.send(command), []);
-  const still = useReducedMotion();
+  const still = useReduceMotion();
   const { muted } = usePlayerSettings();
   const [paused, setPaused] = useState(false);
   const [phase, setPhase] = useState<Phase>('loading');
@@ -52,7 +72,7 @@ function Look({ title, media, from, onClose }: LookProps) {
   // A new view takes over when the old one's web process died, or after an error.
   const [view, setView] = useState({ id: 0, start: from });
   const seconds = useRef(from);
-  const motion = useMotion(send, still === false, phase === 'shown' || phase === 'waiting');
+  const motion = useMotion(send, phase === 'shown' || phase === 'waiting');
 
   const restart = useCallback(() => {
     setPhase('loading');
@@ -68,9 +88,14 @@ function Look({ title, media, from, onClose }: LookProps) {
     if (message.type === 'touched') setTouched(true);
   }, [tellState]);
 
-  if (still === null) return <View style={styles.screen} />;
+  const hint = motion.missing
+    ? 'This phone does not share its motion. Drag to look around.'
+    : phase === 'shown' && !touched
+      ? motion.on ? 'Turn your phone, or drag to look around' : 'Drag to look around'
+      : null;
+
   return (
-    <View style={styles.screen}>
+    <>
       {phase === 'failed' ? null : (
         <LookView
           key={view.id}
@@ -86,46 +111,43 @@ function Look({ title, media, from, onClose }: LookProps) {
       )}
       <View style={[styles.chrome, { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 16 }]}>
         <View style={styles.bar}>
-          <Key label="Close" onPress={onClose} />
-          <Text style={styles.title} numberOfLines={1}>{title}</Text>
+          <IconButton icon="close" label="Close" variant="media" onPress={onClose} />
+          <Hint text={title} />
         </View>
         <View style={styles.middle}>
           {phase === 'loading' || phase === 'waiting' ? <Spinner key={phase} /> : null}
-          {phase === 'blocked' ? <Text style={styles.note}>Tap to start</Text> : null}
+          {phase === 'blocked' ? <Hint text="Tap to start" /> : null}
           {phase === 'failed' ? (
             <>
-              <Text style={styles.note} accessibilityRole="alert">This reel could not be shown here.</Text>
-              <Key label="Try again" onPress={restart} />
+              <Text color="onMedia" accessibilityRole="alert">This reel cannot be shown here.</Text>
+              <Button label="Try again" icon="redo" onPress={restart} />
             </>
           ) : null}
         </View>
-        {motion.missing ? (
-          <Text style={styles.note} accessibilityRole="alert">This phone does not share its motion. Drag to look around.</Text>
-        ) : phase === 'shown' && !touched ? (
-          <Text style={styles.note}>{motion.on ? 'Turn your phone, or drag to look around' : 'Drag to look around'}</Text>
-        ) : null}
+        {hint ? <Hint text={hint} /> : null}
         {phase === 'failed' ? null : (
           <View style={styles.bar}>
-            {media.kind === 'video' ? <Key label={paused ? 'Play' : 'Pause'} onPress={() => setPaused(!paused)} /> : null}
             {media.kind === 'video' ? (
-              <Key label={muted ? 'Sound on' : 'Sound off'} onPress={() => setPlayerSettings({ muted: !muted })} />
+              <>
+                <IconButton icon={paused ? 'play' : 'pause'} label={paused ? 'Play' : 'Pause'} variant="media" onPress={() => setPaused(!paused)} />
+                <IconButton icon={muted ? 'sound-mute' : 'sound-audio'} label={muted ? 'Turn sound on' : 'Turn sound off'} variant="media" onPress={() => setPlayerSettings({ muted: !muted })} />
+              </>
             ) : null}
-            <Key label={motion.on ? 'Motion off' : 'Motion on'} onPress={motion.toggle} />
-            <Key label="Recentre" onPress={() => send({ type: 'recentre' })} />
+            <IconButton icon="device" label="Turn the view with the phone" active={motion.on} variant="media" onPress={motion.toggle} />
+            <IconButton icon="compass" label="Back to the front" variant="media" onPress={() => send({ type: 'recentre' })} />
           </View>
         )}
       </View>
-    </View>
+    </>
   );
 }
 
-/** The phone's own turns, sent to the page once it shows a picture. */
-function useMotion(send: (command: LookCommand) => void, wanted: boolean, ready: boolean) {
-  // null: the viewer has not chosen, so it is on unless the system asks for less motion.
-  const [chosen, setChosen] = useState<boolean | null>(null);
-  // No sensor, or motion is switched off for the whole phone: the events never come.
+/** The phone's own turns, sent to the page once it shows a picture. Off until the viewer turns it on. */
+function useMotion(send: (command: LookCommand) => void, ready: boolean) {
+  const { motion } = usePlayerSettings();
+  // No sensor, or the phone keeps motion from apps: the events never come.
   const [silent, setSilent] = useState(false);
-  const on = (chosen ?? wanted) && !silent;
+  const on = motion && !silent;
   const watching = ready && on;
   useEffect(() => {
     if (!watching) return;
@@ -142,10 +164,9 @@ function useMotion(send: (command: LookCommand) => void, wanted: boolean, ready:
   }, [watching, send]);
   return {
     on,
-    /** The viewer asked for motion and none came. */
-    missing: silent && chosen === true,
+    missing: silent,
     toggle: () => {
-      setChosen(!on);
+      setPlayerSettings({ motion: !on });
       setSilent(false);
     },
   };
@@ -161,36 +182,13 @@ function Spinner() {
   return late ? <ActivityIndicator size="large" color="#fff" accessibilityLabel="Loading" /> : null;
 }
 
-/** The system's Reduce Motion; null until it has answered. */
-function useReducedMotion(): boolean | null {
-  const [reduced, setReduced] = useState<boolean | null>(null);
-  useEffect(() => {
-    AccessibilityInfo.isReduceMotionEnabled().then(setReduced, () => setReduced(false));
-  }, []);
-  return reduced;
-}
-
-type NoticeProps = { onClose: () => void; text?: string; busy?: boolean; action?: string; onAction?: () => void };
-
-function Notice({ onClose, text, busy, action, onAction }: NoticeProps) {
-  const insets = useSafeAreaInsets();
+/** Words on the picture: they let every touch through to it. */
+function Hint({ text }: { text: string }) {
+  const { color, radius } = useTheme();
   return (
-    <View style={[styles.screen, styles.chrome, { paddingTop: insets.top + 8 }]}>
-      <View style={styles.bar}><Key label="Close" onPress={onClose} /></View>
-      <View style={styles.middle}>
-        {busy ? <ActivityIndicator size="large" color="#fff" accessibilityLabel="Loading" /> : <Text style={styles.note}>{text}</Text>}
-        {action ? <Key label={action} onPress={onAction!} /> : null}
-      </View>
+    <View style={[styles.hint, { backgroundColor: color.mediaScrim, borderRadius: radius.sm }]}>
+      <Text variant="small" color="onMedia" numberOfLines={2}>{text}</Text>
     </View>
-  );
-}
-
-// Plain keys until the design system's IconButton is in.
-function Key({ label, onPress }: { label: string; onPress: () => void }) {
-  return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={styles.key}>
-      <Text style={styles.keyText}>{label}</Text>
-    </Pressable>
   );
 }
 
@@ -199,8 +197,5 @@ const styles = StyleSheet.create({
   chrome: { ...StyleSheet.absoluteFill, pointerEvents: 'box-none', paddingHorizontal: 12, gap: 12 },
   bar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, pointerEvents: 'box-none' },
   middle: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16, pointerEvents: 'box-none' },
-  title: { flex: 1, color: '#fff', fontSize: 16, fontWeight: '600' },
-  note: { color: '#fff', fontSize: 15, textAlign: 'center', pointerEvents: 'none' },
-  key: { minHeight: 44, minWidth: 44, paddingHorizontal: 14, justifyContent: 'center', borderRadius: 22, backgroundColor: 'rgba(0,0,0,0.6)' },
-  keyText: { color: '#fff', fontSize: 14 },
+  hint: { flexShrink: 1, alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 8, pointerEvents: 'none' },
 });
