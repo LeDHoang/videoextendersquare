@@ -18,6 +18,7 @@ from pydantic import BaseModel, EmailStr
 from sqlalchemy import and_, case, func, literal, or_
 from sqlalchemy.orm import Session
 
+from server import file_deletions
 from server.social.auth import (
     AuthContext,
     clear_auth_cookies,
@@ -1101,6 +1102,7 @@ def reinstate_reported_user(db: Session, report: Report, req: ModerationRequest,
 @router.delete("/api/users/me")
 def delete_account(
     req: AccountDeleteRequest,
+    background_tasks: BackgroundTasks,
     context: AuthContext = Depends(require_auth_csrf),
     db: Session = Depends(get_db),
 ):
@@ -1110,14 +1112,18 @@ def delete_account(
         fail(400, "INVALID_PASSWORD", "Current password is incorrect.", "current_password")
     rate_limiter.check(db, f"delete-account:{context.user.id}", 3, 24 * 60 * 60)
     erase_account(db, context.user)
+    background_tasks.add_task(file_deletions.run_due, db.get_bind())
     response = JSONResponse({"ok": True})
     clear_auth_cookies(response)
     return response
 
 
 def erase_account(db: Session, user: User) -> None:
-    """Anonymize an account and remove its content, then commit. Ledger rows are kept as legal records."""
-    old_avatar = user.avatar_path
+    """Anonymize an account and remove its content, then commit. Ledger rows are kept as legal records.
+
+    Its stored files are only queued here (server/file_deletions.py), so a bucket that is
+    down cannot stop the deletion; the caller starts ``file_deletions.run_due`` afterwards.
+    """
     now = utcnow()
 
     follow_rows = db.query(Follow.follower_id, Follow.followee_id).filter(
@@ -1202,6 +1208,7 @@ def erase_account(db: Session, user: User) -> None:
     db.query(AuthSession).filter(AuthSession.user_id == user.id).update(
         {AuthSession.revoked_at: now}, synchronize_session=False
     )
+    file_deletions.enqueue_account(db, user.id, avatar=user.avatar_path)
     db.flush()
 
     recompute_follow_counts(db, affected_users)
@@ -1245,11 +1252,7 @@ def erase_account(db: Session, user: User) -> None:
     user.follower_count = 0
     user.following_count = 0
     db.commit()
-
-    if old_avatar:
-        from pathlib import Path
-
-        try:
-            (Path("data/avatars") / old_avatar).unlink(missing_ok=True)
-        except OSError:
-            pass
+    try:
+        file_deletions.forget_staged(user.id)
+    except Exception:
+        logger.exception("Could not drop the staged uploads of a closed account")

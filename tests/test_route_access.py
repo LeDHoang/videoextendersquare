@@ -39,6 +39,7 @@ admin     PUT    /api/admin/alert-sensitivity
 admin     GET    /api/admin/extend-plus
 admin     PUT    /api/admin/extend-plus
 admin     GET    /api/admin/audit
+admin     GET    /api/admin/file-deletions
 admin     GET    /api/admin/switches
 admin     PUT    /api/admin/switches
 moderator GET    /api/admin/content
@@ -197,6 +198,8 @@ user      PUT    /api/uploads/parts/{upload_id}
 user      POST   /api/uploads/publish
 user      PATCH  /api/users/me
 user      DELETE /api/users/me
+user      GET    /api/users/me/export
+user      GET    /api/users/me/storage
 user      POST   /api/users/me/avatar
 user      DELETE /api/users/me/avatar
 user      GET    /api/users/me/blocked

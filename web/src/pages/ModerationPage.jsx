@@ -7,6 +7,7 @@ import { SectionSkeleton } from '../components/ui/Skeleton.jsx';
 import AuditPanel from '../components/moderation/AuditPanel.jsx';
 import ContentPanel from '../components/moderation/ContentPanel.jsx';
 import ExtendPlusCard from '../components/moderation/ExtendPlusCard.jsx';
+import FileDeletionsCard from '../components/moderation/FileDeletionsCard.jsx';
 import KillSwitchCard from '../components/moderation/KillSwitchCard.jsx';
 import { OpsPanel, OverviewPanel, SentryPanel } from '../components/moderation/OverviewDashboard.jsx';
 import ReportTarget from '../components/moderation/ReportTarget.jsx';
@@ -429,6 +430,7 @@ export default function ModerationPage() {
           <>
             {isAdmin ? <KillSwitchCard /> : null}
             {isAdmin ? <ExtendPlusCard /> : null}
+            {isAdmin ? <FileDeletionsCard /> : null}
             <SensitivityCard viewer={user} onSaved={load} />
             <OverviewPanel stats={stats} hourly={hourly} ops={ops} sentry={sentry} flagged={flagged} windowKey={statsWindow} onOpenTab={switchTab} onOpenUser={openUser} />
             {ops ? <OpsPanel ops={ops} /> : null}
