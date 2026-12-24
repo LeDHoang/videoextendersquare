@@ -205,6 +205,29 @@ docker compose ps                                  # app should turn "healthy"
 
 Rollback, the pre-deploy dump and migrations: `docs/incident-response.md`.
 
+### Python packages and the lock
+
+`requirements*.txt` hold the version ranges and are the files you edit. `make lock` resolves them with `uv` for the image (Linux x86_64, Python 3.12) into two hashed locks. Do not edit those by hand:
+
+- `requirements-lock.txt`: the runtime set, from `requirements-captions.txt` (which includes `requirements.txt`). The `Dockerfile` installs it and `pip-audit` checks it.
+- `requirements-dev-lock.txt`: the same versions plus the test tools from `requirements-dev.txt`. CI installs it for the tests.
+
+```bash
+make lock                                         # after editing requirements*.txt; keeps every pin that still fits
+make lock LOCK_ARGS="--upgrade-package pillow"    # move one package
+make lock LOCK_ARGS="--upgrade"                   # move everything the ranges allow
+```
+
+Commit the locks with the change. CI ("Python locks match their inputs") fails when they do not match. `make install` on a Mac still installs from the ranges; to get CI's exact set there, run `pip install --require-hashes -r requirements-dev-lock.txt` in a Python 3.12 venv.
+
+### Dependency updates
+
+Dependabot (`.github/dependabot.yml`) opens at most one grouped PR per ecosystem each Monday, against `dev`: pip, npm (`web/`), GitHub Actions, the `Dockerfile` base images and the compose images. Major versions of pip and npm packages, PostgreSQL and Node, and a new Python minor, are left out: take them by hand. It reads its config from `main`, so changes to that file work only after a promotion.
+
+- **pip PR fails the lock check:** Dependabot edits pins one by one. Check out its branch, run `make lock`, and push.
+- **Security PRs:** GitHub opens these against `main`, whatever the config says. Do not merge them there (`promotion-gate` would refuse the deploy). Make the same change on `dev` and promote it. An alert closes when the fix reaches `main`.
+- **Service images:** the `docker` CI job scans the `postgres`, `caddy` and `cloudflared` images pinned in `compose.yaml`. Fixable HIGH and CRITICAL findings show as warnings and a table in the run summary. They do not fail the run, because the fix is a new upstream build. A changed `postgres` or `cloudflared` pin restarts that service on the next deploy.
+
 ### Extend+ (GPU dispatcher)
 
 The `gpu-dispatcher` service runs Extend+ jobs on Modal (`docs/extend-plus-gpu-inference.md`). It is in the compose profile `extend-plus`. `deploy/deploy.sh` adds that profile only when `.env` sets `SX_EXTEND_PLUS_BACKEND`: without a backend the dispatcher exits, and its restart policy would loop it.

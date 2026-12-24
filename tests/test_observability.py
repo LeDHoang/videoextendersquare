@@ -127,7 +127,10 @@ def test_healthz_is_not_access_logged(app, json_logs):
 def test_uvicorn_access_log_stays_off(json_logs):
     # uvicorn logs access lines (with the client IP) whenever this logger has
     # a handler, regardless of --no-access-log.
-    assert not logging.getLogger("uvicorn.access").hasHandlers()
+    access_logger = logging.getLogger("uvicorn.access")
+    assert not access_logger.propagate
+    # pytest 9 adds its own capture handlers to loggers that do not propagate.
+    assert not [h for h in access_logger.handlers if not type(h).__module__.startswith("_pytest.")]
 
 
 def test_streaming_response_is_not_buffered_and_logged_once(app, json_logs):
