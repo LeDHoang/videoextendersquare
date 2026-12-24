@@ -1,3 +1,4 @@
+/* global __dirname */
 // Draws the app icon, splash and notification icon from the "Echo Glass" mark (web/public/logo-echo-glass.svg) into
 // assets/. Needs Playwright with Chromium. Run from mobile/ when the mark changes: node scripts/build-assets.cjs
 const { readFileSync } = require('node:fs');
