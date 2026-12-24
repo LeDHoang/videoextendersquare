@@ -1,0 +1,6 @@
+<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" stroke="currentColor" stroke-width="1.5" stroke-linejoin="bevel">
+  <!-- Chamfered bell, accent clapper -->
+  <path d="M4 17.5L6 15V9.5L9.5 5H14.5L18 9.5V15L20 17.5Z"/>
+  <path d="M12 2.5V5"/>
+  <path d="M9.5 20.5H14.5" stroke="var(--sx-accent, #ff3b1f)" stroke-width="1.8"/>
+</svg>
