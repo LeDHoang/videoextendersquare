@@ -535,3 +535,269 @@ def midnight_lake_360(path: Path) -> None:
     frames = (lake_below(sky, land, soil, ripples, n) for n, sky in enumerate(skies))
     sound = mixdown((1.0, pad(6, [65.4, 98, 130.8, 196, 311.1])), (0.35, hiss(6, 14, 1.6, 60, 3000)))
     write_video(path, frames, sound, crf=24, maxrate="8M")
+
+
+# ---- Lanterns over water, flat and in stereo. ----
+
+def lantern(size: int) -> np.ndarray:
+    """A paper lantern *size* px wide with its glow, as light to add (int16, 0..255)."""
+    side = int(size * 5) | 1
+    y, x = np.mgrid[-side // 2 + 1:side // 2 + 1, -side // 2 + 1:side // 2 + 1].astype(np.float32) / size
+    y = -y
+    half = 0.5 - 0.10 * smooth(-0.7, 0.7, -y) + 0.04 * np.cos(y * 2.2)
+    edge = 1.5 / size
+    body = smooth(half + edge, half - edge, np.abs(x)) * smooth(0.72 + edge, 0.72 - edge, np.abs(y))
+    flame = np.exp(-((x / 0.42) ** 2 + ((y + 0.45) / 0.62) ** 2))
+    ribs = 1 - 0.16 * smooth(0.06, 0.0, np.abs(((x / np.maximum(half, 0.05)) * 2.5 + 0.5) % 1 - 0.5))
+    paper = ramp([(0, "#8a2a0c"), (0.45, "#f0762a"), (0.8, "#ffc465"), (1, "#fff3cf")], np.clip(0.28 + 0.8 * flame, 0, 1)) * ribs[..., None]
+    halo = np.exp(-np.hypot(x, y * 0.85) / 0.55)[..., None] * rgb("#ff8a3c") * 0.42 * np.clip((2.45 - np.hypot(x, y)) / 0.8, 0, 1)[..., None]
+    return (np.clip(paper * body[..., None] + halo * (1 - body[..., None]), 0, 1) * 255).astype(np.int16)
+
+
+def add_light(frame: np.ndarray, sprite: np.ndarray, x: float, y: float, gain: float = 1.0) -> None:
+    """Add *sprite* centred on (x, y); whatever falls outside is cut off."""
+    h, w = sprite.shape[:2]
+    left, top = int(round(x)) - w // 2, int(round(y)) - h // 2
+    x0, y0, x1, y1 = max(0, left), max(0, top), min(frame.shape[1], left + w), min(frame.shape[0], top + h)
+    if x0 >= x1 or y0 >= y1:
+        return
+    part = sprite[y0 - top:y1 - top, x0 - left:x1 - left]
+    if gain != 1.0:
+        part = (part * gain).astype(np.int16)
+    region = frame[y0:y1, x0:x1]
+    np.minimum(region + part, 255, out=region, casting="unsafe")
+
+
+def lantern_night(path: Path) -> None:
+    w, h, line, count = 1080, 1920, 1380, 8 * FPS
+    rng = np.random.default_rng(14)
+    sky = np.repeat(ramp([(0, "#070d24"), (0.55, "#16244d"), (0.85, "#3a4a78"), (1, "#7b6f8d")], np.arange(line) / line)[:, None], w, axis=1)
+    sky += (cloud(line, w, 5, 1.8, 3, 2) - 0.5)[..., None] * 0.09
+    for seed, tall, colour in ((3, 170, "#22305c"), (4, 90, "#121a38")):
+        sky = mix(sky, rgb(colour), under(line - 20 - tall * ridge(w, seed, 1, 14, 1.2), line)[..., None])
+    base = to8(sky)
+    sizes = np.sort(np.concatenate([rng.uniform(9, 26, 34), rng.uniform(30, 66, 14), [104, 128, 150]]))
+    lights = [{
+        "sprite": lantern(int(s)), "x": rng.uniform(0, w), "y": rng.uniform(-0.1, 1.15) * line, "rise": 0.35 + s / 62,
+        "sway": rng.uniform(4, 10) * s / 40, "phase": rng.uniform(0, 6), "beat": rng.uniform(0.1, 0.25),
+    } for s in sizes]
+    for light, (x, y) in zip(lights[-3:], ((250, 1240), (820, 900), (470, 640)), strict=True):
+        light.update(x=x, y=y)
+    ripples = cloud(1024, w, 15, 1.1, 9, 4)
+    depth = h - line
+    rows = np.arange(depth)
+    columns = np.arange(w)
+
+    def frames():
+        for n in range(count):
+            upper = base.copy()
+            for light in lights:
+                wave = math.sin(n * 0.035 + light["phase"])
+                add_light(upper, light["sprite"], light["x"] + light["sway"] * wave, light["y"] - light["rise"] * n,
+                          round(0.93 + 0.07 * math.sin(n * light["beat"] + light["phase"]), 2))
+            swell = ripples[(rows + n) % 1024]
+            mirrored = np.clip(rows * 2.1, 0, line - 1).astype(np.int32)
+            shift = ((swell[:, w // 2] - 0.5) * (8 + rows * 0.2)).astype(np.int32)
+            water = upper[::-1][mirrored[:, None], np.clip(columns[None] + shift[:, None], 0, w - 1)]
+            water = water * ((0.62 - 0.3 * rows / depth)[:, None] * (0.5 + swell))[..., None]
+            yield np.concatenate([upper, water.astype(np.uint8)])
+
+    notes = [(0.2, 523.3), (1.1, 659.3), (1.9, 784), (3.0, 587.3), (4.2, 880), (5.1, 659.3), (6.0, 523.3), (6.9, 784)]
+    sound = mixdown((0.9, pad(8, [130.8, 196, 261.6, 329.6])), (0.5, plucks(8, notes, 2.2)))
+    write_video(path, frames(), sound, crf=22)
+
+
+def lanterns_vr180(path: Path) -> None:
+    """The same night in VR180: two 180° eyes side by side, lanterns from one to fifteen metres away."""
+    eye, count, per_degree = 1440, 6 * FPS, 8
+    rng = np.random.default_rng(21)
+    lat = (90 - (np.arange(eye) + 0.5) / per_degree)
+    sky = np.repeat(ramp([(-90, "#04060f"), (-1, "#141c3a"), (0, "#8a7a94"), (4, "#5a6490"), (25, "#24346a"), (60, "#0f1a40"), (90, "#070c22")], lat)[:, None], eye, axis=1)
+    stars = np.zeros((eye, eye), np.float32)
+    stars[rng.integers(0, 640, 900), rng.integers(0, eye, 900)] = 0.2 + 2 * rng.random(900) ** 5
+    sky += (blur(stars, 0.8) * 3)[..., None]
+    hills = np.stack([under(720 - 8 - tall * ridge(eye, seed, 1, 18, 1.1), eye)[..., None] * (lat > 0)[:, None, None] for seed, tall in ((6, 74), (7, 40))])
+    for cover, colour in zip(hills, ("#2a3560", "#141b38"), strict=True):
+        sky = mix(sky, rgb(colour), cover)
+    base = to8(np.concatenate([sky, sky], axis=1))
+    lights = []
+    near = [(-0.75, -0.3, 1.5), (0.62, 0.15, 1.2), (0.05, 0.75, 2.2), (-1.7, 0.7, 2.6), (1.9, 0.9, 3.0), (-0.3, -0.1, 3.6)]
+    far = [(rng.uniform(-9, 9), rng.uniform(-0.8, 7), rng.uniform(4, 15)) for _ in range(34)]
+    for x, y, z in sorted(near + far, key=lambda at: -at[2]):
+        distance = math.sqrt(x * x + y * y + z * z)
+        size = math.degrees(0.34 / distance) * per_degree
+        lights.append((x, y, z, lantern(max(4, int(size))), rng.uniform(0.05, 0.12), rng.uniform(0, 6)))
+
+    def place(x, y, z, side):
+        x -= side * 0.032
+        return (math.degrees(math.atan2(x, z)) + 90) * per_degree, (90 - math.degrees(math.atan2(y, math.hypot(x, z)))) * per_degree
+
+    def frames():
+        for n in range(count):
+            frame = base.copy()
+            t = n / FPS
+            for x, y, z, sprite, rise, phase in lights:
+                gain = round(0.93 + 0.07 * math.sin(n * 0.2 + phase), 2)
+                at_x, at_y = x + 0.05 * math.sin(t * 0.9 + phase), y + rise * t
+                for side, half in ((-1, frame[:, :eye]), (1, frame[:, eye:])):
+                    add_light(half, sprite, *place(at_x, at_y, z, side), gain)
+                    # The lake is 1.4 m below the eyes.
+                    add_light(half, sprite, *place(at_x, -2.8 - at_y, z, side), gain * 0.32)
+            yield frame
+
+    notes = [(0.3, 392), (1.4, 523.3), (2.3, 659.3), (3.4, 587.3), (4.5, 784)]
+    sound = mixdown((0.9, pad(6, [98, 146.8, 196, 246.9])), (0.5, plucks(6, notes, 2.2)))
+    write_video(path, frames(), sound, crf=23, maxrate="8M")
+
+
+# ---- Cut paper and other graphic loops. ----
+
+def paper(colour: str, line: np.ndarray, h: int, seed: int) -> Image.Image:
+    """A sheet of *colour* below *line*, with a lit edge and the shadow it throws on the sheet behind."""
+    cover = under(line, h)
+    above = line[None] - np.arange(h, dtype=np.float32)[:, None]
+    shadow = np.where(above > 0, 0.42 * np.exp(-above / 16), 0)
+    fibre = (np.random.default_rng(seed).random((h, len(line)), np.float32) - 0.5) * 0.035
+    sheet = rgb(colour) * (1 + fibre)[..., None] + (0.16 * np.exp(-np.abs(above + 1.5) / 1.6))[..., None]
+    alpha = cover + (1 - cover) * shadow
+    return layer(sheet * (cover / np.maximum(alpha, 1e-3))[..., None], alpha)
+
+
+def slide(back: Image.Image, sheets, count: int, extra=None):
+    """Frames of paper sheets passing in front of *back*: (sheet, top row, px per frame, bob in px)."""
+    w, h = back.size
+    for n in range(count):
+        scene = back.copy()
+        if extra:
+            extra(scene, n, -1)
+        for i, (sheet, top, speed, bob) in enumerate(sheets):
+            left = (n * speed) % max(1, sheet.width - w) if speed >= 0 else (sheet.width - w) - (n * -speed) % max(1, sheet.width - w)
+            y = top + int(round(bob * math.sin(2 * math.pi * n / count + i)))
+            scene.alpha_composite(sheet, (0, y), (left, 0, left + w, min(sheet.height, h - y)))
+            if extra:
+                extra(scene, n, i)
+        yield np.asarray(scene.convert("RGB"))
+
+
+def paper_mountains(path: Path) -> None:
+    """Stored sideways with a rotation tag, the way a phone held upright records."""
+    w, h, count = 1080, 1920, 8 * FPS
+    sky = np.repeat(ramp([(0, "#f7e3c4"), (0.6, "#f6c99b"), (1, "#f0a878")], np.arange(h) / h)[:, None], w, axis=1)
+    sky *= 1 + (np.random.default_rng(1).random((h, w, 1), np.float32) - 0.5) * 0.03
+    back = Image.fromarray(to8(sky)).convert("RGBA")
+    disc = np.hypot(np.arange(560)[None] - 280, np.arange(560)[:, None] - 280)
+    sun_cover = smooth(201, 199, disc)
+    sun = layer(rgb("#f4442a") * (sun_cover / np.maximum(sun_cover + (1 - sun_cover) * 0.4 * np.exp(-(disc - 200) / 16), 1e-3))[..., None],
+                sun_cover + (1 - sun_cover) * 0.4 * np.exp(-np.maximum(disc - 200, 0) / 16))
+
+    def rise(scene, n, i):
+        if i == -1:
+            scene.alpha_composite(sun, (330, 520 - n))
+
+    plan = [("#eab183", 780, 210, 1, 5), ("#dd8a5f", 950, 260, 2, 6), ("#c25a40", 1130, 240, 3, 7), ("#8a3a38", 1300, 230, 4, 7), ("#4b2734", 1480, 220, 6, 8), ("#231726", 1690, 150, 8, 9)]
+    sheets = []
+    for i, (colour, top, tall, speed, last) in enumerate(plan):
+        line = 40 + tall * (1 - ridge(w + count * speed, 50 + i, 2, last * (3 + speed), 1.15))
+        sheets.append((paper(colour, line, h - top + 40, i), top - 40, speed, 0))
+    scale = [293.7, 370, 440, 493.9, 587.3, 440, 370, 493.9, 293.7, 440, 587.3, 740]
+    sound = mixdown((1.0, plucks(8, [(0.1 + i * 0.62, note) for i, note in enumerate(scale)], 3)), (0.35, pad(8, [146.8, 220, 293.7])))
+    write_video(path, slide(back, sheets, count, rise), sound, crf=22, sideways=True)
+
+
+def paper_tide(path: Path) -> None:
+    """A square loop: sheets of paper sea with a folded boat."""
+    side, count, period = 1080, 6 * FPS, 360
+    back = np.repeat(ramp([(0, "#f7ead2"), (1, "#f3d9b0")], np.arange(side) / side)[:, None], side, axis=1)
+    disc = np.hypot(np.arange(side)[None] - 790, np.arange(side)[:, None] - 250)
+    back = mix(back * (1 - 0.25 * np.exp(-np.maximum(disc - 120, 0) / 14))[..., None], rgb(YELLOW), smooth(121, 119, disc)[..., None])
+    back = Image.fromarray(to8(back)).convert("RGBA")
+    x = np.arange(side + period)
+    plan = [("#b9d8d3", 470, 26, 2, 5, 0), ("#7fb9bb", 560, 32, -2, 7, 1), ("#3f8c9c", 660, 36, 2, 8, 2), ("#22607c", 770, 38, -4, 9, 3), ("#16385a", 890, 36, 2, 10, 4)]
+    sheets = []
+    for i, (colour, top, tall, speed, bob, shift) in enumerate(plan):
+        line = 60 + tall * (np.cos(2 * np.pi * x / period + shift) + 0.28 * np.cos(4 * np.pi * x / period + shift * 2))
+        sheets.append((paper(colour, line, side - top + 80, 20 + i), top - 60, speed, bob))
+    boat = Image.new("RGBA", (1040, 760))
+    draw = ImageDraw.Draw(boat)
+    for shape, colour in (([(420, 80), (420, 430), (190, 430)], "#ffffff"), ([(420, 80), (660, 430), (420, 430)], "#e6ddcf"),
+                          ([(90, 430), (420, 430), (300, 640), (230, 640)], "#ff5a3c"), ([(420, 430), (760, 430), (640, 640), (300, 640)], "#e33a1f")):
+        draw.polygon(shape, fill=colour)
+    boat = boat.resize((347, 253), Image.Resampling.LANCZOS)
+
+    def sail(scene, n, i):
+        if i == 1:
+            turn = 2 * math.pi * n / count
+            tilted = boat.rotate(5 * math.sin(turn * 2 + 0.6), Image.Resampling.BICUBIC)
+            scene.alpha_composite(tilted, (330, 415 + int(round(14 * math.sin(turn * 2)))))
+
+    tune = [(0.0, 392), (0.75, 493.9), (1.5, 587.3), (2.25, 493.9), (3.0, 440), (3.75, 587.3), (4.5, 659.3), (5.25, 493.9)]
+    sound = mixdown((1.0, plucks(6, tune, 3.2)), (0.5, hiss(6, 6, 1.4, 80, 4000)))
+    write_video(path, slide(back, sheets, count, sail), sound, crf=22)
+
+
+def four_turns(path: Path) -> None:
+    """A square loop: rings of arcs, every ring turning at its own speed."""
+    side, count, steps = 1620, 5 * FPS, 4096
+    y, x = np.mgrid[0:side, 0:side].astype(np.float32) - side / 2 + 0.5
+    radius, angle = np.hypot(x, y), ((np.arctan2(y, x) / (2 * np.pi)) % 1 * steps).astype(np.int32) % steps
+    plan = [(2, 0.5, VERMILION, 1), (1, 0.62, INK, -1), (3, 0.4, YELLOW, 1), (2, 0.72, "#1f5f7a", -1), (4, 0.5, VERMILION, 1), (1, 0.5, INK, 1), (6, 0.45, "#1f5f7a", -1), (2, 0.8, YELLOW, 1)]
+    width = side / 2 * 0.92 / (len(plan) + 0.6)
+    ring = np.clip(((radius - width * 0.6) / width).astype(np.int32), -1, len(plan)) + 1
+    gap = (radius - width * 0.6) % width
+    table = np.empty((len(plan) + 2, steps, 3), np.float32)
+    table[:] = rgb(PAPER)
+    table[0] = rgb(INK)
+    at = np.arange(steps) / steps
+    for i, (fold, part, colour, _) in enumerate(plan):
+        soft = fold / (2 * np.pi * width * (i + 1.1))
+        phase = np.abs((at * fold) % 1 - 0.5)
+        table[i + 1] = mix(rgb(PAPER), rgb(colour), smooth(part / 2 + soft, part / 2 - soft, phase)[:, None])
+    # The thin gap between two rings, and the paper outside the last one.
+    paper_line = np.maximum(smooth(4, 2, gap), smooth(width - 4, width - 2, gap))
+    paper_line = np.where((ring == 0) | (ring == len(plan) + 1), 0, paper_line)
+    table8 = (table * 255).astype(np.uint8)
+    speeds = np.array([0, *(turn * steps / fold for fold, _, _, turn in plan), 0])
+    edge = paper_line > 0.5
+    paper8 = (rgb(PAPER) * 255).astype(np.uint8)
+
+    def frames():
+        for n in range(count):
+            t = n / count
+            turned = (speeds * (t - math.sin(2 * math.pi * t) / (2 * math.pi) * 0.85)).astype(np.int32)
+            frame = table8[ring, (angle + turned[ring]) % steps]
+            frame[edge] = paper8
+            yield frame
+
+    beat = [(i * 0.625, note) for i, note in enumerate((196, 293.7, 392, 293.7, 220, 329.6, 440, 329.6))]
+    sound = mixdown((1.0, plucks(10, beat + [(at + 5, note) for at, note in beat], 6)), (0.3, pad(10, [98, 146.8, 196])))
+    write_video(path, frames(), sound, loops=2, crf=20, size=(1080, 1080))
+
+
+def lift_shaft(path: Path) -> None:
+    """A vertical loop: rounded frames running into the distance."""
+    w, h, count, steps = 1080, 1920, 3 * FPS, 2048
+    y, x = np.mgrid[0:h, 0:w].astype(np.float32)
+    x, y = (x - w / 2) / 0.62, y - 900
+    rough = np.log2(np.maximum(np.hypot(x, y), 1))
+    turn = (rough - 9) * 0.16
+    x, y = x * np.cos(turn) - y * np.sin(turn), x * np.sin(turn) + y * np.cos(turn)
+    distance = (np.abs(x) ** 5 + np.abs(y) ** 5) ** 0.2
+    depth = np.log2(np.maximum(distance, 1)) * 1.05
+    bands = [(0.00, "#15121a"), (0.17, "#15121a"), (0.185, "#ff4a2a"), (0.235, "#ff4a2a"), (0.25, "#2a1a22"), (0.47, "#4a2430"), (0.485, "#f3e8d4"),
+             (0.515, "#f3e8d4"), (0.53, "#1b2f45"), (0.76, "#21506a"), (0.775, "#f3c94a"), (0.80, "#f3c94a"), (0.815, "#15121a"), (1, "#15121a")]
+    at = np.arange(steps) / steps
+    table = ramp(bands, at)
+    blurred = blur(np.concatenate([table] * 3)[None].repeat(4, axis=0), 60)[0, steps:2 * steps]
+    fog = np.exp(-distance / 210)[..., None]
+    light = smooth(1900, 700, distance)[..., None] * 0.35 + 0.65
+    place = (depth % 1 * steps).astype(np.int32)
+    centre = rgb("#ffe9c8")
+
+    def frames():
+        for n in range(count):
+            index = (place - int(n / count * steps)) % steps
+            yield to8(mix(np.where(fog > 0.55, blurred[index], table[index]) * light, centre, fog))
+
+    pulse = [(i * 0.375, 110 if i % 4 else 82.4) for i in range(24)]
+    sound = mixdown((1.0, plucks(9, pulse, 7)), (0.5, pad(9, [82.4, 123.5, 185, 246.9])))
+    write_video(path, frames(), sound, loops=3, crf=21)
