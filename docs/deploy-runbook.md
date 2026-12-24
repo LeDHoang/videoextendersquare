@@ -219,6 +219,10 @@ To turn it on:
 
 Access starts at admins only. An admin widens it with `PUT /api/admin/extend-plus` (`access`: admin, allowlist or all; `allowlist`: user ids). There is no UI for it yet.
 
+The staff console shows admins an EXTEND+ card: whether dispatch is paused, why and since when, today's spend against the ceiling, and whether the dispatcher is alive. PAUSE stops new jobs and new GPU runs; RESUME clears any pause. Dispatch pauses by itself when today's spend leaves no room for one more run at its worst case ($3.73 at $5.53/h), so set `SX_EXTEND_PLUS_DAILY_USD` well above that.
+
+Submits are refused while the dispatcher has been silent for over 5 minutes. A deploy restart stays under that. The first deploy with this check refuses them until the new dispatcher's first tick.
+
 To turn it off, set `SX_EXTEND_PLUS_ENABLED=0` (no new jobs), let open jobs finish, then empty `SX_EXTEND_PLUS_BACKEND` and run `docker compose stop gpu-dispatcher`.
 
 ### Automatic deploy from CI

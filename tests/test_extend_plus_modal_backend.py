@@ -286,7 +286,10 @@ def test_status_function_call_error_uses_repr(fake_modal):
 
 def test_status_function_timeout_fails(fake_modal):
     fake_modal.get_error = fake_modal.exc.FunctionTimeoutError("timed out after 1800 s")
-    assert ModalBackend().status("fc-1").state == RemoteState.FAILED
+    st = ModalBackend().status("fc-1")
+    assert st.state == RemoteState.FAILED
+    # Modal's own 1800 s limit is the worker's DEADLINE: the same clip would run into it again.
+    assert st.output["error_code"] == "DEADLINE" and st.output["retryable"] is False
 
 
 @pytest.mark.parametrize("name", ["ExecutionError", "InternalFailure"])

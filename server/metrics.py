@@ -383,7 +383,7 @@ def extend_plus_gauges() -> dict:
 
     from sqlalchemy import func
 
-    from server.extend_plus import dispatcher, jobs
+    from server.extend_plus import config, dispatcher, jobs
     from server.social.auth import aware
     from server.social.database import SessionLocal
     from server.social.models import ExtendPlusJob, utcnow
@@ -401,11 +401,13 @@ def extend_plus_gauges() -> dict:
             if (deadline := job.run_deadline_at or job.expires_at) and aware(deadline) + timedelta(minutes=10) < now
         )
         spend = dispatcher.daily_spend_microusd(db, now)
+        paused = (config.paused(db) or {}).get("reason")
     return {
         "oldest_queued_s": round((now - aware(oldest)).total_seconds()) if oldest else 0,
         "failures_hour": int(failures or 0),
         "holds_past_deadline": holds,
         "spend_usd_today": spend / 1_000_000,
+        "paused": paused,
     }
 
 
@@ -567,7 +569,8 @@ def evaluate_alerts(snap: dict) -> dict[str, str]:
                 f"{extend_plus['holds_past_deadline']} Extend+ credit holds open past their deadline"
             )
         ceiling = env_float("SX_EXTEND_PLUS_DAILY_USD", 0.0)
-        if ceiling and extend_plus["spend_usd_today"] >= ceiling:
+        # The dispatcher pauses while one more run no longer fits, so mostly just under the ceiling.
+        if ceiling and (extend_plus["spend_usd_today"] >= ceiling or extend_plus.get("paused") == "daily_spend"):
             alerts["extend_plus_spend"] = (
                 f"Extend+ GPU spend ${extend_plus['spend_usd_today']:.2f} today reached the ${ceiling:.2f} ceiling"
             )

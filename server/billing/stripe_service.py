@@ -218,6 +218,9 @@ def _reverse_payment(
             ).first()
     if not purchase:
         return False
+    # A refund and a dispute of one payment may arrive together: the second reads what the first revoked.
+    db.flush()
+    db.refresh(purchase, with_for_update=True)
     if purchase.status not in {"fulfilled", "partially_reversed"}:
         # Unpaid/failed purchases hold no granted credits: a refund arriving
         # before payment must not drive the wallet negative. (Refund-before-

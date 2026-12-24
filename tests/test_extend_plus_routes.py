@@ -68,6 +68,7 @@ def app(tmp_path, monkeypatch):
 
     application.dependency_overrides[get_db] = override_get_db
     application.state.Session = Session
+    set_setting(application, "extend_plus_heartbeat", {"at": utcnow().isoformat()})  # a live dispatcher
     yield application
     engine.dispose()
 
@@ -443,6 +444,54 @@ def test_paused_503(app, tmp_path, monkeypatch):
         assert submit(client, "ep-paused", quote_id).status_code == 202
 
 
+@pytest.mark.parametrize("silent", [None, timedelta(minutes=6)])
+def test_no_live_dispatcher_refuses_before_any_hold(app, tmp_path, monkeypatch, silent):
+    set_setting(app, "extend_plus_access", "all")
+    with app.state.Session() as db:
+        row = db.get(AppSetting, "extend_plus_heartbeat")
+        if silent is None:
+            db.delete(row)  # it never ran
+        else:
+            row.value = {"at": (utcnow() - silent).isoformat()}
+        db.commit()
+    with TestClient(app) as client:
+        user, quote_id = ready_user(app, client, monkeypatch, tmp_path, "ep_dead", "ep-dead")
+        refused = submit(client, "ep-dead", quote_id)
+        assert refused.status_code == 503
+        assert error_code(refused) == "EXTEND_PLUS_OFFLINE"
+        with app.state.Session() as db:
+            assert get_wallet(db, user["id"])["available_credits"] == PRICE
+            assert db.query(CloudGenerationBilling).count() == 0
+        # The dispatcher is back: the same quote works.
+        set_setting(app, "extend_plus_heartbeat", {"at": utcnow().isoformat()})
+        assert submit(client, "ep-dead", quote_id).status_code == 202
+
+
+def test_a_restarting_dispatcher_refuses_nobody(app, tmp_path, monkeypatch):
+    set_setting(app, "extend_plus_access", "all")
+    set_setting(app, "extend_plus_heartbeat", {"at": (utcnow() - timedelta(minutes=3)).isoformat()})
+    with TestClient(app) as client:
+        _user, quote_id = ready_user(app, client, monkeypatch, tmp_path, "ep_restart", "ep-restart")
+        assert submit(client, "ep-restart", quote_id).status_code == 202
+
+
+def test_a_clip_shorter_than_its_header_is_priced_and_run_at_its_real_length(app, tmp_path, monkeypatch):
+    """The header says 20 s, the file holds 6 s of frames: a render of the header's length never validates."""
+    set_setting(app, "extend_plus_access", "all")
+    monkeypatch.setattr(billing, "playable_seconds", lambda _path: 6.0)
+    with TestClient(app) as client:
+        user = register(client, "ep_short")
+        stage(monkeypatch, tmp_path, user, "ep-short")
+        fund(app, user)
+        quoted = quote(client, "ep-short").json()  # trim 1 s + 10 s
+        assert quoted["credits"] == quote_extend_plus(
+            duration=6, params={"trim_enabled": True, "trim_start": 1, "trim_duration": 10})["credits"] < PRICE
+        response = submit(client, "ep-short", quoted["quote_id"])
+        assert response.status_code == 202, response.text
+        with app.state.Session() as db:
+            assert db.get(ExtendPlusJob, response.json()["job_id"]).params["trim_duration"] == 5.0
+
+
 def test_failure_after_reserve_releases(app, tmp_path, monkeypatch):
     set_setting(app, "extend_plus_access", "all")
 
@@ -537,6 +586,7 @@ def test_cancel_sets_flag(app):
         assert other_client.post("/api/extend-plus/jobs/epcancel0001/cancel", headers=csrf(other_client)).status_code == 404
         response = client.post("/api/extend-plus/jobs/epcancel0001/cancel", headers=csrf(client))
         assert response.status_code == 202, response.text
+        assert response.json()["cancel_requested"] is True
     with app.state.Session() as db:
         assert db.get(ExtendPlusJob, "epcancel0001").cancel_requested is True
 
@@ -550,6 +600,72 @@ def test_cancel_finalizing_409(app):
         assert error_code(response) == "EXTEND_PLUS_FINALIZING"
     with app.state.Session() as db:
         assert db.get(ExtendPlusJob, "epfinal00001").cancel_requested is False
+
+
+def test_cancel_that_loses_to_the_delivery_409(app, monkeypatch):
+    """The dispatcher starts the delivery after the route read the job: the answer must not promise a cancel."""
+    with TestClient(app) as client:
+        user = register(client, "ep_cancel_late")
+        add_job(app, user["id"], "eplate000001", "running")
+        real = extend_plus_router._owned
+
+        def owned(db, job_id, context):
+            job = real(db, job_id, context)
+            with app.state.Session() as other:
+                other.get(ExtendPlusJob, job_id).status = "finalizing"
+                other.commit()
+            return job
+        monkeypatch.setattr(extend_plus_router, "_owned", owned)
+        response = client.post("/api/extend-plus/jobs/eplate000001/cancel", headers=csrf(client))
+        assert response.status_code == 409
+        assert error_code(response) == "EXTEND_PLUS_FINALIZING"
+    with app.state.Session() as db:
+        assert db.get(ExtendPlusJob, "eplate000001").cancel_requested is False
+
+
+@pytest.mark.parametrize("status,code", [("complete", 409), ("failed", 409), ("cancelled", 202)])
+def test_cancel_of_an_ended_job(app, status, code):
+    with TestClient(app) as client:
+        user = register(client, "ep_cancel_ended")
+        add_job(app, user["id"], "epended00001", status, cancel_requested=status == "cancelled")
+        response = client.post("/api/extend-plus/jobs/epended00001/cancel", headers=csrf(client))
+        assert response.status_code == code
+        if code == 409:
+            assert error_code(response) == "EXTEND_PLUS_FINISHED"
+        else:
+            assert response.json()["cancel_requested"] is True
+
+
+def test_admin_reads_and_flips_the_pause(app, monkeypatch):
+    monkeypatch.setenv("SX_EXTEND_PLUS_DAILY_USD", "100")
+    monkeypatch.setenv("SX_EXTEND_PLUS_GPU_USD_PER_H", "3.6")
+    path = "/api/admin/extend-plus"
+    with TestClient(app) as admin_client, TestClient(app) as user_client:
+        register(admin_client, "ep_admin")
+        user = register(user_client, "ep_member")
+        assert user_client.get(path).status_code == 403
+        add_job(app, user["id"], "epspent00001", "complete", started_at=utcnow(), provider_cost_microusd=1_250_000)
+        add_job(app, user["id"], "eprun0000001", "running", attempts=1)
+        state = admin_client.get(path).json()
+        assert state["enabled"] is True and state["paused"] is None
+        assert (state["spend_usd_today"], state["in_flight_usd"], state["ceiling_usd"]) == (1.25, 2.43, 100.0)
+        assert state["pauses_again"] is False
+        assert state["dispatcher_alive"] is True and state["dispatcher_seen_at"]
+
+        paused = admin_client.put(path, json={"reason": "bad renders", "pause": True}, headers=csrf(admin_client))
+        assert paused.status_code == 200, paused.text
+        assert paused.json()["paused"]["reason"] == "admin" and paused.json()["paused"]["at"]
+        assert admin_client.get(path).json()["paused"] == paused.json()["paused"]
+        # No room for one more run today: the dispatcher would pause again at once.
+        monkeypatch.setenv("SX_EXTEND_PLUS_DAILY_USD", "3")
+        assert admin_client.get(path).json()["pauses_again"] is True
+
+        both = admin_client.put(path, json={"reason": "both", "pause": True, "unpause": True}, headers=csrf(admin_client))
+        assert both.status_code == 422
+        cleared = admin_client.put(path, json={"reason": "fixed now", "unpause": True}, headers=csrf(admin_client))
+        assert cleared.json()["paused"] is None
+        audit = admin_client.get("/api/admin/audit?action=system.extend_plus").json()["items"]
+        assert [row["reason"] for row in audit] == ["fixed now", "bad renders"]
 
 
 def _render_row(app, user_id, job_id, **fields):

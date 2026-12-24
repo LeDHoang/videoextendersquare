@@ -26,6 +26,7 @@ const CODE_COPY = {
   EXTEND_PLUS_BUSY: 'Extend+ is busy. Try again in a few minutes.',
   EXTEND_PLUS_USER_LIMIT: 'You already have 3 Extend+ jobs going.',
   EXTEND_PLUS_PAUSED: 'Extend+ is paused for now. Your credits were not charged.',
+  EXTEND_PLUS_OFFLINE: 'Extend+ is not running right now. Try again in a few minutes. Your credits were not charged.',
   EXTEND_PLUS_SOURCE: 'Extend+ needs a flat (not 180°/360° or 3D) video.',
   NO_CAPACITY: EXTEND_PLUS_FAILED,
   TIMEOUT: EXTEND_PLUS_FAILED,

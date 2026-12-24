@@ -33,6 +33,11 @@ def test_prod_deploy_needs_the_commit_to_have_passed_ci_on_dev():
     assert 'scripts/check_promotion.py "$GITHUB_SHA"' in text
 
 
+def test_settlement_races_run_on_postgres():
+    step = next(s for s in WORKFLOW["jobs"]["postgres"]["steps"] if "tests/test_settlement_race.py" in str(s.get("run")))
+    assert step["env"]["SX_TEST_POSTGRES_URL"].startswith("postgresql")  # unset, the tests skip and prove nothing
+
+
 def test_migration_tests_run_on_postgres_and_need_the_previous_release():
     steps = WORKFLOW["jobs"]["postgres"]["steps"]
     step = next(s for s in steps if s.get("name") == "Migration tests on PostgreSQL")

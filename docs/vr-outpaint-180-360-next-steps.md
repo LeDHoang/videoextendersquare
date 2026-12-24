@@ -19,7 +19,7 @@ Neither repo states a minimum VRAM or RAM. The only memory figures in the code a
 
 ## Blockers before anything ships
 
-1. **Licence.**
+1. **Licence.** Obtained, confirmed by the owner 2026-12-20.
    - Both node packs are PolyForm Noncommercial.
    - The IC-LoRA (`360vroutpaint_v2_step07000`) needs a commercial licence from Burgstall Labs Oy.
    - The LTX-2 Community licence applies separately.
