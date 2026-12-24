@@ -133,6 +133,9 @@ Complete each item once per environment. Tick it in your own copy of this list.
   - IndexNow: set `SX_INDEXNOW_KEY` in the production `.env` (`openssl rand -hex 16`; never on SIT) and restart. Check that `https://echomultiverse.com/indexnow.txt` returns the key, then publish a public reel and look for "IndexNow accepted" in the app log; Bing Webmaster Tools shows the submissions under IndexNow.
   - Check: `python -I scripts/verify_seo.py --base https://echomultiverse.com` exits 0; Google Rich Results Test on one video reel, one profile and `/about` finds the video and breadcrumb items with no errors.
   - Watch crawl volume in Cloudflare analytics for two weeks. Record the dates in `docs/to-beta.md`.
+- [ ] **Phone app** (before its first store build is tested; `docs/mobile-release.md` section 5).
+  - Set `SX_IOS_APP_ID`, `SX_MOBILE_ANDROID_PACKAGE_ID` and `SX_MOBILE_ANDROID_CERT_SHA256` in the production `.env` and restart `app`. Both `https://echomultiverse.com/.well-known/apple-app-site-association` and `https://echomultiverse.com/.well-known/assetlinks.json` must answer 200 with JSON, without a redirect.
+  - Security → Bots: Bot Fight Mode and every challenge rule must leave `/api/*` and `/.well-known/*` alone. The app and the crawlers of Apple and Google are no browsers: a challenge page is an error to them. Check from a phone on mobile data that the app signs in and lists reels.
   - Then the off-site steps (social profiles and `sameAs`, listings, communities): `docs/seo-presence.md`.
 - [x] **SSL/TLS:**
   - Set the mode to Full.

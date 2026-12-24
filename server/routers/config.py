@@ -10,7 +10,13 @@ from server import media as SM
 from server.billing.parameters import CATALOG_DEFAULTS, MODEL_OVERRIDES_KEY, model_defaults
 from server.billing.service import flag_enabled
 from server.extend_plus import config as extend_plus_config
-from server.features import reel_pack_features, spatial_default_enabled, spatial_video_enabled, stereo_convert_enabled
+from server.features import (
+    mobile_min_version,
+    reel_pack_features,
+    spatial_default_enabled,
+    spatial_video_enabled,
+    stereo_convert_enabled,
+)
 from server.social.auth import AuthContext, get_optional_auth, require_admin_csrf, validate_origin
 from server.social.database import get_db
 from server.social.models import AppSetting, utcnow
@@ -58,6 +64,8 @@ def get_config(context: AuthContext | None = Depends(get_optional_auth), db: Ses
             "image_mb": SM.max_image_upload_bytes() // SM._MB,
             "video_mb": SM.max_video_upload_bytes() // SM._MB,
         },
+        # An older phone app shows its update screen. Installed apps read this name: never rename it.
+        "mobile_min_version": mobile_min_version(),
     }
 
 

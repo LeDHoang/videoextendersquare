@@ -429,8 +429,8 @@ def test_read_receipts_unread_counts_delete_and_history_paging(app):
         assert oldest["next_before"] is None
         assert alice_client.get(f"{base}/messages", params={"before": "x", "after": "y"}).status_code == 422
 
-        # Alice's latest message (m5) is unread for Bob until he marks it read.
-        assert bob_client.get("/api/messages/unread-count").json()["unread_count"] == 1
+        # Alice's four messages are unread for Bob until he marks them read; his own answers read nothing.
+        assert bob_client.get("/api/messages/unread-count").json()["unread_count"] == 4
         # The SPA's boot asks for the count alone; it carries the event cursor
         # the live stream resumes from, as the full bootstrap does.
         cursor = bob_client.get("/api/messages/unread-count").json()["event_cursor"]
@@ -453,6 +453,51 @@ def test_read_receipts_unread_counts_delete_and_history_paging(app):
         deleted = next(m for m in shown if m["id"] == first_id)
         assert deleted["deleted"] is True and deleted["text"] == "" and deleted["content"] == {}
         assert deleted["can_delete"] is False and deleted["can_report"] is False
+
+
+def test_sending_does_not_read_what_the_other_person_wrote(app):
+    with TestClient(app) as alice_client, TestClient(app) as bob_client:
+        register(alice_client, "alice_user", "alice@example.com")
+        register(bob_client, "bob_user", "bob@example.com")
+        conversation_id, _ = _open_conversation(alice_client)
+        path = f"/api/messages/conversations/{conversation_id}"
+        # Bob's answer accepts the request; Alice has not opened it when she sends the next one.
+        assert mutate(bob_client, "POST", f"{path}/messages", {"kind": "text", "text": "hi"}).status_code == 200
+        assert mutate(alice_client, "POST", f"{path}/messages", {"kind": "text", "text": "look"}).status_code == 200
+        assert alice_client.get("/api/messages/unread-count").json()["total"] == 1
+        answer = bob_client.get(f"{path}/messages").json()["messages"][1]
+        assert (answer["text"], answer["read_by_recipient"]) == ("hi", False)
+
+        # Once it is read, her own messages keep her mark up to date.
+        assert mutate(alice_client, "POST", f"{path}/read", {}).json()["unread_count"] == 0
+        assert mutate(alice_client, "POST", f"{path}/messages", {"kind": "text", "text": "more"}).status_code == 200
+        assert alice_client.get("/api/messages/unread-count").json()["total"] == 0
+        assert bob_client.get(f"{path}/messages").json()["messages"][1]["read_by_recipient"] is True
+
+
+def test_the_sender_gets_the_client_id_back_and_nobody_else(app):
+    with TestClient(app) as alice_client, TestClient(app) as bob_client:
+        register(alice_client, "alice_user", "alice@example.com")
+        register(bob_client, "bob_user", "bob@example.com")
+        conversation_id, _ = _open_conversation(alice_client, client_id="alice-first-001")
+        path = f"/api/messages/conversations/{conversation_id}/messages"
+        assert alice_client.get(path).json()["messages"][0]["client_id"] == "alice-first-001"
+        assert bob_client.get(path).json()["messages"][0]["client_id"] is None
+
+
+def test_looking_up_a_conversation_creates_none(app):
+    with TestClient(app) as alice_client, TestClient(app) as bob_client:
+        register(alice_client, "alice_user", "alice@example.com")
+        register(bob_client, "bob_user", "bob@example.com")
+        assert alice_client.get("/api/messages/with/bob_user").json() == {"conversation": None}
+        assert bob_client.get("/api/messages/conversations?box=requests").json()["conversations"] == []
+
+        conversation_id, _ = _open_conversation(alice_client)
+        for client, name in ((alice_client, "Bob_User"), (bob_client, "alice_user")):
+            assert client.get(f"/api/messages/with/{name}").json()["conversation"]["id"] == conversation_id
+        assert alice_client.get("/api/messages/with/nobody_here").status_code == 404
+        assert mutate(bob_client, "PUT", "/api/users/alice_user/block").status_code == 200
+        assert alice_client.get("/api/messages/with/bob_user").json()["detail"]["code"] == "MESSAGING_BLOCKED"
 
 
 def test_blocking_ends_messaging_and_hides_the_thread(app):

@@ -396,6 +396,8 @@ export type Message = {
   can_delete: boolean;
   can_report: boolean;
   read_by_recipient: boolean;
+  /** The `client_id` I sent it with; null on a message of the other person. */
+  client_id: string | null;
   created_at: string | null;
 };
 
@@ -409,6 +411,9 @@ export type MessagesBootstrap = {
   event_cursor: number;
   next_cursor: string | null;
 };
+
+/** GET /api/messages/with/{username}: finds the conversation with one person and creates none. */
+export type ConversationWith = { conversation: Conversation | null };
 
 /** GET /api/messages/conversations/{id}/messages. */
 export type MessagePage = {
@@ -450,6 +455,8 @@ export type Config = {
   /** Empty: the server asks for no Turnstile token. */
   turnstile_site_key: string;
   upload_limits: { image_mb: number; video_mb: number };
+  /** The oldest app version the server works with, like "1.2.0"; empty means every version. See `useUpdateRequired`. */
+  mobile_min_version: string;
   processing: { free: boolean; paid: boolean };
   features: Record<string, unknown> & { reel_packs: { creation: boolean; discovery: boolean; immersive: boolean } };
 };
