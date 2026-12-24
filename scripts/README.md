@@ -40,6 +40,10 @@
 #                          .venv/bin/python scripts/batch_image_renditions.py [--dry-run] [--limit N]
 #                            (builds missing WebP tile / 2D / VR renditions of image
 #                             posts; --dry-run reads post records only)
+#                          .venv/bin/python scripts/batch_purge_deleted_media.py [--days N]
+#                            (dry run: what the deleted-post retention job would delete;
+#                             --closed-accounts [--apply] lists or queues the files of accounts
+#                             closed before the deletion queue existed; see docs/storage-design.md)
 #   verify_*.cjs       — live-endpoint verification probes (see docs/threejs-
 #                        vr-implementation-plan.md §7.2)
 #                          verify_staging.cjs — production-mode checks, backup/restore

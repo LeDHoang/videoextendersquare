@@ -47,7 +47,8 @@ Shared: PostgreSQL (`server/social/database.py`, models `server/social/models.py
 | Map and places | `server/routers/map_tiles.py`, `server/social/geo.py` |
 | Stereo, fisheye, 360 sources | `pipeline/stereo_detect.py`, `pipeline/stereo_eyes.py`, `server/fisheye.py`, `server/insta360.py`, `server/mvhevc.py` |
 | SEO pages, sitemap | `server/seo/` |
-| Limits, abuse, kill switch | `server/quotas.py`, `server/trust.py`, `server/kill_switch.py` |
+| Limits, abuse, kill switch | `server/quotas.py`, `server/storage_quota.py`, `server/trust.py`, `server/kill_switch.py` |
+| Account deletion, file deletion queue, retention, data export | `server/routers/account_safety.py`, `server/file_deletions.py`, `server/upload_log.py`, `server/account_export.py`, `server/routers/account_data.py` |
 | Logs, metrics, alerts | `server/observability.py`, `server/metrics.py` |
 | Frontend routes | `web/src/App.jsx`; API wrapper `web/src/api/client.js` |
 | Deploy, prod and SIT | `deploy/`, `docs/deploy-runbook.md`, `docs/sit-runbook.md` |

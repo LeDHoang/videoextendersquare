@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import io
 import json
 from datetime import timedelta
@@ -595,3 +596,20 @@ def test_backoff_grows_and_stops_at_a_day(Session, buckets):
         now = due
     assert waits[0] == timedelta(minutes=15) and waits[1] == timedelta(minutes=30) and waits[-1] == timedelta(days=1)
     assert json.loads(buckets.objects[(LOGS, f"traces/{item['trace']}.json")])["trace_id"] == item["trace"]
+
+
+def test_the_report_script_changes_nothing_without_apply(Session, monkeypatch, capsys):
+    path = Path(__file__).resolve().parents[1] / "scripts" / "batch_purge_deleted_media.py"
+    spec = importlib.util.spec_from_file_location("batch_purge_deleted_media", path)
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    monkeypatch.setattr(file_deletions, "closed_accounts", lambda db: ["u-closed"])
+    queued = []
+    monkeypatch.setattr(file_deletions, "enqueue_account", lambda db, user_id: queued.append(user_id))
+    script.main(["--days", "30"])
+    script.main(["--closed-accounts"])
+    assert queued == [] and capsys.readouterr().out.count("Nothing changed.") == 2
+    script.main(["--closed-accounts", "--apply"])
+    assert queued == ["u-closed"]
+    with pytest.raises(SystemExit):
+        script.main(["--apply"])

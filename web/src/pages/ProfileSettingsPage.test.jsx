@@ -272,7 +272,7 @@ describe('ProfileSettingsPage', () => {
     fireEvent.change(screen.getByLabelText('BLOCK SOMEONE'), { target: { value: 'ghost' } });
     fireEvent.click(screen.getByRole('button', { name: 'Block' }));
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('No active profile has that handle.'));
-    expect(mocks.api.get).toHaveBeenCalledTimes(1); // list only fetched on mount, never refreshed after a failure
+    expect(mocks.api.get.mock.calls.filter(([path]) => path === '/api/users/me/blocked')).toHaveLength(1); // list only fetched on mount, never refreshed after a failure
     expect(screen.getByText('@spambot')).toBeInTheDocument();
   });
 
@@ -365,5 +365,48 @@ describe('ProfileSettingsPage', () => {
     expect(mocks.hardRedirect).not.toHaveBeenCalled();
     expect(mocks.auth.setUser).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Delete account' })).toBeEnabled();
+  });
+
+  describe('Your data', () => {
+    const answer = (storage, exported) => mocks.api.get.mockImplementation((path) => {
+      if (path === '/api/users/me/storage') return Promise.resolve(storage);
+      if (path === '/api/users/me/export') return exported();
+      return Promise.resolve({ users: [] });
+    });
+    const panel = () => within(screen.getByRole('region', { name: 'Your data' }));
+
+    it('shows how much storage the posts use, with the limit when there is one', async () => {
+      answer({ used_bytes: 1536 * 1024 * 1024, limit_bytes: null });
+      const { unmount } = renderPage();
+      await waitFor(() => expect(panel().getByText('Your posts use 1.5 GB.')).toBeTruthy());
+      expect(panel().queryByRole('meter')).toBeNull();
+      unmount();
+
+      answer({ used_bytes: 1536 * 1024 * 1024, limit_bytes: 5 * 1024 ** 3 });
+      renderPage();
+      await waitFor(() => expect(panel().getByText('Your posts use 1.5 GB of 5.0 GB.')).toBeTruthy());
+      expect(panel().getByRole('meter').getAttribute('aria-valuenow')).toBe(String(1536 * 1024 * 1024));
+    });
+
+    it('downloads the export as a JSON file', async () => {
+      answer({ used_bytes: 0, limit_bytes: null }, () => Promise.resolve({ profile: { username: 'echodev' } }));
+      const saved = [];
+      URL.createObjectURL = vi.fn((blob) => { saved.push(blob); return 'blob:x'; });
+      URL.revokeObjectURL = vi.fn();
+      const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function () { saved.push(this.download); });
+      renderPage();
+      fireEvent.click(panel().getByRole('button', { name: 'Download my data' }));
+      await waitFor(() => expect(saved).toHaveLength(2));
+      expect(saved[0].type).toBe('application/json');
+      expect(saved[1]).toMatch(/^echo-export-echodev-\d{4}-\d\d-\d\d\.json$/);
+      click.mockRestore();
+    });
+
+    it('says when the daily limit is reached', async () => {
+      answer({ used_bytes: 0, limit_bytes: null }, () => Promise.reject(Object.assign(new Error('Too many requests.'), { status: 429 })));
+      renderPage();
+      fireEvent.click(panel().getByRole('button', { name: 'Download my data' }));
+      await waitFor(() => expect(panel().getByRole('alert').textContent).toMatch(/try again tomorrow/i));
+    });
   });
 });

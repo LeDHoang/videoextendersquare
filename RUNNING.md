@@ -212,6 +212,8 @@ refuses to boot until every check in `server/settings.py` passes.
 | `SX_MOD_SPIKE_MIN` | Smallest count the moderation Overview flags as a spike (at least 3x the previous window) | `10` |
 | `SX_STEREO_CONVERT_ENABLED` | MAKE 3D (`POST /api/stereo/convert`, `docs/stereo-3d-reels.md`). It also needs `pip install -r requirements-3d.txt`; without those packages `/api/config` reports it off and the route answers 503 | `0` |
 | `SX_DIRECT_UPLOADS` | `1` lets browsers PUT large uploads straight to the private log bucket through a signed link (`server/upload_parts.py`), falling back to pieces through the site. Needs the `R2_LOG_*` settings plus a CORS rule and an `incoming/` lifecycle rule on that bucket (`docs/storage-design.md`) | `0` |
+| `SX_DELETED_MEDIA_PURGE_DAYS` | Deletes the stored media and upload logs of posts deleted more than this many days ago. Posts removed by staff or with an open report are kept. `scripts/batch_purge_deleted_media.py --days N` prints what a period would delete, changing nothing (`docs/storage-design.md`). 30 is recommended | empty (off) |
+| `SX_STORAGE_QUOTA_MB` | Published media one person may keep, copies included, in MB. Demo and system accounts have no limit. 5120 is recommended | empty (no limit) |
 | `SX_REGISTRATION_ENABLED` | `0` closes public registration (invite-only); `SX_REGISTRATION_ALLOWLIST` emails can still register | `1` |
 | `SX_REGISTRATION_ALLOWLIST` | Comma-separated invite emails honored while registration is closed (case-insensitive) | empty (fully closed) |
 | `DATABASE_URL` | Shared social/messaging/billing database URL | `sqlite:///./data/echo.db` |
