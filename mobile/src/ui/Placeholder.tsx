@@ -1,10 +1,12 @@
-import { Text, View } from 'react-native';
+import { EmptyState } from './states';
+import { Header } from './Header';
+import { Screen } from './Screen';
 
 /** Stands in for a screen its feature has not built yet. */
 export function Placeholder({ title }: { title: string }) {
   return (
-    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-      <Text>{title}</Text>
-    </View>
+    <Screen header={<Header title={title} />}>
+      <EmptyState title="Not in print yet." />
+    </Screen>
   );
 }
