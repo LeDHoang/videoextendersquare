@@ -130,9 +130,9 @@ async function runLoad() {
     }
   };
 
-  const feedProbe = await timed('feed', sessions[0], '/api/feed?limit=12');
+  const feedProbe = await timed('feed', sessions[0], '/api/reels/feed?limit=12');
   let postIds = [];
-  try { postIds = JSON.parse(feedProbe.body).items.map((item) => item.id); } catch { /* no posts yet */ }
+  try { postIds = JSON.parse(feedProbe.body).items.map((item) => item.post_id).filter(Boolean); } catch { /* no posts yet */ }
   if (!postIds.length) console.log('note: the feed is empty, so views and impressions are skipped. Publish a post first (verify_staging.cjs --drill seed).');
 
   const deadline = Date.now() + DURATION_S * 1000;
@@ -158,7 +158,7 @@ async function runLoad() {
   const virtualUser = async (index) => {
     const session = sessions[index % sessions.length];
     while (Date.now() < deadline) {
-      await timed('feed', session, '/api/feed?limit=12');
+      await timed('feed', session, '/api/reels/feed?limit=12');
       if (postIds.length) {
         const post = postIds[Math.floor(Math.random() * postIds.length)];
         await timed('view', session, `/api/posts/${post}/view`, { method: 'POST', json: { watch_ms: 1500, duration_ms: 8000, source: 'load-test' } });

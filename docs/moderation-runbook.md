@@ -101,7 +101,7 @@ which goes to the audit log, and each staff account is limited to 120 actions an
 | Users | Moderator | Search by username, email or id. A user page shows status, role, sessions, reports against and by them, posts, support requests and staff history. SUSPEND and SIGN OUT EVERYWHERE (not on staff accounts). |
 | Users | Admin | Also REINSTATE, CHANGE ROLE, ADJUST CREDITS and DELETE ACCOUNT, plus the wallet, ledger and purchases with a Stripe link. |
 | Content | Moderator | Search posts, Reel Packs and comments by text, id or owner. REMOVE works as `remove_content`. Messages stay reachable only through reports. |
-| Content | Admin | RESTORE a removed post, pack or comment, here or from its report. A post comes back published: its kept local media is uploaded to the bucket again (409 `MEDIA_MISSING` if the originals are gone, 503 `MEDIA_STORE_UNAVAILABLE` if the upload fails; nothing changes in either case). A pack returns as a draft. Content its author deleted cannot be restored (`NOT_REMOVED_BY_STAFF`). PURGE MEDIA on a removed post deletes its files for good (§Takedowns); a purged post cannot be restored (`MEDIA_PURGED`). |
+| Content | Admin | RESTORE a removed post, pack or comment, here or from its report. A post comes back published: its kept local media is uploaded to the bucket again (409 `MEDIA_MISSING` if the originals are gone, 503 `MEDIA_STORE_UNAVAILABLE` if the upload fails; nothing changes in either case). A pack returns as a draft. Content its author deleted (DELETED BY AUTHOR), or a comment the creator of the post deleted (DELETED BY POST CREATOR), cannot be restored (`NOT_REMOVED_BY_STAFF`). PURGE MEDIA on a removed post deletes its files and their upload log copies for good (§Takedowns); a purged post cannot be restored (`MEDIA_PURGED`). |
 | Tags | Moderator | Search tags. BLOCK hides a tag from posts, packs, search and its own page, and new posts cannot use it; the posts stay up. A tag nobody has used yet can be blocked from the search box. |
 | Tags | Admin | UNBLOCK brings the tag back on every post and pack that carried it. |
 | Overview | Moderator | Open queues as tiles (click to open them), reports by status and reason, and each metric against the period before, as bars. Admins also see the operations block. |
@@ -202,15 +202,23 @@ app, press PURGE MEDIA on the removed post (Content tab, admin only), purge in
 Cloudflare every URL the purge lists, then check that `curl -sI` returns `404` with no
 `cf-cache-status: HIT`.
 
-PURGE MEDIA deletes the post's published files. Two processing copies stay: the job
-result in the public bucket (`jobs/<hash>/`, deleted by its lifecycle rule after 30 days)
-and the staff-only source copy in the log bucket (`files/<trace_id>/`). The UPLOAD LOGS tab
-shows both for the post. Keep the source copy while an S1 report to the authorities needs
-it; delete both in R2 by hand when the case requires it.
+PURGE MEDIA deletes the post's published files, its job results and its staff-only source
+copies in the log bucket. **While an S1 report to the authorities needs the source, tick
+KEEP THE SOURCE COPY in the dialog**; purge again without it when the case is closed.
 
-Deleting an account, or an owner deleting a post, only hides the posts: their files
-stay in the bucket. For a privacy request that asks for the files to go, find the
-posts in the Content tab (status REMOVED) and purge each one.
+Deleting an account (by the person or an admin) deletes all their stored files: published
+media, upload logs, direct uploads, job results and avatar. An owner deleting one post only
+hides it; its files go when the retention job is on (`SX_DELETED_MEDIA_PURGE_DAYS`), when
+the account is deleted, or when you purge the post.
+
+**Evidence is kept.** The files of a post that staff removed, and of a post or owner with an
+open report, stay after an account deletion and are never deleted by the retention job.
+So close reports when they are done, and press PURGE MEDIA on a removed post once its files
+are no longer needed (an appeal, a legal case).
+
+The Overview tab, FILE DELETIONS (admin), lists files that could not be deleted and files
+kept as evidence. Failed ones are tried again by themselves. If one keeps failing for a day,
+check the bucket token and R2 status; the row names the post, upload or file.
 
 ## Drill log
 

@@ -9138,10 +9138,12 @@ window.WebXRVR = window.WebXRVR || (function () {
   }
 
   // Trigger/mouse press on the main panel starts a drag; nav and keyboard
-  // still click on press.
-  function beginShellDrag(hit) {
+  // still click on press. Closing the fingers moves a hand's ray, so a pinch gets
+  // about 1.5 degrees (48 canvas px) before it counts as a drag, not 12 px.
+  function beginShellDrag(hit, source) {
     if (!shellDrag || !hit || hit.panel !== 'main' || shellMainY === null) return false;
-    shellDrag.begin(shellMainY, Date.now());
+    const pinch = !!source && (!!source.hand || source.targetRayMode === 'transient-pointer');
+    shellDrag.begin(shellMainY, Date.now(), pinch ? 48 : 0);
     return true;
   }
 
@@ -10194,13 +10196,15 @@ window.WebXRVR = window.WebXRVR || (function () {
   }
 
   // Shared-laser source preference (upstream pointerEligible): the right
-  // hand drives the laser/hover when tracked, else the first source. Pure
+  // hand drives the laser/hover when tracked, else the first source. A visionOS
+  // pinch wins over both: it is the input that clicks, the hands never do. Pure
   // (testable) — handedness comes straight from the XR input source.
   function pickPointerSource(sources) {
     const list = (sources || []).filter(Boolean);
     if (list.length === 0) return null;
+    const pinch = list.find((s) => s.targetRayMode === 'transient-pointer');
     const right = list.find((s) => s && s.handedness === 'right');
-    return right || list[0];
+    return pinch || right || list[0];
   }
 
   // The ray the laser currently shows (per-frame copy). Trigger clicks from
@@ -12376,6 +12380,19 @@ window.WebXRVR = window.WebXRVR || (function () {
           grabControllerIdx = -1;
         }
       }
+
+      // Continue a trigger-drag scroll on the comments list (content
+      // follows the hand; the laser pass refreshes lastCommentsCanvasY).
+      // Before the gamepad check below: with hand tracking on, the pinch that
+      // drags can sit beside a right hand that has no gamepad.
+      if (cPanelDrag && cPanelHover) {
+        const before = cPanelScrollY;
+        cPanelScrollY = clampPanelScroll(cPanelDragStartScroll - (lastCommentsCanvasY - cPanelDragStartCanvasY));
+        if (cPanelScrollY !== before) {
+          cPanelDragMoved = true;
+          vrLastUiUploadT = -1;
+        }
+      }
     }
 
     // Prefer the right controller, but keep every core action usable with
@@ -12465,17 +12482,6 @@ window.WebXRVR = window.WebXRVR || (function () {
         showControls();
       }
       prevBtnState.rightA = aPressed;
-
-      // Continue a trigger-drag scroll on the comments list (content
-      // follows the hand; the laser pass refreshes lastCommentsCanvasY).
-      if (cPanelDrag && cPanelHover) {
-        const before = cPanelScrollY;
-        cPanelScrollY = clampPanelScroll(cPanelDragStartScroll - (lastCommentsCanvasY - cPanelDragStartCanvasY));
-        if (cPanelScrollY !== before) {
-          cPanelDragMoved = true;
-          vrLastUiUploadT = -1;
-        }
-      }
     }
 
     // ── B button: toggle guide & controls panel ──
@@ -12549,7 +12555,9 @@ window.WebXRVR = window.WebXRVR || (function () {
 
   function setupVRControllers() {
     if (!renderer || !renderer.xr || vrControllers.length > 0) return;
-    for (let i = 0; i < 2; i++) {
+    // Four, not two: with hand tracking granted on visionOS the hands hold inputs
+    // 0 and 1 without ever firing select, and the pinches arrive as 2 and 3.
+    for (let i = 0; i < 4; i++) {
       const controller = renderer.xr.getController(i);
       controller.addEventListener('selectstart', onVRSelectStart);
       controller.addEventListener('selectend', onVRSelectEnd);
@@ -12559,12 +12567,30 @@ window.WebXRVR = window.WebXRVR || (function () {
     }
   }
 
+  // A visionOS pinch exists only while the fingers are closed, so at the press the
+  // stored ray is still the last pinch's (or a hand's). Aim it at this pinch, or the
+  // jump on the next frame counts as a drag and swallows the click.
+  function aimAtPinch(ev) {
+    const source = ev && ev.data;
+    if (!source || source.targetRayMode !== 'transient-pointer' || !ev.target) return;
+    ev.target.updateMatrixWorld();
+    const m = ev.target.matrixWorld.elements;
+    if (!activeRayOrigin) activeRayOrigin = new THREE.Vector3();
+    if (!activeRayDir) activeRayDir = new THREE.Vector3();
+    activeRayOrigin.set(m[12], m[13], m[14]);
+    activeRayDir.set(-m[8], -m[9], -m[10]).normalize();
+    activeRayHandedness = source.handedness || '';
+    activeRayInputSource = source;
+    hoveredButton = Math.max(-1, updateLaserPointer(activeRayOrigin, activeRayDir));
+  }
+
   // XR trigger on the globe = GRAB (same drag machine as the mouse): hold the
   // trigger and sweep the controller to turn the planet under the laser; a
   // clean press-release is still a tap (zoom / select), dispatched by
   // endEarthDrag. Dock buttons keep their own click path.
   let earthXrGrabActive = false; // WebXR order: selectstart → select → selectend
   function onVRSelectStart(ev) {
+    aimAtPinch(ev);
     if (sceneMode === 'earth' && earthMesh && activeRayOrigin && activeRayDir && hoveredButton < 0 &&
         !shellHover.panel &&
         !earthHudPanelHit(activeRayOrigin, activeRayDir)) {
@@ -12578,7 +12604,7 @@ window.WebXRVR = window.WebXRVR || (function () {
     // A new press stops any fling; on the main panel it starts a drag.
     if (shellDrag) shellDrag.stop();
     if (shellHover.panel === 'main' && activeRayOrigin && activeRayDir) {
-      beginShellDrag(shellRaycast(activeRayOrigin, activeRayDir));
+      beginShellDrag(shellRaycast(activeRayOrigin, activeRayDir), ev && ev.data);
     }
     // Begin a trigger-drag scroll when pressing on the panel list/scrollbar.
     if (commentsPanelVisible && cPanelHover &&

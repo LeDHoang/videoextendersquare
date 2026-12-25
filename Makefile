@@ -3,7 +3,9 @@ PY := .venv/bin/python
 PIP := .venv/bin/pip
 UVICORN := .venv/bin/uvicorn
 
-.PHONY: dev build start install install-dev migrate test streamlit clean
+UV := uvx uv@0.14.0
+
+.PHONY: dev build start install install-dev lock migrate test streamlit clean
 
 ## dev: concurrently runs FastAPI (8000) + Vite dev (5173)
 dev:
@@ -31,6 +33,14 @@ install:
 ## install-dev: install runtime, frontend, and test dependencies
 install-dev: install
 	$(PIP) install -r requirements-dev.txt
+
+## lock: rebuild the hashed locks after editing requirements*.txt (needs uv).
+## Keeps every pin that still fits. To upgrade: make lock LOCK_ARGS="--upgrade"
+## or LOCK_ARGS="--upgrade-package pillow". See docs/deploy-runbook.md section 3.
+LOCK := $(UV) pip compile --quiet --python-version 3.12 --python-platform x86_64-manylinux_2_28 --generate-hashes --custom-compile-command "make lock"
+lock:
+	$(LOCK) $(LOCK_ARGS) requirements-captions.txt -o requirements-lock.txt
+	$(LOCK) $(LOCK_ARGS) requirements-dev.txt requirements-captions.txt -c requirements-lock.txt -o requirements-dev-lock.txt
 
 ## migrate: apply database schema migrations
 migrate:

@@ -388,6 +388,53 @@ def test_cancel_while_running_cancels_remote(env):
     _assert_released(env, job_id)
 
 
+def _cancel(env, job_id):
+    with env.Session() as db:
+        db.get(ExtendPlusJob, job_id).cancel_requested = True
+        db.commit()
+
+
+def test_cancel_during_validation_is_honoured(env, monkeypatch):
+    """The API accepts a cancel until delivery starts, so one that lands during the file checks is not charged."""
+    job_id = _make_job(env)
+    real = validate.check_outputs
+
+    def check(*args, **kwargs):
+        result = real(*args, **kwargs)
+        _cancel(env, job_id)
+        return result
+    monkeypatch.setattr(validate, "check_outputs", check)
+    job, _ = _run(env, job_id)
+    assert job.status == "cancelled"
+    _assert_released(env, job_id)
+    assert env.s3.keys("public", output._r2_prefix(job_id)) == []
+
+
+def test_cancel_during_the_upload_starts_no_run(env, monkeypatch):
+    job_id = _make_job(env)
+    real = media_store.upload_to
+
+    def upload(*args, **kwargs):
+        real(*args, **kwargs)
+        _cancel(env, job_id)
+    monkeypatch.setattr(media_store, "upload_to", upload)
+    _tick(env, env.now)
+    assert _job(env, job_id).status == "cancelled" and env.fake._jobs == {}
+    _assert_released(env, job_id)
+
+
+def test_each_tick_writes_the_heartbeat(env):
+    with env.Session() as db:
+        assert not config.dispatcher_alive(db, env.now)  # never ran
+    _tick(env, env.now)
+    with env.Session() as db:
+        assert config.dispatcher_alive(db, env.now + timedelta(minutes=4))  # a deploy's restart
+        assert not config.dispatcher_alive(db, env.now + timedelta(minutes=6))
+    _tick(env, env.now + timedelta(minutes=10))
+    with env.Session() as db:
+        assert config.dispatcher_alive(db, env.now + timedelta(minutes=11))
+
+
 def _pause(env, value):
     with env.Session() as db:
         db.add(AppSetting(key=config.PAUSED_KEY, value=value))
@@ -427,32 +474,39 @@ def test_timeout_releases(env):
     _assert_released(env, job_id)
 
 
-def test_validation_bad_codec_retries_then_fails(env):
+def test_validation_failure_is_final(env):
+    """The same clip renders to the same bad file: a second GPU run would only cost again."""
     job_id = _make_job(env)
     FakeBackend.script[job_id] = "bad_codec"
     env.s3.probe_overrides["master.mp4"] = {"codec_name": "h264", "codec_tag_string": "avc1"}
     job, _ = _run(env, job_id)
-    assert job.status == "failed" and job.error_code == "VALIDATION_FAILED" and job.attempts == 2
+    assert (job.status, job.error_code, job.attempts) == ("failed", "VALIDATION_FAILED", 1)
+    assert len(env.fake._jobs) == 1
     _assert_released(env, job_id)
+
+
+def test_a_failed_probe_is_checked_again_not_rendered_again(env, monkeypatch):
+    calls = _fail_first_call(monkeypatch, validate, "_probe", RuntimeError("ffprobe exited with 1"))
+    job_id = _make_job(env)
+    job, _ = _run(env, job_id)
+    assert (job.status, job.attempts) == ("complete", 1) and calls["n"] > 1
+    assert len(env.fake._jobs) == 1
 
 
 def test_retry_ignores_attempt_one_files(env):
     job_id = _make_job(env)
-    FakeBackend.script[job_id] = "bad_codec"
-    env.s3.probe_overrides["master.mp4"] = {"codec_name": "h264", "codec_tag_string": "avc1"}
+    FakeBackend.script[job_id] = "retryable"
     job, now = _run(env, job_id, until=lambda job: job.attempts == 2)
     FakeBackend.script.pop(job_id)
-    env.s3.probe_overrides.clear()
     payload = env.fake._jobs[job.remote_id]["payload"]
     assert all("/a2/" in out["put_url"] for out in payload["outputs"].values())
-    bad_master = env.s3.objects[("gpu", f"extend-plus/{job_id}/a1/master.mp4")]
     # A late upload from attempt 1 lands after attempt 2 started.
     env.s3.objects[("gpu", f"extend-plus/{job_id}/a1/master.mp4")] = b"late upload from attempt 1"
     job, _ = _run(env, job_id, start=now)
     assert job.status == "complete"
     assert env.s3.copies and all(f"extend-plus/{job_id}/a2/" in key for key in env.s3.copies)
     master = env.s3.objects[("public", output._r2_prefix(job_id) + "master.mp4")]
-    assert master and master not in (bad_master, b"late upload from attempt 1")
+    assert master and master != b"late upload from attempt 1"
     assert env.s3.keys("gpu", f"extend-plus/{job_id}/") == []  # both attempts' files go once complete
 
 
@@ -626,6 +680,124 @@ def test_daily_spend_pauses_dispatch(env, monkeypatch):
     assert _job(env, job_id).status == "queued"
     with env.Session() as db:
         assert db.get(AppSetting, config.PAUSED_KEY).value["reason"] == "daily_spend"
+
+
+def _book(env, usd: float) -> None:
+    """A finished job that cost *usd* today."""
+    spent = _make_job(env)
+    with env.Session() as db:
+        row = db.get(ExtendPlusJob, spent)
+        row.status, row.started_at, row.provider_cost_microusd = "complete", env.now, int(usd * 1_000_000)
+        db.commit()
+
+
+def _pause_reason(env):
+    with env.Session() as db:
+        return (config.paused(db) or {}).get("reason")
+
+
+# At $3.60/h ($0.001 a second) the most one attempt can book: 40 min to its deadline + the 30 s idle tail.
+RUN_USD = 2.43
+
+
+@pytest.fixture
+def rate(monkeypatch):
+    monkeypatch.setenv("SX_EXTEND_PLUS_GPU_USD_PER_H", "3.6")
+
+
+def test_runs_in_flight_hold_the_next_dispatch_without_a_pause(env, monkeypatch, rate):
+    """Two runs could cost $4.86 together: over $4, so the second waits for the first one's real cost."""
+    monkeypatch.setenv("SX_EXTEND_PLUS_DAILY_USD", "4")
+    first, second = _make_job(env, at=env.now - timedelta(minutes=1)), _make_job(env)
+    FakeBackend.script[first] = "hang"
+    _tick(env, env.now)
+    _tick(env, env.now + timedelta(seconds=16))
+    assert (_job(env, first).status, _job(env, second).status) == ("submitted", "queued") or \
+        (_job(env, first).status, _job(env, second).status) == ("running", "queued")
+    assert _pause_reason(env) is None
+    FakeBackend.script.pop(first)  # it ends, for far less than the worst case
+    job, _ = _run(env, second, start=env.now + timedelta(seconds=32))
+    assert job.status == "complete" and _job(env, first).status == "complete"
+
+
+def test_no_room_for_one_more_run_pauses(env, monkeypatch, rate):
+    """Booked spend only grows: once a whole run no longer fits today, dispatch stops before the ceiling."""
+    monkeypatch.setenv("SX_EXTEND_PLUS_DAILY_USD", "10")
+    _book(env, 10 - RUN_USD + 0.01)
+    job_id = _make_job(env)
+    _tick(env, env.now)
+    assert _job(env, job_id).status == "queued" and _pause_reason(env) == "daily_spend"
+
+
+def test_a_run_that_fits_under_the_ceiling_starts(env, monkeypatch, rate):
+    monkeypatch.setenv("SX_EXTEND_PLUS_DAILY_USD", "10")
+    _book(env, 10 - RUN_USD)
+    job_id = _make_job(env)
+    _tick(env, env.now)
+    assert _job(env, job_id).status == "submitted" and _pause_reason(env) is None
+
+
+def test_an_attempt_is_counted_once(env, rate):
+    """In flight at the worst case until its cost is booked, then only the booked cost."""
+    job_id = _make_job(env)
+    FakeBackend.script[job_id] = "retryable"
+    _tick(env, env.now)
+    with env.Session() as db:
+        assert dispatcher.in_flight_microusd(db) == int(RUN_USD * 1_000_000)
+        assert dispatcher.in_flight_microusd(db, exclude=job_id) == 0
+        job = db.get(ExtendPlusJob, job_id)
+        job.result = {"attempt": 1}
+        db.commit()
+        assert dispatcher.in_flight_microusd(db) == 0
+
+
+def test_retry_stops_at_the_ceiling(env, monkeypatch, rate):
+    monkeypatch.setenv("SX_EXTEND_PLUS_DAILY_USD", "10")
+    job_id = _make_job(env)
+    FakeBackend.script[job_id] = "retryable"
+    _tick(env, env.now)
+    _book(env, 9)
+    job, _ = _run(env, job_id, start=env.now + timedelta(seconds=16))
+    assert (job.status, job.error_code, job.attempts) == ("failed", "OOM", 1)
+    assert len(env.fake._jobs) == 1 and _pause_reason(env) == "daily_spend"
+    _assert_released(env, job_id)
+
+
+def test_retry_stops_while_paused(env):
+    job_id = _make_job(env)
+    FakeBackend.script[job_id] = "retryable"
+    _tick(env, env.now)
+    _pause(env, {"reason": "admin", "at": env.now.isoformat()})
+    job, _ = _run(env, job_id, start=env.now + timedelta(seconds=16))
+    assert (job.status, job.attempts) == ("failed", 1) and len(env.fake._jobs) == 1
+    _assert_released(env, job_id)
+
+
+def test_a_lost_submit_is_booked_when_given_up(env, rate):
+    """The provider may have run it: its worst case must not leave today's spend when the job ends."""
+    job_id = _make_job(env)
+    FakeBackend.script[job_id] = "lost_reply"
+    _tick(env, env.now)
+    _tick(env, env.now + timedelta(minutes=30))
+    job = _job(env, job_id)
+    assert job.error_code == "SUBMIT_LOST" and job.provider_cost_microusd == 1_830_000  # 30 min + the tail
+
+
+def test_a_failed_remote_cancel_books_the_whole_run(env, monkeypatch, rate):
+    """The run goes on without us: it may bill to its deadline."""
+    from server.extend_plus.backends.base import BackendError
+
+    job_id = _make_job(env)
+    FakeBackend.script[job_id] = "hang"
+    _run(env, job_id, until=lambda job: job.status == "running")
+    _cancel(env, job_id)
+
+    def broken(remote_id):
+        raise BackendError("fake: read timed out")
+    monkeypatch.setattr(env.fake, "cancel", broken)
+    _tick(env, env.now + timedelta(minutes=5))
+    job = _job(env, job_id)
+    assert job.status == "cancelled" and job.provider_cost_microusd == int(RUN_USD * 1_000_000)
 
 
 def test_provider_cost_from_report_total(env, monkeypatch):
@@ -915,6 +1087,10 @@ def test_alert_metrics(env, monkeypatch):
     alerts = metrics.evaluate_alerts(snap)
     assert {"extend_plus_queue_age", "extend_plus_stuck_holds", "extend_plus_spend"} <= set(alerts)
     assert "extend_plus_failures" not in alerts  # 1 failure, under SX_ALERT_FAILURES (3)
+    under = {**gauges, "spend_usd_today": 2.0}
+    assert "extend_plus_spend" not in metrics.evaluate_alerts({**snap, "extend_plus": under})
+    # Dispatch pauses while one more run no longer fits, before the booked spend reaches the ceiling.
+    assert "extend_plus_spend" in metrics.evaluate_alerts({**snap, "extend_plus": {**under, "paused": "daily_spend"}})
     snap["extend_plus"] = {**gauges, "failures_hour": 3}
     assert "extend_plus_failures" in metrics.evaluate_alerts(snap)
 

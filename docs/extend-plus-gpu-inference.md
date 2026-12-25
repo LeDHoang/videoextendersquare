@@ -69,8 +69,10 @@ Three rules hold the design together:
 1. Access: `extend_plus_access` is `admin`, `allowlist` or `all`. Admins always pass.
 2. The kill switch.
 3. The pause flag. A pause gives `503 EXTEND_PLUS_PAUSED`.
-4. The staged clip: flat mono, 1–15 s.
-5. The limits:
+4. The dispatcher's heartbeat (`app_settings["extend_plus_heartbeat"]`, written each tick). Over
+   5 min old, or none: `503 EXTEND_PLUS_OFFLINE`.
+5. The staged clip: flat mono, 1–15 s. A file cut short counts at the length its packets hold.
+6. The limits:
    - At most 3 open jobs per user, else `429 EXTEND_PLUS_USER_LIMIT`.
    - At most `SX_EXTEND_PLUS_MAX_QUEUED` (default 10) open jobs in total, else
      `429 EXTEND_PLUS_BUSY`.
@@ -129,7 +131,10 @@ queued ─▶ preparing ─▶ submitting ─▶ submitted ─▶ running ─▶
   3. `settle()` delivers the result.
 - **On `FAILED` or `CANCELLED`:**
   - If the worker said `retryable: false`, the job fails.
-  - Otherwise (a retryable error, a crash, a preemption, no report) the job retries once.
+  - Otherwise (a retryable error, a crash, a preemption, no report) the job retries once, unless
+    dispatch is paused or the daily ceiling has no room: then it fails.
+- **Files that fail validation** fail the job with no retry: the same clip gives the same files. When
+  ffprobe could not read a file, the next poll checks again.
 - **Cost:** each attempt's cost is added once, from `timings.total`. With no report, it uses the
   wall clock since the submit.
 
@@ -318,14 +323,19 @@ More rules:
 - **One bad job never stops the others.** `_each` rolls back and logs, and the next tick tries
   again.
 - **Pause:** the flag is `app_settings["extend_plus_paused"]` = `{reason, at}`. While it is set,
-  dispatch stops and new submits get 503. Two things set it:
+  dispatch stops, nothing is retried and new submits get 503. Three things set it:
   - A provider 401 or 403 (`BackendError(auth=True)`).
-  - Today's GPU spend reaching `SX_EXTEND_PLUS_DAILY_USD`.
+  - Today's booked GPU spend leaving no room under `SX_EXTEND_PLUS_DAILY_USD` for one more run at its
+    worst case (the 40 min run deadline plus the idle tail: $3.73 at $5.53/h). Runs in flight count at
+    that worst case too; when only they take the room, dispatch waits without a pause.
+  - An admin.
 
-  An admin clears it with `PUT /api/admin/extend-plus` and `{"unpause": true, "reason": ...}`. The
+  An admin sets and clears it on the EXTEND+ card of the staff console, or with `PUT /api/admin/extend-plus` and `{"unpause": true, "reason": ...}`. The
   same route sets `access` and `allowlist`.
 - **Cancel by the user:** `POST /api/extend-plus/jobs/{id}/cancel`. It gives
-  `409 EXTEND_PLUS_FINALIZING` once delivery has started.
+  `409 EXTEND_PLUS_FINALIZING` once delivery has started and `409 EXTEND_PLUS_FINISHED` after it. A
+  cancel answered with 202 is never charged: the route sets its flag in one conditional `UPDATE`, and
+  the dispatcher locks the row before it starts the delivery.
 - **Secrets:**
   - Presigned URLs are never logged or stored.
   - Sentry events and breadcrumbs drop the query strings.
@@ -420,7 +430,7 @@ On the VPS (`.env`, read by `app` and `gpu-dispatcher`):
 | `SX_EXTEND_PLUS_MAX_QUEUED` | 10 | Open jobs in total before `EXTEND_PLUS_BUSY` |
 | `SX_EXTEND_PLUS_GPU_USD_PER_H` | none | GPU price per hour, for the cost record. Use the endpoint's real price (the flex price for flex workers) |
 | `SX_EXTEND_PLUS_IDLE_S` | 30 | Idle seconds a worker bills after its last job before it scales down (Modal `scaledown_window`) |
-| `SX_EXTEND_PLUS_DAILY_USD` | none | Daily spend cap that triggers a pause |
+| `SX_EXTEND_PLUS_DAILY_USD` | none | Daily spend cap (UTC day). Set it well above one worst-case run ($3.73 at $5.53/h), or dispatch pauses at once |
 | `SX_EXTEND_PLUS_WARM` | none | Warm workers by time of day, `"HH:MM-HH:MM=N, ..."` in ICT. Checked once a minute; the provider is called only when the number changes |
 
 **With a real backend the dispatcher exits 1 unless both spend variables are set above 0**, so GPU

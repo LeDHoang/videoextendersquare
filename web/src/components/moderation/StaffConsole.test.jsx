@@ -2,6 +2,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AuditPanel from './AuditPanel.jsx';
 import ContentPanel from './ContentPanel.jsx';
+import ExtendPlusCard from './ExtendPlusCard.jsx';
+import FileDeletionsCard from './FileDeletionsCard.jsx';
 import SensitivityCard from './SensitivityCard.jsx';
 import TagsPanel from './TagsPanel.jsx';
 import UploadLogsPanel from './UploadLogsPanel.jsx';
@@ -267,11 +269,28 @@ describe('ContentPanel purge', () => {
     await waitFor(() => expect(screen.getByText('PURGE MEDIA')).toBeTruthy());
     fireEvent.click(screen.getByText('PURGE MEDIA'));
     reasonAndSubmit('PURGE FOREVER');
-    await waitFor(() => expect(mocks.api.post).toHaveBeenCalledWith('/api/admin/content/post/p1/purge', { reason: 'test reason' }));
+    await waitFor(() => expect(mocks.api.post).toHaveBeenCalledWith('/api/admin/content/post/p1/purge', { reason: 'test reason', keep_source: false }));
     await waitFor(() => expect(screen.getByLabelText('URLs to purge').value).toContain('uploads/a-poster.jpg'));
     // A purged post has nothing left to restore.
     expect(screen.getByText(/REMOVED · MEDIA PURGED/)).toBeTruthy();
     expect(screen.queryByText('RESTORE')).toBeNull();
+  });
+
+  it('can keep the source copy as evidence, and says what happened to the log files', async () => {
+    mocks.api.get.mockResolvedValue({ items: [removed], next_cursor: null });
+    mocks.api.post.mockResolvedValue({ item: { ...removed, purged: true }, deleted: 2, urls: [], log_files: { deleted: 0, waiting: 0, kept: true } });
+    render(<ContentPanel viewer={ADMIN} onOpenUser={() => {}} />);
+    await waitFor(() => expect(screen.getByText('PURGE MEDIA')).toBeTruthy());
+    fireEvent.click(screen.getByText('PURGE MEDIA'));
+    fireEvent.click(screen.getByLabelText('Keep the source copy'));
+    reasonAndSubmit('PURGE FOREVER');
+    await waitFor(() => expect(mocks.api.post).toHaveBeenCalledWith('/api/admin/content/post/p1/purge', { reason: 'test reason', keep_source: true }));
+    await waitFor(() => expect(screen.getByText(/source copy is kept/i)).toBeTruthy());
+
+    mocks.api.post.mockResolvedValue({ item: { ...removed, purged: true }, deleted: 0, urls: [], log_files: { deleted: 1, waiting: 2, kept: false } });
+    fireEvent.click(screen.getByText('PURGE MEDIA'));
+    reasonAndSubmit('PURGE FOREVER');
+    await waitFor(() => expect(screen.getByText(/2 log copies could not be deleted yet/i)).toBeTruthy());
   });
 });
 
@@ -308,6 +327,52 @@ describe('TagsPanel', () => {
   });
 });
 
+describe('ExtendPlusCard', () => {
+  const state = (overrides = {}) => ({
+    access: 'all', allowlist: [], enabled: true, paused: null, spend_usd_today: 12.345, in_flight_usd: 3.73,
+    ceiling_usd: 100, pauses_again: false, dispatcher_alive: true, dispatcher_seen_at: '2026-12-24T05:10:00+00:00', ...overrides,
+  });
+
+  it('shows the spend and pauses with a reason', async () => {
+    mocks.api.get.mockResolvedValue(state());
+    mocks.api.put.mockResolvedValue(state({ paused: { reason: 'admin', at: '2026-12-24T05:12:00+00:00' } }));
+    render(<ExtendPlusCard />);
+    await waitFor(() => expect(screen.getByText('$12.35 / $100.00')).toBeTruthy());
+    expect(screen.getByText('RUNNING')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'PAUSE' }));
+    reasonAndSubmit('PAUSE');
+    await waitFor(() => expect(mocks.api.put).toHaveBeenCalledWith('/api/admin/extend-plus', { pause: true, reason: 'test reason' }));
+    await waitFor(() => expect(screen.getByText('PAUSED')).toBeTruthy());
+    expect(screen.getByText(/Paused by staff\. Since 2026-12-24 05:12 UTC/)).toBeTruthy();
+  });
+
+  it('says why it paused and warns when a resume will not hold', async () => {
+    mocks.api.get.mockResolvedValue(state({ paused: { reason: 'daily_spend', at: '2026-12-24T03:00:00+00:00' }, pauses_again: true }));
+    mocks.api.put.mockResolvedValue(state());
+    render(<ExtendPlusCard />);
+    await waitFor(() => expect(screen.getByText(/no room left under today's ceiling/i)).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'RESUME' }));
+    expect(within(screen.getByRole('dialog')).getByText(/pauses again within seconds/)).toBeTruthy();
+    reasonAndSubmit('RESUME');
+    await waitFor(() => expect(mocks.api.put).toHaveBeenCalledWith('/api/admin/extend-plus', { unpause: true, reason: 'test reason' }));
+    await waitFor(() => expect(screen.getByText('RUNNING')).toBeTruthy());
+  });
+
+  it('flags a dead dispatcher', async () => {
+    mocks.api.get.mockResolvedValue(state({ dispatcher_alive: false, dispatcher_seen_at: null }));
+    render(<ExtendPlusCard />);
+    await waitFor(() => expect(screen.getByText('OFFLINE')).toBeTruthy());
+    expect(screen.getByText(/new jobs are refused/i)).toBeTruthy();
+  });
+
+  it('draws nothing while Extend+ is off', async () => {
+    mocks.api.get.mockResolvedValue(state({ enabled: false }));
+    const { container } = render(<ExtendPlusCard />);
+    await waitFor(() => expect(mocks.api.get).toHaveBeenCalled());
+    expect(container.innerHTML).toBe('');
+  });
+});
+
 describe('SensitivityCard', () => {
   const body = (community = 2) => ({
     sensitivity: { community, abuse: 2 },
@@ -337,5 +402,29 @@ describe('SensitivityCard', () => {
     reasonAndSubmit('SAVE');
     await waitFor(() => expect(mocks.api.put).toHaveBeenCalledWith('/api/admin/alert-sensitivity', { community: 4, abuse: 2, reason: 'test reason' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  });
+});
+
+describe('FileDeletionsCard', () => {
+  const report = (overrides = {}) => ({
+    counts: { failed: 0, held: 0, pending: 0 }, items: [], closed_accounts: 0,
+    retention: { enabled: false, days: 30, posts: 3, bytes: 5 * 1024 ** 3, held: { removed_by_staff: 2 }, held_bytes: 1024 ** 3 }, ...overrides,
+  });
+
+  it('lists files that could not be deleted, and what the switched-off retention job would delete', async () => {
+    mocks.api.get.mockResolvedValue(report({
+      counts: { failed: 1, held: 1, pending: 0 },
+      items: [
+        { kind: 'trace', target: 'abc123', reason: 'account', status: 'failed', attempts: 2, error: 'bucket down', next_try_at: '2026-12-24T10:00:00', created_at: '2026-12-24T09:00:00' },
+        { kind: 'post', target: 'p9', reason: 'account', status: 'held', attempts: 0, error: 'open_report', next_try_at: '2026-12-24T10:00:00', created_at: '2026-12-24T09:00:00' },
+      ],
+    }));
+    render(<FileDeletionsCard />);
+    await waitFor(() => expect(screen.getByText(/UPLOAD LOG abc123/)).toBeTruthy());
+    expect(mocks.api.get).toHaveBeenCalledWith('/api/admin/file-deletions');
+    expect(screen.getByText(/bucket down/)).toBeTruthy();
+    expect(screen.getByText(/AN OPEN REPORT/)).toBeTruthy();
+    expect(screen.getByText(/3 posts \(5\.0 GB\)/)).toBeTruthy();
+    expect(screen.getByText('OFF')).toBeTruthy();
   });
 });

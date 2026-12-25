@@ -165,7 +165,6 @@ AUTHENTICATED_CASES = [
     ("list", lambda seed: ("/api/reels", {})),
     ("list-search", lambda seed: ("/api/reels", {"search": "tokyo"})),
     ("location-activity", lambda seed: ("/api/reels/locations/activity", {})),
-    ("comments", lambda seed: ("/api/reels/comments", {"video_path": seed["media_path"]})),
     ("feed-post-author", lambda seed: ("/api/reels/feed", {"post": seed["post_id"], "author": "pooluser"})),
     ("feed-post-following", lambda seed: ("/api/reels/feed", {"post": seed["post_id"], "feed": "following"})),
     ("search-suggestions", lambda seed: ("/api/search/suggestions", {"q": "night"})),
@@ -174,8 +173,6 @@ AUTHENTICATED_CASES = [
     ("feed-following", lambda seed: ("/api/reels/feed", {"feed": "following"})),
     ("feed-author", lambda seed: ("/api/reels/feed", {"author": "pooluser"})),
     ("recommended-creators", lambda seed: ("/api/recommendations/creators", {})),
-    ("posts-feed-discover", lambda seed: ("/api/feed", {})),
-    ("posts-feed-following", lambda seed: ("/api/feed", {"scope": "following"})),
 ]
 FOR_YOU_PARAMS = {"folder": "ALL FOLDERS", "sort": "for_you", "limit": 2}
 

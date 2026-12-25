@@ -27,7 +27,7 @@ from sqlalchemy.orm import Session
 
 from pipeline.stereo_detect import detect_single_fisheye, eye_size
 from server import media as SM
-from server import fisheye, insta360, kill_switch, media_store, metrics, mvhevc, output, quotas, render_index, stage_labels, trust, upload_log, upload_work
+from server import fisheye, insta360, kill_switch, media_store, metrics, mvhevc, output, quotas, render_index, stage_labels, storage_quota, trust, upload_log, upload_work
 from server.extend_plus import jobs as extend_plus_jobs
 from server.jobs import JobStatus, job_manager, job_retention_seconds
 from server.social.auth import AuthContext, aware, require_auth, require_auth_csrf, stage_owner_matches
@@ -898,6 +898,12 @@ def publish_upload(
         job_id=req.job_id, rel_path=body["rel_path"], ms=round((time.monotonic() - started) * 1000),
         spatial=spatial,
     )
+    # The other images' own traces name the post too, so a purge of it finds their files.
+    for extra in req.extras():
+        upload_log.record(
+            extra.stage_id or upload_log.trace_for_job(extra.job_id), "publish_slide",
+            post_id=body["post_id"], user_id=context.user.id,
+        )
     return body
 
 
@@ -930,6 +936,9 @@ def _publish_upload(
     half = stereo_half_for(req.stereo_half, req.stereo_layout, req.projection)
     src_ext = Path(src_path).suffix.lstrip(".").lower() or ("png" if req.kind == "image" else "mp4")
     geometry = _publish_geometry(req, src_path)
+    storage_quota.check(
+        db, context.user, sum(Path(path).stat().st_size for path in (src_path, *extra_sources, *spatial_sources)),
+    )
 
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")

@@ -36,8 +36,10 @@ user      PUT    /api/account/fal-key
 user      DELETE /api/account/fal-key
 moderator GET    /api/admin/alert-sensitivity
 admin     PUT    /api/admin/alert-sensitivity
+admin     GET    /api/admin/extend-plus
 admin     PUT    /api/admin/extend-plus
 admin     GET    /api/admin/audit
+admin     GET    /api/admin/file-deletions
 admin     GET    /api/admin/switches
 admin     PUT    /api/admin/switches
 moderator GET    /api/admin/content
@@ -85,7 +87,6 @@ public    GET    /api/config
 user      GET    /api/config/model-info
 admin     PUT    /api/config/models
 public    POST   /api/events
-public    GET    /api/feed
 public    GET    /api/health
 public    GET    /api/healthz
 public    GET    /api/image/jobs/{job_id}
@@ -158,16 +159,11 @@ public    GET    /api/readyz
 public    GET    /api/recommendations/creators
 public    POST   /api/recommendations/feedback
 public    GET    /api/reels
-public    GET    /api/reels/comments
-user      POST   /api/reels/comments
-user      DELETE /api/reels/comments/{comment_id}
-user      POST   /api/reels/comments/{comment_id}/like
 hidden    GET    /api/reels/diag
 hidden    POST   /api/reels/diag
 public    GET    /api/reels/earth-texture
 user      POST   /api/reels/explore-preview
 public    GET    /api/reels/feed
-user      POST   /api/reels/like
 public    GET    /api/reels/locations
 public    GET    /api/reels/locations/activity
 public    GET    /api/reels/locations/{location_key}
@@ -181,9 +177,6 @@ admin     POST   /api/reels/spatialize
 admin     GET    /api/reels/spatialize/jobs/{job_id}
 public    GET    /api/reels/tags
 public    GET    /api/reels/tags/{tag_name}
-user      POST   /api/reels/unlike
-public    POST   /api/reels/view
-hidden    GET    /api/reels/vr-video-path-ab
 user      POST   /api/reports
 user      POST   /api/rewards/reels/claim
 user      GET    /api/rewards/reels/status
@@ -197,6 +190,8 @@ user      PUT    /api/uploads/parts/{upload_id}
 user      POST   /api/uploads/publish
 user      PATCH  /api/users/me
 user      DELETE /api/users/me
+user      GET    /api/users/me/export
+user      GET    /api/users/me/storage
 user      POST   /api/users/me/avatar
 user      DELETE /api/users/me/avatar
 user      GET    /api/users/me/blocked

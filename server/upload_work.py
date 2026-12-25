@@ -58,6 +58,14 @@ def sweep(now: float | None = None) -> int:
     return len(stale)
 
 
+def drop_owner(owner) -> None:
+    """Forget *owner*'s work (their account was closed); what has not started never runs."""
+    with _LOCK:
+        dropped = [WORK.pop(key) for key in [key for key, work in WORK.items() if work.owner == owner]]
+    for work in dropped:
+        work.future.cancel()
+
+
 def run(key: str, owner: int, fn, filename: str | None = None, defer: bool = False) -> dict | None:
     """Start *fn*; its result when done within INLINE_WAIT_S (at once when
     *defer*), else None. Its error is raised."""

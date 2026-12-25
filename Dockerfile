@@ -56,10 +56,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY deploy/ffmpeg-nice.sh /usr/local/bin/ffmpeg
 RUN chmod 0755 /usr/local/bin/ffmpeg
 
-# requirements-captions.txt includes requirements.txt and adds faster-whisper
-# for auto captions at publish (server/media.py make_captions).
-COPY requirements.txt requirements-captions.txt ./
-RUN pip install -r requirements-captions.txt && rm requirements.txt requirements-captions.txt
+# The hashed lock of requirements-captions.txt: requirements.txt plus
+# faster-whisper for auto captions at publish (server/media.py make_captions).
+# CI tests and audits the same versions. Rebuild it with `make lock`.
+COPY requirements-lock.txt ./
+RUN pip install --require-hashes -r requirements-lock.txt && rm requirements-lock.txt
 
 # Non-root runtime user. /app/data and /app/output are pre-created and owned
 # by it so fresh named volumes mounted there inherit the ownership.

@@ -12,6 +12,7 @@ import { useToast } from '../components/ui/Toast.jsx';
 import { useAuth } from '../hooks/AuthContext.jsx';
 import { useWallet } from '../hooks/WalletContext.jsx';
 import { PASSWORD_MAX, PASSWORD_MIN } from '../utils/authForm.js';
+import { formatStorage } from '../utils/bytes.js';
 import { hardRedirect } from '../utils/hardRedirect.js';
 import { tokenizeRichText } from '../utils/richText.js';
 
@@ -124,6 +125,12 @@ export default function ProfileSettingsPage() {
     if (user) loadBlocked();
   }, [user?.id, loadBlocked]);
 
+  const [storage, setStorage] = useState(null);
+  const [exportStatus, setExportStatus] = useState(null);
+  useEffect(() => {
+    if (user) api.get('/api/users/me/storage').then(setStorage).catch(() => setStorage(null));
+  }, [user?.id]);
+
   if (loading) return <SectionSkeleton label="Loading account" />;
   if (!user) return <Navigate to={'/login?next=' + encodeURIComponent('/settings/profile')} replace />;
 
@@ -163,6 +170,25 @@ export default function ProfileSettingsPage() {
       }
     });
   };
+
+  const downloadData = () => run('export', async () => {
+    setExportStatus(null);
+    try {
+      const data = await api.get('/api/users/me/export');
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'echo-export-' + user.username + '-' + new Date().toISOString().slice(0, 10) + '.json';
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (requestError) {
+      setExportStatus({
+        text: requestError.status === 429
+          ? 'You have downloaded your data several times today. Try again tomorrow.'
+          : requestError.message || 'Could not prepare your data.',
+      });
+    }
+  });
 
   const resetProfile = () => {
     setForm({ display_name: user.display_name || '', bio: user.bio || '', website: user.website || '' });
@@ -478,10 +504,32 @@ export default function ProfileSettingsPage() {
             </Panel>
           ) : null}
 
+          <Panel title="Your data">
+            <div className="sx-ps-form">
+              {typeof storage?.used_bytes === 'number' ? (
+                <p className="sx-ps-hint">
+                  Your posts use {formatStorage(storage.used_bytes)}{storage.limit_bytes ? ' of ' + formatStorage(storage.limit_bytes) : ''}.
+                </p>
+              ) : null}
+              {storage?.limit_bytes ? (
+                <div className="sx-ov-track" role="meter" aria-label="Storage used" aria-valuemin={0} aria-valuemax={storage.limit_bytes} aria-valuenow={storage.used_bytes}>
+                  <span className={'sx-ov-fill ' + (storage.used_bytes >= storage.limit_bytes ? 'sx-ov-hot' : 'sx-ov-now')} style={{ width: Math.min(100, (storage.used_bytes / storage.limit_bytes) * 100) + '%' }} />
+                </div>
+              ) : null}
+              <p className="sx-ps-hint">
+                Download a copy of your data as one JSON file: profile, posts with links to their media, comments, likes, follows, saves, packs, messages, support requests, notices and credits.
+              </p>
+              <button type="button" className="sx-ps-btn sx-ps-btn--block" disabled={busy === 'export'} onClick={downloadData}>
+                {busy === 'export' ? 'Preparing…' : 'Download my data'}
+              </button>
+              <Feedback state={exportStatus} />
+            </div>
+          </Panel>
+
           <Panel title="Delete account" tone="danger">
             <form className="sx-ps-form" onSubmit={deleteAccount}>
               <p className="sx-ps-hint">
-                Closes your account for good. Your posts and comments are hidden and your saved fal key is deleted. Messages you sent are hidden from others but kept for safety review.
+                Closes your account for good. Your posts and comments are hidden, and your uploads, their stored copies and your saved fal key are deleted. Messages you sent are hidden from others but kept for safety review. A post that staff removed or that has an open report is kept too.
               </p>
               <FormField label="PASSWORD" id="ps-delete-password">
                 <input className="sx-ps-input" type="password" autoComplete="current-password" value={deleteForm.current_password} onChange={(event) => setDeleteForm({ ...deleteForm, current_password: event.target.value })} />

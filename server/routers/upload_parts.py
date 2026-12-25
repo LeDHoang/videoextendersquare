@@ -10,9 +10,10 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from server import media as SM
-from server import quotas, upload_parts
+from server import file_deletions, quotas, upload_parts
 from server.social.auth import AuthContext, require_auth_csrf, validate_origin
 from server.social.database import get_db
+from server.social.models import utcnow
 
 router = APIRouter(prefix="/api/uploads/parts", tags=["uploads"])
 
@@ -38,6 +39,13 @@ def start_upload(body: Start, request: Request, context: AuthContext = Depends(r
     # With direct uploads on, the browser first tries one PUT of the whole file
     # to this link, then falls back to sending pieces here.
     if put_url := upload_parts.direct_url(key):
+        # On record before the browser can store anything: the object is deleted by this
+        # exact key when the account closes, or after a day when nobody claimed it.
+        file_deletions.enqueue(
+            db, "incoming", [upload_parts.PENDING[key].remote], user_id=context.user.id, reason="unclaimed",
+            not_before=utcnow() + file_deletions.UNCLAIMED_AFTER,
+        )
+        db.commit()
         reply["put_url"] = put_url
     return reply
 

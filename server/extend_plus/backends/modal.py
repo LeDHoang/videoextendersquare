@@ -80,7 +80,9 @@ class ModalBackend:
         except exc.OutputExpiredError:  # no output and nothing unfinished: expired, or an unknown id
             return RemoteStatus(RemoteState.UNKNOWN)
         except exc.FunctionTimeoutError as ex:  # the function's own timeout; a modal TimeoutError
-            return RemoteStatus(RemoteState.FAILED, error=_text(ex))
+            # The same limit as the worker's deadline_s, so the same verdict: never a second run.
+            return RemoteStatus(RemoteState.FAILED, error=_text(ex), output={
+                "ok": False, "error_code": "DEADLINE", "retryable": False, "detail": _text(ex)})
         except TimeoutError as ex:
             if _remote(ex):
                 return RemoteStatus(RemoteState.FAILED, error=_text(ex))

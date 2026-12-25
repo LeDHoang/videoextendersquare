@@ -9,7 +9,8 @@ R2 is the only durable copy of published media; this disk is a work area
 (see docs/storage-design.md). Builders :func:`fetch_local` what they read and
 :func:`drop_local` it when done. Both take any path under ``output/``, so they
 also cover seed media outside ``uploads/`` that R2 holds under the same key. Removing a post only hides it: its objects
-stay, so a staff restore can publish it again. Completed job results are
+stay, so a staff restore can publish it again, until ``server/file_deletions.py``
+deletes them (account deletion, PURGE MEDIA, the retention job). Completed job results are
 kept under ``jobs/`` (see server/output.py).
 
 R2 is on when ``SX_MEDIA_BASE_URL`` and ``R2_PUBLIC_BUCKET`` are both set
@@ -418,8 +419,10 @@ def copy_to_public(src_bucket: str, src_key: str, dst_key: str) -> None:
         raise MediaStoreError(f"Could not copy {src_key}") from ex
 
 
-def delete_prefix(bucket: str, prefix: str) -> int:
-    """Delete every object under *prefix*; returns how many were found. Never raises."""
+def delete_prefix(bucket: str, prefix: str, *, strict: bool = False) -> int:
+    """Delete every object under *prefix*; returns how many were found.
+
+    Errors are logged, never raised, unless *strict*: then a failure raises MediaStoreError."""
     try:
         keys, token = [], None
         while True:
@@ -436,10 +439,15 @@ def delete_prefix(bucket: str, prefix: str) -> int:
             result = client().delete_objects(
                 Bucket=bucket, Delete={"Objects": [{"Key": key} for key in batch], "Quiet": True}
             )
-            for error in (result or {}).get("Errors", []):
+            errors = (result or {}).get("Errors", [])
+            for error in errors:
                 logger.error("R2 delete of %s failed: %s", error.get("Key"), error.get("Message"))
+            if strict and errors:
+                raise MediaStoreError(f"R2 delete of {errors[0].get('Key')} failed")
         return len(keys)
-    except Exception:
+    except Exception as ex:
         logger.exception("R2 delete of prefix %s failed", prefix)
+        if strict:
+            raise MediaStoreError(f"R2 delete of {prefix} failed: {ex}") from ex
         return 0
 

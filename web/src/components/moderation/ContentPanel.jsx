@@ -19,6 +19,13 @@ const STATUS_OPTIONS = [
 ];
 
 /** Find posts, Reel Packs and comments; remove them, or (admins) restore them or purge a removed post's media. */
+// What the purge did with the upload log copies and job results.
+function logFilesText({ deleted = 0, waiting = 0, kept = false } = {}) {
+  const text = kept ? 'The staff-only source copy is kept as evidence under UPLOAD LOGS. Purge again without that option to delete it.'
+    : deleted ? 'The upload log copies are deleted too.' : 'No upload log copy was found for this post.';
+  return waiting ? waiting + ' log copies could not be deleted yet. They are tried again by themselves: see FILE DELETIONS under OVERVIEW.' : text;
+}
+
 export default function ContentPanel({ viewer, onOpenUser }) {
   const [type, setType] = useState('post');
   const [status, setStatus] = useState('all');
@@ -45,11 +52,12 @@ export default function ContentPanel({ viewer, onOpenUser }) {
 
   const purge = (item) => setDialog({
     title: 'PURGE MEDIA OF POST',
-    text: 'Deletes the published media files of this post from storage. This cannot be undone and the post can never be restored. Use it for illegal content and legal or privacy requests.',
+    text: 'Deletes the published media files of this post and its copies in the upload log. This cannot be undone and the post can never be restored. Use it for illegal content and legal or privacy requests.',
     confirmLabel: 'PURGE FOREVER',
+    kind: 'purge',
     onSubmit: async (values) => {
       const result = await api.post('/api/admin/content/post/' + encodeURIComponent(item.id) + '/purge', values);
-      setPurged({ id: item.id, urls: result.urls || [] });
+      setPurged({ id: item.id, urls: result.urls || [], logs: logFilesText(result.log_files) });
       list.replace(result.item);
     },
   });
@@ -65,7 +73,7 @@ export default function ContentPanel({ viewer, onOpenUser }) {
               <textarea className="sx-ps-input sx-ps-textarea" aria-label="URLs to purge" readOnly rows={Math.min(8, purged.urls.length)} value={purged.urls.join('\n')} />
             </>
           ) : <p>No published file was left to purge at the edge.</p>}
-          <p>Two processing copies are not deleted here: the job result (public link, kept 30 days) and the staff-only source copy. Find both under UPLOAD LOGS for this post and delete them in R2 when the case needs it.</p>
+          <p>{purged.logs}</p>
           <Button onClick={() => setPurged(null)}>DISMISS</Button>
         </div>
       ) : null}

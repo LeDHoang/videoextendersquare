@@ -23,7 +23,7 @@ The code that runs on the rented GPU for Extend+ (spec: `docs/superpowers/specs/
 
 | variable | what |
 |---|---|
-| `VROP_BUNDLE`, `VROP_GPU_CLASS` | The bundle version and GPU class (`h100`, `pro6000`, `l40s`). A baked image still needs them, so its local manifest matches |
+| `VROP_BUNDLE`, `VROP_GPU_CLASS` | The bundle version and GPU class (`h100`, `pro6000`, `l40s`). An image built with `--build-arg BUNDLE=...` sets both; any other needs them at run time |
 | `VROP_MODEL_SOURCES` | Source order, see below. Image default `local,r2` |
 | `VROP_MODELS_R2_ENDPOINT`, `VROP_MODELS_R2_ACCESS_KEY_ID`, `VROP_MODELS_R2_SECRET_ACCESS_KEY` | The read-only token for the `vrop-models` bucket only (a platform secret) |
 | `VROP_MODELS_BUCKET` | Default `vrop-models` |

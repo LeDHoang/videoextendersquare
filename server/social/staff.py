@@ -174,7 +174,8 @@ def removal_state(db: Session, target_type: str, row) -> dict:
     """Who took a post, pack or comment down, and whether an admin can restore it.
 
     removed_by is None while the content is live, "account" when it went with a
-    deleted account, "staff" after a staff removal and "author" when the author
+    deleted account, "staff" after a staff removal, "creator" when the creator of
+    the post deleted someone else's comment on it and "author" when the author
     deleted it. Only a staff removal whose media was not purged can be restored,
     as restore_target enforces.
     """
@@ -186,9 +187,11 @@ def removal_state(db: Session, target_type: str, row) -> dict:
         removed_by = "account"
     elif last in (REMOVE_ACTION, PURGE_ACTION):
         removed_by = "staff"
+    elif target_type == "comment" and row.deleted_by_id not in (None, row.author_id):
+        removed_by = "creator"
     else:
         removed_by = "author"
-    return {"removed_by": removed_by, "restorable": removed_by == "staff" and last == REMOVE_ACTION}
+    return {"removed_by": removed_by, "restorable": removed_by == "staff" and last == REMOVE_ACTION and not getattr(row, "media_purged_at", None)}
 
 
 def restore_target(db: Session, target_type: str, target_id: str) -> list:
@@ -210,7 +213,7 @@ def restore_target(db: Session, target_type: str, target_id: str) -> list:
     if row.deleted_at is None:
         fail(409, "CONTENT_NOT_REMOVED", "This content is not removed.")
     last = _last_removal_action(db, target_type, target_id)
-    if last == PURGE_ACTION:
+    if last == PURGE_ACTION or getattr(row, "media_purged_at", None):
         fail(409, "MEDIA_PURGED", "This post's media was purged; it cannot be restored.")
     if last != REMOVE_ACTION:
         fail(409, "NOT_REMOVED_BY_STAFF", "Only content removed by staff can be restored.")

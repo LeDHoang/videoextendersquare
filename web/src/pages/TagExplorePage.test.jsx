@@ -91,6 +91,57 @@ describe.each(PAGES)('$name explore page beta controls', (page) => {
   });
 });
 
+describe.each(PAGES)('$name explore page past its first page', (page) => {
+  const reel = (id) => ({ path: 'u/' + id + '.mp4', post_id: id, title: 'Reel ' + id });
+  const feedCalls = () => mocks.api.get.mock.calls.filter(([path]) => path === page.feed).map(([, params]) => params);
+
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', memoryStorage());
+    vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} });
+    let failOnce = true;
+    mocks.api.get.mockImplementation(async (path, params) => {
+      if (path === '/api/packs') return { total: 0, items: [], next_offset: null };
+      if (!params.cursor) return { videos: [reel('a'), reel('b')], count: 3, next_cursor: 'page-2' };
+      if (failOnce) { failOnce = false; throw new Error('down'); }
+      return { videos: [reel('b'), reel('c')], count: 3, next_cursor: null };
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('counts the whole feed, loads the next page after a failed try, and never shows a reel twice', async () => {
+    const { container } = renderPage(page);
+    const more = await screen.findByRole('button', { name: 'LOAD MORE REELS' });
+    const tiles = () => container.querySelectorAll('.sx-explore-tile').length;
+    expect(tiles()).toBe(2);
+    expect(screen.getByText('3 RESULTS')).toBeInTheDocument();
+    expect(feedCalls()[0]).toMatchObject({ limit: 48, sort: 'trending' });
+
+    fireEvent.click(more);
+    await waitFor(() => expect(feedCalls()).toHaveLength(2));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'LOAD MORE REELS' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'LOAD MORE REELS' }));
+
+    await waitFor(() => expect(tiles()).toBe(3));
+    expect(feedCalls().at(-1)).toMatchObject({ cursor: 'page-2', limit: 48, sort: 'trending', codec: 'hevc' });
+    expect(screen.queryByRole('button', { name: 'LOAD MORE REELS' })).not.toBeInTheDocument();
+  });
+
+  it('SHUFFLE asks the server for a shuffled feed, so later pages belong to the same order', async () => {
+    renderPage(page);
+    await screen.findByRole('button', { name: 'LOAD MORE REELS' });
+    fireEvent.click(screen.getByRole('button', { name: /SHUFFLE/ }));
+    await waitFor(() => expect(feedCalls().at(-1)).toMatchObject({ sort: 'shuffle', refresh: true }));
+    fireEvent.click(await screen.findByRole('button', { name: 'LOAD MORE REELS' }));
+    await waitFor(() => expect(feedCalls().at(-1)).toMatchObject({ sort: 'shuffle', cursor: 'page-2' }));
+    expect(feedCalls().at(-1).refresh).toBeUndefined();
+  });
+});
+
 describe.each(PAGES)('$name explore page when the feed fails', (page) => {
   beforeEach(() => {
     vi.stubGlobal('localStorage', memoryStorage());

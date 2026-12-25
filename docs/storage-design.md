@@ -122,13 +122,43 @@ A restart loses queued and running encodes. At boot, `requeue_missing_derived` l
 
 ### Unpublish and restore
 
-Removing a post (owner delete, account deletion, staff takedown) only hides it. The row is marked deleted, readers skip it, and its R2 objects and media record stay.
+Removing a post (owner delete, staff takedown) only hides it. The row is marked deleted, readers skip it, and its R2 objects and media record stay until an account deletion, PURGE MEDIA or the retention job deletes them (next section).
 
 The object URLs keep working for anyone who has them, and the Cloudflare edge caches them for a day. **So an illegal-content takedown needs two steps:** PURGE MEDIA on the removed post (admin, `POST /api/admin/content/post/{id}/purge`), which deletes its objects from R2 and this disk and lists their URLs, then a purge of those URLs at the edge (`docs/deploy-runbook.md` §5).
 
 A staff restore (`server/routers/admin.py`) needs the originals in the media record. `record_media_files` first adds any copies it finds on disk; without either it answers `409 MEDIA_MISSING`. It uploads local copies again with `republish_paths` before the commit, and then drops them. A post whose objects were deleted by hand has a record but no media, so do not restore it. A post purged in the app refuses the restore (`409 MEDIA_PURGED`).
 
 Posts removed before 2026-11-01 are different. Removal then downloaded their dropped copies back to `output/uploads` and deleted the objects. Those unserved local copies are the only ones left, and a restore publishes them again. Nothing re-uploads them otherwise, because that would make staff takedowns public again.
+
+### Deleting stored files
+
+`server/file_deletions.py` is the one place that deletes a person's stored files. Work is a row in `file_deletions`: what (`kind` and `target`, always an id or a key taken from a database row), why, and its state. The row is written in the same transaction as the decision, so a crash or a bucket outage loses nothing, and a failed object delete never blocks an account deletion. The app runs due rows right after the request and again on its clean-up timer. A failure is retried after 15 minutes, then with doubled waits up to a day; from the third failure on it is also logged as an error (Sentry). Admins see failed and kept rows in the Overview tab, FILE DELETIONS (`GET /api/admin/file-deletions`).
+
+| Kind | Deletes |
+|---|---|
+| `post` | Every published file of the post (`posts.media_files` and the names built from the original), in R2 and on disk; then sets `posts.media_purged_at`. A second pass runs a few hours later for a copy an encoder was still making |
+| `trace` | One upload's `files/<trace_id>/`, its `traces/` record and its `by-post/` pointer in the log bucket. The `upload_traces` row stays, marked `erased`, so a late event cannot write the files again |
+| `incoming` | One direct upload under `incoming/`. Queued when the upload opens, due a day later, so an unclaimed file goes even without the bucket's lifecycle rule |
+| `render` | One job result, `jobs/<hash>/` |
+| `gpu` | One Extend+ job's files in the GPU bucket |
+| `avatar` | One avatar file on the `data` volume |
+
+What starts it:
+
+- **Account deletion** (by the person or an admin): every kind, for that user id only. It also blanks the user id, filename and error in the person's `upload_traces` rows.
+- **PURGE MEDIA**: the published files at once (a failure answers 503 and changes nothing), then the post's log files and job results. KEEP THE SOURCE COPY leaves the log files.
+- **Retention** (`SX_DELETED_MEDIA_PURGE_DAYS`, unset = off): the media and log files of posts deleted more than that many days ago. `scripts/batch_purge_deleted_media.py` prints what a period would delete.
+
+Two rules hold for all of them:
+
+- **Evidence is kept.** A post that staff removed, or a post or owner with an open report, is `held` and never deleted by account deletion or retention. PURGE MEDIA releases it; so does closing the report, when staff did not remove the post.
+- **A file in use is kept.** Before a delete, the keys are compared with the media of every live post, and anything a live post uses is left alone. A Reel Pack shows covers of its live posts only, so it needs no file of a deleted post.
+
+Not covered: database dumps and avatar tarballs in the backup bucket (they expire there), copies at fal and Modal, and the upload logs of the second and later images of a multi-image post published before 2026-12-24 (they carry no post id, so only an account deletion finds them).
+
+### Storage quota
+
+`SX_STORAGE_QUOTA_MB` limits the published media one person may keep (`server/storage_quota.py`; unset = no limit). Usage is the sum of `posts.media_files` bytes over the person's posts that are not deleted, so it includes the copies made after a publish. A publish that would pass the limit answers 413 `STORAGE_QUOTA_EXCEEDED`. Demo and system accounts have no limit. Settings shows the usage (`GET /api/users/me/storage`).
 
 ### Job results
 
@@ -179,7 +209,7 @@ Run it in a quiet window (see the limits below).
 
 ## Known limits
 
-- **A removed post's media stays reachable by URL.** Only a manual delete in R2 and a purge take it down (`docs/deploy-runbook.md` §5).
+- **A removed post's media stays reachable by URL** until PURGE MEDIA, the owner's account deletion or the retention job deletes it, and then for up to a day from the edge cache (`docs/deploy-runbook.md` §5).
 - **Kept job results depend on `SX_SECURITY_SECRET`.** A new secret gives new keys, so older results can no longer be found. They expire with the lifecycle rule.
 - **An unknown job id costs one R2 read.** `get_job` asks R2 about any well-formed id it does not hold in memory.
 - **Concurrent lazy builds can race a drop.** Two viewers rebuilding siblings of one post at the same time can see a file dropped under them. The request answers "transcode failed" and the client retries.

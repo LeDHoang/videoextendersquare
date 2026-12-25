@@ -31,7 +31,8 @@ USER_AGENTS = {
 }
 SM = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
 PAUSE = 0.2
-ROBOTS_RULES = ("User-agent: *", "Allow: /", "Disallow: /api/", "Disallow: /messages", "Disallow: /settings/")
+ROBOTS_RULES = ("User-agent: *", "Allow: /", "Allow: /api/users/", "Allow: /api/auth/me", "Disallow: /api/",
+                "Disallow: /messages", "Disallow: /settings/")
 REQUIRED_LD = {
     "VideoObject": ("name", "description", "thumbnailUrl", "uploadDate"),
     "ImageObject": ("name", "thumbnailUrl", "uploadDate"),

@@ -121,6 +121,15 @@ def sweep(now: float | None = None) -> int:
     return len(dropped)
 
 
+def drop_owner(owner) -> None:
+    """Drop every upload *owner* has under way (their account was closed). What they sent
+    straight to the log bucket goes with its ``incoming`` row (server/file_deletions.py)."""
+    with _LOCK:
+        dropped = [PENDING.pop(key) for key in [key for key, pending in PENDING.items() if pending.owner == owner]]
+    for pending in dropped:
+        Path(pending.path).unlink(missing_ok=True)
+
+
 def start(owner: int, kind: str, name: str, size: int) -> str:
     """Open an upload of *size* bytes; raises UploadRejected / StagingFull."""
     sweep()

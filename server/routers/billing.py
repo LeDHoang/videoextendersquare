@@ -30,6 +30,7 @@ from server.billing.service import (
 from server.billing.stripe_service import catalog as pack_catalog
 from server.billing.stripe_service import create_checkout, process_webhook
 from server.extend_plus import config as extend_plus_config
+from server.extend_plus.validate import DURATION_TOLERANCE_S, playable_seconds
 from server.social.auth import AuthContext, rate_limiter, request_identity, require_auth, require_auth_csrf, stage_owner_matches, validate_origin
 from server.social.database import get_db
 from server.social.models import FalCredential, utcnow
@@ -130,6 +131,12 @@ def _staged_metadata(kind: str, stage_id: str, request: Request, context: AuthCo
                 )
         width, height, duration = _cached_probe(f"vid:{stage_id}", path, lambda: get_video_dimensions_and_duration(path, display=True))
         fps, frames = _cached_probe(f"frames:{stage_id}", path, lambda: get_video_frame_metadata(path))
+        if kind == "extend_plus" and duration:
+            # A file cut short: price and run the video it holds. A render of the header's length never
+            # passes validation, so the GPU run would be paid for nothing.
+            playable = _cached_probe(f"playable:{stage_id}", path, lambda: playable_seconds(path))
+            if playable is not None and playable < duration - DURATION_TOLERANCE_S:
+                duration = playable
         return path, width, height, duration, fps, frames
     raise HTTPException(status_code=422, detail={"code": "INVALID_KIND", "message": "kind must be image or video."})
 

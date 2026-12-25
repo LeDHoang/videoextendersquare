@@ -1,4 +1,5 @@
-"""Checks an Extend+ attempt's outputs in the private GPU bucket before anything is delivered or charged."""
+"""Checks an Extend+ attempt's outputs in the private GPU bucket before anything is delivered or charged,
+and how much video a source really holds before anything is priced."""
 from __future__ import annotations
 
 import json
@@ -33,6 +34,31 @@ def _probe(url: str) -> dict:
         raise RuntimeError("ffprobe printed no JSON") from None
 
 
+def playable_seconds(path: str) -> float | None:
+    """The length of the video frames the file at *path* holds, or None when it cannot be read. A file cut
+    short still names its full length in its header; reading the packets (no decode) finds the real end."""
+    cmd = ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time,duration_time",
+           "-of", "csv=p=0", path]
+    try:
+        # The exit code says nothing here: ffprobe prints the packets it could read.
+        lines = subprocess.run(cmd, capture_output=True, text=True, timeout=60).stdout.splitlines()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    starts, ends = [], []
+    for line in lines:
+        fields = line.split(",")
+        try:
+            start = float(fields[0])
+        except ValueError:  # no timestamp on this packet
+            continue
+        starts.append(start)
+        try:
+            ends.append(start + float(fields[1]))
+        except (IndexError, ValueError):
+            ends.append(start)
+    return max(ends) - min(starts) if starts else None
+
+
 def _streams(bucket: str, key: str, ttl_s: int) -> tuple[dict | None, bool, float | None]:
     """(first video stream, has an audio stream, duration) of one object."""
     info = _probe(media_store.presign_get(bucket, key, ttl_s))
@@ -49,7 +75,8 @@ def _streams(bucket: str, key: str, ttl_s: int) -> tuple[dict | None, bool, floa
 
 def check_outputs(bucket: str, prefix: str, *, frames: int, source_has_audio: bool,
                   ttl_s: int = 600) -> tuple[bool, str | None]:
-    """(True, None) when master, preview and poster under *prefix* are what the contract promises."""
+    """(True, None) when master, preview and poster under *prefix* are what the contract promises. Raises
+    RuntimeError when ffprobe could not read a file: that says nothing about the render."""
     for name in (*VIDEOS, POSTER):
         size = media_store.head(bucket, prefix + name)
         if not size:
@@ -59,10 +86,7 @@ def check_outputs(bucket: str, prefix: str, *, frames: int, source_has_audio: bo
     expected = frames / FPS
     shortest = max(1, frames - FRAME_STEP) / FPS
     for name, (side, codec, tag) in VIDEOS.items():
-        try:
-            video, audio, duration = _streams(bucket, prefix + name, ttl_s)
-        except RuntimeError as ex:
-            return False, f"{name}: {ex}"
+        video, audio, duration = _streams(bucket, prefix + name, ttl_s)
         if video is None:
             return False, f"{name} has no video stream"
         if video.get("codec_name") != codec or (tag and video.get("codec_tag_string") != tag):
@@ -73,10 +97,7 @@ def check_outputs(bucket: str, prefix: str, *, frames: int, source_has_audio: bo
             return False, f"{name} duration {duration} s, expected {expected:.3f} s"
         if audio != source_has_audio:
             return False, f"{name} audio {'present' if audio else 'missing'}, source audio {source_has_audio}"
-    try:
-        video, _, _ = _streams(bucket, prefix + POSTER, ttl_s)
-    except RuntimeError as ex:
-        return False, f"{POSTER}: {ex}"
+    video, _, _ = _streams(bucket, prefix + POSTER, ttl_s)
     if video is None or video.get("codec_name") != "mjpeg":
         return False, f"{POSTER} is not a JPEG"
     return True, None

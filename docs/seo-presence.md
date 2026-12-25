@@ -141,6 +141,11 @@ free posting are the hook. Write posts in the local language where possible.
 | 2026-12-23 | Google, by the owner | ECHO shows for "echo multiverse VR", not for "echo" or "echo multiverse". Site name shown: `echomultiverse.com` |
 | 2026-12-23 | Web search (not Google) | `echomultiverse.com`: no ECHO page. "VR social media" and "share VR180" queries: other apps, YouTube and Vimeo |
 | 2026-12-23 | DNS | `www.echomultiverse.com` does not resolve |
+| 2026-12-24 | Search Console, after the release of `23aa4c22` | Indexing requested for `/`, `/share-vr180-360-video`, `/vr-social-media`, `/about`, `/reels`; sitemap resubmitted. Indexed: `/` (crawled 12-22, old title), `/about` (12-14), `/reels` (12-22, new since 12-16). The two landing pages: "URL is unknown to Google" |
+| 2026-12-24 | Search Console Pages, Video pages, Performance (28 days) | 213 indexed, 231 not (215 "Discovered - currently not indexed"). Videos 3 indexed, 21 not. 1 click, 41 impressions, position 10.8; top query "test22" |
+| 2026-12-24 | Google, first 3 pages, signed in, US English | "echo multiverse VR": 1st. Not found: "echo multiverse" (our Instagram is on page 2), "VR social media", "share VR180 video", "share 360 video online", "where to post VR180 video". Reddit is cited in the AI Overview for three of the four topic queries |
+| 2026-12-24 | ChatGPT, Perplexity, Gemini | All three describe ECHO when asked by name (ChatGPT adds "Unverified / New website"). For "where can I share VR180 and 360° video", only Perplexity names ECHO (4th of 5); its source for ECHO is one Reddit post in r/virtualreality |
+| 2026-12-24 | Pages rendered as Google does (API calls blocked by `robots.txt` fail) | Every profile showed "PROFILE UNAVAILABLE Client Closed Request.", every page the "CAN'T REACH ECHO" banner. Fixed in `robots.txt` on `feat/landing-motion`, not released |
 
 ## 6. Next steps (from the 2026-12-23 review)
 

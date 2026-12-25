@@ -23,7 +23,7 @@ function newRequestId() {
  * Confirm a staff action. Every action needs a reason, which goes to the audit log.
  * `kind` adds a field: 'delete' (type the username), 'credits' (signed amount), 'role' (new role),
  * 'switch' (also cancel the jobs a pause no longer allows), 'rule' (the rule the person is told they broke;
- * the reason stays internal).
+ * the reason stays internal), 'purge' (keep the source copy as evidence).
  * `onSubmit(values)` performs the request and throws on failure; the dialog then shows the
  * error and stays open, or closes after a successful submit.
  */
@@ -34,6 +34,7 @@ export default function StaffActionDialog({ title, text, confirmLabel = 'CONFIRM
   const [nextRole, setNextRole] = useState(role);
   const [cancelRunning, setCancelRunning] = useState(false);
   const [rule, setRule] = useState('');
+  const [keepSource, setKeepSource] = useState(false);
   // One id per opened dialog: resubmitting after a lost response cannot move credits twice.
   const [requestId] = useState(newRequestId);
   const [busy, setBusy] = useState(false);
@@ -62,6 +63,7 @@ export default function StaffActionDialog({ title, text, confirmLabel = 'CONFIRM
     if (kind === 'role') values.role = nextRole;
     if (kind === 'switch') values.cancel_running = cancelRunning;
     if (kind === 'rule' && rule) values.rule = rule;
+    if (kind === 'purge') values.keep_source = keepSource;
     try {
       await onSubmit(values);
     } catch (requestError) {
@@ -105,6 +107,12 @@ export default function StaffActionDialog({ title, text, confirmLabel = 'CONFIRM
           <label>
             <input type="checkbox" aria-label="Cancel jobs" checked={cancelRunning} onChange={(event) => setCancelRunning(event.target.checked)} />
             <span>ALSO CANCEL QUEUED AND RUNNING JOBS (RESERVED CREDITS ARE RELEASED)</span>
+          </label>
+        ) : null}
+        {kind === 'purge' ? (
+          <label>
+            <input type="checkbox" aria-label="Keep the source copy" checked={keepSource} onChange={(event) => setKeepSource(event.target.checked)} />
+            <span>KEEP THE SOURCE COPY IN THE STAFF-ONLY UPLOAD LOG (EVIDENCE FOR A LEGAL CASE)</span>
           </label>
         ) : null}
         <label>

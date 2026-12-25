@@ -899,9 +899,10 @@ def rank_pool(
     return rank_candidates(context, gather_source_hits(context)), context.watched_post_ids
 
 
-# (actor key, filters key, seed) -> (created monotonic, ids). Entries age out by
-# time alone: the store behind reel_records_version swaps every few seconds, so
-# keying on it would re-rank between pages.
+# (actor key, filters key, seed) -> (created monotonic, ids). It only saves ranking
+# again for the next first page of the same grid: later pages carry their order in
+# the cursor (_list_page in server/routers/reels.py), so the processes' copies may
+# differ.
 _grid_cache: dict[tuple[str, str, int], tuple[float, list[str]]] = {}
 _grid_cache_lock = threading.Lock()
 _GRID_ANONYMOUS_KEY = "grid:anonymous"

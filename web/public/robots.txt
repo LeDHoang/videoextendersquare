@@ -1,10 +1,16 @@
 User-agent: *
-# The public read API, so search engines can render Explore, Reels and Reel Packs
-# (the pages fetch their lists with JavaScript). API responses carry X-Robots-Tag: noindex.
+# The public read API, so search engines can render the pages (they fetch their lists with JavaScript).
+# A call blocked here fails in Google's renderer and the page shows its error state to Google.
+# API responses carry X-Robots-Tag: noindex.
 Allow: /api/reels
 Allow: /api/packs
 Allow: /api/recommendations/creators
 Allow: /api/config
+Disallow: /api/users/me/
+Allow: /api/users/
+Allow: /api/auth/me
+Allow: /api/billing/catalog
+Allow: /api/billing/price-examples
 Disallow: /api/
 Disallow: /messages
 Disallow: /settings/

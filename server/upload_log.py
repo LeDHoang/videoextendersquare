@@ -19,6 +19,9 @@ it in the public bucket under ``jobs/<hash>/``, so the ``process_complete`` even
 records that key (``result_key``) and staff open it there until the ``jobs/``
 lifecycle rule deletes it (:data:`JOB_RESULT_DAYS`).
 
+Deleting an account, PURGE MEDIA and the retention job remove an upload from the
+bucket again (:func:`erase`, called by ``server/file_deletions.py``).
+
 Logging never fails the pipeline: writes run on one background thread (which
 also keeps each trace's events in order) and errors are only logged locally.
 File copies run on a second thread, so a large video never delays events.
@@ -30,6 +33,7 @@ import json
 import logging
 import mimetypes
 import os
+import re
 import threading
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -43,6 +47,8 @@ logger = logging.getLogger(__name__)
 TRACE_PREFIX = "traces/"
 POST_PREFIX = "by-post/"
 FILE_PREFIX = "files/"
+# Stage ids and job ids: nothing that could widen a key prefix.
+_TRACE_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 JOB_MESSAGES_KEPT = 40
 FILE_URL_SECONDS = 15 * 60
 # The public bucket's lifecycle rule deletes ``jobs/`` objects after this many days.
@@ -56,12 +62,15 @@ STATUS_BY_EVENT = {
     "process_cancelled": "cancelled",
     "process_enqueue_failed": "failed",
     "publish": "published",
+    "publish_slide": "published",
     "publish_failed": "publish_failed",
     # A dual-fisheye upload converts in the background before it is published.
     "fisheye_queued": "processing",
     "fisheye_converted": "published",
     "fisheye_failed": "failed",
 }
+# Status of a row whose files and trace were deleted (or are about to be): nothing is logged for it any more.
+ERASED = "erased"
 # Event prefixes of side jobs on an upload (link_job events=...).
 SIDE_JOB_EVENTS = ("spatial_", "convert_")
 
@@ -140,6 +149,8 @@ def _put(key: str, data: dict) -> None:
 
 
 def _append(trace_id: str, event: dict, post_id: str | None) -> None:
+    if _is_erased(trace_id, event.get("user_id")):
+        return
     key = f"{TRACE_PREFIX}{trace_id}.json"
     try:
         trace = _get(key) or {"trace_id": trace_id, "created_at": event["at"], "post_id": None, "events": []}
@@ -148,7 +159,8 @@ def _append(trace_id: str, event: dict, post_id: str | None) -> None:
         if post_id:
             trace["post_id"] = post_id
         _put(key, trace)
-        if post_id:
+        # A post has one pointer: it leads to its cover's trace, not a slide's.
+        if post_id and event["event"] != "publish_slide":
             _put(f"{POST_PREFIX}{post_id}.json", {"trace_id": trace_id, "post_id": post_id})
     except Exception as ex:
         logger.warning("Upload log %s: could not write the %s event: %s", trace_id, event.get("event"), ex)
@@ -156,6 +168,29 @@ def _append(trace_id: str, event: dict, post_id: str | None) -> None:
         _index(trace_id, event, post_id)
     except Exception as ex:
         logger.warning("Upload log %s: could not index the %s event: %s", trace_id, event.get("event"), ex)
+
+
+def _is_erased(trace_id: str, user_id: str | None) -> bool:
+    """True when the trace was erased, or the event's user has closed their account."""
+    from server.social import database
+    from server.social.models import UploadTrace, User
+
+    try:
+        with database.SessionLocal() as db:
+            row = db.get(UploadTrace, trace_id)
+            if row is not None and row.status == ERASED:
+                return True
+            user = db.get(User, user_id) if user_id else None
+            if user is None or user.status != "deleted":
+                return False
+            if row is None:  # queued before the account was closed: its file copy must find it erased
+                at = datetime.now(timezone.utc)
+                db.add(UploadTrace(id=trace_id, status=ERASED, created_at=at, updated_at=at, event_count=0, file_count=0))
+                db.commit()
+            return True
+    except Exception as ex:
+        logger.warning("Upload log %s: could not check whether it was erased: %s", trace_id, ex)
+        return False
 
 
 def _error_text(error) -> str | None:
@@ -191,7 +226,11 @@ def _index(trace_id: str, event: dict, post_id: str | None) -> None:
         row.status = STATUS_BY_EVENT.get(name, row.status)
         # A side job (spatial_*, convert_*) keeps the row's job_id on the job that made the post's file.
         side_job = name.startswith(SIDE_JOB_EVENTS)
-        for field in ("user_id", "kind", "job_id"):
+        # The upload's owner stays its owner: a publish by someone else that names this
+        # upload is refused, but its publish_failed event still lands here.
+        if event.get("user_id") and (name == "upload" or not row.user_id):
+            row.user_id = str(event["user_id"])
+        for field in ("kind", "job_id"):
             if event.get(field) and not (side_job and field == "job_id"):
                 setattr(row, field, str(event[field]))
         if post_id:
@@ -250,6 +289,8 @@ def _store_file(trace_id: str, role: str, path: str, filename: str | None) -> No
     key = f"{FILE_PREFIX}{trace_id}/{role}{source.suffix.lower()}"
     content_type = mimetypes.guess_type(source.name)[0] or "application/octet-stream"
     started = time.monotonic()
+    if _is_erased(trace_id, None):
+        return
     try:
         size = source.stat().st_size
         client().upload_file(str(source), _bucket(), key, ExtraArgs={"ContentType": content_type})
@@ -257,10 +298,72 @@ def _store_file(trace_id: str, role: str, path: str, filename: str | None) -> No
         logger.warning("Upload log %s: could not copy the %s file: %s", trace_id, role, ex)
         record(trace_id, "attachment_failed", role=role, error=str(ex)[:300])
         return
+    if _is_erased(trace_id, None):  # while the copy ran
+        _requeue_erasure(trace_id)
+        return
     record(
         trace_id, "attachment", role=role, key=key, filename=filename or source.name,
         size_bytes=size, content_type=content_type, ms=round((time.monotonic() - started) * 1000),
     )
+
+
+def _requeue_erasure(trace_id: str) -> None:
+    from server import file_deletions
+    from server.social import database
+
+    try:
+        with database.SessionLocal() as db:
+            file_deletions.enqueue(db, "trace", [trace_id], user_id=None, reason="account")
+            db.commit()
+    except Exception:
+        logger.exception("Upload log %s: could not queue the deletion of a file copied late", trace_id)
+
+
+class NotOwner(Exception):
+    """The trace is another person's: its index row named the wrong user. Holds the trace."""
+
+    def __init__(self, trace: dict):
+        super().__init__("The trace belongs to someone else")
+        self.trace = trace
+
+
+def upload_event(trace: dict | None) -> dict:
+    return next((event for event in (trace or {}).get("events", []) if event.get("event") == "upload"), {})
+
+
+def erase(trace_id: str, *, owner: str | None = None, timeout: float = 300.0) -> int:
+    """Delete one upload's files, trace and post pointer; returns the files deleted. Raises on failure.
+
+    Runs on the writer thread, so no event of this trace is written half-way
+    through. *owner* is whose upload it must be, else NotOwner."""
+    if not enabled():
+        raise RuntimeError("The upload log bucket is not configured (R2_LOG_BUCKET)")
+    return _writer.submit(_erase, trace_id, owner).result(timeout=timeout)
+
+
+def _erase(trace_id: str, owner: str | None) -> int:
+    if not _TRACE_ID.fullmatch(trace_id):
+        raise ValueError(f"Not a trace id: {trace_id!r}")
+    trace = _get(f"{TRACE_PREFIX}{trace_id}.json")
+    uploader = upload_event(trace).get("user_id")
+    if owner and uploader and str(uploader) != owner:
+        raise NotOwner(trace)
+    # The files of exactly this trace: the listing also finds one whose event was lost.
+    page = client().list_objects_v2(Bucket=_bucket(), Prefix=f"{FILE_PREFIX}{trace_id}/")
+    files = [item["Key"] for item in page.get("Contents", [])]
+    keys = list(files)
+    post_id = (trace or {}).get("post_id")
+    pointer = _get(f"{POST_PREFIX}{post_id}.json") if post_id else None
+    if pointer and pointer.get("trace_id") == trace_id:
+        keys.append(f"{POST_PREFIX}{post_id}.json")
+    # The trace goes last: while it exists, a failed run can be told from a finished one.
+    for key in (*keys, f"{TRACE_PREFIX}{trace_id}.json"):
+        delete_object(key)
+    return len(files)
+
+
+def delete_object(key: str) -> None:
+    client().delete_object(Bucket=_bucket(), Key=key)
 
 
 def file_url(key: str) -> str:

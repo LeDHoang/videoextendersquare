@@ -35,13 +35,10 @@ EXEMPT: tuple[tuple[frozenset[str], re.Pattern], ...] = tuple(
         # Engagement and view counts: quiet, never shown back.
         ("POST", "/api/events"),
         ("POST", "/api/posts/{}/view"),
-        ("POST", "/api/reels/view"),
         ("POST", "/api/reels/diag"),
         # Viewer state, read fresh on every request; the player updates the count itself.
         ("PUT DELETE", "/api/posts/{}/(like|save)"),
-        ("POST", "/api/reels/(like|unlike)"),
         ("PUT DELETE", "/api/comments/{}/like"),
-        ("POST", "/api/reels/comments/{}/like"),
         ("PUT DELETE", "/api/users/{}/follow"),
         ("PUT DELETE", "/api/packs/{}/(like|save|progress)"),
         # Not part of the cached reel data.

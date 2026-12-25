@@ -177,6 +177,8 @@ class Post(Base):
     created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, index=True)
     updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
     deleted_at = Column(DateTime(timezone=True), nullable=True, index=True)
+    # When a deleted post's files were deleted for good (server/file_deletions.py).
+    media_purged_at = Column(DateTime(timezone=True), nullable=True)
 
     owner = relationship("User")
     tags = relationship("PostTag", cascade="all, delete-orphan")
@@ -441,8 +443,10 @@ class Comment(Base):
     like_count = Column(Integer, nullable=False, default=0)
     created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, index=True)
     deleted_at = Column(DateTime(timezone=True), nullable=True)
+    # The author or the post's creator; a staff removal is in staff_actions instead.
+    deleted_by_id = Column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
 
-    author = relationship("User")
+    author = relationship("User", foreign_keys=[author_id])
     post = relationship("Post")
 
     __table_args__ = (Index("ix_comments_post_created", "post_id", "created_at", "id"),)
@@ -944,6 +948,30 @@ class UploadTrace(Base):
     updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
 
     __table_args__ = (Index("ix_upload_traces_status_created", "status", "created_at"),)
+
+
+class FileDeletion(Base):
+    """A stored file (or everything stored for one row) that must go; see ``server.file_deletions``.
+
+    A row leaves the table once its files are gone, so what is listed here is
+    still to do. ``user_id`` has no foreign key: the row outlives the account.
+    """
+
+    __tablename__ = "file_deletions"
+
+    id = Column(String(36), primary_key=True, default=uuid4_string)
+    kind = Column(String(12), nullable=False)  # post | trace | render | gpu | incoming | avatar
+    target = Column(String(500), nullable=False)  # the row's id, or the exact key for incoming and avatar
+    user_id = Column(String(36), nullable=True, index=True)
+    reason = Column(String(12), nullable=False)  # account | purge | retention | unclaimed
+    status = Column(String(12), nullable=False, default="pending")  # pending | failed | held
+    attempts = Column(Integer, nullable=False, default=0)  # failed tries
+    last_error = Column(String(300), nullable=True)  # why it failed or is held
+    not_before = Column(DateTime(timezone=True), nullable=False, default=utcnow, index=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
+
+    __table_args__ = (UniqueConstraint("kind", "target", name="uq_file_deletion_target"),)
 
 
 class UserRender(Base):
