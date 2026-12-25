@@ -2,6 +2,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { AppState } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { api } from '@/api/client';
 import { queryClient } from '@/api/query';
 import { ToastProvider } from '@/ui';
 import type { PostedReel, useReelFeed } from './feed';
@@ -109,6 +110,7 @@ beforeEach(() => {
   FakePlayer.alive.clear();
   FakePlayer.made = 0;
   fetchNextPage.mockClear();
+  jest.spyOn(api, 'post').mockResolvedValue({});
 });
 afterEach(() => jest.useRealTimers());
 
@@ -143,7 +145,7 @@ test('a covered screen and the background stop the reel; it goes on after', asyn
   expect(playing()).toEqual(['r0']);
 
   const go = async (state: 'background' | 'active') => {
-    jest.replaceProperty(AppState, 'currentState', state);
+    Object.assign(AppState, { currentState: state });
     await act(async () => change.mock.calls.forEach(([, listener]) => listener(state)));
   };
   await go('background');
