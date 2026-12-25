@@ -126,6 +126,21 @@ DELETE ACCOUNT:
 - You must type the username to confirm.
 - It cannot be undone, and it is refused for admins and for yourself.
 
+## Word filter
+
+Public text with a blocked word is refused before it is saved: username, display name, bio,
+website, post title, caption, tags, place, comments, and a pack's title, description, tags and
+place. The person sees "This caption has words ECHO does not allow", without the word. Plain
+swearing passes. Private messages are not checked. Text saved earlier stays until its owner
+changes it, so remove or report old content by hand.
+
+- **Add a term:** put it in `SX_BLOCKED_WORDS` in the server's env file (comma-separated) and
+  restart the app, or add it to `server/blocked_words.py` with the next release. The rules are
+  at the top of that file: a term matches whole words, `term*` also inside longer names.
+- **An innocent text is refused:** add the innocent word or phrase to `ALLOWED` in the same file.
+- **What it does not catch:** a word split by one space ("wo rd"), letters replaced by `*`, words
+  in pictures, video or sound, and anything not on the list. Reports cover those.
+
 ## Message evidence
 
 - A message report stores an encrypted copy of the reported message only (not

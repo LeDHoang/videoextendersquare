@@ -29,7 +29,7 @@ from sqlalchemy.orm import Session
 
 from pipeline.stereo_detect import detect_single_fisheye, eye_size
 from server import media as SM
-from server import fisheye, insta360, kill_switch, media_store, metrics, mvhevc, output, quotas, render_index, stage_labels, storage_quota, trust, upload_log, upload_work
+from server import fisheye, insta360, kill_switch, media_store, metrics, mvhevc, output, quotas, render_index, stage_labels, storage_quota, trust, upload_log, upload_work, word_filter
 from server.extend_plus import jobs as extend_plus_jobs
 from server.jobs import JobStatus, job_manager, job_retention_seconds
 from server.social.auth import AuthContext, aware, require_auth, require_auth_csrf, stage_owner_matches
@@ -943,6 +943,11 @@ def _publish_once(
     post_id: str | None,
 ) -> dict:
     """Copy the chosen file into output/uploads/ and create an owned post."""
+    # Before anything is counted or stored. The caption is where its #hashtags are typed.
+    word_filter.check("title", req.title)
+    word_filter.check("caption", req.caption)
+    word_filter.check("tags", *req.tags)
+    word_filter.check_location(req.location.model_dump())
     trace_id = req.stage_id or upload_log.trace_for_job(req.job_id)
     started = time.monotonic()
     try:
@@ -984,6 +989,9 @@ def _publish_upload(
     from server.routers import reels as reels_router
 
     kill_switch.require_open(db, paid=False)
+    # First: a file that has expired must not use up a post of the hour.
+    src_path, _orig = _resolve_source(req.kind, req.stage_id, req.job_id, request, context)
+    extra_sources = _resolve_extra_images(req, request, context)
     hourly_cap = trust.limit(db, context.user, "publish_hourly")
     daily_cap = trust.limit(db, context.user, "publish_daily")
     quotas.check_identity(db, request, context, "publish-hour", hourly_cap, 60 * 60)
@@ -991,8 +999,6 @@ def _publish_upload(
     _check_stereo_pointer(req, context)
     check_projection_kind(req.projection, req.kind)
     _check_fisheye(req)
-    src_path, _orig = _resolve_source(req.kind, req.stage_id, req.job_id, request, context)
-    extra_sources = _resolve_extra_images(req, request, context)
     if req.fisheye:
         # Alone: _check_fisheye refused any extras.
         _check_fisheye_frame(src_path, _fisheye_layout(req), req.kind)

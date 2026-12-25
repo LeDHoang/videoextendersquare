@@ -12,6 +12,7 @@ from sqlalchemy import case, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, selectinload
 
+from server import word_filter
 from server.features import reel_pack_features
 from server.social.auth import AuthContext, get_optional_auth, normalize_username, public_user, rate_limiter, require_auth, require_auth_csrf
 from server.social.database import get_db
@@ -599,6 +600,10 @@ def create_pack(
     title = req.title.strip()
     if not title:
         fail(422, "PACK_TITLE_REQUIRED", "Enter a title for this Reel Pack.", "title")
+    word_filter.check("title", title)
+    word_filter.check("description", req.description)
+    word_filter.check("tags", *req.tags)
+    word_filter.check_location(req.location)
     posts = validate_posts(db, context.user.id, req.post_ids)
     if req.cover_post_id and req.cover_post_id not in {post.id for post in posts}:
         fail(422, "INVALID_PACK_COVER", "The cover must be one of the pack's reels.", "cover_post_id")
@@ -710,14 +715,20 @@ def update_pack(
         title = req.title.strip()
         if not title:
             fail(422, "PACK_TITLE_REQUIRED", "Enter a title for this Reel Pack.", "title")
+        word_filter.check_changed("title", title, pack.title)
         pack.title = title
     if req.description is not None:
-        pack.description = req.description.strip()
+        description = req.description.strip()
+        word_filter.check_changed("description", description, pack.description)
+        pack.description = description
     if req.visibility is not None:
         pack.visibility = req.visibility
     if req.location is not None:
+        word_filter.check_location(req.location, pack.location)
         pack.location = dict(req.location)
     if req.tags is not None:
+        kept = {link.tag.slug for link in pack.tags}
+        word_filter.check("tags", *(tag for tag in req.tags if tag_slug(tag) not in kept))
         sync_pack_tags(db, pack, req.tags)
     if req.post_ids is not None:
         replace_items(db, pack, req.post_ids)

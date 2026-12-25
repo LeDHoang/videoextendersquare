@@ -219,6 +219,7 @@ refuses to boot until every check in `server/settings.py` passes.
 | `SX_STORAGE_QUOTA_MB` | Published media one person may keep, copies included, in MB. Demo and system accounts have no limit. 5120 is recommended | empty (no limit) |
 | `SX_REGISTRATION_ENABLED` | `0` closes public registration (invite-only); `SX_REGISTRATION_ALLOWLIST` emails can still register | `1` |
 | `SX_REGISTRATION_ALLOWLIST` | Comma-separated invite emails honored while registration is closed (case-insensitive) | empty (fully closed) |
+| `SX_BLOCKED_WORDS` | Comma-separated terms the word filter blocks on top of `server/blocked_words.py`, same rules (`docs/moderation-runbook.md`) | empty |
 | `DATABASE_URL` | Shared social/messaging/billing database URL | `sqlite:///./data/echo.db` |
 | `SX_PUBLIC_URL` | Public origin used for reset and canonical reel-share links | `http://localhost:5173` |
 | `SX_SECURITY_SECRET` | Session and rate-limit HMAC secret; required in production | insecure development fallback |

@@ -23,7 +23,7 @@ from sqlalchemy import and_, func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, selectinload
 
-from server import settings
+from server import settings, word_filter
 from server.settings import env_int
 from server.billing.service import flag_enabled, grant_credits
 from server import media_store
@@ -668,6 +668,9 @@ def register(
     email = normalize_email(str(req.email))
     username = validate_username(req.username)
     password = validate_password(req.password)
+    display_name = (req.display_name.strip() or username)[:60]
+    word_filter.check("username", username)
+    word_filter.check("display_name", display_name)
     rate_limiter.check(db, f"register-account:{email}:{username}", 3, 60 * 60)
     _clear_expired_pending(db, email, username)
     # Usernames are public, so a taken one may say so. A taken email may not: that
@@ -685,7 +688,7 @@ def register(
         username=username,
         username_norm=username,
         password_hash=password_hash,
-        display_name=(req.display_name.strip() or username)[:60],
+        display_name=display_name,
         account_type="real",
         role=configured_role(email),
         status="pending",
@@ -955,11 +958,16 @@ def update_profile(
         name = req.display_name.strip()
         if not name:
             error(422, "INVALID_DISPLAY_NAME", "Display name cannot be empty.", "display_name")
+        word_filter.check_changed("display_name", name[:60], user.display_name)
         user.display_name = name[:60]
     if req.bio is not None:
-        user.bio = req.bio.strip()[:150]
+        bio = req.bio.strip()[:150]
+        word_filter.check_changed("bio", bio, user.bio)
+        user.bio = bio
     if req.website is not None:
-        user.website = normalize_website(req.website)
+        website = normalize_website(req.website)
+        word_filter.check_changed("website", website, user.website)
+        user.website = website
     db.commit()
     db.refresh(user)
     return {"user": account_user(db, user)}
@@ -1293,12 +1301,19 @@ def update_post(
         except GeometryError as exc:
             error(422, exc.code, exc.message)
     if req.title is not None:
-        post.title = req.title.strip()[:100]
+        title = req.title.strip()[:100]
+        word_filter.check_changed("title", title, post.title)
+        post.title = title
     if req.caption is not None:
-        post.caption = req.caption.strip()[:2200]
+        caption = req.caption.strip()[:2200]
+        word_filter.check_changed("caption", caption, post.caption)
+        post.caption = caption
     if req.location is not None:
+        word_filter.check_location(req.location, post.location)
         post.location = dict(req.location)
     if req.tags is not None:
+        kept = {link.tag.slug for link in post.tags}
+        word_filter.check("tags", *(tag for tag in req.tags if tag_slug(tag) not in kept))
         sync_post_tags(db, post, req.tags)
     visibility_changed = req.visibility is not None and req.visibility != post.visibility
     if visibility_changed:
@@ -1542,6 +1557,7 @@ def create_post_comment(
         error(422, "EMPTY_COMMENT", "Comment text cannot be empty.", "text")
     if len(text) > 500:
         error(422, "COMMENT_TOO_LONG", "Comments are limited to 500 characters.", "text")
+    word_filter.check("text", text)
     parent_id = None
     if req.parent_id:
         parent = get_visible_comment(db, req.parent_id, context.user.id)

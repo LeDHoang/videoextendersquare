@@ -6437,7 +6437,7 @@
             parent_id: parent,
           });
         } else {
-          showFlash('COMMENT FAILED');
+          showFlash(error.code === 'CONTENT_NOT_ALLOWED' ? 'COMMENT HAS WORDS ECHO DOES NOT ALLOW' : 'COMMENT FAILED');
         }
         return null;
       }

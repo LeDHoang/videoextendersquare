@@ -106,6 +106,13 @@ def test_a_repeat_costs_no_publish(client, tmp_path, monkeypatch):
     assert [_publish(client, body).status_code for _ in range(3)] == [200, 200, 200]
 
 
+def test_a_file_that_expired_costs_no_publish(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(uploads.trust, "limit", lambda *_args: 1)
+    body = _stage(tmp_path, _user(client, "late"), "once-late")
+    assert _publish(client, {**body, "stage_id": "long-gone"}).status_code == 400
+    assert _publish(client, body).status_code == 200
+
+
 @pytest.mark.parametrize("one_process", [True, False])
 def test_two_requests_at_once_make_one_post(client, tmp_path, monkeypatch, one_process):
     """Behind the lock, and with the database alone keeping them apart."""
