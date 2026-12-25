@@ -302,6 +302,17 @@ def test_a_deferred_upload_is_listed_until_a_page_collects_it(app, tmp_path, mon
         assert owner.get("/api/uploads/mine").json()["processing"] == []
 
 
+def test_a_finished_result_lives_as_long_as_its_stage(app, tmp_path):
+    # A phone back after hours in a pocket asks for the result then.
+    with TestClient(app) as client:
+        signed_in(client, "late_owner")
+        reply = client.post("/api/video/upload", files={"file": ("clip.mp4", tiny_mp4(tmp_path / "src.mp4"), "video/mp4")}, headers=csrf(client))
+        stage_id = reply.json()["stage_id"]
+        assert upload_work.sweep(time.time() + video.STAGE_TTL_S - 60) == 0
+        assert client.get(f"/api/video/upload/{stage_id}").json() == reply.json()
+        assert upload_work.sweep(time.time() + video.STAGE_TTL_S + 1) == 1
+
+
 def test_an_upload_answered_in_its_request_is_not_listed(app, tmp_path):
     with TestClient(app) as client:
         signed_in(client, "inline_owner")
