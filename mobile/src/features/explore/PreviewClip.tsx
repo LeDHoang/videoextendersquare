@@ -21,8 +21,6 @@ export function PreviewClip({ clip }: { clip: string }) {
       created.timeUpdateEventInterval = 1;
       created.play();
     },
-    // A 30 fps clip could hold the whole screen of an Android phone at 30 Hz, scrolling included.
-    { videoChangeFrameRateStrategy: 'off' },
   );
   useEffect(() => {
     const updates = player.addListener('timeUpdate', ({ currentTime }) => {

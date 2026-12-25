@@ -40,8 +40,8 @@ export function ReelVideo({ ref, source, clock, active, play, muted, start, ...o
       fresh.timeUpdateEventInterval = TICK_S;
       fresh.bufferOptions = NEAR;
     },
-    // A 30 fps clip would otherwise slow the whole screen to 30 Hz on Android.
-    { videoChangeFrameRateStrategy: 'off' },
+    // No `videoChangeFrameRateStrategy` here: expo-video 58.0.14 sets it off the main thread, and Android then
+    // refuses to make the player ("Player is accessed on the wrong thread").
   );
   const started = useRef(start === 0);
 
