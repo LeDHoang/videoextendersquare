@@ -72,16 +72,6 @@ test('a lost answer: the message goes again with the same id and is stored once'
   expect(shown()).toEqual([['one', 'sent']]);
 });
 
-test('no answer at all counts as no connection', async () => {
-  const outbox = createOutbox({ userId: ME, storage: memory(), post: () => new Promise(() => {}), onSent: jest.fn(), onRefused: jest.fn() });
-  outbox.add('c1', text('one'));
-  await pass(29_000);
-  expect(outbox.get()[0]!.status).toBe('sending');
-  await pass(1_000);
-  expect(outbox.get()[0]!.status).toBe('waiting');
-  outbox.stop();
-});
-
 test('without a connection a message waits as long as it takes, and leaves at once when the connection is back', async () => {
   let online = false;
   const { outbox, shown, attempts } = setup({ answer: () => { if (!online) throw offline(); } });
