@@ -76,14 +76,13 @@ test('Collection pipeline: save opens the collect overlay and there is no duplic
   assert.match(html, /saveBtn\.addEventListener\('click', \(\) => openCollectOverlay\(\)\)/);
   assert.match(html, /id="collectMenuPanel"/);
   assert.match(html, /reels-collect-dialog/);
-  assert.match(html, /reels-collect-backdrop/);
   assert.match(html, /\+ NEW COLLECTION/);
   assert.match(html, /collectNewName/);
   assert.match(html, /ALL SAVED ITEMS/);
   assert.match(html, /ensureGeneralSaved/);
   assert.match(html, /handleCardSelect/);
   assert.match(html, /collection_add/);
-  assert.match(html, /reels-collect-dialog \{ position:absolute;[^}]*z-index:91/);
+  assert.match(html, /<dialog class="reels-collect-dialog" id="collectMenuPanel"/);
   assert.match(html, /sx-collect-open/);
   const xr = read('ui/assets/webxr_vr.js');
   assert.match(xr, /'collect'/);
@@ -152,7 +151,7 @@ test('Pack-complete card, top bar and queue use the industrial pack chrome', () 
 test('Pack card CSS is flat enough for the SPA scoper (no comments or nested rules between pack rules)', () => {
   const html = read('ui/assets/reels.html');
   const start = html.indexOf('.reels-pack-bar {');
-  const end = html.indexOf('.reels-collect-backdrop');
+  const end = html.indexOf('.reels-collect-dialog::backdrop');
   const block = html.slice(start, end);
   assert.doesNotMatch(block, /\/\*/);
   assert.doesNotMatch(block, /:is\(|:where\(|@supports|@container/);
