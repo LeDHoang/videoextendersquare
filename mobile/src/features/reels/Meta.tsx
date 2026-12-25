@@ -2,6 +2,7 @@ import { useRouter } from 'expo-router';
 import { Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import { useFollow } from '@/api/engagement';
 import { locationKey, placeName } from '@/features/explore/locationKey';
+import { askForNotifications } from '@/features/notifications/permission';
 import { Icon, type IconName } from '@/icons';
 import { formatRelativeTime } from '@/lib/format';
 import { useTheme } from '@/theme';
@@ -72,7 +73,10 @@ export function Meta({ reel, packId, expanded, onExpand, onLook }: MetaProps) {
               onPress={() => {
                 if (!ask(reel.post_id)) return;
                 haptic('tap');
-                follow.mutate({ username: creator.username, on: !following, impressionId: reel.recommendation?.impression_id });
+                follow.mutate(
+                  { username: creator.username, on: !following, impressionId: reel.recommendation?.impression_id },
+                  { onSuccess: () => void (following || askForNotifications()) },
+                );
               }}
               style={({ pressed }) => ({ minHeight: 34, justifyContent: 'center', paddingHorizontal: 12, borderWidth: 1, borderColor: color.onMedia, borderRadius: radius.sm, backgroundColor: following ? 'transparent' : color.onMedia, opacity: pressed ? 0.6 : 1 })}>
               <Text variant="smallStrong" color={following ? 'onMedia' : 'carbon'} maxFontSizeMultiplier={1.4}>{following ? 'Following' : 'Follow'}</Text>
