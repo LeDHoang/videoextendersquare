@@ -27,7 +27,7 @@ export function ProfileScreen() {
     else router.replace('/explore');
     toast(`You blocked @${username}.`, {
       label: 'Undo',
-      onPress: () => block.mutate({ username, on: false }, { onError: (reason) => toast(errorText(reason)) }),
+      onPress: () => void block.mutateAsync({ username, on: false }).catch((reason) => toast(errorText(reason))),
     });
   };
 

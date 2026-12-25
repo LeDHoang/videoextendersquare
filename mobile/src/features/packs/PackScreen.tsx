@@ -104,7 +104,7 @@ function PackPage({ pack, play, reloadError, reload }: { pack: PackDetail; play:
     await block.mutateAsync({ username, on: true });
     if (router.canGoBack()) router.back();
     else router.replace('/explore');
-    toast(`You blocked @${username}.`, { label: 'Undo', onPress: () => block.mutate({ username, on: false }, { onError: (reason) => toast(errorText(reason)) }) });
+    toast(`You blocked @${username}.`, { label: 'Undo', onPress: () => void block.mutateAsync({ username, on: false }).catch((reason) => toast(errorText(reason))) });
   };
 
   const resume = resumeAt(pack);
