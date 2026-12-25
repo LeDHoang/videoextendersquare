@@ -113,6 +113,13 @@ jobs:
           xcodebuild -workspace ECHO.xcworkspace -scheme ECHO -configuration Release -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO \
             > "$RUNNER_TEMP/xcodebuild.log" 2>&1 || { grep -n 'error:' "$RUNNER_TEMP/xcodebuild.log" | sort -u | head -50; tail -30 "$RUNNER_TEMP/xcodebuild.log"; exit 1; }
+      # To try the app on another Mac: unzip, then `xcrun simctl install booted ECHO.app`.
+      - name: Pack the app
+        run: ditto -c -k --keepParent mobile/ios/build/Build/Products/Release-iphonesimulator/ECHO.app "$RUNNER_TEMP/ECHO.app.zip"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ios-simulator-app
+          path: ${{ runner.temp }}/ECHO.app.zip
       - uses: ./.github/actions/demo-server
       - name: Start the simulator
         run: |
