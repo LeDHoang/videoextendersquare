@@ -93,12 +93,11 @@ describe('files left behind', () => {
   });
 
   it('deletes copies and pieces that no post names', () => {
-    for (const path of ['ImagePicker/old.mov', 'DocumentPicker/A1/keep me.insv', 'DocumentPicker/B2/old.mp4', 'UploadPieces/1-1']) new File(Paths.cache, path).create();
-    const kept = new File(Paths.cache, 'DocumentPicker/A1/keep me.insv');
+    for (const path of ['ImagePicker/old.mov', 'DocumentPicker/A1.insv', 'DocumentPicker/B2.mp4', 'UploadPieces/1-1']) new File(Paths.cache, path).create();
+    const kept = new File(Paths.cache, 'DocumentPicker/A1.insv');
     sweep([file.uri.replace('file:///', 'file:///private/'), kept.uri]);
     expect(folder.list().map(({ name }) => name)).toEqual(['clip.mov']);
-    expect(new Directory(Paths.cache, 'DocumentPicker').list().map(({ name }) => name)).toEqual(['A1']);
-    expect(kept.exists).toBe(true);
+    expect(new Directory(Paths.cache, 'DocumentPicker').list().map(({ name }) => name)).toEqual(['A1.insv']);
     expect(pieces()).toEqual([]);
   });
 });

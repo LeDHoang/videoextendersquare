@@ -24,8 +24,12 @@ export function remove(uri: string): void {
   if (file.exists) file.delete();
 }
 
-/** A copy of our own of a document, under a new `name`. On Android the right to read the original ends with the app's process. */
-export async function copyDocument(uri: string, name: string): Promise<string> {
+/**
+ * Makes sure that a picked file stays readable, and returns its uri. The pickers leave a copy, except for documents on
+ * Android: there the right to read one ends with the app's process, so it is copied under `name`.
+ */
+export async function keep(uri: string, name: string, _file?: Blob): Promise<string> {
+  if (!uri.startsWith('content:')) return uri;
   const folder = new Directory(Paths.cache, 'DocumentPicker');
   folder.create({ intermediates: true, idempotent: true });
   const copy = new File(folder, name);
@@ -47,8 +51,8 @@ export function current(uri: string): string {
 
 /** Deletes what earlier runs left behind, except the files in `keep`. */
 export function sweep(keep: string[]): void {
-  // By name, not by uri: iOS writes the same folder as /var and as /private/var. Both pickers use random names.
-  const kept = new Set(keep.map((uri) => placeOf(uri)?.[1].split('/')[0]));
+  // By name, not by uri: iOS writes the same folder as /var and as /private/var. Every copy has a random name.
+  const kept = new Set(keep.map((uri) => placeOf(uri)?.[1]));
   for (const name of [PIECES, ...COPIES]) {
     const folder = new Directory(Paths.cache, name);
     if (!folder.exists) continue;

@@ -30,6 +30,9 @@ beforeAll(async () => {
   const send = globalThis.fetch;
   globalThis.fetch = ((url: string, init: RequestInit = {}) =>
     Promise.race([send(url, init), new Promise((_, reject) => init.signal?.addEventListener('abort', () => reject(new Error('aborted'))))])) as typeof fetch;
+  XMLHttpRequest.prototype.abort = function () {
+    this.onabort?.(undefined as never);
+  };
   Object.assign(WAIT, { firstMs: 50, maxMs: 1000 });
   Object.assign(PIECE, { stallTicks: 3 });
 });

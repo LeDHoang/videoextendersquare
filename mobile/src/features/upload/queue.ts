@@ -310,7 +310,9 @@ export function createQueue() {
       await writes;
       const stored = await AsyncStorage.getItem(STORE + account).catch(() => null);
       if (mine !== turn) return;
-      const posts = (JSON.parse(stored ?? '[]') as UploadPost[]).map((post) => ({ ...post, files: post.files.map((file) => ({ ...file, uri: current(file.uri) })) }));
+      // A post that went live is on the profile now.
+      const kept = (JSON.parse(stored ?? '[]') as UploadPost[]).filter((post) => post.live !== 'live');
+      const posts = kept.map((post) => ({ ...post, files: post.files.map((file) => ({ ...file, uri: current(file.uri) })) }));
       set({ account, posts, sent: Object.fromEntries(posts.flatMap((post) => post.files.map((file) => [file.key, file.received]))) });
       pump();
       // A deploy empties the server's memory of files that wait for their post: better found out now than at Post.
@@ -351,6 +353,14 @@ export function createQueue() {
       setPost(key, { files: postOf(key)!.files.map((file) => (file.phase === 'failed' ? { ...file, phase: 'waiting' as const, restarts: 0, problem: null } : file)) }),
     /** Forgets a post and deletes its copies on the phone. */
     discard,
+
+    /** The picked files that the saved posts of every account still need. */
+    async needed(): Promise<string[]> {
+      await writes;
+      const keys = (await AsyncStorage.getAllKeys()).filter((key) => key.startsWith(STORE));
+      const stored = await Promise.all(keys.map((key) => AsyncStorage.getItem(key)));
+      return stored.flatMap((posts) => (JSON.parse(posts ?? '[]') as UploadPost[]).flatMap((post) => post.files.map((file) => file.uri)));
+    },
   };
 }
 
