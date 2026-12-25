@@ -1,5 +1,5 @@
-import { Placeholder } from '@/ui/Placeholder';
+import { PeopleList } from '@/features/profile/PeopleList';
 
 export function FollowersScreen() {
-  return <Placeholder title="Followers" />;
+  return <PeopleList kind="followers" />;
 }

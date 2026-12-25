@@ -15,7 +15,8 @@ export function kindLabels({ media_type, stereo_layout, projection, source, imag
   ].filter((label) => typeof label === 'string');
 }
 
-const many = (count: number, one: string) => `${formatCount(count)} ${one}${count === 1 ? '' : 's'}`;
+/** "1 like", "1.2K likes". */
+export const many = (count: number, one: string) => `${formatCount(count)} ${one}${count === 1 ? '' : 's'}`;
 
 /** What a screen reader says for a tile. */
 export function postLabel(post: TilePost, hideCreator = false): string {

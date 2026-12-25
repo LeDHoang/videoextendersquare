@@ -9,7 +9,7 @@ import { feedItems, packItem, unique, type ReelsListPage } from '@/features/expl
 import { FULL_WIDTH, Grid } from '@/features/explore/Grid';
 import { trending } from '@/features/explore/trending';
 import { usePagedList } from '@/features/explore/usePagedList';
-import { Chip, EmptyState, Header, IconButton, Kicker, Screen, Tabs } from '@/ui';
+import { Chip, EmptyState, Header, IconButton, Kicker, Screen, Skeleton, Tabs } from '@/ui';
 
 const PAGE = 24;
 type Kind = 'all' | 'reels' | 'packs';
@@ -63,10 +63,11 @@ export function ExploreScreen() {
               <Kicker>Results for</Kicker>
               <Chip label={search} icon="search" removable onPress={() => router.setParams({ search: undefined })} />
             </View>
-          ) : trends.length && kind !== 'packs' ? (
+          ) : kind !== 'packs' && (trends.length || (!firstPage && !list.error)) ? (
             <View style={{ gap: 8, paddingTop: 16 }}>
               <Kicker style={{ paddingHorizontal: 16 }}>Most trending</Kicker>
               <ChipRow label="Most trending tags and places">
+                {firstPage ? null : [96, 96, 84, 90].map((width, index) => <Skeleton key={index} width={width} height={36} />)}
                 {trends.map((trend) => (
                   <Chip
                     key={`${trend.kind} ${trend.key}`}
