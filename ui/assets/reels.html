@@ -5229,7 +5229,11 @@
       document.body.classList.remove('sx-collect-open');
       if (collectMenuPanel && collectMenuPanel.open) collectMenuPanel.close();
       if (focusWasInDialog) {
-        try { if (saveBtn && !saveBtn.closest('[hidden]')) saveBtn.focus({ preventScroll: true }); else if (moreBtn) moreBtn.focus({ preventScroll: true }); } catch (focusError) {}
+        // The rail keys animate every property, so they stay hidden, and refuse focus, for one more frame.
+        setTimeout(() => {
+          if (collectOpen) return;
+          try { if (saveBtn && !saveBtn.closest('[hidden]')) saveBtn.focus({ preventScroll: true }); else if (moreBtn) moreBtn.focus({ preventScroll: true }); } catch (focusError) {}
+        }, 50);
       }
       hideCollectNewRow();
       notifyVisualSourceChange();

@@ -49,7 +49,7 @@ test('closing the save dialog sends focus back to its opener', () => {
   const fn = html.match(/    function closeCollectOverlay\(\) \{[\s\S]*?\n    \}\n/);
   assert.ok(fn, 'closeCollectOverlay present');
   assert.match(fn[0], /const focusWasInDialog = !!collectMenuPanel && \(collectMenuPanel\.contains\(document\.activeElement\)/);
-  assert.match(fn[0], /if \(focusWasInDialog\) \{\n\s+try \{ if \(saveBtn && !saveBtn\.closest\('\[hidden\]'\)\) saveBtn\.focus\(\{ preventScroll: true \}\); else if \(moreBtn\) moreBtn\.focus/);
+  assert.match(fn[0], /if \(focusWasInDialog\) \{\n[^\n]*\n\s+setTimeout\(\(\) => \{\n\s+if \(collectOpen\) return;\n\s+try \{ if \(saveBtn && !saveBtn\.closest\('\[hidden\]'\)\) saveBtn\.focus\(\{ preventScroll: true \}\); else if \(moreBtn\) moreBtn\.focus/);
   // The rail is visibility:hidden while the dialog is up, and a hidden button cannot take focus.
   assert.ok(fn[0].indexOf("frame.classList.remove('sx-collect-open')") < fn[0].indexOf('collectMenuPanel.close()'));
   assert.ok(fn[0].indexOf('collectMenuPanel.close()') < fn[0].indexOf('focusWasInDialog) {'));
