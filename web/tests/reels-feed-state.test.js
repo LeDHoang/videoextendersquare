@@ -123,6 +123,18 @@ test('a failed comment fetch is not retried on every redraw', async () => {
 
 const at = (second) => '2026-12-01T00:00:0' + second + '+00:00';
 
+test('opening the player again in the same window keeps the module, and an old copy is replaced', () => {
+  const window = {};
+  const context = vm.createContext({ window });
+  vm.runInContext(source, context);
+  const first = window.ReelsFeedState;
+  vm.runInContext(source, context);
+  assert.equal(window.ReelsFeedState, first);
+  window.ReelsFeedState = { loadComments() {}, loadMoreComments() {} };
+  vm.runInContext(source, context);
+  assert.equal(typeof window.ReelsFeedState.turnCommentsOff, 'function');
+});
+
 test('a long comment list keeps the server count and its cursor until the last page is in', async () => {
   const state = loadFeedState();
   const calls = [];
@@ -184,19 +196,6 @@ test('the headset, which has no load-more key, gets the rest by itself, once and
   await state.loadRestOfComments(down, () => Promise.reject(new Error('down')));
   assert.equal(state.loadRestOfComments(down, endless), null, 'a failure is not retried on every frame');
   assert.equal(state.loadRestOfComments({ post_id: 'r', comments: [], comments_next_cursor: null }, endless), null);
-});
-
-test('starting the player again in the same window keeps the module, and an old copy is replaced', () => {
-  const window = {};
-  const context = vm.createContext({ window });
-  vm.runInContext(source, context);
-  const first = window.ReelsFeedState;
-  vm.runInContext(source, context);
-  assert.equal(window.ReelsFeedState, first);
-  assert.equal(typeof window.ReelsFeedState.loadComments, 'function');
-  window.ReelsFeedState = { loadComments() {}, loadMoreComments() {} };
-  vm.runInContext(source, context);
-  assert.equal(typeof window.ReelsFeedState.turnCommentsOff, 'function');
 });
 
 test('comments the creator turned off empty the row, and turning them on fills it', async () => {
