@@ -18,12 +18,12 @@ export type OnScreen = {
 
 /**
  * Which clips play. A tile starts when most of it is on screen and keeps its place until most of it is gone; free places
- * go to the tiles nearest the middle. While the list moves nothing starts, so a fling loads no clips.
+ * go to the tiles nearest the middle.
  */
-export function choosePlaying(tiles: OnScreen[], playing: ReadonlySet<string>, limit: number, moving = false): Set<string> {
+export function choosePlaying(tiles: OnScreen[], playing: ReadonlySet<string>, limit: number): Set<string> {
   const near = [...tiles].sort((a, b) => a.distance - b.distance);
   const kept = near.filter(({ key, share }) => playing.has(key) && share >= 0.4);
-  const starting = moving ? [] : near.filter(({ key, share }) => !playing.has(key) && share >= 0.6);
+  const starting = near.filter(({ key, share }) => !playing.has(key) && share >= 0.6);
   return new Set([...kept, ...starting].slice(0, limit).map(({ key }) => key));
 }
 

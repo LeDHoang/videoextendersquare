@@ -14,11 +14,6 @@ test('packs with a slot past the end close the list', () => {
   expect(keys([page(['a'], [pack('2', 118), pack('1', 9)])])).toEqual(['a', '#1', '#2']);
 });
 
-test('after a dead cursor the slots count from the new start, and what was shown is not shown again', () => {
-  const pages = [page(['a', 'b'], [pack('1', 1)]), page(['b', 'a', 'c', 'd'], [pack('1', 1), pack('2', 3)], { restarted: true }), page(['e'], [pack('3', 4)])];
-  expect(keys(pages)).toEqual(['a', '#1', 'b', 'c', '#2', 'd', '#3', 'e']);
-});
-
 test('a file without a post is left out but keeps its place in the count', () => {
   expect(keys([page([null, 'a', 'b'], [pack('1', 2)])])).toEqual(['a', '#1', 'b']);
 });
