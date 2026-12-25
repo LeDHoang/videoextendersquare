@@ -2,7 +2,7 @@ import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
 
 import { api } from '@/api/client';
 
-import type { Box, BoxPage, ThreadPage, Unread } from '../types';
+import type { Box, BoxPage, ConversationWith, ThreadPage, Unread } from '../types';
 import { addOlder, fromPage, inOrder, joinThread, meets, type Thread } from './thread';
 
 // The live connection says when something changed, so nothing here goes stale with time.
@@ -34,6 +34,12 @@ export const boxQuery = (box: Box) => infiniteQueryOptions({
   initialPageParam: null as string | null,
   getNextPageParam: (last) => last.next_cursor,
   staleTime,
+});
+
+/** The conversation with one person, or null when there is none yet. */
+export const withQuery = (username: string) => queryOptions({
+  queryKey: [`/api/messages/with/${encodeURIComponent(username.toLowerCase())}`],
+  queryFn: ({ queryKey, signal }) => api.get<ConversationWith>(queryKey[0]!, {}, { signal }),
 });
 
 export const threadQuery = (conversationId: string) => queryOptions({

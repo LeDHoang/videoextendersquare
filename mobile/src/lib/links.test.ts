@@ -40,7 +40,9 @@ test.each([
   [`/packs/${ID}?play=1&item=2`, `/packs/${ID}?play=1&item=2`],
   [`/packs/${ID}/edit`, `/packs/${ID}/edit`],
   ['/messages', '/messages'],
-  ['/messages?user=ana_1', '/messages?user=ana_1'],
+  ['/messages?user=ana_1', '/messages/@ana_1'],
+  ['/messages/@ana_1', '/messages/@ana_1'],
+  ['/notices', '/notices'],
   [`/messages/${ID}`, `/messages/${ID}`],
   ['/upload', '/upload'],
   ['/settings/profile', '/settings/profile'],
@@ -72,7 +74,7 @@ test.each([
   '/wallet', '/pricing', '/moderation', '/image', '/video', '/reels/immersive-preview', '/api/healthz',
   '/share-vr180-360-video', '/vr-social-media', '/media/output/a.mp4', '/avatars/a.webp', '/assets/index.js', '/sitemap.xml', '/no-such-page',
   // Screens of the app that the site does not have: a link cannot open them.
-  '/settings', '/settings/delete-account', '/notices', `/look/${ID}`, '/profile/ana_1/followers',
+  '/settings', '/settings/delete-account', `/look/${ID}`, '/profile/ana_1/followers',
 ])('%s stays in the browser', (path) => {
   expect(parseLink(SITE + path)).toEqual({ kind: 'browser', url: SITE + path });
   expect(parseLink(`echo:/${path}`)).toBeNull();
@@ -87,7 +89,7 @@ test.each([
 
 test('after sign-in the app only goes to its own screens', () => {
   expect(safeNext(`/reels/${ID}#comments`)).toBe(`/reels/${ID}`);
-  expect(safeNext('/messages?user=ana_1')).toBe('/messages?user=ana_1');
+  expect(safeNext('/messages?user=ana_1')).toBe('/messages/@ana_1');
   for (const bad of [null, '', 'reels', '//evil.example/reels', '/\\evil.example', '/login?next=/login', '/reset-password?token=x', '/wallet']) {
     expect(safeNext(bad)).toBeNull();
   }

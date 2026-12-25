@@ -2,7 +2,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import type { PropsWithChildren } from 'react';
 
-import { useBlock, useFollow, useLike, useSave } from '@/api/engagement';
+import { patchCached, useBlock, useFollow, useLike, useSave } from '@/api/engagement';
 import { queryClient } from '@/api/query';
 
 const mina = () => ({ id: 'u1', username: 'mina', is_following: false, follower_count: 7 });
@@ -119,4 +119,61 @@ test('a block empties the lists at once and puts them back when it fails', async
   await waitFor(() => expect(answers).toHaveLength(1));
   await act(async () => answers[0].reject());
   await waitFor(() => expect(cached(FEED)).toEqual(before));
+});
+
+const pack = (id: string, more = {}) => ({
+  id,
+  kind: 'pack',
+  liked_by_me: false,
+  likes: 2,
+  saved_by_me: false,
+  saves: 5,
+  cover_items: [post('p1', { id: 'p1' })],
+  viewer_state: { saved: false, liked: false, can_edit: false },
+  ...more,
+});
+
+test('a pack is liked and saved in the grid, in a message and on its own page', async () => {
+  const GRID = ['/api/reels', { packs: true }];
+  const PACK = ['/api/packs/k9'];
+  queryClient.setQueryData(GRID, { pages: [{ videos: [post('p1')], packs: [{ ...pack('k9'), slot: 0 }, { ...pack('k8'), slot: 1 }] }] });
+  queryClient.setQueryData(PACK, { pack: pack('k9') });
+  queryClient.setQueryData(CHAT, { messages: [{ id: 'm2', pack_id: 'k9', pack: pack('k9') }] });
+  const like = await renderHook(() => useLike('pack'), { wrapper });
+  const save = await renderHook(() => useSave('pack'), { wrapper });
+  await act(async () => like.result.current.mutate({ id: 'k9', on: true }));
+  await act(async () => save.result.current.mutate({ id: 'k9', on: true }));
+
+  const both = { liked_by_me: true, likes: 3, saved_by_me: true, saves: 6, viewer_state: { liked: true, saved: true } };
+  expect(cached(GRID).pages[0].packs).toMatchObject([both, { likes: 2, saves: 5 }]);
+  expect(cached(PACK).pack).toMatchObject(both);
+  expect(cached(CHAT).messages[0].pack).toMatchObject(both);
+  expect(cached(PACK).pack.cover_items[0].liked_by_me).toBe(false);
+
+  await waitFor(() => expect(calls()).toEqual(['PUT /api/packs/k9/like']));
+  await act(async () => answers[0].resolve({ pack_id: 'k9', likes: 40, liked_by_me: true }));
+  await waitFor(() => expect(calls()).toEqual(['PUT /api/packs/k9/like', 'PUT /api/packs/k9/save']));
+  await act(async () => answers[1].reject());
+  await waitFor(() => expect(cached(PACK).pack).toMatchObject({ likes: 40, saves: 5, saved_by_me: false }));
+});
+
+test('an edited post changes in every list, a deleted one leaves them', () => {
+  const PACK = ['/api/packs/k9'];
+  const item = (id: string, position: number) => ({ id: `i${position}`, position, post: post(id, { id }) });
+  queryClient.setQueryData(PACK, { pack: pack('k9', { cover_items: [], items: [item('p1', 0), item('p2', 1)] }) });
+
+  patchCached('post', 'p1', { title: 'New' });
+  expect(cached(FEED).pages[0].items.map((row: { title?: string }) => row.title)).toEqual(['New', undefined]);
+  expect(cached(POST).title).toBe('New');
+  expect(cached(COMMENTS).comments[0]).not.toHaveProperty('title');
+
+  patchCached('post', 'p1', null);
+  expect(cached(FEED).pages[0].items.map((row: { post_id: string }) => row.post_id)).toEqual(['p2']);
+  expect(cached(PACK).pack.items.map((row: { id: string }) => row.id)).toEqual(['i1']);
+  expect(cached(COMMENTS).comments).toHaveLength(2);
+  expect(cached(CHAT).messages).toHaveLength(1);
+  expect(cached(POST).title).toBe('New');
+
+  patchCached('pack', 'k9', { title: 'Trip' });
+  expect(cached(PACK).pack.title).toBe('Trip');
 });

@@ -137,6 +137,18 @@ def test_verify_link_activates_account_and_signs_in(env):
     assert _status(Session, "newbie") == "active"
 
 
+def test_a_look_at_the_link_names_the_account_and_changes_nothing(env):
+    client, Session, _sent = env
+    token = _register(client).json()["debug_token"]
+    look = client.post("/api/auth/verify-email", json={"token": token, "peek": True})
+    assert look.status_code == 200 and look.json() == {"username": "newbie"}
+    assert not client.cookies.get("echo_session")
+    assert _status(Session, "newbie") == "pending"
+    assert _verify(client, token).status_code == 200
+    spent = client.post("/api/auth/verify-email", json={"token": token, "peek": True})
+    assert spent.status_code == 400
+
+
 def _starter_state(Session, username):
     with Session() as db:
         user = db.query(User).filter(User.username_norm == username).one()

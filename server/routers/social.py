@@ -69,6 +69,7 @@ from server.social.models import (
     Post,
     PostLike,
     PostSave,
+    PushToken,
     ReelPackView,
     User,
     UserBlock,
@@ -396,10 +397,18 @@ class RegisterRequest(BaseModel):
     turnstile_token: str | None = None
     # Honeypot: hidden in the SPA, so a non-empty value means a bot.
     website: str = ""
+    # The phone app asks for these; the web form does not yet. Only the age band is stored.
+    birth_year: int | None = Field(None, ge=1900, le=9999)
+    birth_month: int | None = Field(None, ge=1, le=12)
+    # What the app store says about the person, when it says something.
+    age_band: Literal["13-15", "16-17", "18+"] | None = None
 
 
 class VerifyEmailRequest(BaseModel):
     token: str
+    # Only say whose link it is, and leave it unused: the phone app asks before it signs in to an
+    # account that was not made on that phone.
+    peek: bool = False
 
 
 class ResendVerificationRequest(BaseModel):
@@ -522,6 +531,22 @@ class RecommendationFeedbackRequest(BaseModel):
     client_event_id: str | None = None
 
 
+AGE_BANDS = ("13-15", "16-17", "18+")
+
+
+def signup_age_band(req: RegisterRequest) -> str | None:
+    """The lower of the typed age and the store's; None when neither was sent. Refuses anyone under 13."""
+    bands = [req.age_band] if req.age_band else []
+    if req.birth_year is not None:
+        now = utcnow()
+        # The day is not asked, so the birthday counts from the month after it.
+        age = now.year - req.birth_year - (now.month <= (req.birth_month or 12))
+        if age < 13:
+            error(403, "UNDER_AGE", "You can't create an account.", "birth_year")
+        bands.append(AGE_BANDS[(age >= 16) + (age >= 18)])
+    return min(bands, key=AGE_BANDS.index, default=None)
+
+
 def _issue_verification_token(db: Session, user: User) -> str:
     """Retire older links for ``user`` and store a fresh one; returns the raw token."""
     now = utcnow()
@@ -638,6 +663,7 @@ def register(
     rate_limiter.check(db, f"register-device-day:{device_hash}", env_int("SX_REGISTER_DEVICE_DAILY", 5, minimum=1), 24 * 60 * 60)
     if req.accept_terms is not True:
         error(400, "TERMS_NOT_ACCEPTED", "You must agree to the Terms of Service and Privacy Policy.", "accept_terms")
+    age_band = signup_age_band(req)
     verify_turnstile(req.turnstile_token, request_identity(request), "signup")
     email = normalize_email(str(req.email))
     username = validate_username(req.username)
@@ -665,6 +691,7 @@ def register(
         status="pending",
         terms_version=TERMS_VERSION,
         terms_accepted_at=utcnow(),
+        age_band=age_band,
     )
     db.add(user)
     try:
@@ -696,6 +723,8 @@ def verify_email(req: VerifyEmailRequest, request: Request, db: Session = Depend
     user = db.get(User, row.user_id) if row else None
     if not row or not user or user.status != "pending" or user.account_type != "real":
         error(400, "INVALID_VERIFICATION_TOKEN", "This verification link is invalid or expired.")
+    if req.peek:
+        return {"username": user.username}
     now = utcnow()
     user.status = "active"
     bootstrap_role(user)
@@ -800,6 +829,7 @@ def logout(
     db: Session = Depends(get_db),
 ):
     context.session.revoked_at = utcnow()
+    db.query(PushToken).filter(PushToken.session_id == context.session.id).delete(synchronize_session=False)
     db.commit()
     clear_auth_cookies(response)
     return {"ok": True}

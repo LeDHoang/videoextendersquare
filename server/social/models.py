@@ -63,6 +63,9 @@ class User(Base):
     # accounts created before acceptance was recorded, or not through /api/auth/register.
     terms_version = Column(String(32), nullable=True)
     terms_accepted_at = Column(DateTime(timezone=True), nullable=True)
+    # One of social.AGE_BANDS; NULL when sign-up did not ask. Only for rules about minors: never for
+    # recommendations, statistics or logs (the app stores forbid any other use of their age signal).
+    age_band = Column(String(8), nullable=True)
 
 
 class AuthSession(Base):
@@ -880,6 +883,19 @@ class SupportReply(Base):
     body = Column(String(4000), nullable=False)
     # none (no address), off (SMTP not configured), queued, sent or failed.
     email_status = Column(String(16), nullable=False, default="none")
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class PushToken(Base):
+    """A phone that gets push notifications (server/social/push.py), for as long as its sign-in lives."""
+
+    __tablename__ = "push_tokens"
+
+    token = Column(String(200), primary_key=True)
+    session_id = Column(
+        String(36), ForeignKey("auth_sessions.id", ondelete="CASCADE"), nullable=False, unique=True, index=True
+    )
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
 
 

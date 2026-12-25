@@ -46,6 +46,7 @@ NOT_INCLUDED = [
     "Viewing history used for recommendations.",
     "Messages that were deleted, and conversations with people who closed their account.",
     "Staff notes, and reports other people made.",
+    "The address that sends notifications to your phone.",
 ]
 
 
@@ -214,6 +215,7 @@ def build(db: Session, user: User) -> dict:
             )},
             "avatar_link": email.public_url(profile["avatar_url"]) if profile["avatar_url"] else None,
             "terms_version": user.terms_version, "terms_accepted_at": _at(user.terms_accepted_at),
+            "age_band": user.age_band,
         },
         "posts": _posts(db, user.id),
         "packs": _packs(db, user.id),

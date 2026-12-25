@@ -74,7 +74,9 @@ The repo is public. No key, certificate or password belongs in it. `mobile/.giti
 4. Firebase: download `google-services.json` and store it as a file variable on Expo, not in the repo:
    `npx eas-cli env:set --environment production --name GOOGLE_SERVICES_JSON --type file --value ./google-services.json --visibility secret`.
    `mobile/app.config.ts` reads the variable.
-5. For uploads from the command line, create an App Store Connect API key and a Google service account, and add both through
+5. Firebase, Project settings, Service accounts: create a key for push and add it through `npx eas-cli credentials` (Android, push
+   notifications). Then set `SX_PUSH_ENABLED=1` on the server. Until then the app does not ask for notifications.
+6. For uploads from the command line, create an App Store Connect API key and a Google service account, and add both through
    `npx eas-cli credentials`.
 
 ## 5. Make web links open the app
@@ -209,7 +211,7 @@ So: "Tracking" is No in Apple's form, and the app must not show the tracking pro
 | Support requests | `server/social/models.py:844` | Customer Support | Other user-generated content |
 | Views, watch time, likes, follows | `server/social/models.py:477`, `:506` | Product Interaction | App interactions |
 | Search words, for about a day | `server/routers/reels.py:2045` | Search History | In-app search history |
-| Two random ids that stay for one year (viewer, device); push token when built | `server/social/auth.py:349`, `:375`, `server/social/models.py:78` | Device ID | Device or other IDs |
+| Two random ids that stay for one year (viewer, device); push token, kept until sign-out | `server/social/auth.py:349`, `:375`, `server/social/models.py:78`, `server/social/push.py` | Device ID | Device or other IDs |
 | Coded IP address, app or browser name per session | `server/social/models.py:75`, `:76` | Other Data | Device or other IDs |
 | Age group | being built, not in the code yet | Other Data | Other info |
 | Request path, time, account id in error reports | `server/app.py:94`, `:106` | Other Diagnostic Data | Diagnostics |
@@ -241,7 +243,7 @@ hosting, email and error reporting work for us, and posts are public because the
 Owner's text, not changed here (`web/src/pages/PrivacyPage.jsx`).
 
 1. The phone app: what it keeps on the device (session, theme, drafts), the motion sensor, the photo picker.
-2. Push: the token, and that Apple, Google and, if used, Expo deliver the message.
+2. Push: the token, and that Apple, Google and Expo deliver the message.
 3. The staff copy of every upload, also of uploads that were never posted, and how long it stays (`server/upload_log.py:237`).
 4. Device id: the text says "this browser". It is also this app.
 5. The age question and the age group from the store.

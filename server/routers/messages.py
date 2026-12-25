@@ -15,7 +15,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request as UrlRequest, urlopen
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from cryptography.exceptions import InvalidTag
 from pydantic import BaseModel, Field
@@ -23,6 +23,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
+from server.social import push
 from server.social.auth import AuthContext, aware, public_user, rate_limiter, require_auth, require_auth_csrf
 from server.social.database import SessionLocal, get_db
 from server.social.message_crypto import (
@@ -606,6 +607,15 @@ def send_into_conversation(
                 return existing, True
         raise
     db.refresh(row)
+    request = conversation.state == "pending"
+    recipient_id = other_user.id
+    push.queue(
+        db, recipient_id,
+        "New message request" if request else "New message",
+        f"@{sender.username} {'wants to write to you' if request else 'sent you a message'}.",
+        {"type": "request" if request else "message", "conversation_id": conversation.id},
+        badge=lambda later: unread_totals(later, recipient_id)["total"],
+    )
     return row, False
 
 
@@ -692,6 +702,7 @@ def capabilities():
             "end_to_end": False,
             "disclosure": "Messages are encrypted at rest on the server; this is not end-to-end encryption.",
         },
+        "push": {"available": push.enabled()},
         "gifs": {"available": bool(os.environ.get("SX_TENOR_API_KEY", "").strip()), "provider": "Tenor"},
     }
 
@@ -777,6 +788,7 @@ def conversation_with(
 @router.post("/direct")
 def send_direct_message(
     req: DirectMessageRequest,
+    background_tasks: BackgroundTasks,
     context: AuthContext = Depends(require_auth_csrf),
     db: Session = Depends(get_db),
 ):
@@ -800,6 +812,7 @@ def send_direct_message(
         req,
         apply_rate_limits=False,
     )
+    push.send_queued(db, background_tasks)
     values = member_context(db, conversation.id, context.user.id)
     return {
         "conversation": serialize_conversation(db, *values),
@@ -856,11 +869,13 @@ def list_messages(
 def send_message(
     conversation_id: str,
     req: MessageCreateRequest,
+    background_tasks: BackgroundTasks,
     context: AuthContext = Depends(require_auth_csrf),
     db: Session = Depends(get_db),
 ):
     conversation, _member, other_member, _other_user = member_context(db, conversation_id, context.user.id)
     row, duplicate = send_into_conversation(db, conversation, context.user, req)
+    push.send_queued(db, background_tasks)
     return {"message": serialize_message(db, row, context.user.id, other_member), "duplicate": duplicate}
 
 
@@ -1212,19 +1227,23 @@ def share_content(
 @router.post("/share-content")
 def share_content_endpoint(
     req: ShareContentRequest,
+    background_tasks: BackgroundTasks,
     context: AuthContext = Depends(require_auth_csrf),
     db: Session = Depends(get_db),
 ):
-    return share_content(req, context, db)
+    result = share_content(req, context, db)
+    push.send_queued(db, background_tasks)
+    return result
 
 
 @router.post("/share-reel")
 def share_reel(
     req: ShareReelRequest,
+    background_tasks: BackgroundTasks,
     context: AuthContext = Depends(require_auth_csrf),
     db: Session = Depends(get_db),
 ):
-    return share_content(
+    result = share_content(
         ShareContentRequest(
             kind="reel",
             target_id=req.post_id,
@@ -1235,6 +1254,8 @@ def share_reel(
         context,
         db,
     )
+    push.send_queued(db, background_tasks)
+    return result
 
 
 def cleanup_message_events() -> int:
