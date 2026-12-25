@@ -82,7 +82,7 @@ FEED_INTRO = (
 
 # Pages that exist for people but must stay out of search indexes.
 NOINDEX_PATHS = frozenset({
-    "/login", "/signup", "/verify-email", "/forgot-password", "/reset-password", "/upload", "/messages",
+    "/login", "/signup", "/verify-email", "/confirm-email", "/forgot-password", "/reset-password", "/upload", "/messages",
     "/wallet", "/moderation", "/packs/new", "/image", "/video", "/reels/immersive-preview",
 })
 

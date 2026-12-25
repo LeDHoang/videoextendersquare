@@ -63,6 +63,8 @@ class User(Base):
     # accounts created before acceptance was recorded, or not through /api/auth/register.
     terms_version = Column(String(32), nullable=True)
     terms_accepted_at = Column(DateTime(timezone=True), nullable=True)
+    # When the person ticked "I am 13 or older"; NULL until they do. No birth date is kept.
+    age_confirmed_at = Column(DateTime(timezone=True), nullable=True)
 
 
 class AuthSession(Base):
@@ -106,6 +108,20 @@ class EmailVerificationToken(Base):
     created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
     expires_at = Column(DateTime(timezone=True), nullable=False, index=True)
     used_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class EmailChangeRequest(Base):
+    """A new address waiting for the link sent to it. The row is deleted when it is
+    used, replaced, cancelled or lapsed: the address may be somebody else's."""
+
+    __tablename__ = "email_change_requests"
+
+    id = Column(String(36), primary_key=True, default=uuid4_string)
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    new_email = Column(String(320), nullable=False)
+    token_hash = Column(String(64), nullable=False, unique=True, index=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    expires_at = Column(DateTime(timezone=True), nullable=False, index=True)
 
 
 class RateLimitEvent(Base):

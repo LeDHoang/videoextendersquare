@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from server import file_deletions
 from server.social.auth import (
     AuthContext,
+    cancel_email_change,
     clear_auth_cookies,
     hash_password,
     normalize_email,
@@ -37,7 +38,7 @@ from server.social.auth import (
 )
 from server.settings import env_int
 from server.social.database import get_db
-from server.social.email import send_password_reset_email
+from server.social.email import send_password_changed_email, send_password_reset_email
 from server.social.message_crypto import (
     MessageCryptoConfigurationError,
     decrypt_payload,
@@ -376,7 +377,12 @@ def request_password_reset(
 
 
 @router.post("/api/auth/password-reset/confirm")
-def confirm_password_reset(req: PasswordResetConfirm, request: Request, db: Session = Depends(get_db)):
+def confirm_password_reset(
+    req: PasswordResetConfirm,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
     validate_origin(request)
     rate_limiter.check(db, f"password-reset-confirm:{request_identity(request)}", 12, 15 * 60)
     raw_token = str(req.token or "").strip()
@@ -398,7 +404,10 @@ def confirm_password_reset(req: PasswordResetConfirm, request: Request, db: Sess
         AuthSession.user_id == user.id,
         AuthSession.revoked_at.is_(None),
     ).update({AuthSession.revoked_at: utcnow()}, synchronize_session=False)
+    cancel_email_change(db, user.id)
     db.commit()
+    if user.email:
+        background_tasks.add_task(send_password_changed_email, user.email)
     response = JSONResponse({"ok": True})
     clear_auth_cookies(response)
     return response
@@ -1160,6 +1169,7 @@ def erase_account(db: Session, user: User) -> None:
         synchronize_session=False
     )
     db.query(PasswordResetToken).filter(PasswordResetToken.user_id == user.id).delete(synchronize_session=False)
+    cancel_email_change(db, user.id)
     # Encrypted BYOK credentials must not survive account closure: unlike
     # financial ledger rows (retained as legal records), a usable third-party
     # API key has no retention basis once the account is gone.
