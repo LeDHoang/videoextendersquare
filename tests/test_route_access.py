@@ -155,6 +155,8 @@ user      PUT    /api/posts/{post_id}/save
 user      DELETE /api/posts/{post_id}/save
 public    GET    /api/posts/{post_id}/share
 public    POST   /api/posts/{post_id}/view
+user      PUT    /api/push/token
+user      DELETE /api/push/token
 public    GET    /api/readyz
 public    GET    /api/recommendations/creators
 public    POST   /api/recommendations/feedback

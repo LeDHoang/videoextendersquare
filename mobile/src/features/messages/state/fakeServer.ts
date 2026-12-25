@@ -19,7 +19,6 @@ export class FakeServer {
   online = true;
   loseAnswer = () => false;
   latency = () => 20;
-  returnsClientId = true;
   listeners = new Set<{ deliver: (event: SseEvent) => void; cut: () => void }>();
   requests: string[] = [];
   private clock = 0;
@@ -58,7 +57,7 @@ export class FakeServer {
 
   private view({ client_id, ...row }: Row): Message {
     const mine = row.sender_id === ME;
-    return { ...row, read_by_recipient: mine && row.id <= this.read[ana.id]!, client_id: mine && this.returnsClientId ? client_id : null };
+    return { ...row, read_by_recipient: mine && row.id <= this.read[ana.id]!, client_id: mine ? client_id : null };
   }
 
   private conversation(): Conversation {

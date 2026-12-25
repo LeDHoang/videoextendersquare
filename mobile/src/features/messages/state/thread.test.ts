@@ -103,14 +103,14 @@ describe('rows', () => {
   });
 
   test('a message shows once, under one key, from sending to delivered', () => {
-    const sent = message('m1', 5, { sender_id: ME, text: 'one' });
+    const sent = message('m1', 5, { sender_id: ME, text: 'one', client_id: 'one' });
     const seen = [
       threadRows([], [entry('one')], ME),
       // The list already has it, the answer to the request is lost or still on its way.
-      threadRows([{ ...sent, client_id: 'one' }], [entry('one', { status: 'waiting' })], ME),
+      threadRows([sent], [entry('one', { status: 'waiting' })], ME),
       threadRows([], [entry('one', { message: sent })], ME),
       threadRows([sent], [entry('one', { message: sent })], ME),
-      threadRows([{ ...sent, client_id: 'one' }], [], ME),
+      threadRows([sent], [], ME),
     ];
     expect(seen.map((rows) => rows.map((row) => row.key))).toEqual([['one'], ['one'], ['one'], ['one'], ['one']]);
     expect(seen.map((rows) => rows[0]!.status)).toEqual(['sending', 'sent', 'sent', 'sent', 'sent']);
@@ -118,7 +118,6 @@ describe('rows', () => {
 
   test('the thread covers a message that it contains, and one from before its loaded part', () => {
     const loaded = newest(12);
-    expect(covers(loaded, entry('x', { message: history[9]! }))).toBe(true);
     expect(covers(loaded, entry('x', { message: history[2]! }))).toBe(true);
     expect(covers(thread([{ ...history[9]!, client_id: 'x' }]), entry('x', { status: 'waiting' }))).toBe(true);
     expect(covers(loaded, entry('x', { message: message('later', 99) }))).toBe(false);

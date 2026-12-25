@@ -9,7 +9,7 @@
     "android": "expo run:android",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint src",
+    "lint": "eslint src e2e scripts",
     "test": "jest",
     "bundle": "expo export --platform ios --platform android --output-dir dist/native",
     "bundle:web": "expo export --platform web --output-dir dist/web"
