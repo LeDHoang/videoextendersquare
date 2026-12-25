@@ -23,8 +23,17 @@ appId: com.echomultiverse.app
 - tapOn: 'Show password'
 - tapOn: 'Password'
 - inputText: 'demo-only-password-1'
-- hideKeyboard:
-    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+# The iPhone's keyboard has no key for that: a tap beside the fields closes it.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: 'Make your profile.'
 - scrollUntilVisible:
     element: 'Create account'
 - tapOn:
@@ -50,8 +59,16 @@ appId: com.echomultiverse.app
     element: 'Delete my account'
 - tapOn: 'Password'
 - inputText: 'demo-only-password-1'
-- hideKeyboard:
-    optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: 'Backups, for 30 days.*'
 - scrollUntilVisible:
     element: 'Delete my account'
 - takeScreenshot: account-delete

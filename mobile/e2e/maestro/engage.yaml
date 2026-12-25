@@ -26,7 +26,8 @@ appId: com.echomultiverse.app
       visible: 'Open'
     commands:
       - tapOn: 'Open'
-- tapOn: 'Compass room.*'
+# The tile; the search above it has the same words, and a tap takes that away.
+- tapOn: '.*photo, Compass room.*'
 - tapOn: 'Look around.*'
 - extendedWaitUntil:
     visible: 'Back to the front'
