@@ -58,6 +58,7 @@ export function PackEditorScreen() {
 function Editor({ title, username, initial }: { title: string; username: string; initial: PackDraft }) {
   const router = useRouter();
   const toast = useToast();
+  const { status } = useSession();
   const { draft, dispatch, save, notice } = usePackEditor(initial);
   const [step, setStep] = useState<'reels' | 'details'>('reels');
   const [picking, setPicking] = useState(false);
@@ -128,7 +129,9 @@ function Editor({ title, username, initial }: { title: string; username: string;
               {missing === PACK_LIMITS.min ? 'Publishing needs at least 3 reels.' : `Add ${missing} more to publish.`}
             </Text>
           ) : null}
-          {isPublished ? (
+          {status === 'signedOut' ? (
+            <Button label="Sign in to save" variant="primary" size="lg" onPress={() => router.push('/login')} />
+          ) : isPublished ? (
             <Button label="Save" variant="primary" size="lg" loading={save.isPending} disabled={!isDirty(draft)} onPress={() => submit(false)} />
           ) : (
             <View style={{ flexDirection: 'row', gap: 10 }}>

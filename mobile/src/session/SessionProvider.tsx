@@ -68,7 +68,7 @@ export function SessionProvider({ children }: PropsWithChildren) {
       const answer = await api.get<{ user: Me | null }>('/api/auth/me');
       if (mine === turn.current) {
         // An expired or revoked session is answered as a visitor, not with a 401.
-        if (!answer.user) dropSession(sent);
+        if (!answer.user && dropSession(sent) && user.current) void stopPush();
         settle(answer.user);
       }
     } catch (error) {
@@ -117,7 +117,11 @@ export function SessionProvider({ children }: PropsWithChildren) {
       if (last) show(JSON.parse(last));
       await refresh();
     })();
-    const lost = onSessionLost(() => settle(null));
+    const lost = onSessionLost(() => {
+      // The pushes of an account that is not signed in here are not for whoever holds the phone.
+      void stopPush();
+      settle(null);
+    });
     const foreground = AppState.addEventListener('change', (next) => {
       if (next === 'active' && user.current) void refresh();
     });

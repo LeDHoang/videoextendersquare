@@ -1,7 +1,7 @@
 import { useIsFocused } from 'expo-router';
 import { BottomTabBarHeightContext } from 'expo-router/js-tabs';
 import { StatusBar } from 'expo-status-bar';
-import { use, type ReactNode, type Ref } from 'react';
+import { use, useState, type ReactNode, type Ref } from 'react';
 import { RefreshControl, View, type RefreshControlProps, type StyleProp, type ViewStyle } from 'react-native';
 import { KeyboardAwareScrollView, KeyboardStickyView, type KeyboardAwareScrollViewRef } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -40,6 +40,7 @@ export function Screen({ header, scroll = false, scrollRef, padded = false, foot
   const { scheme, color, space } = useTheme();
   const isFocused = useIsFocused();
   const bottom = useBottomInset();
+  const [footerHeight, setFooterHeight] = useState(0);
   // On a tablet or an unfolded phone the column stays readable.
   const column: ViewStyle = { width: '100%', maxWidth: 640, alignSelf: 'center' };
   const padding: ViewStyle = { paddingHorizontal: padded ? space[4] : 0 };
@@ -51,7 +52,8 @@ export function Screen({ header, scroll = false, scrollRef, padded = false, foot
       {scroll ? (
         <KeyboardAwareScrollView
           ref={scrollRef}
-          bottomOffset={24}
+          // The footer stands on the keyboard: the field goes above both.
+          bottomOffset={24 + Math.max(0, footerHeight - bottom)}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"
           refreshControl={onRefresh ? <Refresh refreshing={refreshing} onRefresh={onRefresh} /> : undefined}
@@ -62,7 +64,7 @@ export function Screen({ header, scroll = false, scrollRef, padded = false, foot
         <View style={[{ flex: 1 }, column, padding, style]}>{children}</View>
       )}
       {footer ? (
-        <KeyboardStickyView offset={{ closed: 0, opened: bottom }} style={{ backgroundColor: color.bg }}>
+        <KeyboardStickyView onLayout={({ nativeEvent }) => setFooterHeight(nativeEvent.layout.height)} offset={{ closed: 0, opened: bottom }} style={{ backgroundColor: color.bg }}>
           <View style={{ height: 1, backgroundColor: color.rule }} />
           <View style={[column, { paddingHorizontal: space[4], paddingTop: space[3], paddingBottom: bottom + space[3] }]}>{footer}</View>
         </KeyboardStickyView>

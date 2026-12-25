@@ -40,7 +40,8 @@ export function SupportRequestScreen() {
             label="Write again"
             icon="reply"
             style={{ alignSelf: 'flex-start' }}
-            onPress={() => router.push({ pathname: '/support', params: { category: request.category, subject: `Re: ${titleOf(request).replace(/^Re: /, '')}` } })}
+            onPress={() => router.push({ pathname: '/support', params: { // A report asks for a link again; an answer needs none.
+              category: request.category === 'report_content' ? 'other' : request.category, subject: `Re: ${titleOf(request).replace(/^Re: /, '')}` } })}
           />
         </>
       ) : data ? (

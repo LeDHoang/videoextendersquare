@@ -64,6 +64,12 @@ export function discard(id: string) {
   save();
 }
 
+/** The account is deleted: what it did and was not sent yet goes too. */
+export function forgetEvents(who: string) {
+  entries = entries.filter((entry) => entry.who !== who);
+  save();
+}
+
 /** Events go out in the name of the account that is signed in, so those of another account wait for it. */
 export function setEventOwner(id: string | null) {
   if (owner === id) return;

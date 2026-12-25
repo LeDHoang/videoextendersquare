@@ -447,7 +447,10 @@ def unblock_user(
     context: AuthContext = Depends(require_auth_csrf),
     db: Session = Depends(get_db),
 ):
-    target = get_active_user(db, username)
+    # Also a suspended account: it stays in the list of blocked people.
+    target = db.query(User).filter(User.username_norm == username.strip().casefold()).first()
+    if target is None:
+        fail(404, "USER_NOT_FOUND", "Profile not found.")
     db.query(UserBlock).filter(
         UserBlock.blocker_id == context.user.id,
         UserBlock.blocked_id == target.id,

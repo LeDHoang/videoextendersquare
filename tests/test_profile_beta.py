@@ -491,6 +491,10 @@ def test_restricting_a_handle_from_settings(app):
         listed = client.get("/api/users/me/blocked").json()["users"]
         assert [entry["username"] for entry in listed] == ["target_two"]
 
+        # A suspended account stays in the list, so it can be taken out of it too.
+        with app.state.testing_session() as db:
+            db.query(User).filter(User.username == "target_two").update({"status": "suspended"})
+            db.commit()
         assert mutate(client, "DELETE", "/api/users/target_two/block").json()["blocked"] is False
         assert client.get("/api/users/me/blocked").json()["users"] == []
 

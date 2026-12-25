@@ -3,7 +3,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { api } from '@/api/client';
+import { api, type ApiError } from '@/api/client';
 import type { SupportRequest } from '@/api/types';
 import { BotCheck, useBotCheck } from '@/features/auth/BotCheck';
 import { checkEmail, useForm } from '@/features/auth/form';
@@ -89,9 +89,10 @@ function SupportForm({ topic, link, subject, email }: SupportFormProps) {
   const client = useQueryClient();
   const bot = useBotCheck('support', !email);
   const [sent, setSent] = useState<string | null>(null);
-  const names = ['email', 'link', 'subject', 'body'] as const;
+  const { refresh } = useSession();
   const form = useForm({
-    names: names.filter((name) => (name !== 'email' || !email) && (name !== 'link' || topic.link)),
+    // The email is always among them: the session can end while the form is open.
+    names: ['email', ...(topic.link ? (['link'] as const) : []), 'subject', 'body'] as ('email' | 'link' | 'subject' | 'body')[],
     initial: { link: link?.slice(0, LINK_MAX), subject: subject?.slice(0, SUBJECT_MAX) },
     check: (values) => ({
       email: email ? null : checkEmail(values.email),
@@ -101,7 +102,12 @@ function SupportForm({ topic, link, subject, email }: SupportFormProps) {
     }),
     send: async (values) => {
       const trimmed = Object.fromEntries(Object.entries(values).map(([name, value]) => [name, value.trim()]));
-      const answer = await api.post<{ id: string }>('/api/support', { category: topic.value, ...trimmed, ...bot.take() });
+      if (email) delete trimmed.email;
+      const answer = await api.post<{ id: string }>('/api/support', { category: topic.value, ...trimmed, ...bot.take() }).catch(async (error: ApiError) => {
+        // The session ended meanwhile. Asked again, the form shows the email field.
+        if (error.code === 'EMAIL_REQUIRED') await refresh();
+        throw error;
+      });
       void client.invalidateQueries({ queryKey: ['/api/support/mine'] });
       setSent(answer.id);
     },

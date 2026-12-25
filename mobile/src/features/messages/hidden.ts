@@ -20,6 +20,12 @@ export function hideMessage(id: string): void {
   void loaded.then(() => AsyncStorage.setItem(KEY, JSON.stringify([...hidden].slice(-KEEP)))).catch(() => {});
 }
 
+/** The account is deleted: nothing of it stays. */
+export function forgetHidden(): void {
+  show([]);
+  void loaded.then(() => AsyncStorage.removeItem(KEY)).catch(() => {});
+}
+
 export function useHidden(): ReadonlySet<string> {
   return useSyncExternalStore(
     (listener) => {

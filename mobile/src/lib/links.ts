@@ -85,7 +85,9 @@ export function parseLink(link: string): LinkTarget | null {
 }
 
 /** Open a link that a person tapped: ECHO's screens in the app, any other web page in the in-app browser. */
-export function openLink(link: string): void {
+export function openLink(address: string): void {
+  // The server's own notices name a page of the site by its path.
+  const link = /^\/(?!\/)/.test(address) ? SITE_ORIGIN + address : address;
   const target = parseLink(link);
   if (target?.kind === 'app') router.push(target.path as Href);
   else if (/^https?:\/\//i.test(link)) WebBrowser.openBrowserAsync(link).catch(() => {});

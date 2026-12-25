@@ -20,7 +20,7 @@ export class ApiError extends Error {
 }
 
 type Params = Record<string, string | number | boolean | null | undefined>;
-type Options = { signal?: AbortSignal; headers?: Record<string, string> };
+type Options = { signal?: AbortSignal; headers?: Record<string, string>; /** How long the whole answer may take. */ limitMs?: number };
 type FormOptions = Options & {
   /** Called with the share of the body that was sent, from 0 to 1. */
   onProgress?: (share: number) => void;
@@ -95,14 +95,14 @@ async function read<T>(res: Response): Promise<T> {
   }
 }
 
-async function request<T>(method: string, path: string, init: RequestInit): Promise<T> {
+async function request<T>(method: string, path: string, { limitMs = ANSWER_LIMIT_MS, ...init }: RequestInit & Pick<Options, 'limitMs'>): Promise<T> {
   const { signal, body } = init;
   const stop = new AbortController();
   const abort = () => stop.abort();
   if (signal?.aborted) abort();
   signal?.addEventListener('abort', abort);
   // A piece of an upload takes as long as the connection needs: its sender decides when to give up.
-  const timer = !body || typeof body === 'string' ? setTimeout(abort, ANSWER_LIMIT_MS) : undefined;
+  const timer = !body || typeof body === 'string' ? setTimeout(abort, limitMs) : undefined;
   try {
     return await read<T>(await send(method, path, { ...init, signal: stop.signal }));
   } catch (error) {

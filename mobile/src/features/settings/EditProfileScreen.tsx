@@ -13,6 +13,7 @@ import { SignInFirst } from './parts';
 
 // server/routers/social.py: MAX_AVATAR_BYTES, update_profile and the columns of a user.
 const PHOTO_MAX_BYTES = 5 * 1024 * 1024;
+const PHOTO_LIMIT_MS = 90_000;
 const NAME_MAX = 60;
 const BIO_MAX = 150;
 const WEBSITE_MAX = 300;
@@ -27,14 +28,17 @@ const PHOTO_ERRORS: Record<string, string> = {
 
 export function EditProfileScreen() {
   const { user } = useSession();
-  return user ? <ProfileForm key={user.id} user={user} /> : <SignInFirst title="Edit profile" />;
+  // The form stays when the session ends, for the same person to sign in again and save.
+  const [last, setLast] = useState(user);
+  if (user && user !== last) setLast(user);
+  return last ? <ProfileForm key={last.id} user={last} /> : <SignInFirst title="Edit profile" />;
 }
 
 function ProfileForm({ user }: { user: Me }) {
   const router = useRouter();
   const client = useQueryClient();
   const toast = useToast();
-  const { setUser } = useSession();
+  const { setUser, status } = useSession();
   /** A new photo, null to take it away, undefined to leave it. */
   const [photo, setPhoto] = useState<ImagePickerAsset | null | undefined>();
   const [leave, setLeave] = useState<{ go: () => void } | null>(null);
@@ -46,7 +50,9 @@ function ProfileForm({ user }: { user: Me }) {
     initial: { display_name: user.display_name, bio: user.bio, website: user.website },
     check: ({ display_name: name }) => ({ display_name: name.trim() ? null : 'Enter a name.' }),
     send: async (values) => {
-      if (isEdited(values)) setUser((await api.patch<{ user: Me }>('/api/users/me', values)).user);
+      // Only what changed: the rest may be newer on another device.
+      const changed = Object.fromEntries(Object.entries(values).filter(([name, value]) => value !== user[name as keyof typeof values]));
+      if (isEdited(values)) setUser((await api.patch<{ user: Me }>('/api/users/me', changed)).user);
       if (photo !== undefined) {
         setUser((await sendPhoto(photo)).user);
         setPhoto(undefined);
@@ -83,7 +89,11 @@ function ProfileForm({ user }: { user: Me }) {
       footer={
         <View style={{ gap: 10 }}>
           {form.error ? <Notice tone="danger">{form.error}</Notice> : null}
-          <Button label="Save" variant="primary" size="lg" disabled={!isDirty} loading={form.busy} onPress={form.submit} />
+          {status === 'signedOut' ? (
+            <Button label="Sign in to save" variant="primary" size="lg" onPress={() => router.push('/login')} />
+          ) : (
+            <Button label="Save" variant="primary" size="lg" disabled={!isDirty} loading={form.busy} onPress={form.submit} />
+          )}
         </View>
       }
       style={{ gap: 20 }}>
@@ -130,11 +140,14 @@ function ProfileForm({ user }: { user: Me }) {
 async function sendPhoto(photo: ImagePickerAsset | null): Promise<{ user: Me }> {
   if (!photo) return api.delete('/api/users/me/avatar');
   const body = new FormData();
+  // Android would wait for ever, and nobody can leave the page meanwhile.
+  const signal = AbortSignal.timeout(PHOTO_LIMIT_MS);
   // A phone sends the file at a uri, a browser the file itself.
   body.append('file', photo.file ?? ({ uri: photo.uri, name: photo.fileName ?? 'photo.jpg', type: photo.mimeType ?? 'image/jpeg' } as unknown as Blob));
   try {
-    return await api.form('/api/users/me/avatar', body);
+    return await api.form('/api/users/me/avatar', body, { signal });
   } catch (error) {
+    if (signal.aborted) throw new ApiError('The photo did not get through. Check your connection and try again.', 0);
     if (error instanceof ApiError && PHOTO_ERRORS[error.code]) throw new ApiError(PHOTO_ERRORS[error.code], error.status, error.code);
     throw error;
   }

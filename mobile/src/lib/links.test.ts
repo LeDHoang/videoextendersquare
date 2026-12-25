@@ -113,3 +113,11 @@ test('a link that starts the app opens home when it is not ours, and changes not
   expect(redirectSystemPath({ path: `${SITE}/pricing`, initial: false })).toBeNull();
   expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith(`${SITE}/pricing`);
 });
+
+test('a notice names a page of the site by its path', () => {
+  openLink('/support?category=appeal');
+  expect(router.push).toHaveBeenCalledWith('/support?category=appeal');
+  openLink('//evil.example/x');
+  expect(router.push).toHaveBeenCalledTimes(1);
+  expect(WebBrowser.openBrowserAsync).not.toHaveBeenCalled();
+});

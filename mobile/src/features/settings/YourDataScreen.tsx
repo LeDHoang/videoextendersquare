@@ -10,6 +10,9 @@ import { Button, Header, Kicker, Notice, ProgressBar, Screen, Text, errorText, u
 import { giveFile } from './exportFile';
 import { SignInFirst } from './parts';
 
+/** The server gathers all of it before it answers. */
+const EXPORT_LIMIT_MS = 180_000;
+
 export function YourDataScreen() {
   const { user } = useSession();
   return user ? <YourData user={user} /> : <SignInFirst title="Your data" />;
@@ -28,7 +31,7 @@ function YourData({ user }: { user: Me }) {
     setError(null);
     let text = copy;
     try {
-      text ??= JSON.stringify(await api.get<object>('/api/users/me/export'), null, 2);
+      text ??= JSON.stringify(await api.get<object>('/api/users/me/export', {}, { limitMs: EXPORT_LIMIT_MS }), null, 2);
       setCopy(text);
       if (await giveFile(`echo-export-${user.username}-${new Date().toISOString().slice(0, 10)}.json`, text)) toast('Your data is saved.');
     } catch (thrown) {
