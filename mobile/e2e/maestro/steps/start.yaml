@@ -4,6 +4,13 @@ appId: com.echomultiverse.app
 - launchApp:
     clearState: true
     clearKeychain: true
+# On a slow emulator the home screen hangs at its start, and Android's question about it covers the app.
+- runFlow:
+    when:
+      platform: Android
+      visible: ".*isn.t responding.*"
+    commands:
+      - tapOn: 'Wait'
 - extendedWaitUntil:
     visible: 'For you'
     timeout: 60000
