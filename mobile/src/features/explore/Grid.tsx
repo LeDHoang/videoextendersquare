@@ -4,7 +4,7 @@ import { useRef, type ReactElement } from 'react';
 import { ActivityIndicator, View, useWindowDimensions } from 'react-native';
 
 import type { GridItem } from '@/features/explore/feedItems';
-import { HALF_GAP, columnCount, drawDistance, tileHeight } from '@/features/explore/grid';
+import { HALF_GAP, columnCount, drawDistance, tileHeight } from '@/features/explore/gridLayout';
 import { PackTile, ReelTile } from '@/features/explore/Tile';
 import type { PagedList } from '@/features/explore/usePagedList';
 import { usePreviews } from '@/features/explore/usePreviews';

@@ -1,7 +1,7 @@
 import { RVEngagedIndicesTrackerImpl } from '@shopify/flash-list/dist/recyclerview/helpers/EngagedIndicesTracker';
 import { RVMasonryLayoutManagerImpl } from '@shopify/flash-list/dist/recyclerview/layout-managers/MasonryLayoutManager';
 
-import { HALF_GAP, columnCount, drawDistance, tileHeight } from '@/features/explore/grid';
+import { HALF_GAP, columnCount, drawDistance, tileHeight } from '@/features/explore/gridLayout';
 
 test('columns follow the width', () => {
   expect([360, 599, 600, 834, 1366].map(columnCount)).toEqual([2, 2, 2, 3, 4]);
