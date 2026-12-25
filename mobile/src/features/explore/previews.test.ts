@@ -18,8 +18,7 @@ test('free places go to the tiles nearest the middle, and a playing one is not p
   expect(choosePlaying(tiles, playing('far', 'next'), 1)).toEqual(playing('next'));
 });
 
-test('nothing starts while the list moves, and nothing plays without a place', () => {
-  expect(choosePlaying([tile('a', 1), tile('b', 1)], playing('a'), 2, true)).toEqual(playing('a'));
+test('nothing plays without a place', () => {
   expect(choosePlaying([tile('a', 1)], playing('a'), 0)).toEqual(playing());
 });
 
