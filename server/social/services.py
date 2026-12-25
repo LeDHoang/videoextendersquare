@@ -955,6 +955,7 @@ def create_or_update_post(
     stereo_half: bool | None = None,
     visibility: str | None = None,
     projection: str | None = None,
+    post_id: str | None = None,
 ) -> Post:
     if visibility is not None and visibility not in POST_VISIBILITIES:
         raise ValueError(f"Unknown post visibility: {visibility!r}")
@@ -968,7 +969,7 @@ def create_or_update_post(
             id=(
                 str(uuid.uuid5(uuid.NAMESPACE_URL, f"echo-legacy-post:{normalized_path}"))
                 if stable_legacy_id
-                else str(uuid.uuid4())
+                else post_id or str(uuid.uuid4())
             ),
             owner_id=owner.id,
             media_path=normalized_path,
