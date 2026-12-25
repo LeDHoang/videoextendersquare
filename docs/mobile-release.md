@@ -162,7 +162,7 @@ platforms and other companies' names: Apple's rules 2.2, 2.3.7 and 2.3.10.
 | App Store promotional text | 170 | Step into short VR180, 360° and 3D clips. Drag or move your phone to look around, post your own, and share one link that works everywhere. |
 | App Store keywords | 100 | vr180,360 video,3d video,vr video,spatial,sbs,immersive,panorama,short video,creators,headset |
 | Category | | Apple: Social Networking, second Photo & Video. Google: Social |
-| Support, privacy, deletion addresses | | `/support`, `/privacy`, `/delete-account` on the site. The last page does not exist yet |
+| Support, privacy, deletion addresses | | `/support`, `/privacy`, `/delete-account` on the site |
 
 Description, both stores:
 
@@ -265,7 +265,7 @@ Owner's text, not changed here (`web/src/pages/PrivacyPage.jsx`).
 | Google, content rating | Social app. People interact and share content: Yes. Share their physical location: No. Digital purchases: No |
 | Google, target age | 13 to 15, 16 to 17, 18 and over. Never under 13 |
 | Google, ads, news, health, finance, government | No |
-| Google, child safety standards | Address of the public page `/child-safety` (does not exist yet) and a named contact |
+| Google, child safety standards | Address of the public page `/child-safety` and a named contact |
 | Google, app access | The same test accounts as in the review notes |
 
 ## 10. After the first version
@@ -300,8 +300,8 @@ without consent ([news item](https://developer.apple.com/news/?id=vvzx6cul)). Go
 
 **Money.** The app must not mention credits, prices or the web shop, in any country. Check the texts of notices and help pages too.
 
-**Outside the stores: intimate images.** The United States law on them applies to the site today, with or without an app. It needs a clear form that works without
-an account ([FTC guide](https://www.ftc.gov/business-guidance/resources/complying-take-it-down-act)).
+**Outside the stores: intimate images.** The United States law on them applies to the site today, with or without an app. The form is `/support?category=intimate_image`: it works
+without an account, and staff see REMOVE BY, 48 hours after the request ([FTC guide](https://www.ftc.gov/business-guidance/resources/complying-take-it-down-act)).
 
 ## 12. Not verified
 

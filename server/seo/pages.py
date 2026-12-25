@@ -69,6 +69,8 @@ FIXED_PAGES = {
     "/terms": ("Terms of Service · ECHO", "The terms for using ECHO."),
     "/privacy": ("Privacy Policy · ECHO", "What data ECHO collects and how it is used."),
     "/rules": ("Community rules · ECHO", "What you can post and send on ECHO."),
+    "/delete-account": ("Delete your account · ECHO", "How to delete your ECHO account and its data."),
+    "/child-safety": ("Child safety · ECHO", "ECHO's standards against child sexual abuse and exploitation."),
     "/support": ("Support · ECHO", "Get help with ECHO or appeal a moderation decision."),
 }
 # /reels is the feed itself, so its crawler copy says how the feed works and shows each

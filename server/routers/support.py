@@ -1,23 +1,25 @@
 """Support inbox: public request form (signed in or out) and the moderator queue.
 
 Requests can be filed signed out because suspended accounts cannot sign in and
-must still be able to appeal. ``report_content`` requests with a canonical link
-become real Reports when the requester is signed in; signed-out links stay on
+must still be able to appeal. ``report_content`` and ``intimate_image`` requests
+with a canonical link become real Reports when the requester is signed in; signed-out links stay on
 the request and a moderator files them from the inbox with one click.
 """
 
 from __future__ import annotations
 
 import uuid
+from datetime import timedelta
 from typing import Literal
 from urllib.parse import parse_qs, urlsplit
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, EmailStr, Field
+from sqlalchemy import case
 from sqlalchemy.orm import Session
 
-from server.routers.account_safety import REPORT_REASONS, fail, file_report, oldest_first_page
+from server.routers.account_safety import REPORT_REASONS, alert_staff, fail, file_report, oldest_first_page
 from server.social import notice_texts
 from server.social.auth import (
     AuthContext,
@@ -49,7 +51,11 @@ from server.social.turnstile import verify_turnstile
 
 router = APIRouter(tags=["support"])
 
-SUPPORT_CATEGORIES = ("appeal", "copyright", "privacy", "account", "bug", "report_content", "other")
+SUPPORT_CATEGORIES = ("appeal", "copyright", "privacy", "account", "bug", "report_content", "intimate_image", "other")
+# Categories that name content: a link is enough, and it becomes a Report.
+REPORT_CATEGORIES = ("report_content", "intimate_image")
+# United States law (Take It Down Act): gone within 48 hours of a valid request.
+INTIMATE_IMAGE_DUE = timedelta(hours=48)
 SUPPORT_STATUSES = ("open", "in_progress", "closed")
 IP_LIMIT_PER_HOUR = 5
 USER_LIMIT_PER_HOUR = 10
@@ -58,7 +64,9 @@ RECEIPT_LIMIT_PER_HOUR = 3
 
 
 class SupportCreateRequest(BaseModel):
-    category: Literal["appeal", "copyright", "privacy", "account", "bug", "report_content", "other"]
+    category: Literal[
+        "appeal", "copyright", "privacy", "account", "bug", "report_content", "intimate_image", "other"
+    ]
     email: EmailStr | None = None
     subject: str = Field(default="", max_length=120)
     body: str = Field(default="", max_length=4000)
@@ -148,9 +156,12 @@ def serialize_support(db: Session, row: SupportRequest) -> dict:
             "email_status": reply.email_status,
             "created_at": reply.created_at.isoformat() if reply.created_at else None,
         })
+    due = row.created_at + INTIMATE_IMAGE_DUE if row.category == "intimate_image" and row.created_at else None
     return {
         "id": row.id,
         "category": row.category,
+        # When the content must be gone by law; none for every other category.
+        "due_at": due.isoformat() if due else None,
         "status": row.status,
         "username": user.username if user else None,
         "email": row.email,
@@ -193,7 +204,7 @@ def create_support_request(
     subject = " ".join(req.subject.split())
     body = req.body.strip()
     link = req.link.strip()
-    if not body and not (req.category == "report_content" and link):
+    if not body and not (req.category in REPORT_CATEGORIES and link):
         fail(422, "BODY_REQUIRED", "Describe what you need help with.", "body")
 
     ip_hash = keyed_hash(f"support-ip:{request_identity(request)}")
@@ -205,18 +216,21 @@ def create_support_request(
 
     request_id = str(uuid.uuid4())
     report_id = None
-    if req.category == "report_content":
+    if req.category in REPORT_CATEGORIES:
         target = parse_target_link(db, link)
-        if target is None:
+        # An intimate image can be named in words too: staff look for it.
+        if target is None and req.category == "report_content":
             fail(
                 422,
                 "INVALID_REPORT_LINK",
                 "Paste a link to an existing post, Reel Pack or profile.",
                 "link",
             )
-        if context is not None:
+        if target is not None and context is not None:
             details = f"Support request {request_id}: {subject or body}"
-            report, _duplicate = file_report(db, context.user, target[0], target[1], report_reason(req.reason), details)
+            reason = "intimate_image" if req.category == "intimate_image" else report_reason(req.reason)
+            report, duplicate = file_report(db, context.user, target[0], target[1], reason, details)
+            alert_staff(background_tasks, report, duplicate)
             report_id = report.id
 
     row = SupportRequest(
@@ -248,14 +262,16 @@ def list_support_requests(
     context: AuthContext = Depends(require_moderator),
     db: Session = Depends(get_db),
 ):
-    """Oldest first, paged by next_cursor."""
+    """Oldest first, with the requests that have a legal deadline ahead of the rest; paged by next_cursor."""
     del context
     query = db.query(SupportRequest)
     if status != "all":
         if status not in SUPPORT_STATUSES:
             fail(422, "INVALID_STATUS", "Choose a valid status.", "status")
         query = query.filter(SupportRequest.status == status)
-    rows, next_cursor = oldest_first_page(query, SupportRequest, cursor, limit)
+    rows, next_cursor = oldest_first_page(
+        query, SupportRequest, cursor, limit, rank=case((SupportRequest.category == "intimate_image", 0), else_=1)
+    )
     return {"requests": [serialize_support(db, row) for row in rows], "next_cursor": next_cursor}
 
 
@@ -302,7 +318,8 @@ def file_support_report(
     if target is None:
         fail(422, "INVALID_REPORT_LINK", "The link does not point to an existing post, Reel Pack or profile.")
     details = f"Support request {row.id}: {row.subject or row.body}"
-    report, _duplicate = file_report(db, context.user, target[0], target[1], "other", details)
+    reason = "intimate_image" if row.category == "intimate_image" else "other"
+    report, _duplicate = file_report(db, context.user, target[0], target[1], reason, details)
     row.report_id = report.id
     if row.status == "open":
         row.status = "in_progress"

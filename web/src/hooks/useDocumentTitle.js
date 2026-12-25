@@ -22,6 +22,8 @@ const STATIC_TITLES = {
   '/privacy': 'Privacy Policy',
   '/support': 'Support',
   '/rules': 'Community rules',
+  '/delete-account': 'Delete your account',
+  '/child-safety': 'Child safety',
   '/about': 'About',
   '/share-vr180-360-video': 'Share VR180 and 360° video',
   '/vr-social-media': 'VR social media',

@@ -15,7 +15,10 @@ legal points marked **(confirm with lawyer)** are working assumptions, not advic
 - For the beta, the operator is the only admin. Add one invited moderator once the
   beta has more than about 50 active users.
 - Check the queue at `/moderation` **at least twice a day** (morning and evening),
-  and as soon as a support notification email arrives (`SX_SUPPORT_EMAIL`).
+  and as soon as a support notification email arrives (`SX_SUPPORT_EMAIL`). A `child_safety`,
+  `intimate_image` or `illegal` report sends an email with `[ECHO urgent]` in the subject at once.
+- An `intimate_image` support request shows REMOVE BY: 48 hours after it arrived, the limit in
+  United States law. These requests come first in the support queue, and also from people without an account.
 
 ## Response targets
 
@@ -36,14 +39,14 @@ for illegal content differ by country **(confirm with lawyer)**.
 - **Overview**: trends, spikes and, for admins, live operations numbers.
 - **Reports**: user reports on posts, packs, comments, messages and users.
 - **Support**: requests from `/support`. Categories are `appeal`, `copyright`,
-  `privacy`, `account`, `bug`, `report_content` and `other`.
+  `privacy`, `account`, `bug`, `report_content`, `intimate_image` and `other`.
 - **Users**, **Content**, **Tags** and, for admins, **Audit**: see §Staff console.
 
 Before working on a report, press **CLAIM**. Another moderator then gets 409
 `REPORT_CLAIMED` on that report until you act, press RELEASE, or 30 minutes pass.
 An admin can act over a claim; the override is logged as `forced_claim_of`.
 
-The queue lists `child_safety` and `illegal` reports first, then the oldest, 100 at a
+The queue lists `child_safety`, `intimate_image` and `illegal` reports first, then the oldest, 100 at a
 time (LOAD MORE for the next page). Filter it by reason and by target type. A report card
 shows how many reports the same target has.
 

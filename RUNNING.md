@@ -153,7 +153,7 @@ refuses to boot until every check in `server/settings.py` passes.
 | `SX_LOG_FORMAT` | `json` | `json` (default in production) or `text`; every line carries the `request_id` echoed in `X-Request-ID` |
 | `SX_CSP_MODE` | `report` | `off` (default outside production), `report` (default in production; reports go to `POST /api/csp-report` and the log) or `enforce` |
 | `SX_SHUTDOWN_DRAIN_S` | `15` | Shutdown drain: queued jobs are cancelled and refunded, running ones get this long |
-| `SX_SUPPORT_EMAIL` | operator inbox | Notified per `/support` request (no body). Unset: log line only |
+| `SX_SUPPORT_EMAIL` | operator inbox | Notified per `/support` request (no body) and at once for urgent reports (child safety, intimate image, illegal). Unset: log line only |
 | `SX_REGISTRATION_ENABLED` / `SX_REGISTRATION_ALLOWLIST` | `0` / invited emails | Invite-only beta |
 | `SX_ADMIN_USERS` / `SX_MODERATOR_USERS` | operator / _(empty)_ | Comma-separated emails (usernames are not matched). Bootstrap only: sign-in raises a listed account to that role and never lowers it. Roles are stored in the database. Demote in `/moderation` → USERS, after removing the account from the list |
 | `SX_MAX_VIDEO_UPLOAD_MB` / `SX_MAX_IMAGE_UPLOAD_MB` | `95` / `50` | Upload size caps (95 MB stays under Cloudflare's 100 MB request limit) |

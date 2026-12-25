@@ -163,7 +163,7 @@ def test_account_routes_are_noindex(seo_world, path):
     assert m.status == 200 and m.robots == "noindex,follow"
 
 
-@pytest.mark.parametrize("path", ["/explore", "/reels", "/pricing", "/terms", "/privacy", "/rules", "/support"])
+@pytest.mark.parametrize("path", ["/explore", "/reels", "/pricing", "/terms", "/privacy", "/rules", "/delete-account", "/child-safety", "/support"])
 def test_fixed_public_routes(seo_world, path):
     m = page(seo_world, path)
     assert m.status == 200 and m.robots == "index,follow" and m.canonical == ROOT + path

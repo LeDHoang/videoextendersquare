@@ -120,6 +120,7 @@ export type Report = {
   target_id: string;
   reason:
     | 'child_safety'
+    | 'intimate_image'
     | 'illegal'
     | 'spam'
     | 'harassment'

@@ -6,6 +6,7 @@ SX_TEST_POSTGRES_URL is set (that database must be disposable).
 from __future__ import annotations
 
 import os
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from alembic import command
@@ -511,3 +512,79 @@ def test_support_requests_migration_round_trip(tmp_path, monkeypatch, index):
         command.upgrade(config, "head")
     finally:
         engine.dispose()
+
+
+def test_urgent_reports_alert_staff_once(app, monkeypatch):
+    alerts = []
+    monkeypatch.setattr(account_safety, "send_report_alert", lambda *args: alerts.append(args))
+    with TestClient(app) as owner_client, TestClient(app) as client:
+        post_id = create_post(app, register(owner_client, "post_owner")["id"])
+        register(client, "reporter")
+
+        def report(reason):
+            body = {"target_type": "post", "target_id": post_id, "reason": reason}
+            response = mutate(client, "POST", "/api/reports", body)
+            assert response.status_code == 200, response.text
+            return response.json()
+
+        first = report("sexual")
+        assert alerts == []
+        # The same person names an urgent reason later: the open report takes it.
+        second = report("intimate_image")
+        assert second["report"]["id"] == first["report"]["id"]
+        assert second["report"]["priority"] is True
+        assert report("child_safety")["duplicate"] is True
+    assert alerts == [(first["report"]["id"], "intimate_image", "post")]
+
+
+def test_report_alert_names_no_one(monkeypatch):
+    delivered = []
+    monkeypatch.setattr(email_module, "_deliver", lambda message: delivered.append(message) or True)
+    monkeypatch.setenv("SX_PUBLIC_URL", "https://echo.example")
+    monkeypatch.delenv("SX_SUPPORT_EMAIL", raising=False)
+    assert email_module.send_report_alert("rep-1", "child_safety", "post") is False
+
+    monkeypatch.setenv("SX_SUPPORT_EMAIL", "support@echo.example")
+    assert email_module.send_report_alert("rep-1", "child_safety", "post") is True
+    assert "child safety" in delivered[0]["Subject"]
+    assert "https://echo.example/moderation?tab=reports" in delivered[0].get_content()
+
+
+def test_intimate_image_request_works_signed_out_and_is_due_in_48_hours(app):
+    with TestClient(app) as owner_client, TestClient(app) as anon, TestClient(app) as mod_client:
+        post_id = create_post(app, register(owner_client, "post_owner")["id"])
+        register(mod_client, "mod_user")
+
+        def ask(**body):
+            response = anon.post("/api/support", json={"email": "a@example.com", **body})
+            assert response.status_code == 202, response.text
+            return response.json()["id"]
+
+        older = ask(category="bug", body="It broke.")
+        linked = ask(category="intimate_image", link=f"/reels/{post_id}")
+        # Without a link ECHO can read, words are enough.
+        described = ask(category="intimate_image", body="A video on the profile of a former partner.")
+
+        page = mod_client.get("/api/moderation/support?limit=2").json()
+        assert [row["id"] for row in page["requests"]] == [linked, described]
+        rest = mod_client.get(f"/api/moderation/support?cursor={page['next_cursor']}").json()["requests"]
+        assert [row["id"] for row in rest] == [older] and rest[0]["due_at"] is None
+        row = page["requests"][0]
+        due, created = (datetime.fromisoformat(row[name]) for name in ("due_at", "created_at"))
+        assert due - created == timedelta(hours=48)
+
+        filed = mutate(mod_client, "POST", f"/api/moderation/support/{linked}/file-report")
+        assert filed.status_code == 200, filed.text
+    with app.state.Session() as db:
+        assert db.get(Report, filed.json()["report_id"]).reason == "intimate_image"
+
+
+def test_signed_in_intimate_image_request_files_the_report_and_alerts(app, monkeypatch):
+    alerts = []
+    monkeypatch.setattr(account_safety, "send_report_alert", lambda *args: alerts.append(args))
+    with TestClient(app) as owner_client, TestClient(app) as client:
+        post_id = create_post(app, register(owner_client, "post_owner")["id"])
+        register(client, "reporter")
+        response = mutate(client, "POST", "/api/support", {"category": "intimate_image", "link": f"/reels/{post_id}"})
+        assert response.status_code == 202, response.text
+    assert alerts == [(response.json()["report_id"], "intimate_image", "post")]

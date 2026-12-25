@@ -15,6 +15,7 @@ import { validateEmail } from '../utils/authForm.js';
 export const SUPPORT_CATEGORIES = [
   { value: 'appeal', label: 'Appeal a moderation decision' },
   { value: 'report_content', label: 'Report a post, Reel Pack or profile' },
+  { value: 'intimate_image', label: 'Remove an intimate image shared without consent' },
   { value: 'copyright', label: 'Copyright complaint' },
   { value: 'privacy', label: 'Privacy or data request' },
   { value: 'account', label: 'Account help' },
@@ -47,6 +48,7 @@ export default function SupportPage() {
   const bot = useBotCheck('support', !user);
 
   const isReport = form.category === 'report_content';
+  const isIntimate = form.category === 'intimate_image';
   const set = (name) => (event) => {
     setForm((current) => ({ ...current, [name]: event.target.value }));
     setFieldError((current) => ({ ...current, [name]: '' }));
@@ -62,7 +64,7 @@ export default function SupportPage() {
       if (emailProblem) problems.email = emailProblem;
     }
     if (isReport && !form.link.trim()) problems.link = 'Paste the link to the content.';
-    if (!isReport && !form.body.trim()) problems.body = 'Describe what you need help with.';
+    if (!isReport && !form.body.trim() && !(isIntimate && form.link.trim())) problems.body = isIntimate ? 'Paste a link, or say where the image is.' : 'Describe what you need help with.';
     if (Object.keys(problems).length) {
       setFieldError(problems);
       return;
@@ -128,6 +130,13 @@ export default function SupportPage() {
               {SUPPORT_CATEGORIES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
             </select>
           </FormField>
+          {isIntimate ? (
+            <p>
+              For nude or sexual pictures and videos of you, or of someone you may act for, that were shared without
+              consent, including ones made or changed by a computer. You need no account. We remove them within
+              48 hours of a valid request. Say who you are, where the image is, and that it was shared without consent.
+            </p>
+          ) : null}
           <FormField label="EMAIL" id="support-email" meta={user ? 'OPTIONAL · SIGNED IN AS @' + user.username : 'REQUIRED · WE REPLY HERE'} error={fieldError.email}>
             <input
               className="sx-ps-input"

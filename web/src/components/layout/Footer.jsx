@@ -10,7 +10,7 @@ export default function Footer() {
           <span className="sx-wordmark" data-echo="ECHO">ECHO</span>
         </NavLink>
         <p className="sx-footer-legal">
-          © {new Date().getFullYear()} ECHO Inc. · <NavLink to="/about" className="sx-footer-link">ABOUT</NavLink> · <NavLink to="/share-vr180-360-video" className="sx-footer-link">SHARE VR180 &amp; 360° VIDEO</NavLink> · <NavLink to="/vr-social-media" className="sx-footer-link">VR SOCIAL MEDIA</NavLink> · <NavLink to="/terms" className="sx-footer-link">TERMS</NavLink> · <NavLink to="/privacy" className="sx-footer-link">PRIVACY</NavLink> · <NavLink to="/rules" className="sx-footer-link">RULES</NavLink> · <NavLink to="/pricing" className="sx-footer-link">PRICING</NavLink> · <NavLink to="/support" className="sx-footer-link">SUPPORT</NavLink>
+          © {new Date().getFullYear()} ECHO Inc. · <NavLink to="/about" className="sx-footer-link">ABOUT</NavLink> · <NavLink to="/share-vr180-360-video" className="sx-footer-link">SHARE VR180 &amp; 360° VIDEO</NavLink> · <NavLink to="/vr-social-media" className="sx-footer-link">VR SOCIAL MEDIA</NavLink> · <NavLink to="/terms" className="sx-footer-link">TERMS</NavLink> · <NavLink to="/privacy" className="sx-footer-link">PRIVACY</NavLink> · <NavLink to="/rules" className="sx-footer-link">RULES</NavLink> · <NavLink to="/child-safety" className="sx-footer-link">CHILD SAFETY</NavLink> · <NavLink to="/delete-account" className="sx-footer-link">DELETE ACCOUNT</NavLink> · <NavLink to="/pricing" className="sx-footer-link">PRICING</NavLink> · <NavLink to="/support" className="sx-footer-link">SUPPORT</NavLink>
         </p>
       </div>
     </footer>

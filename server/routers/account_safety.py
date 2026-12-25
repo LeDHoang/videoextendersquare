@@ -37,7 +37,7 @@ from server.social.auth import (
 )
 from server.settings import env_int
 from server.social.database import get_db
-from server.social.email import send_password_reset_email
+from server.social.email import send_password_reset_email, send_report_alert
 from server.social.message_crypto import (
     MessageCryptoConfigurationError,
     decrypt_payload,
@@ -106,10 +106,11 @@ from server.social.turnstile import verify_turnstile
 router = APIRouter(tags=["account-safety"])
 logger = logging.getLogger(__name__)
 REPORT_REASONS = {
-    "child_safety", "illegal", "spam", "harassment", "hate", "sexual", "violence", "impersonation", "privacy", "other",
+    "child_safety", "intimate_image", "illegal", "spam", "harassment", "hate", "sexual", "violence", "impersonation",
+    "privacy", "other",
 }
-# Listed first in the queue, whatever their age (docs/moderation-runbook.md, S1).
-PRIORITY_REASONS = ("child_safety", "illegal")
+# Listed first in the queue, whatever their age, and staff get an email at once (docs/moderation-runbook.md, S1).
+PRIORITY_REASONS = ("child_safety", "intimate_image", "illegal")
 # A claim lapses after this, so a report a moderator walked away from is not stuck.
 CLAIM_TTL = timedelta(minutes=30)
 
@@ -487,7 +488,7 @@ def file_report(
     """Validate a report target and create an open Report (shared with the support inbox).
 
     Returns ``(report, duplicate)``; an open report by the same reporter on the
-    same target is returned instead of a new row. Raises HTTP errors via fail().
+    same target is returned instead of a new row, with an urgent reason if this one brings it. Raises HTTP errors via fail().
     """
     reason = reason.strip().casefold()
     if reason not in REPORT_REASONS:
@@ -534,7 +535,12 @@ def file_report(
         Report.status == "open",
     ).first()
     if existing:
-        return existing, True
+        if reason not in PRIORITY_REASONS or existing.reason in PRIORITY_REASONS:
+            return existing, True
+        # The same person now names an urgent reason: the report moves up, and counts as new.
+        existing.reason = reason
+        db.commit()
+        return existing, False
 
     report_id = str(uuid.uuid4())
     evidence_ciphertext = None
@@ -576,14 +582,22 @@ def file_report(
     return report, False
 
 
+def alert_staff(background_tasks: BackgroundTasks, report: Report, duplicate: bool) -> None:
+    """Email staff about a new report that cannot wait for the next look at the queue."""
+    if not duplicate and report.reason in PRIORITY_REASONS:
+        background_tasks.add_task(send_report_alert, report.id, report.reason, report.target_type)
+
+
 @router.post("/api/reports")
 def create_report(
     req: ReportCreateRequest,
+    background_tasks: BackgroundTasks,
     context: AuthContext = Depends(require_auth_csrf),
     db: Session = Depends(get_db),
 ):
     rate_limiter.check(db, f"report:{context.user.id}", 20, 60 * 60)
     report, duplicate = file_report(db, context.user, req.target_type, req.target_id, req.reason, req.details)
+    alert_staff(background_tasks, report, duplicate)
     return {"report": serialize_report(db, report, reporter_copy=True), "duplicate": duplicate}
 
 
@@ -628,7 +642,9 @@ def oldest_first_page(query, model, cursor: str | None, limit: int, rank=None) -
         last = rows[-1]
         last_rank = 0
         if rank is not None:
-            last_rank = 0 if getattr(last, "reason", None) in PRIORITY_REASONS else 1
+            # A report's reason, or a support request's category.
+            kind = getattr(last, "reason", None) or getattr(last, "category", None)
+            last_rank = 0 if kind in PRIORITY_REASONS else 1
         next_cursor = encode_queue_cursor(last, last_rank)
     return rows, next_cursor
 
@@ -643,7 +659,7 @@ def list_reports(
     context: AuthContext = Depends(require_moderator),
     db: Session = Depends(get_db),
 ):
-    """Oldest first, with child-safety and illegal-content reports ahead of the rest; paged by next_cursor."""
+    """Oldest first, with the PRIORITY_REASONS reports ahead of the rest; paged by next_cursor."""
     del context
     query = db.query(Report)
     if status != "all":

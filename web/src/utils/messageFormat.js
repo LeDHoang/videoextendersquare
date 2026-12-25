@@ -65,6 +65,7 @@ export function lastMessagePreview(conversation, viewerId) {
 export const REPORT_REASONS = [
   ['spam', 'SPAM'],
   ['child_safety', 'CHILD SAFETY'],
+  ['intimate_image', 'INTIMATE IMAGE WITHOUT CONSENT'],
   ['illegal', 'ILLEGAL CONTENT'],
   ['harassment', 'HARASSMENT'],
   ['hate', 'HATE'],

@@ -84,6 +84,33 @@ def support_inbox_link() -> str:
     return base + "/moderation?" + urlencode({"tab": "support"})
 
 
+def send_report_alert(report_id: str, reason: str, target_type: str) -> bool:
+    """Tell the support inbox about a report that cannot wait. Runs as a background task.
+
+    Like the support notification it carries no names and no content, only what is needed to find the report.
+    """
+    label = reason.replace("_", " ")
+    recipient = os.environ.get("SX_SUPPORT_EMAIL", "").strip()
+    if not recipient:
+        logger.warning("Urgent report %s (%s) received; SX_SUPPORT_EMAIL is unset", report_id, label)
+        return False
+    message = EmailMessage()
+    message["Subject"] = f"[ECHO urgent] Report: {label}"
+    message["To"] = recipient
+    message.set_content(
+        "A report arrived that needs action now.\n\n"
+        f"Reason: {label}\n"
+        f"About: a {target_type}\n"
+        f"Report ID: {report_id}\n\n"
+        "Open the queue: " + public_url("/moderation?" + urlencode({"tab": "reports"})) + "\n"
+    )
+    try:
+        return _deliver(message)
+    except Exception:
+        logger.exception("Alert delivery failed for report %s", report_id)
+        return False
+
+
 def send_support_notification(request_id: str, category: str, subject: str) -> bool:
     """Tell the support inbox a request arrived. Runs as a background task.
 
@@ -115,6 +142,7 @@ def send_support_notification(request_id: str, category: str, subject: str) -> b
 SUPPORT_TOPICS = {
     "appeal": "Appeal a moderation decision",
     "report_content": "Report a post, Reel Pack or profile",
+    "intimate_image": "Remove an intimate image shared without consent",
     "copyright": "Copyright complaint",
     "privacy": "Privacy or data request",
     "account": "Account help",

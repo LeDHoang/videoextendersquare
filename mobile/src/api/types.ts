@@ -463,7 +463,7 @@ export type Notice = {
 /** GET /api/support/mine answers `{ requests: SupportRequest[] }`. */
 export type SupportRequest = {
   id: string;
-  category: 'appeal' | 'copyright' | 'privacy' | 'account' | 'bug' | 'report_content' | 'other';
+  category: 'appeal' | 'copyright' | 'privacy' | 'account' | 'bug' | 'report_content' | 'intimate_image' | 'other';
   status: string;
   subject: string;
   created_at: string | null;

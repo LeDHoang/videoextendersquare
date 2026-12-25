@@ -340,12 +340,13 @@ export default function ModerationPage() {
   );
 
   const renderRequest = (request, index) => (
-    <Section key={request.id} num={index + 1} title={request.category.replace('_', ' ').toUpperCase() + ' · ' + request.status.replace('_', ' ').toUpperCase()} active note={when(request.created_at)}>
+    <Section key={request.id} num={index + 1} title={request.category.replaceAll('_', ' ').toUpperCase() + ' · ' + request.status.replace('_', ' ').toUpperCase()} active note={when(request.created_at)}>
       <div className="sx-moderation-report">
         <Mono>
           ID: {request.id} · FROM: {request.username ? '@' + request.username : 'SIGNED OUT'}
           {request.email ? ' · ' + request.email : request.account_email ? ' · ' + request.account_email + ' (ACCOUNT)' : ''}
         </Mono>
+        {request.due_at && request.status !== 'closed' ? <Mono>REMOVE BY: {when(request.due_at)}</Mono> : null}
         {request.subject ? <p><strong>{request.subject}</strong></p> : null}
         {request.body ? <p style={{ whiteSpace: 'pre-wrap' }}>{request.body}</p> : null}
         {request.link ? <Mono>LINK: {request.link}</Mono> : null}

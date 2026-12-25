@@ -25,7 +25,7 @@ describe('Footer', () => {
     renderFooter();
     expect(screen.queryByRole('navigation')).toBeNull();
     const links = screen.getAllByRole('link');
-    expect(links).toHaveLength(9);
+    expect(links).toHaveLength(11);
     expect(links[0]).toHaveAttribute('href', '/reels');
     expect(screen.getByRole('link', { name: 'ABOUT' })).toHaveAttribute('href', '/about');
     expect(screen.getByRole('link', { name: 'SHARE VR180 & 360° VIDEO' })).toHaveAttribute('href', '/share-vr180-360-video');
@@ -33,6 +33,8 @@ describe('Footer', () => {
     expect(screen.getByRole('link', { name: 'TERMS' })).toHaveAttribute('href', '/terms');
     expect(screen.getByRole('link', { name: 'PRIVACY' })).toHaveAttribute('href', '/privacy');
     expect(screen.getByRole('link', { name: 'RULES' })).toHaveAttribute('href', '/rules');
+    expect(screen.getByRole('link', { name: 'CHILD SAFETY' })).toHaveAttribute('href', '/child-safety');
+    expect(screen.getByRole('link', { name: 'DELETE ACCOUNT' })).toHaveAttribute('href', '/delete-account');
     expect(screen.getByRole('link', { name: 'PRICING' })).toHaveAttribute('href', '/pricing');
     expect(screen.getByRole('link', { name: 'SUPPORT' })).toHaveAttribute('href', '/support');
   });

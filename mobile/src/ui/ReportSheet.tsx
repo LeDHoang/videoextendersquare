@@ -18,6 +18,7 @@ const REASONS: { value: Report['reason']; label: string }[] = [
   { value: 'sexual', label: 'Nudity or sexual content' },
   { value: 'violence', label: 'Violence or threats' },
   { value: 'child_safety', label: 'A child is at risk' },
+  { value: 'intimate_image', label: 'An intimate image, shared without consent' },
   { value: 'privacy', label: 'Shares private information' },
   { value: 'impersonation', label: 'Pretends to be someone else' },
   { value: 'illegal', label: 'Something illegal' },

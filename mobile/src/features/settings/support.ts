@@ -13,6 +13,12 @@ type Category = {
 export const CATEGORIES: Category[] = [
   { value: 'account', label: 'Account help' },
   { value: 'report_content', label: 'Report a reel, pack or profile', hint: 'What is wrong with it.', link: 'needed' },
+  {
+    value: 'intimate_image',
+    label: 'Remove an intimate image',
+    hint: 'Say who you are, where the image is, and that it was shared without consent. We remove it within 48 hours of a valid request.',
+    link: 'helps',
+  },
   { value: 'appeal', label: 'Appeal a decision', hint: 'Your username, what was removed or limited, and why you think it was a mistake.', link: 'helps' },
   { value: 'copyright', label: 'Copyright complaint', hint: 'What is yours, where the original is, and how you are linked to it.', link: 'helps' },
   { value: 'privacy', label: 'Privacy or your data' },

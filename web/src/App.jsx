@@ -29,6 +29,8 @@ const ModerationPage = lazy(() => import('./pages/ModerationPage.jsx'));
 const TermsPage = lazy(() => import('./pages/TermsPage.jsx'));
 const PrivacyPage = lazy(() => import('./pages/PrivacyPage.jsx'));
 const RulesPage = lazy(() => import('./pages/RulesPage.jsx'));
+const DeleteAccountPage = lazy(() => import('./pages/DeleteAccountPage.jsx'));
+const ChildSafetyPage = lazy(() => import('./pages/ChildSafetyPage.jsx'));
 const AboutPage = lazy(() => import('./pages/AboutPage.jsx'));
 const PricingPage = lazy(() => import('./pages/PricingPage.jsx'));
 const SupportPage = lazy(() => import('./pages/SupportPage.jsx'));
@@ -73,6 +75,8 @@ export default function App() {
           <Route path="/terms" element={<TermsPage />} />
           <Route path="/privacy" element={<PrivacyPage />} />
           <Route path="/rules" element={<RulesPage />} />
+          <Route path="/delete-account" element={<DeleteAccountPage />} />
+          <Route path="/child-safety" element={<ChildSafetyPage />} />
           <Route path="/about" element={<AboutPage />} />
           <Route path="/pricing" element={<PricingPage />} />
           <Route path="/support" element={<SupportPage />} />
