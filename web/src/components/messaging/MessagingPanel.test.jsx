@@ -677,7 +677,7 @@ describe('MessageDock', () => {
     const user = userEvent.setup();
     mocks.messaging.dockOpen = false;
     render(<MemoryRouter><MessageDock /></MemoryRouter>);
-    await user.click(screen.getByRole('button', { name: /Open compact messages, 1 unread/ }));
+    await user.click(screen.getByRole('button', { name: 'MESSAGE 1 unread, open compact messages' }));
     expect(mocks.messaging.setDockOpen).toHaveBeenCalledWith(true);
     expect(mocks.messaging.loadConversation).toHaveBeenCalledWith('conversation-1');
   });

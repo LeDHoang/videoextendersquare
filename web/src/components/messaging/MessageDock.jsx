@@ -49,10 +49,11 @@ export default function MessageDock() {
           messaging.setDockOpen(true);
           if (messaging.selectedId) messaging.loadConversation(messaging.selectedId).catch(() => {});
         }}
-        aria-label={unread ? `Open compact messages, ${unread} unread` : 'Open compact messages'}
+        // Starts with the words on the key, so voice control finds it by what it shows.
+        aria-label={(unread ? `MESSAGE ${unread > 99 ? '99+' : unread} unread` : 'MESSAGE') + ', open compact messages'}
       >
         <IndustrialMessageIcon className="sx-message-launcher-icon" />
-        MESSAGE{unread ? <span>{unread > 99 ? '99+' : unread}</span> : null}
+        MESSAGE {unread ? <span>{unread > 99 ? '99+' : unread}</span> : null}
       </button>
     );
   }
