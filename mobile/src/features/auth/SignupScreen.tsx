@@ -152,7 +152,7 @@ export function SignupScreen() {
       <Field
         label="Username"
         prefix="@"
-        hint="a to z, 0 to 9 and underscores"
+        hint="Letters a to z, numbers and underscores."
         autoComplete="username-new"
         autoCapitalize="none"
         autoCorrect={false}

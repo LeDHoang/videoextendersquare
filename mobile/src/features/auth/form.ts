@@ -18,7 +18,7 @@ export function checkEmail(value: string): Check {
 
 export function checkUsername(value: string): Check {
   if (!value) return 'Choose a username.';
-  if (/[^a-z0-9_]/.test(value)) return 'Use only a to z, 0 to 9 and underscores.';
+  if (/[^a-z0-9_]/.test(value)) return 'Use only letters a to z, numbers and underscores.';
   return value.length < 3 ? 'Use at least 3 characters.' : null;
 }
 
