@@ -26,7 +26,11 @@ appId: com.echomultiverse.app
       visible: 'Open'
     commands:
       - tapOn: 'Open'
-# The tile; the search above it has the same words, and a tap takes that away.
+# The tile; the search above it has the same words, and a tap takes that away. A slow iPhone simulator hands the link
+# to the app half a minute after 'Open'.
+- extendedWaitUntil:
+    visible: '.*photo, Compass room.*'
+    timeout: 90000
 - tapOn: '.*photo, Compass room.*'
 - tapOn: 'Look around.*'
 - extendedWaitUntil:
