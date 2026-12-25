@@ -6,7 +6,7 @@ import { useTheme } from '@/theme';
 import { BotFrame } from './BotFrame';
 import type { BotAnswer } from './botPage';
 
-type Action = 'signup' | 'login' | 'resend' | 'reset';
+type Action = 'signup' | 'login' | 'resend' | 'reset' | 'support';
 
 /**
  * The bot check of one form. Without a site key from the server there is none. `take()` hands out the fields to
