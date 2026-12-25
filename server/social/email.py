@@ -8,6 +8,8 @@ import smtplib
 from email.message import EmailMessage
 from urllib.parse import urlencode
 
+from server.settings import is_production
+
 logger = logging.getLogger(__name__)
 
 
@@ -154,6 +156,15 @@ def send_support_receipt(recipient: str, request_id: str, category: str) -> bool
 
 def smtp_configured() -> bool:
     return bool(os.environ.get("SX_SMTP_HOST", "").strip() and os.environ.get("SX_SMTP_FROM", "").strip())
+
+
+def log_email_status() -> None:
+    """One warning at startup: without SMTP, sign-up, password reset and notice emails never leave."""
+    if is_production() and not smtp_configured():
+        logger.warning(
+            "Email is not set up (SX_SMTP_HOST and SX_SMTP_FROM must both be set): "
+            "no verification, password reset or notice email is sent."
+        )
 
 
 def send_text_email(recipient: str, subject: str, text: str) -> str:

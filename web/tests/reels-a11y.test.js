@@ -100,7 +100,9 @@ test('holding the picture starts no iOS text selection or callout', () => {
 test('opening comments on a phone or signed out does not raise the keyboard', () => {
   const fn = html.match(/    function drawerFocusTarget\(\) \{[\s\S]*?\n    \}\n/);
   assert.ok(fn, 'drawerFocusTarget present');
-  const run = (coarse, user) => vm.runInNewContext(`${fn[0]}\ndrawerFocusTarget();`, {
+  const run = (coarse, user, reel = {}) => vm.runInNewContext(`${fn[0]}\ndrawerFocusTarget();`, {
+    videoData: [reel],
+    idx: 0,
     window: { matchMedia: () => ({ matches: coarse }) },
     currentUser: user,
     commentInput: 'input',
@@ -109,6 +111,7 @@ test('opening comments on a phone or signed out does not raise the keyboard', ()
   assert.equal(run(false, { username: 'a' }), 'input');
   assert.equal(run(true, { username: 'a' }), 'close');
   assert.equal(run(false, null), 'close');
+  assert.equal(run(false, { username: 'a' }, { comments_enabled: false }), 'close', 'no form to focus while comments are off');
   assert.match(html, /const target = drawerFocusTarget\(\);/);
   assert.doesNotMatch(html, /setTimeout\(\(\) => commentInput && commentInput\.focus\(\), 150\)/);
 });

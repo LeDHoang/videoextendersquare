@@ -159,7 +159,7 @@ export default function ProfilePage() {
   const [moreOpen, setMoreOpen] = useState(false);
   const [actionBusy, setActionBusy] = useState('');
   const [editing, setEditing] = useState(null);
-  const [editForm, setEditForm] = useState({ title: '', caption: '', tags: '', visibility: 'public' });
+  const [editForm, setEditForm] = useState({ title: '', caption: '', tags: '', visibility: 'public', comments_enabled: true });
 
   // The active tab is derived from the URL. SAVED is private: it resolves to
   // a real tab only when the viewer is looking at their own profile, so a
@@ -375,6 +375,7 @@ export default function ProfilePage() {
       caption: post.caption || '',
       tags: (post.tags || []).join(', '),
       visibility: post.visibility || 'public',
+      comments_enabled: post.comments_enabled !== false,
       projection: post.projection || 'flat',
       stereo_layout: stereoLayout(post),
       stereo_half: post.stereo_half ?? null,
@@ -391,6 +392,7 @@ export default function ProfilePage() {
         caption: editForm.caption,
         tags: editForm.tags.split(',').map((tag) => tag.trim()).filter(Boolean).slice(0, 5),
         visibility: editForm.visibility,
+        comments_enabled: editForm.comments_enabled,
         ...(editForm.projection !== (editing.projection || 'flat') ? { projection: editForm.projection } : {}),
         ...(editForm.stereo_layout !== stereoLayout(editing) ? { stereo_layout: editForm.stereo_layout } : {}),
         ...(editForm.stereo_half !== (editing.stereo_half ?? null)
@@ -736,6 +738,14 @@ export default function ProfilePage() {
                       onChange={(on) => setEditForm({ ...editForm, visibility: on ? 'private' : 'public' })}
                     />
                     {editForm.visibility === 'private' ? <Mono>Only you and anyone with the link can see it.</Mono> : null}
+                  </div>
+                  <div className="sx-studio-field">
+                    <ToggleRow
+                      label="ALLOW COMMENTS"
+                      checked={editForm.comments_enabled}
+                      onChange={(on) => setEditForm({ ...editForm, comments_enabled: on })}
+                    />
+                    {editForm.comments_enabled ? null : <Mono>Nobody can comment. Existing comments are hidden until you turn this back on.</Mono>}
                   </div>
                   {editError ? <div className="sx-error-box" role="alert">{editError}</div> : null}
                   <div className="sx-profile-actions">

@@ -130,9 +130,9 @@ test('opening the player again in the same window keeps the module, and an old c
   const first = window.ReelsFeedState;
   vm.runInContext(source, context);
   assert.equal(window.ReelsFeedState, first);
-  window.ReelsFeedState = { loadComments() {} };
+  window.ReelsFeedState = { loadComments() {}, loadMoreComments() {} };
   vm.runInContext(source, context);
-  assert.equal(typeof window.ReelsFeedState.loadMoreComments, 'function');
+  assert.equal(typeof window.ReelsFeedState.turnCommentsOff, 'function');
 });
 
 test('a long comment list keeps the server count and its cursor until the last page is in', async () => {
@@ -196,6 +196,77 @@ test('the headset, which has no load-more key, gets the rest by itself, once and
   await state.loadRestOfComments(down, () => Promise.reject(new Error('down')));
   assert.equal(state.loadRestOfComments(down, endless), null, 'a failure is not retried on every frame');
   assert.equal(state.loadRestOfComments({ post_id: 'r', comments: [], comments_next_cursor: null }, endless), null);
+});
+
+test('comments the creator turned off empty the row, and turning them on fills it', async () => {
+  const state = loadFeedState();
+  const item = { post_id: 'p', comments_count: 4, comments_enabled: true };
+  await state.loadComments(item, async () => ({ comments: [], next_cursor: null, comments_enabled: false }));
+  assert.equal(item.comments_enabled, false);
+  assert.equal(item.comments_count, 0);
+
+  // Turned off while the list was open: what was loaded goes too.
+  const open = { post_id: 'q', comments_count: 5, comments_enabled: true, comments: [{ id: 'a' }], comments_next_cursor: 'c' };
+  await state.loadMoreComments(open, async () => ({ comments: [], next_cursor: null, comments_enabled: false }));
+  assert.equal(open.comments.length, 0);
+  assert.equal(open.comments_next_cursor, null);
+  assert.equal(open.comments_count, 0);
+
+  const back = { post_id: 'r', comments_count: 0, comments_enabled: false };
+  await state.loadComments(back, async () => ({ comments: [{ id: 'a' }], next_cursor: null, comments_enabled: true }));
+  assert.equal(back.comments_enabled, true);
+  assert.equal(back.comments_count, 1);
+});
+
+// Runs the player's own postComment() from reels.html against stand-ins.
+function loadPostComment(item, request, user = { id: 'u' }) {
+  const html = readFileSync(new URL('../../ui/assets/reels.html', import.meta.url), 'utf8');
+  const start = html.indexOf('async function postComment(');
+  const body = html.slice(start, html.indexOf('\n    }\n', start) + 6);
+  const seen = { flashes: [], auth: 0, drawn: 0, replyCancelled: 0 };
+  const context = {
+    videoData: [item], idx: 0, currentUser: user, FeedState: loadFeedState(), commentForm: null, commentsDrawer: null,
+    document: { activeElement: null, getElementById: () => null },
+    requestJson: request, recommendationHeaders: () => ({}),
+    requestAuthentication: () => { seen.auth += 1; }, refreshAccountUI: () => {},
+    renderDrawerComments: () => { seen.drawn += 1; }, renderCommentMarkers: () => {}, updateSideLive: () => {},
+    cancelReply: () => { seen.replyCancelled += 1; }, showFlash: (text) => seen.flashes.push(text),
+  };
+  vm.runInNewContext(body, context);
+  return { post: context.postComment, seen };
+}
+
+test('posting on a post with comments off asks nothing of the server or of a signed-out viewer', async () => {
+  for (const user of [{ id: 'u' }, null]) {
+    let calls = 0;
+    const { post, seen } = loadPostComment({ post_id: 'p', comments_enabled: false }, async () => { calls += 1; }, user);
+    assert.equal(await post('hello', null, null), null);
+    assert.equal(calls, 0);
+    assert.equal(seen.auth, 0);
+    assert.deepEqual(seen.flashes, ['COMMENTS ARE OFF']);
+  }
+});
+
+test('a comment refused with COMMENTS_OFF closes the form instead of asking to sign in', async () => {
+  const item = { post_id: 'p', comments: [{ id: 'a' }], comments_count: 1 };
+  const refuse = async () => { throw Object.assign(new Error('off'), { status: 409, code: 'COMMENTS_OFF' }); };
+  const { post, seen } = loadPostComment(item, refuse);
+  assert.equal(await post('hello', 3, null), null);
+  assert.equal(item.comments_enabled, false);
+  assert.equal(item.comments.length, 0);
+  assert.equal(item.comments_count, 0);
+  assert.equal(seen.auth, 0);
+  assert.equal(seen.replyCancelled, 1);
+  assert.ok(seen.drawn >= 1);
+  assert.deepEqual(seen.flashes, ['COMMENTS ARE OFF']);
+});
+
+test('the drawer shows one line in place of the form while comments are off', () => {
+  const html = readFileSync(new URL('../../ui/assets/reels.html', import.meta.url), 'utf8');
+  assert.match(html, /<p class="comments-off-note">Comments are off<\/p>/);
+  assert.match(html, /classList\.toggle\('comments-off', off\)/);
+  assert.match(html, /\.comments-off \.comment-form,[^{]*\{ display: none !important; \}/);
+  assert.match(html, /getCommentCount: currentCommentCount/);
 });
 
 test('the drawer pages its comments and offers DELETE by permission, REPORT by authorship', () => {

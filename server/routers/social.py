@@ -104,6 +104,8 @@ from server.social.services import (
     stereo_half_for,
     sync_post_tags,
     tag_slug,
+    viewer_post_state,
+    visible_comments,
 )
 
 logger = logging.getLogger(__name__)
@@ -323,8 +325,8 @@ def get_visible_comment(db: Session, comment_id: str, viewer_id: str | None) -> 
     ).first()
     if not comment:
         error(404, "COMMENT_NOT_FOUND", "Comment not found.")
-    get_visible_post(db, comment.post_id, viewer_id)
-    if comment.author.status != "active" or users_blocked(db, viewer_id, comment.author_id):
+    post = get_visible_post(db, comment.post_id, viewer_id)
+    if not post.comments_enabled or comment.author.status != "active" or users_blocked(db, viewer_id, comment.author_id):
         error(404, "COMMENT_NOT_FOUND", "Comment not found.")
     return comment
 
@@ -332,7 +334,7 @@ def media_card(
     post: Post,
     db: Session,
     viewer_id: str | None = None,
-    state: tuple[set[str], set[str], set[str]] | None = None,
+    state: tuple[set[str], set[str], set[str], dict[str, int]] | None = None,
 ) -> dict:
 
     card = post_card(post, db, viewer_id, state)
@@ -389,6 +391,7 @@ def post_query(db: Session, *, include_private_of: str | None = None):
     return db.query(Post).options(
         joinedload(Post.owner),
         selectinload(Post.tags).selectinload(PostTag.tag),
+        selectinload(Post.slides),
     ).filter(Post.status == "published", Post.deleted_at.is_(None), listed)
 
 
@@ -477,6 +480,7 @@ class PostUpdateRequest(BaseModel):
     tags: list[str] | None = None
     location: dict | None = None
     visibility: Literal["public", "private"] | None = None
+    comments_enabled: bool | None = None
     projection: Literal["flat", "equirect180", "equirect360"] | None = None
     stereo_layout: Literal["mono", "sbs", "tb"] | None = None
     # A flat SBS / TB post's eyes: squeezed to half width, full width, or
@@ -1096,18 +1100,16 @@ def get_profile_posts(
     # failed), on the first page only: nobody else sees them.
     pending = []
     if viewer_id == user.id and not cursor and media in {"all", "video"}:
-        pending = [
-            pending_post_card(post_card(post, db, viewer_id), post)
-            for post in db.query(Post).filter(
-                Post.owner_id == user.id,
-                Post.status.in_(PENDING_POST_STATUSES),
-                Post.deleted_at.is_(None),
-            ).order_by(Post.created_at.desc()).limit(limit)
-        ]
+        pending = db.query(Post).filter(
+            Post.owner_id == user.id,
+            Post.status.in_(PENDING_POST_STATUSES),
+            Post.deleted_at.is_(None),
+        ).order_by(Post.created_at.desc()).limit(limit).all()
+    state = viewer_post_state(db, viewer_id, [*rows, *pending])
     return {
-        "items": [media_card(post, db, viewer_id) for post in rows],
+        "items": [media_card(post, db, viewer_id, state) for post in rows],
         "next_cursor": next_cursor,
-        "pending": pending,
+        "pending": [pending_post_card(post_card(post, db, viewer_id, state), post) for post in pending],
     }
 
 
@@ -1247,8 +1249,9 @@ def saved_posts(
     rows = query.limit(limit + 1).all()
     has_more = len(rows) > limit
     rows = rows[:limit]
+    state = viewer_post_state(db, context.user.id, rows, hidden_ids)
     return {
-        "items": [media_card(post, db, context.user.id) for post in rows],
+        "items": [media_card(post, db, context.user.id, state) for post in rows],
         "next_cursor": encode_cursor(rows[-1]) if has_more and rows else None,
     }
 
@@ -1337,6 +1340,8 @@ def update_post(
     visibility_changed = req.visibility is not None and req.visibility != post.visibility
     if visibility_changed:
         post.visibility = req.visibility
+    if req.comments_enabled is not None:
+        post.comments_enabled = req.comments_enabled
     geometry_changed = geometry != post.geometry
     if geometry_changed:
         post.geometry = geometry
@@ -1525,17 +1530,10 @@ def list_comments(
     if cursor and not after:
         error(422, "INVALID_CURSOR", "This comment list cursor is not valid.", "cursor")
     limit = max(1, min(limit, COMMENTS_PAGE_MAX))
-    # Inactive authors' comments are hidden, as in the feed's records.
-    query = db.query(Comment).options(joinedload(Comment.author), joinedload(Comment.post)).join(
-        User, User.id == Comment.author_id
-    ).filter(
-        Comment.post_id == post.id,
-        Comment.deleted_at.is_(None),
-        User.status == "active",
-    )
-    hidden_ids = blocked_user_ids(db, viewer_id)
-    if hidden_ids:
-        query = query.filter(Comment.author_id.notin_(hidden_ids))
+    query = visible_comments(
+        db.query(Comment).options(joinedload(Comment.author), joinedload(Comment.post)),
+        blocked_user_ids(db, viewer_id),
+    ).filter(Comment.post_id == post.id)
     if after:
         query = query.filter(or_(
             Comment.created_at > after[0],
@@ -1558,6 +1556,7 @@ def list_comments(
         "post_id": post.id,
         "comments": comments,
         "next_cursor": comments_cursor(comments[-1]) if more else None,
+        "comments_enabled": post.comments_enabled,
     }
 
 
@@ -1571,6 +1570,9 @@ def create_post_comment(
 ):
     rate_limiter.check(db, f"comment:{context.user.id}", 20, 60)
     post = get_visible_post(db, post_id, context.user.id)
+    if not post.comments_enabled:
+        # Not 403: the player takes that for a lost session and opens sign-in.
+        error(409, "COMMENTS_OFF", "Comments are off for this post.")
     text = req.text.strip()
     if not text:
         error(422, "EMPTY_COMMENT", "Comment text cannot be empty.", "text")
@@ -2014,7 +2016,8 @@ def search_suggestions(
         if hidden_ids:
             rows = rows.filter(~Post.owner_id.in_(hidden_ids))
         rows = rows.order_by(Post.created_at.desc()).limit(bounded).all()
-        posts = [media_card(post, db, viewer_id) for post in rows]
+        state = viewer_post_state(db, viewer_id, rows, hidden_ids)
+        posts = [media_card(post, db, viewer_id, state) for post in rows]
 
     return {
         "query": query,

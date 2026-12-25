@@ -298,6 +298,8 @@ async def lifespan(app: FastAPI):
         return
     from server.social.turnstile import log_turnstile_status
     log_turnstile_status()
+    from server.social.email import log_email_status
+    log_email_status()
     if not is_production():
         # Dev convenience only: turns loose files in output/ into posts.
         await asyncio.to_thread(import_legacy_social)

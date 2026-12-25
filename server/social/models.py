@@ -22,6 +22,7 @@ from sqlalchemy import (
     UniqueConstraint,
     event,
     false,
+    true,
 )
 from sqlalchemy.orm import relationship
 
@@ -147,6 +148,8 @@ class Post(Base):
     source = Column(String(32), nullable=False, default="upload")
     status = Column(String(16), nullable=False, default="published", index=True)
     visibility = Column(String(16), nullable=False, default="public", server_default="public")
+    # Off: nobody can comment, and the comments already there are kept but hidden from everyone.
+    comments_enabled = Column(Boolean, nullable=False, default=True, server_default=true())
     legacy_like_count = Column(Integer, nullable=False, default=0)
     legacy_view_count = Column(Integer, nullable=False, default=0)
     like_count = Column(Integer, nullable=False, default=0)

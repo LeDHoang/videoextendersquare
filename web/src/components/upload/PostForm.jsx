@@ -5,8 +5,8 @@ import LocationField from '../ui/LocationField.jsx';
 import { LocationIcon } from '../icons/index.jsx';
 import { CAPTION_MAX, TAGS_MAX, TITLE_MAX } from './mediaItems.js';
 
-// Title, caption, tags, location and visibility of one post. `draft` is
-// { title, caption, tags, location, visibility }; onChange receives the next draft.
+// Title, caption, tags, location, visibility and comments of one post. `draft` is
+// { title, caption, tags, location, visibility, comments_enabled }; onChange receives the next draft.
 export default function PostForm({ draft, onChange }) {
   const [tagDraft, setTagDraft] = useState('');
   const [tagError, setTagError] = useState('');
@@ -108,6 +108,14 @@ export default function PostForm({ draft, onChange }) {
           onChange={(on) => set({ visibility: on ? 'private' : 'public' })}
         />
         {draft.visibility === 'private' ? <Mono>Only you and anyone with the link can see it.</Mono> : null}
+      </div>
+      <div className="sx-studio-field">
+        <ToggleRow
+          label="ALLOW COMMENTS"
+          checked={draft.comments_enabled !== false}
+          onChange={(on) => set({ comments_enabled: on })}
+        />
+        {draft.comments_enabled === false ? <Mono>Nobody can comment on this post.</Mono> : null}
       </div>
     </div>
   );

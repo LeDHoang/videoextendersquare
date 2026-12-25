@@ -1,5 +1,6 @@
-// An older copy kept by a long-lived window lacks loadMoreComments: replace it.
-window.ReelsFeedState = (window.ReelsFeedState && window.ReelsFeedState.loadMoreComments && window.ReelsFeedState) || (function () {
+// The player can start more than once in a window. An older copy kept by a long-lived one
+// lacks turnCommentsOff: replace it.
+window.ReelsFeedState = (window.ReelsFeedState && window.ReelsFeedState.turnCommentsOff && window.ReelsFeedState) || (function () {
   'use strict';
 
   function capture(state) {
@@ -64,9 +65,20 @@ window.ReelsFeedState = (window.ReelsFeedState && window.ReelsFeedState.loadMore
     return '/api/posts/' + encodeURIComponent(item.post_id) + '/comments' + (params || '');
   }
 
+  // The creator turned comments off: the server lists none until they are on again.
+  function turnCommentsOff(item) {
+    item.comments_enabled = false;
+    item.comments = [];
+    item.comments_next_cursor = null;
+    item.comments_count = 0;
+    return item;
+  }
+
   // Puts a page (oldest first) after the comments already loaded and before the ones posted
   // since. While pages are missing the server's count stands; after the last the list is the count.
   function addCommentPage(item, page) {
+    if (page && page.comments_enabled === false) return turnCommentsOff(item);
+    if (page && page.comments_enabled) item.comments_enabled = true;
     const fetched = page && Array.isArray(page.comments) ? page.comments : [];
     const ids = new Set(fetched.map((comment) => comment && comment.id));
     const kept = (item.comments || []).filter((comment) => comment && !ids.has(comment.id));
@@ -140,5 +152,5 @@ window.ReelsFeedState = (window.ReelsFeedState && window.ReelsFeedState.loadMore
     return { additions, cursor: next, hasMore };
   }
 
-  return { capture, locationParams, fromPage, restore, nextGeneration, isCurrent, loadComments, loadMoreComments, loadRestOfComments, fetchNewItems };
+  return { capture, locationParams, fromPage, restore, nextGeneration, isCurrent, loadComments, loadMoreComments, loadRestOfComments, turnCommentsOff, fetchNewItems };
 })();

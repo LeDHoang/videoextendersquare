@@ -57,7 +57,7 @@ export function suggestedStereoOf(meta, projection) {
 const metaMatches = (meta, target) => (target === '1:1' && isSquareMeta(meta)) || matchesTarget(meta, target);
 export const titleFromName = (name) => (name || '').replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').slice(0, TITLE_MAX);
 
-export const emptyDraft = (title = '') => ({ title, caption: '', tags: [], location: { city: '', country: '', display_name: '' }, visibility: 'public' });
+export const emptyDraft = (title = '') => ({ title, caption: '', tags: [], location: { city: '', country: '', display_name: '' }, visibility: 'public', comments_enabled: true });
 
 // An Insta360 recording kept as one file per lens: <name>_00_<n>.insv and
 // <name>_10_<n>.insv. Only the camera's own software joins them well, so a
@@ -233,6 +233,7 @@ export function publishBody(items, draft, spatialJobIds) {
       osm_id: location?.osm_id ?? null,
     },
     visibility: draft.visibility || 'public',
+    comments_enabled: draft.comments_enabled !== false,
     ...source,
     ...(!extras.length ? {}
       : extras.every((extra) => extra.stage_id)

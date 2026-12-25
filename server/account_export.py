@@ -69,6 +69,7 @@ def _posts(db: Session, user_id: str) -> list[dict]:
     return [{
         "id": row.id, "link": _post_link(row.id), "type": row.media_type, "title": row.title, "caption": row.caption,
         "tags": [link.tag.name for link in row.tags], "location": row.location, "visibility": row.visibility,
+        "comments_enabled": row.comments_enabled,
         "status": row.status, "likes": row.like_count, "comments": row.comment_count, "views": row.view_count,
         "created_at": _at(row.created_at), "deleted_at": _at(row.deleted_at),
         "media": [] if row.media_purged_at else [
