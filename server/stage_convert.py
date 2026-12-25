@@ -29,6 +29,7 @@ from pathlib import Path
 
 from PIL import Image, ImageChops, ImageCms, ImageFilter, ImageOps, ImageStat
 
+from pipeline.utils import ImageTooLarge, check_image_pixels, get_image_dimensions, photo_turn
 from server import insta360
 
 # .insp / .insv: Insta360's raw 360° photo / video, a JPEG / MP4 inside.
@@ -336,21 +337,20 @@ def _heic_stereo_ids(src: Path) -> tuple[int, int, int] | None:
 
 def _heic_image(src: Path, image: dict, work: Path) -> Image.Image:
     """One image of a HEIF, its tiles put together as stored (not rotated)."""
-    cmd = ["ffmpeg", "-y", "-hide_banner", "-v", "error", "-noautorotate", "-i", str(src)]
-    for n, (stream, _x, _y) in enumerate(image["tiles"]):
-        cmd += ["-map", f"0:{stream}", "-frames:v", "1", "-update", "1", str(work / f"tile{n}.png")]
-    subprocess.run(cmd, capture_output=True, timeout=120, check=True, creationflags=_NO_WINDOW)
-    parts = []
+    # 16 tiles a run: ffmpeg took 2.3 GB for the 108 of a 108 MP photo at once.
+    tiles = list(enumerate(image["tiles"]))
+    for at in range(0, len(tiles), 16):
+        cmd = ["ffmpeg", "-y", "-hide_banner", "-v", "error", "-noautorotate", "-threads", "1", "-i", str(src)]
+        for n, (stream, _x, _y) in tiles[at:at + 16]:
+            cmd += ["-map", f"0:{stream}", "-frames:v", "1", "-update", "1", str(work / f"tile{n}.png")]
+        subprocess.run(cmd, capture_output=True, timeout=120, check=True, creationflags=_NO_WINDOW)
+    # One tile at a time: a 48 MP photo's tiles are as large as the photo.
+    cx, cy = image["crop"]
+    canvas = Image.new("RGB", image["size"])
     for n, (_stream, x, y) in enumerate(image["tiles"]):
         with Image.open(work / f"tile{n}.png") as tile:
-            parts.append((tile.convert("RGB"), x, y))
-    width = max(x + tile.width for tile, x, _y in parts)
-    height = max(y + tile.height for tile, _x, y in parts)
-    canvas = Image.new("RGB", (width, height))
-    for tile, x, y in parts:
-        canvas.paste(tile, (x, y))
-    cx, cy = image["crop"]
-    return canvas.crop((cx, cy, cx + image["size"][0], cy + image["size"][1]))
+            canvas.paste(tile.convert("RGB"), (x - cx, y - cy))
+    return canvas
 
 
 def _upright(raw: Image.Image, shown: Image.Image) -> int | None:
@@ -497,8 +497,11 @@ def _to_srgb(dest: Path, icc: bytes) -> None:
         if "srgb" in ImageCms.getProfileDescription(profile).lower():
             return
         with Image.open(dest) as img:
-            converted = ImageCms.profileToProfile(img.convert("RGB"), profile, ImageCms.createProfile("sRGB"))
-        converted.save(dest, "JPEG", quality=_JPEG_QUALITY)
+            img.load()
+        rgb = img if img.mode == "RGB" else img.convert("RGB")
+        ImageCms.profileToProfile(rgb, profile, ImageCms.createProfile("sRGB"), inPlace=True)
+        rgb.info.clear()
+        rgb.save(dest, "JPEG", quality=_JPEG_QUALITY)
     except (ImageCms.PyCMSError, OSError, ValueError):
         pass  # an unreadable profile: the pixels stay as they are
 
@@ -527,6 +530,7 @@ def _heic_to_jpeg(src: Path, dest: Path) -> None:
     want = _heic_size(src)
     if want is None:
         raise ConvertFailed(_HEIC_FAILED)
+    check_image_pixels(*want)
     cmd = ["ffmpeg", "-y", "-hide_banner", "-v", "error", "-i", str(src), "-frames:v", "1", "-q:v", "2", str(dest)]
     try:
         p = subprocess.run(cmd, capture_output=True, timeout=120, creationflags=_NO_WINDOW)
@@ -559,6 +563,8 @@ def _mpo_eyes(img: Image.Image) -> tuple[Image.Image, Image.Image] | None:
     kind = (entries[1].get("Attribute") or {}).get("MPType", "") if len(entries) > 1 else ""
     if kind and kind != "Undefined" and "Disparity" not in kind:
         return None
+    img.seek(1)
+    check_image_pixels(2 * img.width, img.height)
     img.seek(0)
     left = ImageOps.exif_transpose(img.convert("RGB"))
     img.seek(1)
@@ -673,6 +679,24 @@ def _jps_eyes(path: Path) -> tuple[Image.Image, str]:
 
 
 def convert_still(path: str | Path) -> tuple[str, str | None]:
+    """_convert_still, refusing a photo over the pixel limit before it is
+    decoded (ImageTooLarge); large ones take turns (pipeline.utils.photo_turn)."""
+    size = None
+    if _ext(path) in ("heic", "heif"):
+        size = _heic_size(Path(path))
+    else:
+        try:
+            size = get_image_dimensions(path)
+        except OSError:
+            pass  # _convert_still says why
+        # A Google VR photo's two eyes come out side by side.
+        if size and _ext(path) in ("jpg", "jpeg"):
+            check_image_pixels(2 * size[0], size[1])
+    with photo_turn(*(size or (0, 0))):
+        return _convert_still(path)
+
+
+def _convert_still(path: str | Path) -> tuple[str, str | None]:
     """Turn a staged HEIC / MPO / JPS / Google VR photo into a JPEG beside
     it; an Insta360 .insp (a JPEG) is renamed.
 
@@ -720,6 +744,8 @@ def convert_still(path: str | Path) -> tuple[str, str | None]:
         else:
             frame, layout = _jps_eyes(src)
         frame.save(dest, "JPEG", quality=_JPEG_QUALITY)
+    except ImageTooLarge:
+        raise
     except (OSError, ValueError, EOFError) as ex:
         dest.unlink(missing_ok=True)
         raise ConvertFailed(f"This .{ext} photo could not be read.") from ex

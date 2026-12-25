@@ -5,6 +5,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from core import models as _models
+from pipeline.utils import MAX_STAGED_IMAGE_PIXELS
 from server import kill_switch
 from server import media as SM
 from server.billing.parameters import CATALOG_DEFAULTS, MODEL_OVERRIDES_KEY, model_defaults
@@ -63,6 +64,7 @@ def get_config(context: AuthContext | None = Depends(get_optional_auth), db: Ses
         "upload_limits": {
             "image_mb": SM.max_image_upload_bytes() // SM._MB,
             "video_mb": SM.max_video_upload_bytes() // SM._MB,
+            "image_pixels": MAX_STAGED_IMAGE_PIXELS,
         },
         # An older phone app shows its update screen. Installed apps read this name: never rename it.
         "mobile_min_version": mobile_min_version(),

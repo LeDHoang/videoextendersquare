@@ -602,8 +602,9 @@ def test_pixel_ceiling_exact_boundary(tmp_path):
     Image.new("RGB", (8, 8), (1, 1, 1)).save(tiny, "PNG")
 
     class FakeImg:
-        def __init__(self, size):
+        def __init__(self, size, kind):
             self.size = size
+            self.format = kind
 
         def __enter__(self):
             return self
@@ -611,11 +612,13 @@ def test_pixel_ceiling_exact_boundary(tmp_path):
         def __exit__(self, *args):
             return False
 
-    with patch.object(pipeline_utils.Image, "open", return_value=FakeImg((10000, 5000))):
-        assert get_image_dimensions(str(tiny)) == (10000, 5000)
-    with patch.object(pipeline_utils.Image, "open", return_value=FakeImg((10000, 5001))):
-        with pytest.raises(ValueError, match="pixel limit"):
-            get_image_dimensions(str(tiny))
+    # A JPEG is read smaller; any other kind is held whole, so it may have less.
+    for kind, side in (("JPEG", 11000), ("PNG", 5000)):
+        with patch.object(pipeline_utils.Image, "open", return_value=FakeImg((10000, side), kind)):
+            assert get_image_dimensions(str(tiny)) == (10000, side)
+        with patch.object(pipeline_utils.Image, "open", return_value=FakeImg((10000, side + 1), kind)):
+            with pytest.raises(ValueError, match="pixel limit"):
+                get_image_dimensions(str(tiny))
 
 
 def test_fal_key_length_boundaries(monkeypatch):

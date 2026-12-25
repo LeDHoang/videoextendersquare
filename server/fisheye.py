@@ -57,6 +57,7 @@ import numpy as np
 from PIL import Image, ImageOps
 
 from pipeline import stereo_detect
+from pipeline.utils import open_photo, photo_turn, shown_image_size
 from server import insta360
 from server import media as SM
 
@@ -388,23 +389,38 @@ def convert_image(
     The photo is read upright (EXIF orientation applied). A single circle, or
     the first of a back-to-back pair, is measured first; one that cannot be
     measured is taken to fill its square. Raises RuntimeError when ffmpeg fails.
+    Large photos take turns (pipeline.utils.photo_turn).
     """
+    # Measured small, as the lens label is (stage_labels.lens_label): the fits
+    # give fractions of the frame.
+    with open_photo(src, 2048) as img:
+        small = img.convert("RGB")
     with Image.open(src) as img:
-        upright = ImageOps.exif_transpose(img).convert("RGB")
-    width, height = upright.size
+        size = img.size
+    width, height = shown_image_size(src, *size)
     _check_frame(width, height, layout)
-    circle = frame_circle(upright.copy(), layout)
-    top = layout == "360" and circles_on_top(upright)
+    circle = frame_circle(small, layout)
+    top = layout == "360" and circles_on_top(small)
+    fov = fit_fov(small, circle, top) if layout == "360" else None
+    with photo_turn(*size):
+        _convert_image(src, dst, layout, up, (width, height), circle, top, fov)
+
+
+def _convert_image(src, dst, layout, up, size, circle, top, fov) -> None:
+    width, height = size
     flat = Path(dst).with_name(f".{Path(dst).stem}.upright.png")
     # A 360° picture is made in runs of one v360 each (passes_360), handing
     # each picture on uncompressed.
     steps = [Path(dst).with_name(f".{Path(dst).stem}.step{k}.nut") for k in range(5)]
     try:
-        upright.save(flat)
+        with Image.open(src) as img:
+            ImageOps.exif_transpose(img, in_place=True)
+            (img if img.mode == "RGB" else img.convert("RGB")).save(flat)
+        del img  # while ffmpeg takes its turn at the memory
         up = up or (insta360.gravity_up(src) if layout == "360" else None)
         level = insta360.level_angles(up) if up and layout == "360" else None
         if layout == "360":
-            runs = passes_360(width, height, fov=fit_fov(upright, circle, top), circle=circle, eye_max=EYE_MAX_PHOTO, top=top, level=level)
+            runs = passes_360(width, height, fov=fov, circle=circle, eye_max=EYE_MAX_PHOTO, top=top, level=level)
         else:
             runs = [((-1,), filter_graph(width, height, layout=layout, circle=circle, eye_max=EYE_MAX_PHOTO))]
         for k, (inputs, graph) in enumerate(runs):

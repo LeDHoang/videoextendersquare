@@ -224,8 +224,10 @@ hosting, email and error reporting work for us, and posts are public because the
 
 ### Answers that depend on open work
 
-- **Precise location.** Say No only when the server removes the GPS position from photos and videos, also from the staff copy. Today it keeps it
-  (`server/media.py:318`), so the honest answer today is Yes, and published files show it. The app never asks for the phone's location.
+- **Precise location.** No, once this server version is live. An upload is cleaned (`server/strip_location.py`) before the published file, its small
+  copies, renders and the staff copy are made. Three limits: files uploaded before that version still hold their position; a file sent straight to
+  storage lies uncleaned in the private bucket until the server fetches it, one day at most; a kind of file the cleaner does not know is kept as it
+  is (its first lines list them). The app never asks for the phone's location.
 - **Crash data, performance data.** No in version 1. Yes as soon as a crash reporter is in the app.
 - **Purchases, contacts, health, browsing history, audio recordings.** No. The motion sensor is read on the phone and nothing is sent.
 
@@ -250,7 +252,7 @@ Owner's text, not changed here (`web/src/pages/PrivacyPage.jsx`).
 6. The bot check at sign-up (Cloudflare Turnstile, `server/social/turnstile.py`).
 7. Section 7 says deleted files are removed within a period. Nothing removes them today (`server/routers/social.py:1323`, `server/routers/account_safety.py:1118`).
 8. Section 4 says only our server talks to OpenStreetMap. The place search on the web calls it from the browser (`web/src/components/ui/LocationField.jsx:35`).
-9. Section 2 says files keep their location data. Change it when the server removes it.
+9. Section 2 says files keep their location data. The server now removes it from new uploads: change it when that version is live. Files uploaded before keep it.
 
 ## 9. Other questions in the consoles
 

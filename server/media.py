@@ -15,7 +15,7 @@ import time
 import uuid
 from pathlib import Path
 
-from pipeline.utils import ASPECT_TOLERANCE, budget_size, eye_aspect
+from pipeline.utils import ASPECT_TOLERANCE, BIG_PHOTO_PIXELS, budget_size, eye_aspect, open_photo, shown_image_size
 from server import media_store
 from server.settings import env_int
 
@@ -785,12 +785,11 @@ def make_left_eye_rendition(
 
 
 def _make_left_eye_still(src: str, layout: str, dest: Path, projection: str = "flat", half: bool | None = None) -> str | None:
-    from PIL import Image, ImageOps
+    from PIL import Image
 
     part = _part_path(dest)
     try:
-        with Image.open(src) as img:
-            img = ImageOps.exif_transpose(img)
+        with open_photo(src) as img:
             w, h = img.size
             box = (0, 0, w // 2, h) if layout == "sbs" else (0, 0, w, h // 2)
             eye = img.crop(box)
@@ -1169,6 +1168,8 @@ def make_image_poster(src: str, height: int = 720) -> str | None:
         return None
 
     part = _part_path(dest)
+    if _big_photo_poster(src, part, height):
+        return _commit_part(part, dest)
     cmd = [
         "ffmpeg", "-y", "-hide_banner", "-v", "error",
         "-i", src,
@@ -1188,6 +1189,27 @@ def make_image_poster(src: str, height: int = 720) -> str | None:
     return _commit_part(part, dest)
 
 
+def _big_photo_poster(src: str, part: Path, short: int) -> bool:
+    """The poster of a large photo, from a small decode: ffmpeg holds the whole
+    frame, 0.4 GB for 108 MP and 1.3 GB when it is progressive. False when
+    ffmpeg is to make it."""
+    from PIL import Image
+
+    long = round(short * TILE_LONG_PER_SHORT)
+    try:
+        with Image.open(src) as img:
+            if img.width * img.height <= BIG_PHOTO_PIXELS:
+                return False
+        with open_photo(src, long) as img:
+            scale = min(long / max(img.size), short / min(img.size))
+            size = _even(round(img.width * scale)), _even(round(img.height * scale))
+            img.convert("RGB").resize(size, Image.LANCZOS).save(part, "JPEG", quality=80)
+        return True
+    except (OSError, ValueError, Image.DecompressionBombError):
+        part.unlink(missing_ok=True)
+        return False
+
+
 def image_rendition_path(src: str, name: str) -> Path:
     """Sibling path of one WebP rendition of a still (<stem>-tile/-2d/-vr.webp)."""
     return Path(src).with_name(Path(src).stem + IMAGE_RENDITIONS[name][0])
@@ -1204,11 +1226,10 @@ def image_rendition_size(size: tuple[int, int], name: str) -> tuple[int, int]:
 
 
 def _srgb_image(img):
-    """*img* oriented, converted to sRGB when it carries an ICC profile, as RGB or RGBA."""
-    from PIL import Image, ImageCms, ImageOps
+    """*img* converted to sRGB when it carries an ICC profile, as RGB or RGBA."""
+    from PIL import Image, ImageCms
     import io
 
-    img = ImageOps.exif_transpose(img)
     has_alpha = img.mode in ("RGBA", "LA", "PA") or (img.mode == "P" and "transparency" in img.info)
     mode = "RGBA" if has_alpha else "RGB"
     icc = img.info.get("icc_profile")
@@ -1252,20 +1273,27 @@ def make_image_renditions(src: str, vr: bool = True) -> dict[str, str]:
         return built
     try:
         with Image.open(src) as opened:
+            full = opened.size
             if getattr(opened, "is_animated", False):
                 todo = [name for name in todo if name == "tile"]
+        del opened  # it may hold the decoded picture
+        full = shown_image_size(src, *full)
+        sizes = {name: image_rendition_size(full, name) for name in todo}
+        if "vr" in sizes and max(sizes["vr"]) <= max(image_rendition_size(full, "2d")):
+            del sizes["vr"]
+        if not sizes:
+            return built
+        # Encoded once the large picture is let go.
+        with open_photo(src, max(max(size) for size in sizes.values())) as opened:
             img = _srgb_image(opened)
-            img.load()
+            copies = {name: img.copy() if size == img.size else img.resize(size, Image.LANCZOS) for name, size in sizes.items()}
+            del img
     except (OSError, ValueError, Image.DecompressionBombError):
         return built
-    for name in todo:
-        size = image_rendition_size(img.size, name)
-        if name == "vr" and max(size) <= max(image_rendition_size(img.size, "2d")):
-            continue
+    for name, out in copies.items():
         dest = image_rendition_path(src, name)
         part = _part_path(dest)
         try:
-            out = img if size == img.size else img.resize(size, Image.LANCZOS)
             out.save(part, "WEBP", quality=IMAGE_RENDITION_QUALITY, method=4)
         except (OSError, ValueError):
             part.unlink(missing_ok=True)

@@ -482,7 +482,7 @@ def test_staged_image_pixel_ceiling(tmp_path):
     assert get_image_dimensions(str(tiny)) == (8, 8)
 
     class FakeImg:
-        size = (100000, 100000)
+        size, format = (100000, 100000), "JPEG"
 
         def __enter__(self):
             return self

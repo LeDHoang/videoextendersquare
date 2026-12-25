@@ -35,6 +35,8 @@ from pathlib import Path
 MAGIC = b"8db42d694ccc418790edff439fe026bf"
 _TAIL = 32 + 4 + 4 + 32  # zero padding, trailer size, version, magic
 _NAME, _IMU = 0x101, 0x300
+# High byte of the ids of GPS records (server/strip_location.py).
+GPS = 0x07
 _SAMPLE = struct.Struct("<Q6d")
 _PACKED = struct.Struct("<Q6H")
 # Model name, as record 0x101 holds it -> the up direction in the 360°
@@ -49,31 +51,39 @@ CAMERA_AXES = {
 _STILL = (0.8, 1.2)
 
 
-def _records(data: bytes) -> dict[int, bytes]:
+def record_spans(data):
+    """(id, start, end) of each record of the trailer that ends *data* (bytes or a mapped file)."""
     if len(data) < _TAIL or data[-32:] != MAGIC:
-        return {}
+        return
     size = struct.unpack_from("<I", data, len(data) - 40)[0]
     start, pos = len(data) - size, len(data) - _TAIL
     if size < _TAIL or start < 0:
-        return {}
-    records = {}
+        return
+    index = b""
     while pos - 6 >= start:
         rid, rsize = struct.unpack_from("<HI", data, pos - 6)
         if rsize > pos - 6 - start:
             break
-        records.setdefault(rid, data[pos - 6 - rsize:pos - 6])
+        yield rid, pos - 6 - rsize, pos - 6
+        if rid == 0 and not index:
+            index = data[pos - 6 - rsize:pos - 6]
         pos -= 6 + rsize
     # A version 3 trailer (X5) leaves gaps between records, which stops the
     # walk; its record 0 lists each record as (u16 id, u32 size, u32 offset
     # from the trailer's start). Each listed record still ends in its header.
-    index = records.get(0, b"")
     for k in range(0, len(index) - len(index) % 10, 10):
         rsize, offset = struct.unpack_from("<II", index, k + 2)
         head = start + offset + rsize
         if rsize and head + 6 <= len(data) - _TAIL:
             rid, size = struct.unpack_from("<HI", data, head)
             if size == rsize:
-                records.setdefault(rid, data[head - rsize:head])
+                yield rid, head - rsize, head
+
+
+def _records(data: bytes) -> dict[int, bytes]:
+    records = {}
+    for rid, start, end in record_spans(data):
+        records.setdefault(rid, data[start:end])
     return records
 
 

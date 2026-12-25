@@ -22,12 +22,13 @@ from typing import Literal
 from weakref import WeakValueDictionary
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from PIL import Image, ImageOps
+from PIL import Image
 from pydantic import BaseModel, field_validator
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from pipeline.stereo_detect import detect_single_fisheye, eye_size
+from pipeline.utils import shown_image_size
 from server import media as SM
 from server import fisheye, insta360, kill_switch, media_store, metrics, mvhevc, output, quotas, render_index, stage_labels, storage_quota, trust, upload_log, upload_work, word_filter
 from server.extend_plus import jobs as extend_plus_jobs
@@ -335,7 +336,8 @@ def _upright_size(source: str, kind: str) -> tuple[int | None, int | None]:
     if kind == "image":
         try:
             with Image.open(source) as img:
-                return ImageOps.exif_transpose(img).size
+                size = img.size
+            return shown_image_size(source, *size)
         except OSError:
             return None, None
     info = SM.probe_media_info(source) or {}
@@ -989,16 +991,16 @@ def _publish_upload(
     from server.routers import reels as reels_router
 
     kill_switch.require_open(db, paid=False)
-    # First: a file that has expired must not use up a post of the hour.
+    _check_stereo_pointer(req, context)
+    check_projection_kind(req.projection, req.kind)
+    _check_fisheye(req)
+    # Before the post is counted: a file that has expired must not use up a post of the hour.
     src_path, _orig = _resolve_source(req.kind, req.stage_id, req.job_id, request, context)
     extra_sources = _resolve_extra_images(req, request, context)
     hourly_cap = trust.limit(db, context.user, "publish_hourly")
     daily_cap = trust.limit(db, context.user, "publish_daily")
     quotas.check_identity(db, request, context, "publish-hour", hourly_cap, 60 * 60)
     quotas.check_identity(db, request, context, "publish-day", daily_cap, 24 * 60 * 60)
-    _check_stereo_pointer(req, context)
-    check_projection_kind(req.projection, req.kind)
-    _check_fisheye(req)
     if req.fisheye:
         # Alone: _check_fisheye refused any extras.
         _check_fisheye_frame(src_path, _fisheye_layout(req), req.kind)

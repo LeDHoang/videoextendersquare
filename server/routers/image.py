@@ -15,13 +15,14 @@ from core import models as _models
 from server.billing.parameters import image_parameters, model_defaults
 from server.billing.runtime import failure_callback, lifecycle_callback, resolve_fal_key, success_callback
 from server.billing.service import BillingError, create_billing_job, finalize_job_failure, require_billing_secrets, stage_fingerprint
-from pipeline.utils import TARGET_ASPECTS, calculate_square_padding, get_image_dimensions, needs_extend, shown_image_size
+from pipeline.utils import MAX_WHOLE_IMAGE_PIXELS, TARGET_ASPECTS, ImageTooLarge, calculate_square_padding, get_image_dimensions, needs_extend, shown_image_size
 from server import media as SM
 from server import output
 from server import insta360, kill_switch, quotas, render_index, stage_convert, stage_labels, trust, upload_log
 from server.extend_plus import jobs as extend_plus_jobs
 from server.jobs import JobStatus, QueueFull, job_manager, public_result
 from server.sse import job_progress_stream
+from server.strip_location import strip_location
 from server.social.auth import AuthContext, get_optional_auth, require_auth_csrf, stage_owner_identity, stage_owner_matches, validate_origin
 from server.routers import upload_parts as upload_parts_router
 from server.social.database import get_db
@@ -91,6 +92,7 @@ def upload_image(
             raise HTTPException(status_code=400, detail=str(ex)) from ex
         except SM.StagingFull as ex:
             raise quotas.storage_full_error(str(ex)) from ex
+    db.commit()  # Waiting for a photo's turn holds no pooled connection.
     # HEIC, MPO, JPS and Google VR photos become a JPEG; the stereo ones
     # name the eyes they hold.
     dest_path = stage_convert.named_by_bytes(dest_path)
@@ -102,7 +104,12 @@ def upload_image(
         except stage_convert.ConvertFailed as ex:
             Path(dest_path).unlink(missing_ok=True)
             raise HTTPException(status_code=400, detail=str(ex)) from ex
+        except ImageTooLarge as ex:
+            Path(dest_path).unlink(missing_ok=True)
+            raise HTTPException(status_code=413, detail=f"Image dimensions are too large: {ex}") from ex
         size_bytes = os.path.getsize(dest_path)
+    # Before any copy leaves staging: the log bucket's, the post's, a render's.
+    strip_location(dest_path)
 
     STAGED_UPLOADS[stage_id] = (dest_path, time.time(), stage_owner_identity(request, response, context), filename)
 
@@ -239,6 +246,11 @@ def start_image_process(
 
     check_stereo_make(stereo_layout, upscale_only)
     width, height = shown_image_size(src_path, *get_image_dimensions(src_path))
+    if width * height > MAX_WHOLE_IMAGE_PIXELS:
+        raise HTTPException(
+            status_code=413,
+            detail=f"A photo over {MAX_WHOLE_IMAGE_PIXELS // 1_000_000} megapixels cannot be extended or upscaled. Post it as it is.",
+        )
     submit_fingerprint = stage_fingerprint(src_path, width=width, height=height)
     extend = (not upscale_only) and needs_extend(width, height, target_aspect or "1:1")
     cloud_required = extend or upscale_engine.casefold() == "fal"

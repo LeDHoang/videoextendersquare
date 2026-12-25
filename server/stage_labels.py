@@ -5,8 +5,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PIL import Image, ImageOps
+from PIL import Image
 
+from pipeline.utils import open_photo
 from server import fisheye, insta360, stage_convert
 from server.social.geometry import normalize_geometry
 
@@ -30,8 +31,9 @@ def _frame(path: str, kind: str, duration_ms: int | None = None) -> Image.Image 
     if kind == "video":
         return fisheye._middle_frame(path, duration_ms)
     try:
-        with Image.open(path) as img:
-            return ImageOps.exif_transpose(img).convert("RGB")
+        # The fits measure in fractions of the frame, as for fisheye._middle_frame.
+        with open_photo(path, 2048) as img:
+            return img.convert("RGB")
     except OSError:
         return None
 

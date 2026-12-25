@@ -34,6 +34,7 @@ from server import insta360, kill_switch, quotas, render_index, stage_convert, s
 from server.extend_plus import jobs as extend_plus_jobs
 from server.jobs import JobStatus, QueueFull, job_manager, public_result
 from server.sse import job_progress_stream
+from server.strip_location import strip_location
 from server.social.auth import AuthContext, get_optional_auth, require_auth, require_auth_csrf, stage_owner_identity, stage_owner_matches, validate_origin
 from server.routers import upload_parts as upload_parts_router
 from server.social.database import get_db
@@ -255,6 +256,8 @@ def _finish_upload(stage_id: str, staged_paths: list[str], names: list[str | Non
         raise HTTPException(status_code=400, detail=str(ex)) from ex
     if remuxed:
         size_bytes = os.path.getsize(dest_path)
+    # Before any copy leaves staging: the log bucket's, the post's, a render's.
+    strip_location(dest_path)
     # Apple spatial video: the worker stacks its two views left | right, so
     # the dialog proposes SBS; the original stays the source of every 2D path.
     spatial = "sbs" if mvhevc.spatial_probe(dest_path) is not None else None

@@ -1,19 +1,89 @@
+import ctypes
 import io
 import json
 import os
 import subprocess
+import threading
 import urllib.parse
 import urllib.request
-from PIL import Image
+from contextlib import contextmanager
+from PIL import Image, ImageOps
 
 MAX_FAL_DOWNLOAD_BYTES = 2 * 1024 * 1024 * 1024  # 2GB — generous ceiling for a 4K master
 
 # Explicit Pillow decompression-bomb ceiling for staged processing uploads
 # (avatars separately guard at 25 MP in social.py). Set explicitly instead
 # of relying on Pillow's default so the bound is a deliberate product
-# decision, visible here.
-MAX_STAGED_IMAGE_PIXELS = 50_000_000
+# decision, visible here. It takes a phone's 108 MP photo and a camera's
+# 72 MP 360° one, which come as JPEG or HEIC; GET /api/config tells the apps.
+# open_photo decodes such a photo smaller: 0.3 GB for 108 MP.
+MAX_STAGED_IMAGE_PIXELS = 110_000_000
 Image.MAX_IMAGE_PIXELS = MAX_STAGED_IMAGE_PIXELS
+# The most where the whole frame has to be in memory: a PNG, a WebP or any
+# other kind but JPEG (a 108 MP WebP took 1.7 GB), and the source of a render.
+MAX_WHOLE_IMAGE_PIXELS = 50_000_000
+# Photos over this many pixels take turns: together they never pass
+# MAX_STAGED_IMAGE_PIXELS (one of 108 MP, or two of 48), however many uploads
+# run at once. The app's container has 3 GB (compose.yaml).
+BIG_PHOTO_PIXELS = 16_000_000
+_big_photos = threading.Condition()
+_big_pixels = 0
+
+
+class ImageTooLarge(ValueError):
+    """An image over the pixel limit of its kind."""
+
+
+def check_image_pixels(width, height, limit=None):
+    limit = limit or MAX_STAGED_IMAGE_PIXELS
+    if width * height > limit:
+        raise ImageTooLarge(f"Image dimensions {width}x{height} exceed the {limit} pixel limit")
+
+
+@contextmanager
+def photo_turn(width, height):
+    """Wait for a turn to hold a photo of this size in memory. Never nested."""
+    global _big_pixels
+    pixels = width * height
+    if pixels <= BIG_PHOTO_PIXELS:
+        yield
+        return
+    with _big_photos:
+        _big_photos.wait_for(lambda: not _big_pixels or _big_pixels + pixels <= MAX_STAGED_IMAGE_PIXELS)
+        _big_pixels += pixels
+    try:
+        # Linux keeps the memory of the photos before this one, per thread:
+        # six of 108 MP left 1 GB behind.
+        trim = getattr(ctypes.CDLL(None), "malloc_trim", None) if os.name == "posix" else None
+        if trim:
+            trim(0)
+        yield
+    finally:
+        with _big_photos:
+            _big_pixels -= pixels
+            _big_photos.notify_all()
+
+
+@contextmanager
+def open_photo(path, long_side=None):
+    """The photo at *path* decoded and upright (EXIF orientation applied).
+
+    With *long_side*, the longer side the caller will scale it to, a much
+    larger photo comes smaller, at least 1.4 times that size: a JPEG is
+    decoded at 1/2, 1/4 or 1/8, others are averaged down once decoded.
+    """
+    with Image.open(path) as img, photo_turn(*img.size):
+        if long_side:
+            scale = 1.4 * long_side / max(img.size)
+            if scale < 1:
+                img.draft(None, (round(img.width * scale), round(img.height * scale)))
+            factor = int(max(img.size) / (1.4 * long_side))
+            if factor > 1 and img.mode in ("L", "RGB", "RGBA"):
+                exif = img.getexif()
+                img = img.reduce(factor)
+                img.info["exif"] = exif.tobytes()
+        ImageOps.exif_transpose(img, in_place=True)
+        yield img
 
 
 _CIVITAI_HOSTS = {"civitai.com", "www.civitai.com"}
@@ -158,12 +228,14 @@ def get_image_dimensions(image_path_or_bytes):
     else:
         image_file = image_path_or_bytes
 
-    with Image.open(image_file) as img:
-        width, height = img.size
-    if width * height > MAX_STAGED_IMAGE_PIXELS:
-        raise ValueError(
-            f"Image dimensions {width}x{height} exceed the {MAX_STAGED_IMAGE_PIXELS} pixel limit"
-        )
+    try:
+        with Image.open(image_file) as img:
+            width, height = img.size
+            limit = None if img.format in ("JPEG", "MPO") else MAX_WHOLE_IMAGE_PIXELS
+    except Image.DecompressionBombError as ex:
+        # Pillow itself refuses an image of twice the limit.
+        raise ImageTooLarge(str(ex)) from ex
+    check_image_pixels(width, height, limit)
     return width, height
 
 def get_video_dimensions_and_duration(video_path, display=False):

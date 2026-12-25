@@ -606,7 +606,9 @@ def process_image_spatial(
     depth_pack: put the nearness map as grey in the right half instead of the
     right eye, as process_video_spatial does (layout 'sbsd')."""
     import cv2
-    from PIL import Image, ImageOps
+    from PIL import Image
+
+    from pipeline.utils import get_image_dimensions, open_photo, shown_image_size
 
     def log(msg):
         if status_callback:
@@ -614,22 +616,22 @@ def process_image_spatial(
 
     t0 = time.time()
     try:
-        with Image.open(image_path) as img:
-            rgb = np.asarray(ImageOps.exif_transpose(img).convert("RGB"))
+        width, height = shown_image_size(image_path, *get_image_dimensions(image_path))
+        with open_photo(image_path, max(eye_geometry(width, height, strength)[:2])) as img:
+            rgb = np.asarray(img.convert("RGB"))
     except (OSError, ValueError) as ex:
         raise SpatializeError(f"Could not read {os.path.basename(image_path)}: {ex}") from ex
-    height, width = rgb.shape[:2]
     log(f"Analyzing source: {os.path.basename(image_path)} ({width}x{height})...")
 
     log("Estimating depth...")
     dw, dh = _scaled_size(width, height, 518)
-    small = rgb if (dw, dh) == (width, height) else cv2.resize(rgb, (dw, dh), interpolation=cv2.INTER_AREA)
+    small = rgb if (dw, dh) == rgb.shape[1::-1] else cv2.resize(rgb, (dw, dh), interpolation=cv2.INTER_AREA)
     raw, device = _depth_image(small)
     near = normalize_depth(raw[None], *shot_range(raw[None]))[0]
 
     log("Rendering 3D...")
     rw, rh, crop = eye_geometry(width, height, strength)
-    frame = rgb if (rw, rh) == (width, height) else cv2.resize(rgb, (rw, rh), interpolation=cv2.INTER_AREA)
+    frame = rgb if (rw, rh) == rgb.shape[1::-1] else cv2.resize(rgb, (rw, rh), interpolation=cv2.INTER_AREA)
     d = condition_depth(near, rw, rh)
     if depth_pack:
         right = np.repeat((d * 255.0 + 0.5).astype(np.uint8)[:, :, None], 3, axis=2)

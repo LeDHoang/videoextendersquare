@@ -12,6 +12,7 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from pipeline.utils import MAX_STAGED_IMAGE_PIXELS
 from verified_signup import register_verified
 from server import media as SM
 from server.jobs import JobManager, JobStatus
@@ -131,7 +132,7 @@ def test_config_reports_upload_limits(app, monkeypatch):
     monkeypatch.setenv("SX_MAX_IMAGE_UPLOAD_MB", "20")
     monkeypatch.setenv("SX_MAX_VIDEO_UPLOAD_MB", "95")
     with TestClient(app) as client:
-        assert client.get("/api/config").json()["upload_limits"] == {"image_mb": 20, "video_mb": 95}
+        assert client.get("/api/config").json()["upload_limits"] == {"image_mb": 20, "video_mb": 95, "image_pixels": MAX_STAGED_IMAGE_PIXELS}
 
 
 def test_cleanup_removes_evicted_job_dirs_and_orphans(tmp_path, monkeypatch):

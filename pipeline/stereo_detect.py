@@ -44,7 +44,7 @@ from statistics import median
 from PIL import Image, ImageChops, ImageFilter, ImageOps, ImageStat
 
 from pipeline.spherical_mesh import mesh_projection
-from pipeline.utils import ASPECT_TOLERANCE, parse_aspect
+from pipeline.utils import ASPECT_TOLERANCE, open_photo, parse_aspect
 
 STEREO_LAYOUTS = ("mono", "sbs", "tb")
 
@@ -660,8 +660,8 @@ def _round_rim(soft: Image.Image, limit: float) -> float | None:
 def _photo(src: str) -> list[Image.Image]:
     """The photo *src* upright, at most 1024 px on its longer side; none when unreadable."""
     try:
-        with Image.open(src) as img:
-            frame = ImageOps.exif_transpose(img).convert("RGB")
+        with open_photo(src, 1024) as img:
+            frame = img.convert("RGB")
     except OSError:
         return []
     frame.thumbnail((1024, 1024))
@@ -945,10 +945,9 @@ def detect_stereo(
         if kind == "video":
             frames = _video_frames(src, duration, candidate, eye)
         else:
-            with Image.open(src) as img:
-                img.draft("RGB", (PATCH * 4, PATCH * 4))
-                # Split the still as shown, like the left-eye crop does.
-                frames = [ImageOps.exif_transpose(img).convert("RGB")]
+            # Split the still as shown, like the left-eye crop does.
+            with open_photo(src, PATCH * 8) as img:
+                frames = [img.convert("RGB")]
         result = compare(candidate, eye, frames)
         # A 2:1 frame whose left and right edges meet is one 360° panorama
         # (with no metadata to say so), not two eyes.
