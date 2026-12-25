@@ -196,6 +196,8 @@ refuses to boot until every check in `server/settings.py` passes.
 | `SX_REEL_REWARD_MIN_ACCOUNT_AGE_HOURS` | Account age before reel rewards can be claimed (422 `REWARD_INELIGIBLE`, reason `account_too_new`) | `72` |
 | `SX_DAILY_CREDIT_CAP` | Credits one account can hold or spend on cloud jobs per UTC day (429 `DAILY_SPEND_CAP`; refunded jobs do not count; My Fal Key jobs are exempt). This is the `standard` tier value; `SX_NEW_DAILY_CREDIT_CAP`, `SX_RESTRICTED_DAILY_CREDIT_CAP` and `SX_TRUSTED_DAILY_CREDIT_CAP` default to 100 / 50 / 3000 | `1000` |
 | `SX_STARTER_CREDITS` | Credits granted once when an email is verified (only while `SX_CREDITS_ENABLED` is on; ledger key `starter:<user id>`) | `0` |
+| `SX_DAILY_FREE_CREDITS` | Tops each real account's balance back up to this many credits, once per UTC day, on its first wallet request (`GET /api/billing/wallet`; ledger source `daily`, key `daily:<user id>:<date>`). Credits held or spent that day count as still there. Needs `SX_CREDITS_ENABLED` and the end date below | `0` (off) |
+| `SX_DAILY_FREE_CREDITS_UNTIL` | Last UTC day of the daily top-up, `YYYY-MM-DD`. Missing or invalid keeps the top-up off | — |
 | `SX_FAL_MAX_QUOTE_USD` | Per-job fal spend cap enforced at quote time (`0` disables) | `10` |
 | `SX_STRIPE_WEBHOOK_MAX_BYTES` | Max Stripe webhook body (minimum 1024) | `1048576` |
 | `SX_STRIPE_WEBHOOK_RPM` | Stripe webhook requests per IP per minute | `120` |

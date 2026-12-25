@@ -74,3 +74,39 @@ describe('WalletContext fal key', () => {
     expect(walletCalls()).toBe(2);
   });
 });
+
+describe('WalletContext daily credits', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-27T20:00:00Z') });
+    vi.mocked(api.get).mockClear();
+  });
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    vi.mocked(api.get).mockImplementation(async () => ({ available_credits: 5 }));
+  });
+
+  const walletCalls = () => vi.mocked(api.get).mock.calls.filter(([path]) => path === '/api/billing/wallet').length;
+  const comeBack = () => act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+
+  it('asks for the new balance when the user comes back on a new UTC day', async () => {
+    vi.mocked(api.get).mockImplementation(async () => ({ available_credits: 5, daily_offer: { credits: 500, until: '2027-01-07' } }));
+    render(<WalletProvider><Probe /></WalletProvider>);
+    await waitFor(() => expect(walletCalls()).toBe(1));
+    await comeBack();
+    expect(walletCalls()).toBe(1);
+    vi.setSystemTime(new Date('2026-12-28T00:01:00Z'));
+    await comeBack();
+    expect(walletCalls()).toBe(2);
+    await comeBack();
+    expect(walletCalls()).toBe(2);
+  });
+
+  it('does not ask again while no offer runs', async () => {
+    render(<WalletProvider><Probe /></WalletProvider>);
+    await waitFor(() => expect(walletCalls()).toBe(1));
+    vi.setSystemTime(new Date('2026-12-28T00:01:00Z'));
+    await comeBack();
+    expect(walletCalls()).toBe(1);
+  });
+});
