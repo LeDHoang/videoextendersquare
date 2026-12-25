@@ -11,7 +11,7 @@ from sqlalchemy.orm import declarative_base, sessionmaker
 
 DEFAULT_DATABASE_URL = "sqlite:///./data/echo.db"
 DATABASE_URL = os.environ.get("DATABASE_URL", DEFAULT_DATABASE_URL)
-EXPECTED_SCHEMA_REVISION = "20261225_0040"
+EXPECTED_SCHEMA_REVISION = "20261226_0041"
 
 if DATABASE_URL.startswith("sqlite"):
     database_path = DATABASE_URL.removeprefix("sqlite:///")
@@ -90,6 +90,7 @@ def init_database() -> None:
         "reel_reward_claims",
         "upload_traces",
         "file_deletions",
+        "site_visits",
         "alembic_version",
     }
     existing = set(inspect(engine).get_table_names())

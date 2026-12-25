@@ -34,6 +34,7 @@ EXEMPT: tuple[tuple[frozenset[str], re.Pattern], ...] = tuple(
     for methods, pattern in (
         # Engagement and view counts: quiet, never shown back.
         ("POST", "/api/events"),
+        ("POST", "/api/visits"),
         ("POST", "/api/posts/{}/view"),
         ("POST", "/api/reels/diag"),
         # Viewer state, read fresh on every request; the player updates the count itself.

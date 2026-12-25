@@ -219,7 +219,7 @@ def build(db: Session, user: User) -> dict:
             )},
             "avatar_link": email.public_url(profile["avatar_url"]) if profile["avatar_url"] else None,
             "terms_version": user.terms_version, "terms_accepted_at": _at(user.terms_accepted_at),
-            "age_confirmed_at": _at(user.age_confirmed_at),
+            "age_confirmed_at": _at(user.age_confirmed_at), "signup_source": user.signup_source,
             "pending_email": waiting.new_email if waiting else None,
         },
         "posts": _posts(db, user.id),

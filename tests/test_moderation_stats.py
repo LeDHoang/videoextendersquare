@@ -186,7 +186,7 @@ def test_hourly_stats_bucket_each_metric_by_hour(app):
     assert body["series"]["reports"] == expected
     assert sum(body["series"]["unverified"]) == 1
     assert sum(body["series"]["signups"]) == 1
-    assert set(body["series"]) == {"reports", "support_requests", "posts", "signups", "unverified", "messages", "credits_captured"}
+    assert set(body["series"]) == {"visitors", "reports", "support_requests", "posts", "signups", "unverified", "messages", "credits_captured"}
 
 
 def test_hourly_stats_require_a_moderator(app):

@@ -65,6 +65,7 @@ def test_reads_anonymous_writes_and_failed_writes_set_no_pin(client):
 
 @pytest.mark.parametrize("method, path", [
     ("POST", "/api/events"),
+    ("POST", "/api/visits"),
     ("POST", "/api/posts/p1/view"),
     ("PUT", "/api/posts/p1/like"),
     ("DELETE", "/api/posts/p1/save"),

@@ -13,6 +13,13 @@ vi.mock('../hooks/AuthContext.jsx', () => ({ useAuth: () => mocks.auth }));
 
 const metric = (current, previous, spike = false) => ({ current, previous, spike });
 const windowStats = (reportSpike) => ({
+  visitors: {
+    ...metric(60, 50), signed_out: 48,
+    sources: [
+      { source: 'x/xmas', visitors: 41, signups: 6, verified: 3 },
+      { source: '', visitors: 19, signups: 2, verified: 2 },
+    ],
+  },
   reports: { ...metric(9, 2, reportSpike), by_reason: { spam: 9 }, by_status: { open: 9 } },
   registrations: { active: metric(4, 3), pending: metric(1, 0) },
   messages: { ...metric(20, 18), top_senders: [{ username: 'loud', sent: 12 }] },
@@ -30,7 +37,7 @@ const stats = (reportSpike) => ({
   disk: [{ volume: 'output', ok: true, free_gb: 42.5 }],
 });
 
-const SERIES_KEYS = ['reports', 'support_requests', 'posts', 'signups', 'unverified', 'messages', 'credits_captured'];
+const SERIES_KEYS = ['visitors', 'reports', 'support_requests', 'posts', 'signups', 'unverified', 'messages', 'credits_captured'];
 const hourly = {
   start: '2026-10-12T00:00:00+00:00',
   hours: 336,
@@ -116,6 +123,19 @@ describe('ModerationPage overview', () => {
     renderOverview();
     await waitFor(() => expect(screen.getByText('OPEN REPORTS')).toBeTruthy());
     expect(screen.queryByText(/Email is not set up/)).toBeNull();
+  });
+
+  it('shows visitors per ad link, and a visitor spike is not a problem', async () => {
+    const statsBody = stats(false);
+    statsBody.windows['24h'].visitors.spike = true;
+    mocks.api.get.mockImplementation(respond({ statsBody }));
+    renderOverview();
+    const row = (await screen.findByText('x/xmas')).closest('tr');
+    expect(within(row).getAllByRole('cell').map((cell) => cell.textContent)).toEqual(['x/xmas', '41', '6', '3']);
+    expect(screen.getByText('NO AD LINK')).toBeTruthy();
+    expect(screen.getByText(/48 of 60 visitors in the last 24 hours were signed out/)).toBeTruthy();
+    expect(screen.getByText('SPIKE')).toBeTruthy();
+    expect(chip('ACTIVITY SPIKES').textContent).toContain('nothing unusual');
   });
 
   it('draws the hourly charts and hides them when the hourly call fails', async () => {
