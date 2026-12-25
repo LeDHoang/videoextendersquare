@@ -99,6 +99,6 @@ describe('files left behind', () => {
     sweep([file.uri.replace('file:///', 'file:///private/'), kept.uri]);
     expect(folder.list().map(({ name }) => name)).toEqual(['clip.mov']);
     expect(new Directory(Paths.cache, 'DocumentPicker').list().map(({ name }) => name)).toEqual(['A1.insv']);
-    expect(pieces()).toEqual([]);
+    expect(new Directory(Paths.cache, 'UploadPieces').exists).toBe(false);
   });
 });
