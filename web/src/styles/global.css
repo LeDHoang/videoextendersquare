@@ -2353,8 +2353,9 @@ button:hover .sx-sidebar-hero-logo,
 .sx-terms-notice .sx-au-consent,
 .sx-au-form .sx-au-consent { align-items: center; }
 /* The whole 44px row of a one-line checkbox is the target. */
-.sx-terms-notice .sx-au-consent > label { padding-block: 12px; }
-.sx-ps-email { margin-bottom: var(--sx-4); overflow-wrap: anywhere; }
+.sx-terms-notice .sx-au-consent > label,
+.sx-au-form .sx-au-consent > label { padding-block: 12px; }
+.sx-ps-hint.sx-ps-email { margin-bottom: var(--sx-4); overflow-wrap: anywhere; }
 .sx-ps-devices { border: 1px solid var(--sx-rule); background: var(--sx-surface-2); }
 .sx-ps-devices .sx-ps-btn { flex: none; }
 

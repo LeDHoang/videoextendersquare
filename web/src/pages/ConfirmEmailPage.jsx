@@ -66,7 +66,7 @@ export default function ConfirmEmailPage() {
       ) : state === 'invalid' ? (
         <div className="sx-au-state" tabIndex={-1} ref={outcome}>
           <StatusGlyph kind="alert" />
-          <p className="sx-au-state-lead">This link is invalid, already used or expired. Your email address did not change. Ask for a new link in Settings.</p>
+          <p className="sx-au-state-lead">This link is invalid, already used or expired. Settings shows the address your account uses now. You can ask for a new link there.</p>
           <div className="sx-au-actions">
             <Link className="sx-au-submit sx-au-submit--link" to="/settings/profile">GO TO SETTINGS</Link>
           </div>
