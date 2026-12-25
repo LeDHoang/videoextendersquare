@@ -18,9 +18,12 @@ export function ReelPhotos({ ref, photos, dwellMs, room, clock, active, play, st
   const slideNow = () => Math.min(photos.length - 1, Math.floor(clock.time / share));
 
   const touched = useRef(false);
+  /** The time is over and the player goes on to the next reel. */
+  const ended = useRef(false);
 
   const show = (seconds: number, animated: boolean) => {
     const before = slideNow();
+    ended.current = false;
     clock.set(seconds, dwellMs / 1000);
     if (slideNow() === before) return;
     touched.current = false;
@@ -32,10 +35,12 @@ export function ReelPhotos({ ref, photos, dwellMs, room, clock, active, play, st
   useEffect(() => begin(), [active, start]);
 
   const tick = useEffectEvent(() => {
+    if (ended.current) return;
     const next = clock.time + TICK_MS / 1000;
     if (next < dwellMs / 1000) return show(next, true);
     clock.set(dwellMs / 1000, dwellMs / 1000);
-    if (!on.onEnd()) show(0, true);
+    if (on.onEnd()) ended.current = true;
+    else show(0, true);
   });
   const running = play && ready;
   useEffect(() => {
@@ -84,7 +89,9 @@ export function ReelPhotos({ ref, photos, dwellMs, room, clock, active, play, st
         if (!touched.current) return;
         const x = nativeEvent.contentOffset.x / room.width;
         const slide = Math.round(x);
-        if (Math.abs(x - slide) < 0.02 && slide !== slideNow()) clock.set(slide * share, dwellMs / 1000);
+        if (Math.abs(x - slide) >= 0.02 || slide === slideNow()) return;
+        ended.current = false;
+        clock.set(slide * share, dwellMs / 1000);
       }}
       scrollEventThrottle={16}
       style={{ width: room.width, height: room.height }}

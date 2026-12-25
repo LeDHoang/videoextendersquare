@@ -6,7 +6,7 @@ import { askForNotifications } from '@/features/notifications/permission';
 import { Icon, type IconName } from '@/icons';
 import { formatRelativeTime } from '@/lib/format';
 import { useTheme } from '@/theme';
-import { Avatar, Text, haptic } from '@/ui';
+import { Avatar, Text, errorText, haptic, useToast } from '@/ui';
 import type { PostedReel } from './feed';
 import { formatLabel, isAiEdited } from './media';
 import { useAsk } from './useAsk';
@@ -14,6 +14,8 @@ import { recordReelEvent } from './watch';
 
 /** Longer captions fold to two lines. */
 const FOLD = 90;
+/** So do longer titles. */
+const FOLD_TITLE = 45;
 
 type MetaProps = { reel: PostedReel; packId?: string; expanded: boolean; onExpand: (expanded: boolean) => void; onLook: (() => void) | null };
 
@@ -24,11 +26,12 @@ export function Meta({ reel, packId, expanded, onExpand, onLook }: MetaProps) {
   const router = useRouter();
   const ask = useAsk();
   const follow = useFollow();
+  const toast = useToast();
   const { creator } = reel;
   const place = locationKey(reel.location);
   // One row, with the place.
   const tags = expanded ? reel.tags : reel.tags.slice(0, place ? 2 : 3);
-  const folds = reel.caption.length > FOLD || reel.caption.includes('\n') || expanded || tags.length < reel.tags.length;
+  const folds = (reel.title?.length ?? 0) > FOLD_TITLE || reel.caption.length > FOLD || reel.caption.includes('\n') || expanded || tags.length < reel.tags.length;
   const following = reel.viewer_state.following_creator;
   const format = formatLabel(reel);
 
@@ -75,7 +78,7 @@ export function Meta({ reel, packId, expanded, onExpand, onLook }: MetaProps) {
                 haptic('tap');
                 follow.mutate(
                   { username: creator.username, on: !following, impressionId: reel.recommendation?.impression_id },
-                  { onSuccess: () => void (following || askForNotifications()) },
+                  { onSuccess: () => void (following || askForNotifications()), onError: (error) => toast(errorText(error)) },
                 );
               }}
               style={({ pressed }) => ({ minHeight: 34, justifyContent: 'center', paddingHorizontal: 12, borderWidth: 1, borderColor: color.onMedia, borderRadius: radius.sm, backgroundColor: following ? 'transparent' : color.onMedia, opacity: pressed ? 0.6 : 1 })}>

@@ -1,6 +1,6 @@
 import { useEventListener } from 'expo';
 import { useVideoPlayer, VideoView, type VideoPlayer } from 'expo-video';
-import { useEffect, useImperativeHandle, useRef, type Ref } from 'react';
+import { useEffect, useImperativeHandle, useMemo, useRef, type Ref } from 'react';
 import { mediaHeaders } from '@/session/jar';
 import type { Clock } from './clock';
 
@@ -31,8 +31,10 @@ const ON_SCREEN = { preferredForwardBufferDuration: 20, minBufferForPlayback: 1,
 
 /** One video file in a player of its own. The player is released with the component. */
 export function ReelVideo({ ref, source, clock, active, play, muted, start, ...on }: MediaProps & { source: string }) {
+  // Another cookie must not start the video over.
+  const headers = useMemo(() => mediaHeaders(source), [source]);
   const player = useVideoPlayer(
-    { uri: source, headers: mediaHeaders(source), useCaching: true },
+    { uri: source, headers, useCaching: true },
     (fresh) => {
       fresh.muted = muted;
       fresh.timeUpdateEventInterval = TICK_S;

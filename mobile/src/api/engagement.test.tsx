@@ -1,7 +1,8 @@
-import { QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider, useInfiniteQuery } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import type { PropsWithChildren } from 'react';
 
+import { api } from '@/api/client';
 import { patchCached, useBlock, useFollow, useLike, useSave } from '@/api/engagement';
 import { queryClient } from '@/api/query';
 
@@ -176,4 +177,30 @@ test('an edited post changes in every list, a deleted one leaves them', () => {
 
   patchCached('pack', 'k9', { title: 'Trip' });
   expect(cached(PACK).pack.title).toBe('Trip');
+});
+
+test('a block holds when the next page of the feed was on its way', async () => {
+  queryClient.setQueryData(FEED, { ...cached(FEED), pageParams: [1, 2] });
+  const load = ({ pageParam, signal }: { pageParam: number; signal: AbortSignal }) => api.get<{ items: unknown[] }>('/api/reels/feed', { page: pageParam }, { signal });
+  const feed = await renderHook(() => useInfiniteQuery({ queryKey: FEED, queryFn: load, initialPageParam: 1, getNextPageParam: (_page, all) => all.length + 1, staleTime: Infinity }), { wrapper });
+  const { result } = await renderHook(() => useBlock(), { wrapper });
+  await act(async () => void feed.result.current.fetchNextPage());
+  await act(async () => result.current.mutate({ username: 'mina', on: true }));
+  const pages = jest.mocked(fetch).mock.calls.flatMap(([url], index) => (String(url).includes('/feed') ? [index] : []));
+  expect(pages).toHaveLength(2);
+  await act(async () => pages.forEach((index) => answers[index].resolve({ items: [post('p4', { creator: null })] })));
+  await waitFor(() => expect(cached(FEED).pages.flatMap((page: any) => page.items.map((item: any) => item.post_id))).toEqual(['p3', 'p4']));
+});
+
+test('a follow empties only a Following feed that had nothing to show', async () => {
+  const following = (sort: string) => ['/api/reels/feed', { surface: 'following', sort }];
+  queryClient.setQueryData(following('a'), { pages: [{ items: [] }] });
+  queryClient.setQueryData(following('b'), { pages: [{ items: [post('p1')] }] });
+  const { result } = await renderHook(() => useFollow(), { wrapper });
+  await act(async () => result.current.mutate({ username: 'mina', on: true }));
+  await waitFor(() => expect(answers).toHaveLength(1));
+  await act(async () => answers[0].resolve({ following: true, follower_count: 8 }));
+  await waitFor(() => expect(cached(following('a'))).toBeUndefined());
+  expect(cached(following('b'))).toBeDefined();
+  expect(cached(FEED)).toBeDefined();
 });

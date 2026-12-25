@@ -40,6 +40,8 @@ export function useComments(reel: PostedReel, open: boolean) {
     mutationFn: ({ text, timestamp, parentId }: Draft) =>
       api.post<Comment>(path, { text, timestamp, parent_id: parentId }, { headers: reel.recommendation ? { 'X-Recommendation-Impression-Id': reel.recommendation.impression_id } : undefined }),
     onMutate: async ({ text, timestamp, parentId }) => {
+      // The comments that were on their way are asked for again after the own one is there.
+      const loading = queryClient.isFetching({ queryKey }) > 0;
       await queryClient.cancelQueries({ queryKey });
       const id = `sending ${Date.now()}`;
       const mine: Comment = {
@@ -49,10 +51,11 @@ export function useComments(reel: PostedReel, open: boolean) {
       };
       const last = queryClient.getQueryData<Pages>(queryKey)?.pages.at(-1)?.comments;
       edit((comments) => (comments === last || comments === reel.comments ? [...comments, mine] : comments), 1);
-      return id;
+      return { id, loading };
     },
-    onSuccess: (comment, _draft, id) => edit((comments) => comments.map((one) => (one.id === id ? comment : one))),
-    onError: (_error, _draft, id) => id && drop(id),
+    onSuccess: (comment, _draft, { id }) => edit((comments) => comments.map((one) => (one.id === id ? comment : one))),
+    onError: (_error, _draft, sent) => sent && drop(sent.id),
+    onSettled: (_comment, _error, _draft, sent) => void (sent?.loading && queryClient.invalidateQueries({ queryKey })),
   });
 
   const remove = useMutation({

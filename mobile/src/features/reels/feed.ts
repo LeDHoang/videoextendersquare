@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useMutation, type InfiniteData } from '@tanstack/react-query';
 
 import { ApiError, api } from '@/api/client';
-import { queryClient } from '@/api/query';
+import { queryClient, writeCached } from '@/api/query';
 import type { FeedPage, FeedParams, Pack, Reel } from '@/api/types';
 
 /** Which reels a player goes through: a surface, a list behind one reel, or a Reel Pack. */
@@ -68,7 +68,13 @@ export function useReelFeed(scope: FeedScope, enabled = true) {
 
 /** Takes reels out of every loaded feed. */
 export function dropFromFeeds(gone: (reel: PostedReel) => boolean) {
-  queryClient.setQueriesData<Pages>({ queryKey: [PATH] }, (feed) =>
-    feed && { ...feed, pages: feed.pages.map((page) => ({ ...page, items: page.items.filter((reel) => !gone(reel)) })) },
-  );
+  for (const query of queryClient.getQueryCache().findAll({ queryKey: [PATH] })) {
+    const feed = query.state.data as Pages | undefined;
+    if (feed) writeCached(query, { ...feed, pages: feed.pages.map((page) => ({ ...page, items: page.items.filter((reel) => !gone(reel)) })) });
+  }
+}
+
+/** Forgets the loaded reels of a pack that was changed: its player reads them again. */
+export function forgetPackFeed(id: string) {
+  queryClient.removeQueries({ queryKey: [PATH, { pack_id: id }] });
 }

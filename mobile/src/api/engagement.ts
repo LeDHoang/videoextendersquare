@@ -1,14 +1,15 @@
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, type Query } from '@tanstack/react-query';
 
 import { api } from '@/api/client';
-import { queryClient } from '@/api/query';
-import type { FollowResult } from '@/api/types';
+import { queryClient, writeCached } from '@/api/query';
+import type { FeedPage, FollowResult } from '@/api/types';
 
 // Likes, saves, follows, blocks and reports. A change shows at once in every cached copy of the post,
 // pack, comment or user, in whatever list it sits, and is taken back when the server refuses it.
 
 type Node = Record<string, unknown>;
 type Target = 'post' | 'pack' | 'comment';
+type FeedPages = { pages: FeedPage[] };
 type Toggle = {
   id: string;
   /** The state to reach, not "flip it": a double tap can only like. */
@@ -80,6 +81,8 @@ export function useFollow() {
     onSuccess: (answer, { username, on }, isLatest) => {
       if (isLatest()) set(username, on, answer.follower_count);
       stale('/api/users/');
+      // The feed that said "Follow someone" has something to show now. One that has reels does not jump.
+      if (on) void queryClient.resetQueries({ predicate: isEmptyFollowing });
     },
     onError: (_error, { username, on }, isLatest) => {
       if (isLatest?.()) set(username, !on);
@@ -162,6 +165,10 @@ function stale(path: string) {
   void queryClient.invalidateQueries({ predicate: (query) => String(query.queryKey[0]).startsWith(path), refetchType: 'none' });
 }
 
+function isEmptyFollowing({ queryKey: [path, scope], state: { data } }: Query): boolean {
+  return path === '/api/reels/feed' && (scope as Node).surface === 'following' && !(data as FeedPages | undefined)?.pages.some((page) => page.items.length);
+}
+
 function isTarget(node: Node, target: Target, id: string): boolean {
   // Comments and messages carry a post_id too. Only a post and a pack have a viewer_state.
   if (target === 'comment') return node.id === id && 'liked_by_me' in node && !('viewer_state' in node);
@@ -186,11 +193,9 @@ function edit(change: Change, path = ''): () => void {
     const old = query.state.data;
     const data = String(query.queryKey[0]).startsWith(path) ? walk(old, change) : old;
     if (data === old || data === GONE) continue;
-    // The time stays: a changed copy is no fresher than it was.
-    const options = { updatedAt: query.state.dataUpdatedAt };
-    const changed = queryClient.setQueryData(query.queryKey, data, options);
+    const changed = writeCached(query, data);
     undo.push(() => {
-      if (query.state.data === changed) queryClient.setQueryData(query.queryKey, old, options);
+      if (query.state.data === changed) writeCached(query, old);
       else query.invalidate();
     });
   }

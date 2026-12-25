@@ -8,7 +8,7 @@ import { Icon } from '@/icons';
 import { formatClock, formatCount, formatRelativeTime } from '@/lib/format';
 import { useSession } from '@/session';
 import { useTheme } from '@/theme';
-import { Avatar, Button, EmptyState, ErrorState, IconButton, Loading, Sheet, SheetScrollView, Skeleton, Text, errorText, haptic } from '@/ui';
+import { Avatar, Button, EmptyState, ErrorState, IconButton, Loading, Sheet, SheetScrollView, Skeleton, Text, errorText, haptic, useToast } from '@/ui';
 import type { thread } from './thread';
 import { isSending, useComments } from './useComments';
 
@@ -57,8 +57,8 @@ export function CommentsSheet({ open, onClose, onClosed, reel, moment, onJump, o
         },
         // The words go back where they can be changed.
         onError: () => {
-          setText(words);
-          setAnswered(answered);
+          setText((now) => now || words);
+          setAnswered((now) => now ?? answered);
         },
       },
     );
@@ -169,13 +169,14 @@ function Row({ comment, isOpen, isLeaving, problem, onOpen, onJump, onPerson, on
   const { color } = useTheme();
   const { user, status } = useSession();
   const like = useLike('comment');
+  const toast = useToast();
   const { timestamp } = comment;
   const isMine = comment.author_id === user?.id;
   const sending = isSending(comment);
   const setLiked = () => {
     if (status === 'signedOut') return onSignIn();
     haptic('tap');
-    like.mutate({ id: comment.id, on: !comment.liked_by_me });
+    like.mutate({ id: comment.id, on: !comment.liked_by_me }, { onError: (error) => toast(errorText(error)) });
   };
 
   return (

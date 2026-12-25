@@ -36,6 +36,19 @@ beforeEach(() => {
 afterEach(() => jest.useRealTimers());
 
 describe('the queue', () => {
+  test('waits as long as the server asks, also when an event came in meanwhile', async () => {
+    events.setEventOwner('me');
+    post.mockImplementationOnce(async () => {
+      events.record('/api/events', { event_type: 'b' });
+      throw new client.ApiError('Slow down.', 429, 'RATE_LIMITED', null, null, 40);
+    });
+    events.record('/api/events', { event_type: 'a' });
+    await wait(30_000);
+    expect(sent()).toEqual(['a']);
+    await wait(16_000);
+    expect(sent()).toEqual(['a', 'a', 'b']);
+  });
+
   test('sends what gathered in one go, in order', async () => {
     events.setEventOwner('me');
     events.record('/api/events', { event_type: 'a' });

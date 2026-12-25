@@ -48,6 +48,10 @@ function Player({ postId, pack, start, list }: PlayerProps) {
   const isGone = feed.query.isSuccess && feed.reels.length === 0;
   const [hadReels, setHadReels] = useState(false);
   if (feed.reels.length && !hadReels) setHadReels(true);
+  // The server leaves out a reel the viewer may not see, and what follows it would play in its place.
+  const [found, setFound] = useState(false);
+  if (!found && feed.reels.some((reel) => reel.post_id === postId)) setFound(true);
+  const isLost = !pack && !found && feed.reels.length > 0;
   const leave = useEffectEvent(close);
   useEffect(() => {
     if (isGone && hadReels) leave();
@@ -73,7 +77,7 @@ function Player({ postId, pack, start, list }: PlayerProps) {
           </View>
         }
         right={<SoundKey />}>
-        {(room) => (
+        {(room) => isLost ? <View style={{ flex: 1, justifyContent: 'center' }}>{removed}</View> : (
           <PagerStates
             feed={feed}
             missing={pack ? <EmptyState title="This pack is not here." body="It may have been removed." action={{ label: 'All reels', onPress: () => router.replace('/reels') }} /> : removed}

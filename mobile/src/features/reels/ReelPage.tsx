@@ -10,7 +10,7 @@ import { mediaUrl } from '@/api/client';
 import { mediaHeaders } from '@/session/jar';
 import { Icon } from '@/icons';
 import { useTheme } from '@/theme';
-import { Button, Text, haptic, useReduceMotion } from '@/ui';
+import { Button, Text, errorText, haptic, useReduceMotion, useToast } from '@/ui';
 import { Clock } from './clock';
 import { flush } from './events';
 import { Eye, type Room } from './Eye';
@@ -62,6 +62,7 @@ export function ReelPage({ reel, index, room, current, loaded, live, start, bott
   const ask = useAsk();
   const like = useLike();
   const save = useSave();
+  const toast = useToast();
   const still = useReduceMotion();
   const settings = usePlayerSettings();
   const { color } = useTheme();
@@ -133,16 +134,17 @@ export function ReelPage({ reel, index, room, current, loaded, live, start, bott
     if (current && (phase === 'shown' || phase === 'failed')) settled();
   }, [current, phase]);
 
+  const tell = (error: Error) => toast(errorText(error));
   const setLiked = (on: boolean) => {
     if (!ask(reel.post_id)) return false;
     haptic('tap');
-    if (on !== reel.liked_by_me) like.mutate({ id: reel.post_id, on, impressionId: reel.recommendation?.impression_id });
+    if (on !== reel.liked_by_me) like.mutate({ id: reel.post_id, on, impressionId: reel.recommendation?.impression_id }, { onError: tell });
     return true;
   };
   const onSave = () => {
     if (!ask(reel.post_id)) return;
     haptic('tap');
-    save.mutate({ id: reel.post_id, on: !reel.saved_by_me, impressionId: reel.recommendation?.impression_id });
+    save.mutate({ id: reel.post_id, on: !reel.saved_by_me, impressionId: reel.recommendation?.impression_id }, { onError: tell });
   };
   const toggle = () => setChoice(!paused);
 

@@ -40,6 +40,7 @@ function show(text: string, action?: Action) {
 /**
  * `const toast = useToast(); toast('Link copied.')`, or `toast('Hidden.', { label: 'Undo', onPress })`.
  * Only for good news that needs no answer: an error stays where it happened (Notice, ErrorState, a field's `error`).
+ * A like, a save and a follow have no such place: theirs is a toast.
  */
 export function useToast() {
   return show;

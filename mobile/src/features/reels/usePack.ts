@@ -26,13 +26,20 @@ export function usePack({ packId, reel, index, count, resumed, stage }: Playing)
   const event = useEffectEvent((type: string, context = {}) => {
     record('/api/events', { event_type: type, pack_id: packId, post_id: reel?.post_id ?? null, source: 'pack', context: { pack_item_id: reel?.pack_item_id ?? null, ...context } });
   });
+  const saved = useRef('');
   const save = useEffectEvent(() => {
     if (!packId || !user) return;
     const body = reel
       ? { current_item_id: reel.pack_item_id, position_ms: Math.round((stage.current?.time() ?? 0) * 1000), phase: 'playing' }
       : { current_item_id: null, position_ms: 0, phase: 'complete' };
+    // Paused: the server has this place.
+    const place = JSON.stringify(body);
+    if (place === saved.current) return;
+    saved.current = place;
     // The next save makes up for one that fails.
-    api.put(`/api/packs/${encodeURIComponent(packId)}/progress`, body).catch(() => {});
+    api.put(`/api/packs/${encodeURIComponent(packId)}/progress`, body).catch(() => {
+      saved.current = '';
+    });
   });
 
   useEffect(() => {

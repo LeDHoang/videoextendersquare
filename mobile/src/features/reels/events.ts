@@ -86,6 +86,9 @@ export async function flush(): Promise<void> {
     } catch (error) {
       const { status, retryAfter } = error instanceof ApiError ? error : new ApiError('', 0);
       if (status === 0 || status === 429 || status >= 500) {
+        // An event that came in meanwhile asked for a sooner try.
+        clearTimeout(timer);
+        timer = undefined;
         later(Math.max((retryAfter ?? 0) * 1000, Math.min(LONGEST_WAIT_MS, WAIT_MS * 2 ** failures++)));
         break;
       }

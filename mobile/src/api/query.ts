@@ -1,4 +1,4 @@
-import { QueryClient, focusManager } from '@tanstack/react-query';
+import { QueryClient, focusManager, type Query } from '@tanstack/react-query';
 import { AppState, Platform } from 'react-native';
 
 import { ApiError, api } from '@/api/client';
@@ -33,6 +33,20 @@ export const queryClient = new QueryClient({
     },
   },
 });
+
+/**
+ * Changes a cached answer. A next page on its way would be put behind the pages as they were when it was asked for,
+ * and the change would be lost: it is asked for again.
+ */
+export function writeCached(query: Query, data: unknown): unknown {
+  const { fetchStatus, fetchMeta, dataUpdatedAt } = query.state;
+  const more = fetchStatus !== 'idle' && fetchMeta?.fetchMore;
+  if (more) void query.cancel({ revert: true });
+  // The time stays: a changed copy is no fresher than it was.
+  const written = queryClient.setQueryData(query.queryKey, data, { updatedAt: dataUpdatedAt });
+  if (more) query.fetch(undefined, { meta: { fetchMore: more } }).catch(() => {});
+  return written;
+}
 
 // The browser tells TanStack Query when the page is visible again; a phone has to be asked.
 if (Platform.OS !== 'web') {
