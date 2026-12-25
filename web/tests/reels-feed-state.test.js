@@ -123,6 +123,18 @@ test('a failed comment fetch is not retried on every redraw', async () => {
 
 const at = (second) => '2026-12-01T00:00:0' + second + '+00:00';
 
+test('opening the player again in the same window keeps the module, and an old copy is replaced', () => {
+  const window = {};
+  const context = vm.createContext({ window });
+  vm.runInContext(source, context);
+  const first = window.ReelsFeedState;
+  vm.runInContext(source, context);
+  assert.equal(window.ReelsFeedState, first);
+  window.ReelsFeedState = { loadComments() {} };
+  vm.runInContext(source, context);
+  assert.equal(typeof window.ReelsFeedState.loadMoreComments, 'function');
+});
+
 test('a long comment list keeps the server count and its cursor until the last page is in', async () => {
   const state = loadFeedState();
   const calls = [];
