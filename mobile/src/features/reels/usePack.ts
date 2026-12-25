@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, type RefObject } from 'react';
+import { useEffect, useEffectEvent, useRef, type RefObject } from 'react';
 import { AppState } from 'react-native';
 import { api } from '@/api/client';
 import { useSession } from '@/session';
@@ -40,11 +40,14 @@ export function usePack({ packId, reel, index, count, resumed, stage }: Playing)
   }, [packId, resumed]);
 
   const itemId = reel?.pack_item_id;
+  const resumedAt = useRef(resumed ? itemId : null);
   useEffect(() => {
     if (!packId) return;
     if (itemId) event('pack_item_view', { index });
     else event('pack_complete', { reel_count: count });
-    save();
+    // The place it goes on from is the one the server has.
+    if (itemId !== resumedAt.current) save();
+    resumedAt.current = null;
     if (!itemId) return;
     const timer = setInterval(() => save(), SAVE_EVERY_MS);
     const app = AppState.addEventListener('change', (state) => {

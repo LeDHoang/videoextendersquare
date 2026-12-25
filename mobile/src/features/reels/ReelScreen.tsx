@@ -2,6 +2,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useEffectEvent, useState } from 'react';
 import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSession } from '@/session';
 import { DarkIsland, useTheme } from '@/theme';
 import { Button, EmptyState, IconButton, Text } from '@/ui';
 import { useReelFeed, type FeedScope } from './feed';
@@ -32,7 +33,9 @@ function Player({ postId, pack, start, list }: PlayerProps) {
   const { color } = useTheme();
   const router = useRouter();
   const { bottom } = useSafeAreaInsets();
-  const feed = useReelFeed(pack ? { pack_id: pack } : { post: postId, ...list });
+  const { status } = useSession();
+  // Not before the session is known: its answer clears what was loaded.
+  const feed = useReelFeed(pack ? { pack_id: pack } : { post: postId, ...list }, status !== 'loading');
   /** `round` counts the times a pack was played again. */
   const [at, setAt] = useState({ start, round: 0 });
   const [place] = useState(() => {

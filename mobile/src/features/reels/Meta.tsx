@@ -13,7 +13,6 @@ import { recordReelEvent } from './watch';
 
 /** Longer captions fold to two lines. */
 const FOLD = 90;
-const TAGS = 3;
 
 type MetaProps = { reel: PostedReel; packId?: string; expanded: boolean; onExpand: (expanded: boolean) => void; onLook: (() => void) | null };
 
@@ -26,7 +25,9 @@ export function Meta({ reel, packId, expanded, onExpand, onLook }: MetaProps) {
   const follow = useFollow();
   const { creator } = reel;
   const place = locationKey(reel.location);
-  const folds = reel.caption.length > FOLD || reel.caption.includes('\n') || reel.tags.length > TAGS;
+  // One row, with the place.
+  const tags = expanded ? reel.tags : reel.tags.slice(0, place ? 2 : 3);
+  const folds = reel.caption.length > FOLD || reel.caption.includes('\n') || expanded || tags.length < reel.tags.length;
   const following = reel.viewer_state.following_creator;
   const format = formatLabel(reel);
 
@@ -92,7 +93,7 @@ export function Meta({ reel, packId, expanded, onExpand, onLook }: MetaProps) {
             </View>
           ) : null}
           {place ? <Words icon="location" label={placeName(reel.location)} onPress={() => router.push({ pathname: '/explore/location/[key]', params: { key: place } })} /> : null}
-          {reel.tags.slice(0, expanded ? undefined : TAGS).map((tag) => (
+          {tags.map((tag) => (
             <Words key={tag} label={`#${tag}`} onPress={() => router.push({ pathname: '/explore/tag/[tag]', params: { tag } })} />
           ))}
           {folds ? (

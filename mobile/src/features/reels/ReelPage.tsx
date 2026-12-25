@@ -64,6 +64,7 @@ export function ReelPage({ reel, index, room, current, loaded, live, start, bott
   const save = useSave();
   const still = useReduceMotion();
   const settings = usePlayerSettings();
+  const { color } = useTheme();
   const [clock] = useState(() => new Clock());
   const media = useRef<MediaHandle>(null);
 
@@ -249,11 +250,13 @@ export function ReelPage({ reel, index, room, current, loaded, live, start, bott
       </GestureDetector>
 
       {burst ? <Burst key={burst.id} {...burst} onDone={() => setBurst(null)} /> : null}
-      <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', gap: 14, padding: 24 }]}>
+      <View
+        pointerEvents="box-none"
+        style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', gap: 14, padding: 24, backgroundColor: phase === 'failed' ? color.mediaScrim : undefined }]}>
         {phase === 'failed' ? (
           <>
             <Text variant="voice" color="onMedia" accessibilityRole="alert" style={{ textAlign: 'center' }}>This reel did not play.</Text>
-            <Text color="ink2" style={{ textAlign: 'center' }}>Check your connection, then try again.</Text>
+            <Text color="onMedia" style={{ textAlign: 'center' }}>Check your connection, then try again.</Text>
             <View style={{ flexDirection: 'row', gap: 10 }}>
               <Button
                 label="Try again"
