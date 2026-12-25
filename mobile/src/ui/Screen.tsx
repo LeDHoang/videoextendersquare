@@ -1,9 +1,9 @@
 import { useIsFocused } from 'expo-router';
 import { BottomTabBarHeightContext } from 'expo-router/js-tabs';
 import { StatusBar } from 'expo-status-bar';
-import { use, type ReactNode } from 'react';
+import { use, type ReactNode, type Ref } from 'react';
 import { RefreshControl, View, type RefreshControlProps, type StyleProp, type ViewStyle } from 'react-native';
-import { KeyboardAwareScrollView, KeyboardStickyView } from 'react-native-keyboard-controller';
+import { KeyboardAwareScrollView, KeyboardStickyView, type KeyboardAwareScrollViewRef } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/theme';
 
@@ -23,6 +23,8 @@ type ScreenProps = {
   header?: ReactNode;
   /** The page scrolls and keeps the focused field above the keyboard. Leave it off around a list. */
   scroll?: boolean;
+  /** To scroll from code, with `scroll`. */
+  scrollRef?: Ref<KeyboardAwareScrollViewRef>;
   /** Side margins of 16. */
   padded?: boolean;
   /** Stays at the bottom, above the keyboard: a save button, a message composer. */
@@ -34,7 +36,7 @@ type ScreenProps = {
 };
 
 /** Every screen's outer frame: paper, status bar, safe areas, keyboard. */
-export function Screen({ header, scroll = false, padded = false, footer, refreshing = false, onRefresh, children, style }: ScreenProps) {
+export function Screen({ header, scroll = false, scrollRef, padded = false, footer, refreshing = false, onRefresh, children, style }: ScreenProps) {
   const { scheme, color, space } = useTheme();
   const isFocused = useIsFocused();
   const bottom = useBottomInset();
@@ -48,6 +50,7 @@ export function Screen({ header, scroll = false, padded = false, footer, refresh
       {header}
       {scroll ? (
         <KeyboardAwareScrollView
+          ref={scrollRef}
           bottomOffset={24}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"

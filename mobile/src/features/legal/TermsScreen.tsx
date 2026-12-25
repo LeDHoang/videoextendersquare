@@ -1,5 +1,6 @@
-import { Placeholder } from '@/ui/Placeholder';
+import { LegalPage } from './LegalPage';
+import { terms } from './text';
 
 export function TermsScreen() {
-  return <Placeholder title="Terms" />;
+  return <LegalPage title="Terms of Service" text={terms} />;
 }

@@ -1,5 +1,6 @@
-import { Placeholder } from '@/ui/Placeholder';
+import { LegalPage } from './LegalPage';
+import { privacy } from './text';
 
 export function PrivacyScreen() {
-  return <Placeholder title="Privacy" />;
+  return <LegalPage title="Privacy Policy" text={privacy} />;
 }
