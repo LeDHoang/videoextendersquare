@@ -13,8 +13,8 @@ import { SessionProvider } from '@/session';
 import { ThemeProvider, fontFiles, useTheme } from '@/theme';
 import { Button, Screen, Text, ToastProvider } from '@/ui';
 
-// The dark screens name the colour of the status bar here: on the iPhone the navigator decides it, and <StatusBar> inside
-// a screen does nothing.
+// Every screen names the colour of the status bar here: on the iPhone the navigator decides it, and <StatusBar> inside a
+// screen does nothing. Never 'auto': on Android the navigator reads that as 'light'.
 const FIRST_TAB = 'reels/index';
 
 SplashScreen.preventAutoHideAsync();
@@ -48,11 +48,12 @@ function Pages() {
   if (!ready) return null;
 
   const base = scheme === 'dark' ? DarkTheme : DefaultTheme;
+  const statusBar = scheme === 'dark' ? 'light' : 'dark';
   return (
     <NavigationTheme value={{ ...base, colors: { ...base.colors, background: color.bg, card: color.bg, text: color.ink, border: color.rule, primary: color.accent } }}>
       <AppGate>
-        <Stack screenOptions={{ headerShown: false, statusBarStyle: 'auto' }}>
-          <Stack.Screen name="(tabs)" options={({ route }) => ({ statusBarStyle: (getFocusedRouteNameFromRoute(route) ?? FIRST_TAB) === FIRST_TAB ? 'light' : 'auto' })} />
+        <Stack screenOptions={{ headerShown: false, statusBarStyle: statusBar }}>
+          <Stack.Screen name="(tabs)" options={({ route }) => ({ statusBarStyle: (getFocusedRouteNameFromRoute(route) ?? FIRST_TAB) === FIRST_TAB ? 'light' : statusBar })} />
           <Stack.Screen name="reels/[postId]" options={{ statusBarStyle: 'light' }} />
           <Stack.Screen name="look/[postId]" options={{ presentation: 'fullScreenModal', statusBarStyle: 'light' }} />
         </Stack>

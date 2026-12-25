@@ -29,7 +29,7 @@ async function open(comments: Comment[]) {
   );
   await wait();
 }
-const input = () => screen.getByLabelText('Add a comment');
+const input = () => screen.getByPlaceholderText('Add a comment');
 const cached = () => queryClient.getQueryData<{ pages: { comments: Comment[] }[] }>(['/api/posts/p/comments'])!.pages[0].comments.map(({ text }) => text);
 
 beforeEach(() => {

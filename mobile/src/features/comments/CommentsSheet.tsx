@@ -1,6 +1,6 @@
 import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import { useRef, useState, type ComponentRef, type Ref } from 'react';
-import { ActivityIndicator, Pressable, TextInput, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, TextInput, View } from 'react-native';
 import { useLike } from '@/api/engagement';
 import type { Comment } from '@/api/types';
 import type { PostedReel } from '@/features/reels/feed';
@@ -280,7 +280,8 @@ function Composer({ ref, text, onText, error, busy, answered, onStopAnswer, mome
           multiline
           maxLength={LONGEST}
           placeholder={label}
-          accessibilityLabel={label}
+          // While it is empty, the iPhone names a field of more lines by its label and its placeholder: twice the same words.
+          accessibilityLabel={Platform.OS === 'ios' && !text ? undefined : label}
           aria-invalid={error ? true : undefined}
           keyboardAppearance={scheme}
           placeholderTextColor={color.ink3}

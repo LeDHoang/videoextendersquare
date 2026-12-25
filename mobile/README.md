@@ -63,7 +63,8 @@ The browser cannot show what belongs to the phone: video decoders, photo picker,
 simulators give no motion, and the browser flow makes the readings up. Three things that only the phones showed. On Android,
 `videoChangeFrameRateStrategy` of `expo-video` 58.0.14 stops every player there. A video that has not run yet is a black
 field there, even with its first picture ready, so the poster lies over it until then. On iPhones the navigator decides the
-colour of the status bar: a dark screen names it in `src/app/_layout.tsx`, and `<StatusBar>` inside the screen does nothing.
+colour of the status bar: a dark screen names it in `src/app/_layout.tsx`, and `<StatusBar>` inside the screen does nothing. Name `light` or `dark`, never `auto`: Android
+reads that as `light`, which nobody can read on a light screen.
 
 ## Known limits
 

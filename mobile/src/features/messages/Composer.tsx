@@ -68,7 +68,8 @@ export function Composer({ draftKey, onSend, held, autoFocus }: ComposerProps) {
         <IconButton icon={tray ? 'close' : 'plus'} label={tray ? 'Close emotes' : 'Emotes'} disabled={!can} onPress={() => setTray(!tray)} />
         <View style={{ flex: 1 }}>
           <TextInput
-            accessibilityLabel="Message"
+            // While it is empty, the iPhone names a field of more lines by its label and its placeholder: twice the same word.
+            accessibilityLabel={Platform.OS === 'ios' && !text ? undefined : 'Message'}
             placeholder="Message"
             multiline
             // A browser starts with two.
