@@ -1,7 +1,7 @@
 import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { useReport, type Report } from '@/api/engagement';
+import { patchCached, useReport, type Report } from '@/api/engagement';
 import { SITE_ORIGIN } from '@/config';
 import { useSession } from '@/session';
 import { Button } from './Button';
@@ -52,7 +52,10 @@ export function ReportSheet({ open, onClose, subject, target, path }: ReportShee
     asked.current = open;
   }, [open, isVisitor, onClose, router, path]);
 
-  const reset = () => {
+  const finish = () => {
+    // The person does not want to see it again. After the sheet has closed: it can sit inside the row that goes.
+    const { target_type: type, target_id: id } = target;
+    if (report.isSuccess && (type === 'post' || type === 'pack' || type === 'comment')) patchCached(type, id, null);
     report.reset();
     setReason(null);
     setDetails('');
@@ -65,7 +68,7 @@ export function ReportSheet({ open, onClose, subject, target, path }: ReportShee
     <Sheet
       open={open && !isVisitor}
       onClose={onClose}
-      onClosed={reset}
+      onClosed={finish}
       title={`Report ${subject}`}
       footer={
         report.isSuccess ? (
