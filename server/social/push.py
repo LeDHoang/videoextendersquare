@@ -24,8 +24,6 @@ SEND_URL = "https://exp.host/--/api/v2/push/send"
 TIMEOUT_SECONDS = 10.0
 BATCH = 100
 OUTBOX_KEY = "push_outbox"
-# The Android notification channel the app creates (mobile/src/session/push.ts).
-CHANNEL = "default"
 
 
 def enabled() -> bool:
@@ -37,7 +35,9 @@ def queue(
 ) -> None:
     """``badge`` counts what the app icon shows. It runs later, and only for a person who has a phone here."""
     if enabled():
-        message = {"title": title, "body": body, "data": data, "sound": "default", "channelId": CHANNEL}
+        # The two Android channels the app creates (mobile/src/session/push.ts).
+        channel = "notices" if data["type"] == "notice" else "messages"
+        message = {"title": title, "body": body, "data": data, "sound": "default", "channelId": channel}
         db.info.setdefault(OUTBOX_KEY, []).append((user_id, message, badge))
 
 

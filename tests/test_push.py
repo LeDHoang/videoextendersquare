@@ -92,7 +92,7 @@ def test_a_message_reaches_the_other_phone_without_its_text(pair, sent):
     conversation_id = request["data"]["conversation_id"]
     assert request == {
         "to": BOB, "title": "New message request", "body": "@ann wants to write to you.", "sound": "default",
-        "channelId": "default", "badge": 1, "data": {"type": "request", "conversation_id": conversation_id},
+        "channelId": "messages", "badge": 1, "data": {"type": "request", "conversation_id": conversation_id},
     }
     sent.clear()
     send(bob, "ann", "the secret answer")

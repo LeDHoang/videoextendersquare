@@ -2,11 +2,12 @@ import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 
 import { api } from '@/api/client';
+import { queryClient } from '@/api/query';
 import { registerPush } from '@/session/push';
 
 jest.mock('expo-constants', () => ({ __esModule: true, default: { easConfig: { projectId: 'p1' } } }));
 jest.mock('expo-notifications', () => ({
-  AndroidImportance: { HIGH: 4 },
+  AndroidImportance: { HIGH: 6, DEFAULT: 5 },
   setNotificationChannelAsync: jest.fn(),
   getPermissionsAsync: jest.fn(),
   requestPermissionsAsync: jest.fn(),
@@ -22,6 +23,7 @@ let put: jest.SpyInstance;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  queryClient.clear();
   Object.assign(Constants, { easConfig: { projectId: 'p1' } });
   get = jest.spyOn(api, 'get').mockResolvedValue({ push: { available: true } });
   put = jest.spyOn(api, 'put').mockResolvedValue({ registered: true });
@@ -46,11 +48,9 @@ test('a phone that said yes registers without a question, one that said no does 
   expect(put).toHaveBeenCalledTimes(1);
 });
 
-test('nobody is asked when the server has push off, cannot be reached, or the build has no project', async () => {
+test('nobody is asked when the server has push off or the build has no project', async () => {
   now.mockResolvedValue(permission(false, true));
   get.mockResolvedValueOnce({ push: { available: false } });
-  expect(await registerPush({ ask: true })).toBe('unavailable');
-  get.mockRejectedValueOnce(new Error('offline'));
   expect(await registerPush({ ask: true })).toBe('unavailable');
   Object.assign(Constants, { easConfig: null });
   expect(await registerPush({ ask: true })).toBe('unavailable');

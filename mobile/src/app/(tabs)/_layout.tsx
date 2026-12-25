@@ -1,4 +1,5 @@
 import { Tabs } from 'expo-router/js-tabs';
+import { useUnreadTotal } from '@/features/messages/MessagesProvider';
 import { useSession } from '@/session';
 import { TabBar } from '@/ui/TabBar';
 
@@ -6,7 +7,7 @@ const icons = { 'reels/index': 'reels', 'explore/index': 'compass', upload: 'upl
 
 export default function TabsLayout() {
   const { user } = useSession();
-  const unread = 0; // Messaging puts its unread total here.
+  const unread = useUnreadTotal();
   return (
     <Tabs screenOptions={{ headerShown: false }} tabBar={(props) => <TabBar {...props} icons={icons} user={user} darkRoute="reels/index" />}>
       <Tabs.Screen name="reels/index" options={{ title: 'Reels' }} />

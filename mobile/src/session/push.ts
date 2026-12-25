@@ -4,8 +4,9 @@ import { AndroidImportance } from 'expo-notifications';
 import { Platform } from 'react-native';
 
 import { api } from '@/api/client';
+import { queryClient } from '@/api/query';
 
-/** `denied`: only the phone's settings can change it. `unasked`: call again with `ask`. `unavailable`: not on this device or server, or no network. */
+/** `denied`: only the phone's settings can change it. `unasked`: call again with `ask`. `unavailable`: not on this device or server. */
 export type PushState = 'on' | 'denied' | 'unasked' | 'unavailable';
 
 /**
@@ -15,29 +16,24 @@ export type PushState = 'on' | 'denied' | 'unasked' | 'unavailable';
 export async function registerPush({ ask = false } = {}): Promise<PushState> {
   const projectId: string | undefined = Constants.easConfig?.projectId ?? Constants.expoConfig?.extra?.eas?.projectId;
   if (Platform.OS === 'web' || !projectId) return 'unavailable';
-  try {
-    const { push } = await api.get<{ push: { available: boolean } }>('/api/messages/capabilities');
-    if (!push.available) return 'unavailable';
-    // Android asks only when a channel exists. The server names this one (server/social/push.py).
-    await Notifications.setNotificationChannelAsync('default', {
-      name: 'Messages and notices',
-      importance: AndroidImportance.HIGH,
-    });
-    let permission = await Notifications.getPermissionsAsync();
-    if (!permission.granted && permission.canAskAgain) {
-      if (!ask) return 'unasked';
-      permission = await Notifications.requestPermissionsAsync();
-    }
-    if (!permission.granted) return 'denied';
-    const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId });
-    const { registered } = await api.put<{ registered: boolean }>('/api/push/token', { token });
-    return registered ? 'on' : 'unavailable';
-  } catch {
-    return 'unavailable';
+  const { push } = await queryClient.fetchQuery<{ push: { available: boolean } }>({ queryKey: ['/api/messages/capabilities'], staleTime: Infinity });
+  if (!push.available) return 'unavailable';
+  // Android asks only when a channel exists. The server names these two (server/social/push.py).
+  await Notifications.setNotificationChannelAsync('messages', { name: 'Messages', importance: AndroidImportance.HIGH });
+  await Notifications.setNotificationChannelAsync('notices', { name: 'Notices from ECHO', importance: AndroidImportance.DEFAULT });
+  let permission = await Notifications.getPermissionsAsync();
+  if (!permission.granted && permission.canAskAgain) {
+    if (!ask) return 'unasked';
+    permission = await Notifications.requestPermissionsAsync();
   }
+  if (!permission.granted) return 'denied';
+  const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId });
+  const { registered } = await api.put<{ registered: boolean }>('/api/push/token', { token });
+  return registered ? 'on' : 'unavailable';
 }
 
-/** Part of signing out: the phone stops taking pushes, also when the server cannot be told. */
+/** Part of signing out: the phone stops taking pushes, also when the server cannot be told, and shows none of the old ones. */
 export async function stopPush() {
-  if (Platform.OS !== 'web') await Notifications.unregisterForNotificationsAsync().catch(() => {});
+  if (Platform.OS === 'web') return;
+  await Promise.allSettled([Notifications.unregisterForNotificationsAsync(), Notifications.dismissAllNotificationsAsync()]);
 }

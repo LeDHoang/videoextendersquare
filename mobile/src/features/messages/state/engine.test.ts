@@ -221,7 +221,7 @@ test('an unanswered request is never marked as read', async () => {
 });
 
 // Made-up evenings of bad network. The seed is in the test name, so a failure can be repeated.
-describe.each([true, false])('events, losses and pauses in any order (the server returns client ids: %s)', (returnsClientId) => {
+describe('events, losses and pauses in any order', () => {
   test.each(Array.from({ length: 25 }, (_, seed) => seed))('seed %i', async (seed) => {
     let state = seed + 1;
     const random = () => {
@@ -233,7 +233,6 @@ describe.each([true, false])('events, losses and pauses in any order (the server
     jest.spyOn(Math, 'random').mockImplementation(random);
 
     const server = new FakeServer();
-    server.returnsClientId = returnsClientId;
     for (let at = 0; at < 45; at += 1) server.store(random() < 0.5 ? ME : ana.id, `history ${at}`);
     const { app } = await start(server);
     server.latency = () => random() * 400;
@@ -262,10 +261,8 @@ describe.each([true, false])('events, losses and pauses in any order (the server
       await pass(random() * 1_500);
       const rows = app.rows();
       expect(new Set(rows.map((row) => row.key)).size).toBe(rows.length);
-      if (returnsClientId) {
-        const texts = rows.map((row) => row.message.text).filter(Boolean);
-        expect(new Set(texts).size).toBe(texts.length);
-      }
+      const texts = rows.map((row) => row.message.text).filter(Boolean);
+      expect(new Set(texts).size).toBe(texts.length);
     }
     server.online = true;
     server.loseAnswer = () => false;
