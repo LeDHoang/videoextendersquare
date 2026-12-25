@@ -886,6 +886,19 @@ class SupportReply(Base):
     created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
 
 
+class PushToken(Base):
+    """A phone that gets push notifications (server/social/push.py), for as long as its sign-in lives."""
+
+    __tablename__ = "push_tokens"
+
+    token = Column(String(200), primary_key=True)
+    session_id = Column(
+        String(36), ForeignKey("auth_sessions.id", ondelete="CASCADE"), nullable=False, unique=True, index=True
+    )
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
 class Notice(Base):
     """A message from ECHO to one account: a staff decision, a report outcome or a support reply.
 

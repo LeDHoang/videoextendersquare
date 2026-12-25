@@ -46,6 +46,7 @@ NOT_INCLUDED = [
     "Viewing history used for recommendations.",
     "Messages that were deleted, and conversations with people who closed their account.",
     "Staff notes, and reports other people made.",
+    "The address that sends notifications to your phone.",
 ]
 
 

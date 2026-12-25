@@ -67,6 +67,7 @@ from server.social.models import (
     Post,
     PostLike,
     PostSave,
+    PushToken,
     ReelPack,
     ReelPackItem,
     ReelPackSave,
@@ -1208,6 +1209,7 @@ def erase_account(db: Session, user: User) -> None:
     db.query(AuthSession).filter(AuthSession.user_id == user.id).update(
         {AuthSession.revoked_at: now}, synchronize_session=False
     )
+    db.query(PushToken).filter(PushToken.user_id == user.id).delete(synchronize_session=False)
     file_deletions.enqueue_account(db, user.id, avatar=user.avatar_path)
     db.flush()
 

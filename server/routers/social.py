@@ -69,6 +69,7 @@ from server.social.models import (
     Post,
     PostLike,
     PostSave,
+    PushToken,
     ReelPackView,
     User,
     UserBlock,
@@ -828,6 +829,7 @@ def logout(
     db: Session = Depends(get_db),
 ):
     context.session.revoked_at = utcnow()
+    db.query(PushToken).filter(PushToken.session_id == context.session.id).delete(synchronize_session=False)
     db.commit()
     clear_auth_cookies(response)
     return {"ok": True}
