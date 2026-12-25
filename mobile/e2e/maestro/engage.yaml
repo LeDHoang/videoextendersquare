@@ -10,7 +10,7 @@ appId: com.echomultiverse.app
 - tapOn: 'Like.*'
 - tapOn: 'Comments.*'
 - evalScript: ${output.words = 'Nice light ' + Math.floor(Math.random() * 1000000)}
-- tapOn: '.*comment…'
+- tapOn: 'Add a comment'
 - inputText: ${output.words}
 - tapOn: 'Send'
 - extendedWaitUntil:

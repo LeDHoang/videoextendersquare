@@ -5,6 +5,8 @@ const { defineConfig } = require('playwright/test');
 
 const PHONES = {
   iphone: { viewport: { width: 393, height: 852 }, deviceScaleFactor: 3 },
+  // The smallest phone that the app is drawn for.
+  small: { viewport: { width: 360, height: 640 }, deviceScaleFactor: 2 },
   pixel: { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2.625 },
 };
 

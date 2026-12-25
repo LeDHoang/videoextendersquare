@@ -21,7 +21,7 @@ const SHOTS = path.resolve(__dirname, '../sim-output/e2e');
 const demo = JSON.parse(fs.readFileSync(process.env.ECHO_DEMO, 'utf8'));
 
 // The notch, the status bar and the home indicator, in points.
-const INSETS = { iphone: { top: 59, bottom: 34 }, pixel: { top: 36, bottom: 24 } };
+const INSETS = { iphone: { top: 59, bottom: 34 }, pixel: { top: 36, bottom: 24 }, small: { top: 24, bottom: 0 } };
 // Requests that stay open by design.
 const OPEN_ENDED = /\/api\/messages\/events|\.mp4(\?|$)/;
 const LOCAL = /^(https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/|data:|blob:|about:)/;
