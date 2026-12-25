@@ -21,7 +21,7 @@ from sqlalchemy import delete, func, insert, literal, select
 from sqlalchemy.orm import Session
 
 from .database import get_db
-from .models import AuthSession, RateLimitEvent, User, utcnow, uuid4_string
+from .models import AuthSession, EmailChangeRequest, RateLimitEvent, User, utcnow, uuid4_string
 
 
 SESSION_COOKIE = "echo_session"
@@ -154,6 +154,12 @@ def create_auth_session(db: Session, user: User, request: Request, device_hash: 
     db.commit()
     db.refresh(row)
     return row, session_token, csrf_token
+
+
+def cancel_email_change(db: Session, user_id: str) -> None:
+    """Retire the link of a waiting email change (the caller commits). A new password does
+    this too, so whoever asked for their own address with the old one loses that link."""
+    db.query(EmailChangeRequest).filter(EmailChangeRequest.user_id == user_id).delete(synchronize_session=False)
 
 
 def set_auth_cookies(response: Response, session_token: str, csrf_token: str) -> None:

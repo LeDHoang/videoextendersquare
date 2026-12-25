@@ -3,7 +3,8 @@
 Registration returns 202 and creates no session; the account only exists once
 its emailed link is used. The root conftest exposes ``debug_token`` (the same
 dev switch password reset uses), so this helper plays the inbox: register,
-then POST the token to /api/auth/verify-email, which sets the cookies.
+then POST the token to /api/auth/verify-email, which sets the cookies. It also
+ticks "I am 13 or older" unless the caller sends ``confirm_age`` itself.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ def register_verified(client, **kwargs):
     session cookies) when registration is accepted, otherwise the register
     response unchanged (403 closed, 409 taken, 400 terms, ...).
     """
+    kwargs["json"] = {"confirm_age": True, **kwargs["json"]}
     response = client.post("/api/auth/register", **kwargs)
     if response.status_code != 202:
         return response

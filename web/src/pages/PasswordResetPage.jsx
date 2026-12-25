@@ -14,7 +14,7 @@ const RAIL = {
   headline: ['LOCKED OUT?', 'BACK IN', 'A MINUTE.'],
   listLabel: 'Recovery steps',
   items: [
-    { title: 'ENTER YOUR EMAIL', text: 'The address your account was created with.' },
+    { title: 'ENTER YOUR EMAIL', text: 'The address your account uses now.' },
     { title: 'OPEN THE LINK', text: 'It works once and expires after 30 minutes.' },
     { title: 'CHOOSE A NEW PASSWORD', text: 'Every signed-in device is signed out when you finish.' },
   ],

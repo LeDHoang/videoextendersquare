@@ -141,7 +141,7 @@ async function signIn(email) {
   jar.clear();
   const registered = await call('/api/auth/register', {
     method: 'POST',
-    json: { email, username: handle(email), password: PASSWORD, accept_terms: true, display_name: handle(email) },
+    json: { email, username: handle(email), password: PASSWORD, accept_terms: true, confirm_age: true, display_name: handle(email) },
   });
   if (registered.status !== 202) return registered;
   // Sign-up only sends a link; the account exists once the mailed token is used.
@@ -302,7 +302,7 @@ async function main() {
   jar.clear();
   const stranger = await call('/api/auth/register', {
     method: 'POST',
-    json: { email: 'stranger@example.com', username: 'stranger', password: PASSWORD, accept_terms: true, display_name: 'stranger' },
+    json: { email: 'stranger@example.com', username: 'stranger', password: PASSWORD, accept_terms: true, confirm_age: true, display_name: 'stranger' },
   });
   if (OPEN_SIGNUP) {
     // 202 is a new sign-up. A repeat run meets its own earlier one: 409 (name taken) or 429 (limit).

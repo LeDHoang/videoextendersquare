@@ -7,7 +7,7 @@ import { ToastProvider } from '../components/ui/Toast.jsx';
 const mocks = vi.hoisted(() => ({
   hardRedirect: vi.fn(),
   auth: { user: null, loading: false, setUser: vi.fn() },
-  api: { get: vi.fn(), patch: vi.fn(), put: vi.fn(), delete: vi.fn(), upload: vi.fn() },
+  api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), put: vi.fn(), delete: vi.fn(), upload: vi.fn() },
   wallet: { falKey: { configured: true, hint: '••••9883' } },
 }));
 
@@ -54,9 +54,13 @@ describe('ProfileSettingsPage', () => {
   });
 
   it('says the blocked list could not load, with Retry, instead of "You haven\'t blocked anyone."', async () => {
-    mocks.api.get
-      .mockRejectedValueOnce(Object.assign(new Error('Bad Gateway'), { status: 502 }))
-      .mockResolvedValue({ users: [{ id: 'b1', username: 'spambot', display_name: 'Spam' }] });
+    let failed = false;
+    mocks.api.get.mockImplementation((path) => {
+      if (path !== '/api/users/me/blocked') return Promise.resolve({});
+      if (failed) return Promise.resolve({ users: [{ id: 'b1', username: 'spambot', display_name: 'Spam' }] });
+      failed = true;
+      return Promise.reject(Object.assign(new Error('Bad Gateway'), { status: 502 }));
+    });
     renderPage();
     expect(await screen.findByText('Could not load blocked accounts.')).toBeInTheDocument();
     expect(screen.queryByText("You haven't blocked anyone.")).toBeNull();
@@ -365,6 +369,130 @@ describe('ProfileSettingsPage', () => {
     expect(mocks.hardRedirect).not.toHaveBeenCalled();
     expect(mocks.auth.setUser).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Delete account' })).toBeEnabled();
+  });
+
+  describe('Email', () => {
+    const waiting = (pending_email) => mocks.api.get.mockImplementation((path) => Promise.resolve(
+      path === '/api/users/me/email-change' ? { pending_email, expires_at: null } : { users: [], sessions: [] },
+    ));
+    const panel = () => within(screen.getByRole('region', { name: 'Email' }));
+    beforeEach(() => { mocks.auth.user = { ...OWNER, email: 'dev@example.com' }; });
+
+    it('asks for the new address and the password, then says a link was sent', async () => {
+      waiting(null);
+      mocks.api.post.mockResolvedValue({ pending_email: 'new@example.com' });
+      renderPage();
+      expect(panel().getByText('dev@example.com')).toBeInTheDocument();
+      const send = await panel().findByRole('button', { name: 'Change email' });
+      expect(send).toBeDisabled();
+      fireEvent.change(panel().getByLabelText('NEW EMAIL'), { target: { value: ' new@example.com ' } });
+      fireEvent.change(panel().getByLabelText('YOUR PASSWORD'), { target: { value: 'secret-secret' } });
+      fireEvent.click(send);
+      const note = await panel().findByRole('status');
+      expect(note).toHaveTextContent('new@example.com');
+      expect(note).toHaveFocus();
+      expect(mocks.api.post).toHaveBeenCalledWith('/api/users/me/email-change', { new_email: 'new@example.com', current_password: 'secret-secret' });
+      // Still the old address until the link is opened.
+      expect(panel().getByText('dev@example.com')).toBeInTheDocument();
+      expect(panel().queryByLabelText('YOUR PASSWORD')).toBeNull();
+    });
+
+    it.each([
+      ['current_password', 'YOUR PASSWORD', 'Current password is incorrect.'],
+      ['new_email', 'NEW EMAIL', 'That is already your email address.'],
+    ])('puts an error about %s under its field', async (field, label, message) => {
+      waiting(null);
+      mocks.api.post.mockRejectedValue(Object.assign(new Error(message), { status: 400, detail: { field } }));
+      renderPage();
+      fireEvent.change(await panel().findByLabelText('NEW EMAIL'), { target: { value: 'new@example.com' } });
+      fireEvent.change(panel().getByLabelText('YOUR PASSWORD'), { target: { value: 'wrong' } });
+      fireEvent.click(panel().getByRole('button', { name: 'Change email' }));
+      await waitFor(() => expect(panel().getByLabelText(label)).toHaveAccessibleDescription(message));
+      expect(panel().getByLabelText(label)).toBeInvalid();
+    });
+
+    it('shows a waiting change and can cancel it', async () => {
+      waiting('new@example.com');
+      mocks.api.delete.mockResolvedValue({ pending_email: null });
+      renderPage();
+      fireEvent.click(await panel().findByRole('button', { name: 'Cancel change' }));
+      expect(await panel().findByLabelText('NEW EMAIL')).toHaveFocus();
+      expect(mocks.api.delete).toHaveBeenCalledWith('/api/users/me/email-change');
+      expect(panel().queryByRole('status')).toBeNull();
+    });
+  });
+
+  describe('Signed-in devices', () => {
+    const HERE = { id: 's1', device: 'Chrome on Mac', current: true, signed_in_at: '2026-12-20T03:00:00+00:00', last_used_at: '2026-12-25T03:00:00+00:00' };
+    const PHONE = { ...HERE, id: 's2', device: 'Safari on iPhone', current: false };
+    const QUEST = { ...HERE, id: 's3', device: 'Meta Quest Browser on Quest 3', current: false };
+    const answer = (sessions) => mocks.api.get.mockImplementation((path) => (
+      path === '/api/users/me/sessions' ? sessions() : Promise.resolve({ users: [] })
+    ));
+    const panel = () => within(screen.getByRole('region', { name: 'Signed-in devices' }));
+
+    it('names every device, marks this one, and offers no sign-out for it', async () => {
+      answer(() => Promise.resolve({ sessions: [HERE, PHONE] }));
+      renderPage();
+      const rows = await panel().findAllByRole('listitem');
+      expect(rows[0]).toHaveTextContent('Chrome on Mac');
+      expect(rows[0]).toHaveTextContent('This device');
+      expect(within(rows[0]).queryByRole('button')).toBeNull();
+      expect(rows[1]).toHaveTextContent(/Safari on iPhone.*Last used/);
+      expect(within(rows[1]).getByRole('button', { name: 'Sign out Safari on iPhone' })).toBeInTheDocument();
+    });
+
+    it('signs out one device', async () => {
+      answer(() => Promise.resolve({ sessions: [HERE, PHONE, QUEST] }));
+      mocks.api.delete.mockResolvedValue({ signed_out: 1 });
+      renderPage();
+      fireEvent.click(await panel().findByRole('button', { name: 'Sign out Safari on iPhone' }));
+      await waitFor(() => expect(panel().queryByText('Safari on iPhone')).toBeNull());
+      expect(mocks.api.delete).toHaveBeenCalledWith('/api/users/me/sessions/s2');
+      expect(panel().getByText('Meta Quest Browser on Quest 3')).toBeInTheDocument();
+      expect(panel().getByRole('list')).toHaveFocus();
+    });
+
+    it('signs out all other devices, and hides that button when there are none', async () => {
+      answer(() => Promise.resolve({ sessions: [HERE, PHONE, QUEST] }));
+      mocks.api.delete.mockResolvedValue({ signed_out: 2 });
+      renderPage();
+      fireEvent.click(await panel().findByRole('button', { name: 'Sign out all other devices' }));
+      await waitFor(() => expect(panel().getAllByRole('listitem')).toHaveLength(1));
+      expect(mocks.api.delete).toHaveBeenCalledWith('/api/users/me/sessions');
+      expect(panel().queryByRole('button', { name: 'Sign out all other devices' })).toBeNull();
+    });
+
+    it('treats a device that is already signed out as done', async () => {
+      answer(() => Promise.resolve({ sessions: [HERE, PHONE] }));
+      mocks.api.delete.mockRejectedValue(Object.assign(new Error('gone'), { status: 404, code: 'SESSION_NOT_FOUND' }));
+      renderPage();
+      fireEvent.click(await panel().findByRole('button', { name: 'Sign out Safari on iPhone' }));
+      await waitFor(() => expect(panel().getAllByRole('listitem')).toHaveLength(1));
+    });
+
+    it('says when the list could not load, with Retry', async () => {
+      const load = vi.fn().mockRejectedValueOnce(new Error('Bad Gateway')).mockResolvedValue({ sessions: [HERE] });
+      answer(load);
+      renderPage();
+      expect(await panel().findByRole('alert')).toHaveTextContent('Could not load your devices.');
+      fireEvent.click(panel().getByRole('button', { name: 'Retry' }));
+      expect(await panel().findByText('Chrome on Mac')).toBeInTheDocument();
+    });
+
+    it('reads the list again after a password change, which signs the others out', async () => {
+      const load = vi.fn().mockResolvedValueOnce({ sessions: [HERE, PHONE] }).mockResolvedValue({ sessions: [HERE] });
+      answer(load);
+      mocks.api.patch.mockResolvedValue({ ok: true });
+      renderPage();
+      await panel().findByText('Safari on iPhone');
+      fireEvent.change(screen.getByLabelText('CURRENT PASSWORD'), { target: { value: 'old-password-1' } });
+      fireEvent.change(screen.getByLabelText('NEW PASSWORD'), { target: { value: 'new-password-22' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Change password' }));
+      await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+      expect(await panel().findByText('Chrome on Mac')).toBeInTheDocument();
+      expect(panel().queryByText('Safari on iPhone')).toBeNull();
+    });
   });
 
   describe('Your data', () => {

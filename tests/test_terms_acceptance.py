@@ -55,7 +55,7 @@ def client_and_session(tmp_path, monkeypatch):
 
 
 def _register(client, username, **extra):
-    payload = {"email": f"{username}@example.com", "username": username, "password": PASSWORD, **extra}
+    payload = {"email": f"{username}@example.com", "username": username, "password": PASSWORD, "confirm_age": True, **extra}
     return client.post("/api/auth/register", json=payload)
 
 

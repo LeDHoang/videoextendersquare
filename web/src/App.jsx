@@ -25,6 +25,7 @@ const WalletPage = lazy(() => import('./pages/WalletPage.jsx'));
 
 const PasswordResetPage = lazy(() => import('./pages/PasswordResetPage.jsx'));
 const VerifyEmailPage = lazy(() => import('./pages/VerifyEmailPage.jsx'));
+const ConfirmEmailPage = lazy(() => import('./pages/ConfirmEmailPage.jsx'));
 const ModerationPage = lazy(() => import('./pages/ModerationPage.jsx'));
 const TermsPage = lazy(() => import('./pages/TermsPage.jsx'));
 const PrivacyPage = lazy(() => import('./pages/PrivacyPage.jsx'));
@@ -59,6 +60,7 @@ export default function App() {
           <Route path="/login" element={<AuthPage mode="login" />} />
           <Route path="/signup" element={<AuthPage mode="register" />} />
           <Route path="/verify-email" element={<VerifyEmailPage />} />
+          <Route path="/confirm-email" element={<ConfirmEmailPage />} />
           <Route path="/forgot-password" element={<PasswordResetPage requestOnly />} />
           <Route path="/reset-password" element={<PasswordResetPage />} />
           <Route path="/profile/:username" element={<ProfilePage />} />
