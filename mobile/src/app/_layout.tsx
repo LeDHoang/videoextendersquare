@@ -3,6 +3,7 @@ import { SplashScreen, Stack, ThemeProvider as NavigationTheme, DarkTheme, Defau
 import { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
+import { MessagesProvider } from '@/features/messages/MessagesProvider';
 import { SessionProvider } from '@/session';
 import { ThemeProvider, fontFiles, useTheme } from '@/theme';
 import { Button, Screen, Text, ToastProvider } from '@/ui';
@@ -15,9 +16,11 @@ export default function RootLayout() {
       <KeyboardProvider>
         <ThemeProvider>
           <SessionProvider>
-            <ToastProvider>
-              <Pages />
-            </ToastProvider>
+            <MessagesProvider>
+              <ToastProvider>
+                <Pages />
+              </ToastProvider>
+            </MessagesProvider>
           </SessionProvider>
         </ThemeProvider>
       </KeyboardProvider>

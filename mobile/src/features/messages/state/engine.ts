@@ -6,8 +6,8 @@ import { retryDelay, startLive, type LiveOptions, type LiveStatus } from '../liv
 import type { SseEvent } from '../live/sse';
 import type { Box, BoxData, Conversation, Message } from '../types';
 import { putConversation, removeConversation } from './boxes';
-import { createOutbox, type OutboxEntry, type SendResult } from './outbox';
-import { boxQuery, isBoxKey, readThread, threadOf, threadQuery, unreadQuery } from './queries';
+import { createOutbox, usernameOf, type OutboxEntry, type SendResult } from './outbox';
+import { boxQuery, isBoxKey, readThread, threadOf, threadQuery, unreadQuery, withQuery } from './queries';
 import { addOlder, covers, deleteMessage, fromPage, inOrder, joinThread, markReadUpTo, type Thread } from './thread';
 
 // Events come in bursts (a message, a read mark, a second device). One read answers them together.
@@ -74,6 +74,12 @@ export function createMessaging({ queryClient, userId, storage, stream }: Option
     return mark && last && inOrder(last, mark) <= 0 ? { ...conversation, unread_count: 0 } : conversation;
   };
 
+  /** The state of a conversation, as the server just told it. */
+  const known = (conversation: Conversation) => {
+    editBoxes((data, box) => putConversation(data, withMark(conversation), box));
+    queryClient.setQueryData(withQuery(conversation.participant.username).queryKey, { conversation });
+  };
+
   // Whoever read a conversation, its row in the lists and the outbox follow.
   const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
     if (event.type !== 'updated') return;
@@ -82,7 +88,7 @@ export function createMessaging({ queryClient, userId, storage, stream }: Option
     if (event.action.type === 'success') {
       const thread = event.query.state.data as Thread;
       outbox.settle((entry) => covers(thread, entry));
-      editBoxes((data, box) => putConversation(data, withMark(thread.conversation), box));
+      known(thread.conversation);
     } else if (event.action.type === 'error' && isGone(event.action.error)) {
       forget(id);
     }
@@ -126,11 +132,15 @@ export function createMessaging({ queryClient, userId, storage, stream }: Option
   const outbox = createOutbox({
     userId,
     storage,
-    post: ({ to, body, clientId }: OutboxEntry) => (to.startsWith('user:')
-      ? api.post<SendResult>('/api/messages/direct', { ...body, username: to.slice('user:'.length), client_id: clientId })
-      : api.post<SendResult>(`/api/messages/conversations/${encodeURIComponent(to)}/messages`, { ...body, client_id: clientId })),
+    async post({ to, body, clientId }: OutboxEntry) {
+      const username = usernameOf(to);
+      if (!username) return api.post<SendResult>(`/api/messages/conversations/${encodeURIComponent(to)}/messages`, { ...body, client_id: clientId });
+      const result = await api.post<SendResult>('/api/messages/direct', { ...body, username, client_id: clientId });
+      if (result.conversation) known(result.conversation);
+      return result;
+    },
     onSent: changed,
-    onRefused: (to) => { if (!to.startsWith('user:')) changed(to); },
+    onRefused: (to) => { if (!usernameOf(to)) changed(to); },
   });
 
   const onEvent = ({ event: type, data }: SseEvent) => {
@@ -146,8 +156,8 @@ export function createMessaging({ queryClient, userId, storage, stream }: Option
       return;
     }
     const thread = queryClient.getQueryData(threadQuery(conversationId).queryKey);
-    const known = thread?.messages.some((message) => message.id === messageId);
-    if (known && messageId) {
+    const isLoaded = thread?.messages.some((message) => message.id === messageId);
+    if (isLoaded && messageId) {
       if (type === 'message.created') return;
       if (type === 'conversation.read') {
         editThread(conversationId, (current) => markReadUpTo(current, messageId));
@@ -221,7 +231,7 @@ export function createMessaging({ queryClient, userId, storage, stream }: Option
 
     async decide(conversationId: string, answer: 'accept' | 'decline') {
       const { conversation } = await api.post<{ conversation: Conversation }>(`/api/messages/conversations/${encodeURIComponent(conversationId)}/${answer}`);
-      editBoxes((data, box) => putConversation(data, conversation, box));
+      known(conversation);
       changed(conversationId);
     },
 
@@ -233,6 +243,9 @@ export function createMessaging({ queryClient, userId, storage, stream }: Option
 
     /** A reel or pack went out from the share sheet. */
     changed,
+
+    /** The other person was just blocked. */
+    forget,
 
     stop() {
       stopped = true;

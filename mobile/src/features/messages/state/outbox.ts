@@ -14,6 +14,8 @@ export type OutboxEntry = {
   clientId: string;
   /** A conversation id, or `user:<name>` until the first message creates the conversation. */
   to: string;
+  /** Who it was written to, when it was the first message to them. */
+  username?: string;
   body: MessageBody;
   createdAt: string;
   /** waiting: goes out by itself when it can. failed: needs a tap. */
@@ -36,6 +38,9 @@ type Options = {
   /** The server said no. An earlier attempt may have arrived all the same. */
   onRefused: (to: string) => void;
 };
+
+/** The person in `user:<name>`; undefined for a conversation id. */
+export const usernameOf = (to: string) => (to.startsWith('user:') ? to.slice('user:'.length) : undefined);
 
 export const outboxKey = (userId: string) => `echo:outbox:${userId}`;
 
@@ -87,7 +92,7 @@ export function createOutbox({ userId, storage, post, onSent, onRefused }: Optio
         const conversationId = conversation?.id ?? message.conversation_id;
         // The first message created the conversation: the rest go there.
         change(entries.map((row) => {
-          const moved = row.to === to ? { ...row, to: conversationId } : row;
+          const moved = row.to === to ? { ...row, to: conversationId, username: row.username ?? usernameOf(to) } : row;
           return row.clientId === clientId ? { ...moved, message, error: undefined } : moved;
         }));
         onSent(conversationId, message);
