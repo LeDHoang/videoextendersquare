@@ -405,6 +405,9 @@ class RegisterRequest(BaseModel):
 
 class VerifyEmailRequest(BaseModel):
     token: str
+    # Only say whose link it is, and leave it unused: the phone app asks before it signs in to an
+    # account that was not made on that phone.
+    peek: bool = False
 
 
 class ResendVerificationRequest(BaseModel):
@@ -719,6 +722,8 @@ def verify_email(req: VerifyEmailRequest, request: Request, db: Session = Depend
     user = db.get(User, row.user_id) if row else None
     if not row or not user or user.status != "pending" or user.account_type != "real":
         error(400, "INVALID_VERIFICATION_TOKEN", "This verification link is invalid or expired.")
+    if req.peek:
+        return {"username": user.username}
     now = utcnow()
     user.status = "active"
     bootstrap_role(user)
