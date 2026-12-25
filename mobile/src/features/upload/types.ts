@@ -3,7 +3,7 @@ import type { Geometry, PendingPost, PostCard, Projection, StereoLayout } from '
 export type Kind = 'image' | 'video';
 
 /** What a person writes about a post. */
-export type Form = { title: string; caption: string; tags: string[]; place: string; visibility: 'public' | 'private' };
+export type Form = { title: string; caption: string; tags: string[]; place: string; visibility: 'public' | 'private'; noComments?: boolean };
 
 /** How a post plays: on a flat screen or around the viewer, and which half belongs to which eye. */
 export type View = { projection: Projection; stereo: StereoLayout };
@@ -40,6 +40,7 @@ export type PublishBody = {
   caption: string;
   tags: string[];
   visibility: Form['visibility'];
+  comments_enabled?: false;
   location?: { city: string };
   stereo_layout?: StereoLayout;
   stereo_half?: boolean;

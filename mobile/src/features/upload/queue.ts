@@ -40,7 +40,7 @@ export const remoteName = ({ key, name }: LocalFile) => `${key}-${name}`;
 
 export function publishBody({ files, form, view }: UploadPost): PublishBody {
   const [cover, ...rest] = files.map((file) => file.result!);
-  const { title, caption, tags, place, visibility } = form;
+  const { title, caption, tags, place, visibility, noComments } = form;
   return {
     kind: files[0].kind,
     stage_id: cover.stage_id,
@@ -49,6 +49,7 @@ export function publishBody({ files, form, view }: UploadPost): PublishBody {
     caption,
     tags,
     visibility,
+    ...(noComments ? { comments_enabled: false } : {}),
     ...(place.trim() ? { location: { city: place.trim() } } : {}),
     ...viewFields(cover, viewOf({ view, files })!, !rest.length),
   };

@@ -160,6 +160,14 @@ function Editor({ post }: { post: UploadPost }) {
         onChange={(on) => change({ visibility: on ? 'private' : 'public' })}
         style={{ marginHorizontal: -16 }}
       />
+      <Switch
+        label="Comments"
+        hint={form.noComments ? 'Nobody can comment on this post.' : 'People can comment on this post.'}
+        value={!form.noComments}
+        onChange={(on) => change({ noComments: !on })}
+        // One list with the switch above.
+        style={{ marginHorizontal: -16, marginTop: -24 }}
+      />
       <ViewChoice post={post} />
       <ConfirmDialog
         open={deleting}

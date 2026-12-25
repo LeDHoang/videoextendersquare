@@ -3,8 +3,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ApiError, api } from '@/api/client';
 
 import { cut } from './errors';
-import { createQueue, STORE, type Queue } from './queue';
-import { local, stage } from './testing';
+import { createQueue, publishBody, STORE, type Queue } from './queue';
+import { local, stage, uploadFile } from './testing';
 import * as transport from './transport';
 import type { LocalFile, PublishBody } from './types';
 
@@ -146,6 +146,16 @@ it('sends, publishes and follows a video until it is live, then deletes the copy
   expect(server.posts[0]).toMatchObject({ kind: 'video', title: 'Night train', caption: 'Rain #neon', location: { city: 'Hanoi' }, visibility: 'public', files: ['v1-IMG_0001.mov'] });
   expect(only(queue)).toMatchObject({ phase: 'posted', live: 'live', posterUrl: '/p.jpg' });
   expect(mockRemoved).toEqual(['file:///v1.mov']);
+});
+
+it('says that nobody can comment only when the person chose so', async () => {
+  const queue = createQueue();
+  await queue.open('me');
+  const key = queue.add([video()]);
+  const ready = { ...only(queue), files: [uploadFile({ result: stage() })] };
+  expect(publishBody(ready)).not.toHaveProperty('comments_enabled');
+  await queue.setForm(key, { noComments: true });
+  expect(publishBody({ ...ready, form: only(queue).form })).toMatchObject({ comments_enabled: false });
 });
 
 it('sends photos one after the other and keeps their order', async () => {

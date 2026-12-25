@@ -3,15 +3,22 @@ import { useState } from 'react';
 import { View } from 'react-native';
 
 import { api } from '@/api/client';
-import { patchCached } from '@/api/engagement';
-import type { PostCard } from '@/api/types';
+import { patchCached, reloadMedia } from '@/api/engagement';
+import { queryClient } from '@/api/query';
+import type { PostCard, StereoLayout } from '@/api/types';
 import { TAGS_HINT, tagsError } from '@/features/explore/fields';
 import { POST_LIMITS, formOf, postChange, type PostForm } from '@/features/profile/postForm';
+import { ViewPicker } from '@/features/upload/ViewPicker';
+import { eyeTooSmall } from '@/features/upload/view';
 import { Button, ErrorState, Field, Loading, Notice, Sheet, Skeleton, Switch, errorText, useToast } from '@/ui';
 
 const postPath = (id: string) => `/api/posts/${encodeURIComponent(id)}`;
 
-/** Title, caption, tags, place and visibility of one's own post. */
+/** Whether every picture of the post is large enough for two eyes. An unknown size is the server's to judge. */
+const allows = (post: PostCard, stereo: StereoLayout) =>
+  stereo === 'mono' || (post.images.length ? post.images : [post]).every(({ width, height }) => !width || !height || !eyeTooSmall(stereo, width, height));
+
+/** The words of one's own post, how it plays, and who can see it and comment on it. */
 export function PostEditSheet({ postId, open, onClose }: { postId: string; open: boolean; onClose: () => void }) {
   const toast = useToast();
   // A tile does not know its visibility. Read it again each time: another phone may have changed it.
@@ -22,9 +29,11 @@ export function PostEditSheet({ postId, open, onClose }: { postId: string; open:
   const set = (fields: Partial<PostForm>) => setEdits({ ...edits, ...fields });
   const save = useMutation({
     mutationFn: (change: object) => api.patch<{ post: PostCard }>(postPath(postId), change),
-    onSuccess: (answer) => {
-      const { title, caption, tags, location, visibility } = answer.post;
-      patchCached('post', postId, { title, caption, tags, location, visibility });
+    onSuccess: (answer, change) => {
+      const { title, caption, tags, location, visibility, comments_enabled } = answer.post;
+      patchCached('post', postId, { title, caption, tags, location, visibility, comments_enabled });
+      if ('comments_enabled' in change) void queryClient.invalidateQueries({ queryKey: [`${postPath(postId)}/comments`] });
+      if ('projection' in change || 'stereo_layout' in change) reloadMedia();
       toast('Saved.');
       onClose();
     },
@@ -57,13 +66,22 @@ export function PostEditSheet({ postId, open, onClose }: { postId: string; open:
               <Field label="City" value={form.city} onChangeText={(city) => set({ city })} maxLength={POST_LIMITS.place} style={{ flex: 1 }} />
               <Field label="Country" value={form.country} onChangeText={(country) => set({ country })} maxLength={POST_LIMITS.place} style={{ flex: 1 }} />
             </View>
+            <ViewPicker view={form.view} onChange={(view) => set({ view })} allows={(stereo) => allows(post!, stereo)} />
           </View>
-          <Switch
-            label="Private"
-            hint="Off your profile and every list. Anyone who has its link can still open it."
-            value={form.isPrivate}
-            onChange={(isPrivate) => set({ isPrivate })}
-          />
+          <View>
+            <Switch
+              label="Private"
+              hint="Off your profile and every list. Anyone who has its link can still open it."
+              value={form.isPrivate}
+              onChange={(isPrivate) => set({ isPrivate })}
+            />
+            <Switch
+              label="Comments"
+              hint={form.comments ? 'People can comment on this post.' : 'Nobody can comment. The comments there are stay hidden until you turn this back on.'}
+              value={form.comments}
+              onChange={(comments) => set({ comments })}
+            />
+          </View>
         </View>
       ) : query.error ? (
         <ErrorState title="This post did not load." error={query.error} onRetry={() => void query.refetch()} retrying={query.isFetching} />
