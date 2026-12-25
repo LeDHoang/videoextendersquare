@@ -1,6 +1,5 @@
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useEffect, useState } from 'react';
-import { StyleSheet } from 'react-native';
 
 import { mediaUrl } from '@/api/client';
 
@@ -37,8 +36,9 @@ export function PreviewClip({ clip }: { clip: string }) {
       nativeControls={false}
       contentFit="cover"
       playsInline
+      pointerEvents="none"
       onFirstFrameRender={() => setStarted(true)}
-      style={[StyleSheet.absoluteFill, { opacity: started ? 1 : 0 }]}
+      style={{ position: 'absolute', width: '100%', height: '100%', opacity: started ? 1 : 0 }}
     />
   );
 }

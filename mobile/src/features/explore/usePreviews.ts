@@ -27,7 +27,7 @@ export function usePreviews(list: RefObject<FlashListRef<GridItem> | null>, item
   const limit = !isOpen || reduceMotion ? 0 : type === NetworkStateType.CELLULAR ? 1 : 2;
 
   const seen = useRef(new Set<string>());
-  const settle = useEffectEvent(() => {
+  const settle = () => {
     const grid = list.current;
     if (!grid || !isOpen || !items.length) return playing.set(new Set());
     const { height } = grid.getWindowSize();
@@ -46,17 +46,18 @@ export function usePreviews(list: RefObject<FlashListRef<GridItem> | null>, item
       if (item.kind === 'reel' && clipOf(item.post)) tiles.push({ key: item.key, share, distance: Math.abs(top + place.height / 2 - height / 2) });
     });
     playing.set(choosePlaying(tiles, playing.get(), limit));
-  });
+  };
 
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const onScroll = () => {
     clearTimeout(timer.current);
     timer.current = setTimeout(settle, STILL_MS);
   };
+  const settleNow = useEffectEvent(settle);
   useEffect(() => {
     // The cells take their place after the first draw.
-    if (limit) timer.current = setTimeout(settle, STILL_MS);
-    else settle();
+    if (limit) timer.current = setTimeout(settleNow, STILL_MS);
+    else settleNow();
     return () => clearTimeout(timer.current);
   }, [items, limit, isOpen]);
   return { playing, onScroll };
