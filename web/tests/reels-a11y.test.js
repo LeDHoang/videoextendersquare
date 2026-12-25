@@ -307,6 +307,7 @@ function loadInert({ docked = false } = {}) {
     </div></body>`).window;
   const $ = (id) => document.getElementById(id);
   $('filters').inert = true; // inert for a reason of its own
+  $('drawer').inert = true; // as in the markup
   const state = { document, commentsDrawer: $('drawer'), frame: $('frame'), isDocked: docked, open: false, full: false, narrow: true };
   state.drawerBlocksPlayer = () => state.open;
   state.isCurrentFullscreen = () => state.full;
@@ -337,6 +338,12 @@ test('Tab reaches nothing the reader cannot see: closed sheet, covered player, p
   assert.equal(inert(), 'filters', 'leaving the player gives everything back');
 });
 
+test('a player that starts docked frees the comments column', () => {
+  const { state, inert } = loadInert({ docked: true });
+  state.syncInert();
+  assert.equal(inert(), 'filters');
+});
+
 test('the sheet starts inert and every change of state syncs it', () => {
   assert.match(html, /<div class="reels-comments-drawer" id="commentsDrawer"[^>]* inert>/);
   const toggle = html.match(/    function toggleDrawer\(open\) \{[\s\S]*?\n    \}\n/)[0];
@@ -351,6 +358,8 @@ test('the sheet starts inert and every change of state syncs it', () => {
 test('the seek bar is a target of its own size, drawn 6px tall', () => {
   const bar = cssRule('.reels-progress-bar');
   assert.match(bar, /height: 6px;/);
+  // Its flex parent is 26px tall and would squeeze the drawn part away.
+  assert.match(bar, /flex-shrink: 0;/);
   assert.match(bar, /box-sizing: content-box;/);
   assert.match(bar, /padding-top: 18px;/);
   assert.match(bar, /background-clip: content-box;/);

@@ -182,7 +182,7 @@ export default function PackTile({ pack, onOpen, onShare, onChanged, ownerAction
           {pack.creator.avatar_url ? (
             <img src={pack.creator.avatar_url} alt="" />
           ) : (
-            <span aria-hidden="true" style={{ backgroundColor: pack.creator.avatar_color }}>
+            <span style={{ backgroundColor: pack.creator.avatar_color }}>
               {(pack.creator.display_name || pack.creator.username).slice(0, 1).toUpperCase()}
             </span>
           )}

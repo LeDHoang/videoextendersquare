@@ -970,6 +970,7 @@
   }
   /* Drawn 6px tall; the clear padding above it is part of the target (24px, and more for a thumb below). */
   .reels-progress-bar {
+    flex-shrink: 0;
     width: 100%;
     height: 6px;
     box-sizing: content-box;
@@ -8568,7 +8569,7 @@
     // Takes out of the Tab order what the reader cannot see: the closed comments sheet, the page behind
     // a fullscreen player, and the player under the phone's full-size sheet. The phone tab bar stays in
     // view beside the sheet, and dialogs and live regions must keep working, so those are left alone.
-    let inertNodes = [];
+    let inertNodes = [commentsDrawer]; // inert in the markup already
     function syncInert() {
       const hidden = [];
       const sheetOpen = drawerBlocksPlayer();
