@@ -1,17 +1,14 @@
 import type { InfiniteData } from '@tanstack/react-query';
 
-import type { Message as ServerMessage, MessagePage, MessagesBootstrap, UnreadCounts } from '@/api/types';
+import type { MessagePage, MessagesBootstrap, UnreadCounts } from '@/api/types';
 
-export type { Conversation } from '@/api/types';
-
-/** `client_id` is the id the sender's app gave the message; only the sender gets it. */
-export type Message = ServerMessage & { client_id?: string | null };
+export type { Conversation, Message } from '@/api/types';
 
 export type Box = 'inbox' | 'requests';
 export type BoxPage = Pick<MessagesBootstrap, 'conversations' | 'next_cursor'>;
 export type BoxData = InfiniteData<BoxPage, string | null>;
 
-export type ThreadPage = Pick<MessagePage, 'conversation' | 'next_before'> & { messages: Message[] };
+export type ThreadPage = Pick<MessagePage, 'conversation' | 'messages' | 'next_before'>;
 
 export type Unread = UnreadCounts & { event_cursor: number };
 

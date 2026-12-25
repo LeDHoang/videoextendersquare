@@ -6,8 +6,6 @@ import { isTemporary, retryDelay } from '../live/live';
 import type { Conversation, Message, MessageBody } from '../types';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-// The phone's fetch has no time limit. Sending again is safe: the server knows the client id.
-const SEND_LIMIT_MS = 30_000;
 // A server that answers but keeps failing. Without a connection the message waits for as long as it takes.
 const SERVER_FAILURES = 5;
 
@@ -83,7 +81,7 @@ export function createOutbox({ userId, storage, post, onSent, onRefused }: Optio
       const { clientId } = entry;
       if (entry.status !== 'sending') update(clientId, { status: 'sending', error: undefined });
       try {
-        const { message, conversation } = await limited(post(entry));
+        const { message, conversation } = await post(entry);
         if (stopped) break;
         failures = serverFailures = 0;
         const conversationId = conversation?.id ?? message.conversation_id;
@@ -165,11 +163,3 @@ export function createOutbox({ userId, storage, post, onSent, onRefused }: Optio
 }
 
 export type Outbox = ReturnType<typeof createOutbox>;
-
-function limited<T>(promise: Promise<T>): Promise<T> {
-  let timer: ReturnType<typeof setTimeout>;
-  const limit = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error('No answer from the server.')), SEND_LIMIT_MS);
-  });
-  return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
-}

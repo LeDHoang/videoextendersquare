@@ -13,7 +13,7 @@ export function message(id: string, at: number, over: Partial<Message> = {}): Me
   return {
     id, conversation_id: 'c1', sender_id: ana.id, kind: 'text', content: { text }, text, post_id: null, post: null,
     pack_id: null, pack: null, attachment_unavailable: false, encryption_unavailable: false, deleted: false,
-    can_delete: false, can_report: true, read_by_recipient: false,
+    can_delete: false, can_report: true, read_by_recipient: false, client_id: null,
     created_at: new Date(Date.UTC(2026, 0, 1) + at * 1000).toISOString().replace('Z', '+00:00'), ...over,
   };
 }
