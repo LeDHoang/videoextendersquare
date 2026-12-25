@@ -41,7 +41,7 @@ export const Bubble = memo(function Bubble({ item, name, onMenu, onRetry, onDisc
     haptic('thud');
     onMenu(item);
   };
-  const state = status === 'waiting' ? 'Waiting for a connection' : status === 'failed' ? 'Not sent' : item.receipt;
+  const state = status === 'failed' ? 'Not sent' : item.receipt;
   const note = isCard ? message.content.text : '';
   const label = [mine ? 'You' : name, describe(message), note, item.time, state].filter(Boolean).join(', ');
 

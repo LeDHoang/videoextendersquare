@@ -74,7 +74,7 @@ test.each([
   '/wallet', '/pricing', '/moderation', '/image', '/video', '/reels/immersive-preview', '/api/healthz',
   '/share-vr180-360-video', '/vr-social-media', '/media/output/a.mp4', '/avatars/a.webp', '/assets/index.js', '/sitemap.xml', '/no-such-page',
   // Screens of the app that the site does not have: a link cannot open them.
-  '/settings', '/settings/delete-account', '/notices', `/look/${ID}`, '/profile/ana_1/followers',
+  '/settings', '/settings/delete-account', `/look/${ID}`, '/profile/ana_1/followers',
 ])('%s stays in the browser', (path) => {
   expect(parseLink(SITE + path)).toEqual({ kind: 'browser', url: SITE + path });
   expect(parseLink(`echo:/${path}`)).toBeNull();

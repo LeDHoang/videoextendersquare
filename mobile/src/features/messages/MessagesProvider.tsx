@@ -34,9 +34,9 @@ export function MessagesProvider({ children }: { children: ReactNode }) {
   const userId = user?.id;
   const [messaging, setMessaging] = useState<Messaging | null>(null);
   const [readyFor, setReadyFor] = useState<Messaging | null>(null);
-  const [offline, setOffline] = useState(false);
+  const [isLate, setIsLate] = useState(false);
   const isForeground = useForeground();
-  const network = useNetworkChanges();
+  const { changes, isConnected } = useNetwork();
 
   useEffect(() => {
     if (!userId) return;
@@ -58,18 +58,19 @@ export function MessagesProvider({ children }: { children: ReactNode }) {
   // A new network means a new connection, at once: the old one hangs until its time limit.
   useEffect(() => {
     if (!messaging || !isForeground) return;
-    let late = setTimeout(setOffline, OFFLINE_AFTER_MS, true);
+    let late = setTimeout(setIsLate, OFFLINE_AFTER_MS, true);
     const disconnect = messaging.connect((status) => {
       clearTimeout(late);
-      if (status === 'live') setOffline(false);
-      else late = setTimeout(setOffline, OFFLINE_AFTER_MS, true);
+      if (status === 'live') setIsLate(false);
+      else late = setTimeout(setIsLate, OFFLINE_AFTER_MS, true);
     });
     return () => {
       clearTimeout(late);
       disconnect();
     };
-  }, [messaging, isForeground, network]);
+  }, [messaging, isForeground, changes]);
 
+  const offline = isLate || !isConnected;
   const value = useMemo(() => ({ messaging, ready: messaging !== null && readyFor === messaging, offline }), [messaging, readyFor, offline]);
   return <MessagesContext value={value}>{children}</MessagesContext>;
 }
@@ -86,19 +87,20 @@ export function useForeground(): boolean {
   );
 }
 
-/** A number that goes up each time the phone gets a network. */
-function useNetworkChanges(): number {
-  const [changes, setChanges] = useState(0);
+/** Whether the phone has a network, and a number that goes up each time it gets one. */
+function useNetwork() {
+  const [network, setNetwork] = useState({ changes: 0, isConnected: true });
   useEffect(() => {
     let last: string | undefined;
     const subscription = Network.addNetworkStateListener(({ type, isConnected }) => {
-      const next = isConnected ? type : undefined;
-      if (next && next !== last) setChanges((count) => count + 1);
+      const next = isConnected === false ? undefined : type;
+      const isNew = next !== undefined && next !== last;
       last = next;
+      setNetwork(({ changes }) => ({ changes: isNew ? changes + 1 : changes, isConnected: next !== undefined }));
     });
     return () => subscription.remove();
   }, []);
-  return changes;
+  return network;
 }
 
 export const useMessaging = () => use(MessagesContext);

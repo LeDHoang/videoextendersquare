@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Pressable, ScrollView, TextInput, View } from 'react-native';
+import { Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
 
 import { useTheme } from '@/theme';
 import { Chip, IconButton, Text, haptic } from '@/ui';
@@ -71,6 +71,8 @@ export function Composer({ draftKey, onSend, held, autoFocus }: ComposerProps) {
             accessibilityLabel="Message"
             placeholder="Message"
             multiline
+            // A browser starts with two.
+            rows={Platform.OS === 'web' ? 1 : undefined}
             autoFocus={autoFocus}
             value={text}
             onChangeText={write}

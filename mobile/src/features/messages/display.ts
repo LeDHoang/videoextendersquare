@@ -28,29 +28,35 @@ export type ThreadItem = ThreadRow & {
   day?: string;
   /** Under the last message of a group. */
   time?: string;
-  /** Under the newest own message that arrived, and the newest that was read. */
-  receipt?: 'Sent' | 'Read';
+  /** Under the newest own message that arrived, the newest that was read, and the last of those that wait. */
+  receipt?: 'Sent' | 'Read' | 'Waiting for a connection';
   /** The message above belongs to the same group. */
   joined: boolean;
 };
 
 /** The rows of a thread as the list shows them: newest first. */
 export function threadItems(rows: ThreadRow[], me: string, now = new Date()): ThreadItem[] {
+  // Messages go out in order: behind one that waits, the others wait too.
+  const firstWaiting = rows.findIndex((row) => row.status === 'waiting');
+  const waits = (row: ThreadRow, index: number) => firstWaiting >= 0 && index >= firstWaiting && row.status !== 'failed';
   const times = rows.map(({ message }) => (message.created_at ? parseTime(message.created_at) : now));
   const newDay = (index: number) => index === 0 || startOfDay(times[index]!) !== startOfDay(times[index - 1]!);
   const joined = (index: number) => index > 0 && !newDay(index)
     && rows[index]!.message.sender_id === rows[index - 1]!.message.sender_id
     && times[index]!.getTime() - times[index - 1]!.getTime() < TOGETHER_MS;
-  const lastWhere = (test: (row: ThreadRow) => boolean) => rows.findLastIndex((row) => row.message.sender_id === me && !row.message.deleted && test(row));
+  const lastWhere = (test: (row: ThreadRow, index: number) => boolean) => (
+    rows.findLastIndex((row, index) => row.message.sender_id === me && !row.message.deleted && test(row, index))
+  );
   const sent = lastWhere((row) => row.status === 'sent');
   const read = lastWhere((row) => row.message.read_by_recipient);
+  const waiting = lastWhere(waits);
 
   return rows.map((row, index): ThreadItem => ({
     ...row,
     mine: row.message.sender_id === me,
     day: newDay(index) ? dayLabel(times[index]!, now) : undefined,
     time: index === rows.length - 1 || !joined(index + 1) || index === read ? clock.format(times[index]!) : undefined,
-    receipt: index === read ? 'Read' : index === sent ? 'Sent' : undefined,
+    receipt: index === read ? 'Read' : index === sent ? 'Sent' : index === waiting ? 'Waiting for a connection' : undefined,
     joined: joined(index),
   })).reverse();
 }
