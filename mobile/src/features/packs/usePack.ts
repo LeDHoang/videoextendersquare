@@ -11,7 +11,7 @@ export type PackAnswer = { pack: PackDetail };
 export const packPath = (id: string) => `/api/packs/${encodeURIComponent(id)}`;
 
 export function usePack(id: string, enabled = true) {
-  return useQuery({
+  const query = useQuery({
     queryKey: [packPath(id)],
     select: (answer: PackAnswer) => answer.pack,
     enabled,
@@ -19,6 +19,8 @@ export function usePack(id: string, enabled = true) {
     staleTime: 0,
     subscribed: useIsFocused(),
   });
+  // Removed, or of someone who is blocked now: the copy from before must not show.
+  return { ...query, data: query.error?.status === 404 ? undefined : query.data };
 }
 
 /** Takes over the pack from an answer to a change, on its page and in every list. */

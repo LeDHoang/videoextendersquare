@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useIsFocused } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 
 import { api, type ApiError } from '@/api/client';
 
@@ -50,8 +50,18 @@ export function usePagedList<P extends Page>(path: string, params: Params = {}, 
   };
   const loadMore = () => {
     // The list asks again on every small change of its rows.
-    if (query.hasNextPage && !query.isFetching && !query.error) void query.fetchNextPage();
+    if (query.isFetching) wanted.current = !query.isFetchingNextPage;
+    else if (query.hasNextPage && !query.error) void query.fetchNextPage();
   };
+  // The list came to its end while it was read again, and does not ask a second time.
+  const wanted = useRef(false);
+  const catchUp = useEffectEvent(() => {
+    if (wanted.current) loadMore();
+    wanted.current = false;
+  });
+  useEffect(() => {
+    if (!query.isFetching) catchUp();
+  }, [query.isFetching]);
 
   return {
     pages: query.data?.pages,

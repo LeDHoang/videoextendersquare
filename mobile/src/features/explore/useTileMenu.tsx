@@ -53,8 +53,8 @@ export function useTileMenu(hideCreator = false): { openMenu: (item: GridItem) =
 
   const items: MenuItem[] = [
     { label: isSaved ? 'Remove from Saved' : 'Save', icon: 'save', onPress: toggleSave },
-    { label: 'Share', icon: 'share', onPress: () => setShown('share') },
   ];
+  if (!isPack || item.pack.status !== 'draft') items.push({ label: 'Share', icon: 'share', onPress: () => setShown('share') });
   if (!hideCreator) items.push({ label: `Go to @${username}`, icon: 'profile', onPress: () => router.push({ pathname: '/profile/[username]', params: { username } }) });
   if (isMine && isPack) items.push({ label: 'Edit pack', icon: 'edit', onPress: () => router.push({ pathname: '/packs/[packId]/edit', params: { packId: id } }) });
   if (isMine && !isPack) {

@@ -22,16 +22,15 @@ function Blocked() {
   const { data, error, isFetching, refetch } = useQuery<{ users: BlockedUser[] }>({ queryKey: ['/api/users/me/blocked'], staleTime: 0 });
 
   const unblock = (username: string) =>
-    block.mutate(
-      { username, on: false },
-      {
-        onSuccess: () =>
-          toast(`@${username} is unblocked.`, {
-            label: 'Undo',
-            // The list has lost the row, so it loads again.
-            onPress: () => block.mutate({ username, on: true }, { onSuccess: () => void refetch() }),
-          }),
-      },
+    // Not a callback of `mutate`: of two quick taps only the last one gets that.
+    block.mutateAsync({ username, on: false }).then(
+      () =>
+        toast(`@${username} is unblocked.`, {
+          label: 'Undo',
+          // The list has lost the row, so it loads again.
+          onPress: () => block.mutate({ username, on: true }, { onSuccess: () => void refetch() }),
+        }),
+      () => {},
     );
 
   return (

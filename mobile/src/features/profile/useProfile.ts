@@ -24,5 +24,6 @@ export function useProfile(username: string) {
     select: (answer: { users: BlockedUser[] }) => answer.users,
   });
   const blocked = isGone ? list.data?.find((user) => user.username.toLowerCase() === cleanName(username)) : undefined;
-  return { ...query, isGone, blocked, isPending: query.isPending || (isGone && list.isLoading) };
+  // Blocked, or closed since: the copy from before must not show.
+  return { ...query, data: isGone ? undefined : query.data, isGone, blocked, isPending: query.isPending || (isGone && list.isLoading) };
 }

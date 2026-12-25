@@ -1,4 +1,4 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useEffectEvent, useState } from 'react';
 import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -53,9 +53,11 @@ function Player({ postId, pack, start, list }: PlayerProps) {
   if (!found && feed.reels.some((reel) => reel.post_id === postId)) setFound(true);
   const isLost = !pack && !found && feed.reels.length > 0;
   const leave = useEffectEvent(close);
+  // Blocked from the profile that lies over it: that one goes first.
+  const focused = useIsFocused();
   useEffect(() => {
-    if (isGone && hadReels) leave();
-  }, [isGone, hadReels]);
+    if (isGone && hadReels && focused) leave();
+  }, [isGone, hadReels, focused]);
 
   const again = () => {
     place.set(feed.reels[0].post_id);

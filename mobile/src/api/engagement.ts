@@ -100,7 +100,11 @@ export function useBlock() {
       on
         ? edit((node) => (madeBy(node, username) ? GONE : node))
         : edit((node) => (node.username === username ? GONE : node), '/api/users/me/blocked'),
-    onSuccess: () => stale('/api/'),
+    onSuccess: (_answer, { on }) => {
+      stale('/api/');
+      // Unblocked, their things come back, also on the screen that shows now. Only the reels do not jump.
+      if (!on) void queryClient.refetchQueries({ type: 'active', predicate: ({ queryKey, state }) => state.isInvalidated && queryKey[0] !== '/api/reels/feed' });
+    },
     onError: (_error, _change, undo) => undo?.(),
   });
 }

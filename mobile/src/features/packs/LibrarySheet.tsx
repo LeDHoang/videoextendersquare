@@ -1,5 +1,5 @@
 import { FlashList } from '@shopify/flash-list';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, View } from 'react-native';
 
 import type { PostPage, ReelsPage } from '@/api/types';
@@ -48,6 +48,12 @@ function Library({ username, members, onToggle }: Omit<LibrarySheetProps, 'open'
     const rows: TilePost[] = mine.pages?.flatMap((page) => page.items.filter((post) => post.visibility === 'public')) ?? [];
     return unique(rows, (post) => post.post_id);
   }, [from, mine.pages, all.pages]);
+  // Pages of private reels only: an empty list never comes to its end by itself.
+  const { hasMore, retrying } = list;
+  const more = useEffectEvent(() => list.loadMore());
+  useEffect(() => {
+    if (!posts.length && hasMore && !retrying) more();
+  }, [posts, hasMore, retrying]);
   const isFull = members.length >= PACK_LIMITS.max;
 
   return (

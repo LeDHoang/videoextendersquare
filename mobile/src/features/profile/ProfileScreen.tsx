@@ -20,6 +20,8 @@ export function ProfileScreen() {
   const [shown, setShown] = useState<'menu' | 'share' | 'report' | 'block' | null>(null);
   const close = () => setShown(null);
   const username = profile?.username ?? cleanName(params.username);
+  // The list of blocked people loses the name at once; the profile is a moment behind.
+  const isUnblocking = block.variables?.on === false && (block.isPending || isFetching);
 
   const blockPerson = async () => {
     await block.mutateAsync({ username, on: true });
@@ -54,13 +56,13 @@ export function ProfileScreen() {
       }>
       {profile ? (
         <ProfileView key={profile.id} profile={profile} startTab={params.tab} />
-      ) : isPending ? (
+      ) : isPending || isUnblocking ? (
         <ProfileSkeleton />
       ) : blocked ? (
         <EmptyState
           title={`You blocked @${blocked.username}.`}
           body="You do not see each other’s content."
-          action={{ label: 'Unblock', onPress: () => block.mutate({ username: blocked.username, on: false }, { onSuccess: () => void refetch() }) }}
+          action={{ label: 'Unblock', onPress: () => block.mutate({ username: blocked.username, on: false }, { onSuccess: () => void refetch(), onError: (reason) => toast(errorText(reason)) }) }}
         />
       ) : isGone ? (
         <EmptyState title="Profile not found." body={`Nobody on ECHO is called @${username}, or the account is closed.`} action={{ label: 'Go to Explore', onPress: () => router.navigate('/explore') }} />

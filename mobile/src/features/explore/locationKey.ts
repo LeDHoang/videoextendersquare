@@ -6,7 +6,8 @@ export function locationKey({ city, country }: Pick<Location, 'city' | 'country'
   return place && [place, slug(country)].filter(Boolean).join('--');
 }
 
-function slug(value = ''): string {
+/** Also mirrors tag_slug(), the address of a tag. */
+export function slug(value = ''): string {
   return value
     .normalize('NFC')
     .toLowerCase()

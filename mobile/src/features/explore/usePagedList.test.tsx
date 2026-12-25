@@ -55,6 +55,18 @@ describe('usePagedList', () => {
     expect(result.current.refreshing).toBe(false);
   });
 
+  it('loads on after a refresh when the list came to its end meanwhile', async () => {
+    get.mockResolvedValueOnce({ rows: ['a'], next_cursor: 'c1' });
+    const { result } = await list();
+    await waitFor(() => expect(result.current.hasMore).toBe(true));
+    let answer: (page: Rows) => void = () => {};
+    get.mockReturnValueOnce(new Promise((resolve) => (answer = resolve))).mockResolvedValueOnce({ rows: ['b'], next_cursor: null });
+    await act(async () => result.current.refresh());
+    await act(async () => result.current.loadMore());
+    await act(async () => answer({ rows: ['a2'], next_cursor: 'c2' }));
+    await waitFor(() => expect(rows(result.current.pages)).toEqual(['a2', 'b']));
+  });
+
   it('keeps the rows when the next page fails, waits for a tap, and then asks for that page', async () => {
     get.mockResolvedValueOnce({ rows: ['a'], next_cursor: 'c1' }).mockRejectedValueOnce(new ApiError('No', 400));
     const { result } = await list();
@@ -108,6 +120,17 @@ test('a missing profile that I blocked says so', async () => {
   const nobody = await renderHook(() => useProfile('nobody'), { wrapper });
   await waitFor(() => expect(nobody.result.current.isPending).toBe(false));
   expect(nobody.result.current).toMatchObject({ isGone: true, blocked: undefined });
+});
+
+test('a person seen before who is gone now does not show from the cache', async () => {
+  queryClient.setQueryData(['/api/users/carol'], { user: { id: 'u3', username: 'carol' } }, { updatedAt: 1 });
+  get.mockImplementation(async (path) => {
+    if (path === '/api/users/me/blocked') return { users: [] };
+    throw new ApiError('Not here', 404);
+  });
+  const { result } = await renderHook(() => useProfile('carol'), { wrapper });
+  await waitFor(() => expect(result.current.isGone).toBe(true));
+  expect(result.current.data).toBeUndefined();
 });
 
 test('asks for posts on their way until none is, then the lists load again', async () => {

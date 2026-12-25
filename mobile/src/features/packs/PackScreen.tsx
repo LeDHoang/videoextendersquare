@@ -43,7 +43,7 @@ export function PackScreen() {
     if (pack) open(pack);
   }, [pack]);
 
-  if (pack) return <PackPage pack={pack} play={play} reloadError={error} reload={() => void refetch()} />;
+  if (pack) return <PackPage pack={pack} play={play} reloadError={error} reload={refetch} />;
   return (
     <Screen header={<Header title="Reel Pack" />}>
       {error?.status === 404 ? (
@@ -67,13 +67,14 @@ export function PackScreen() {
 
 type Shown = 'menu' | 'share' | 'report' | 'block' | 'delete' | null;
 
-function PackPage({ pack, play, reloadError, reload }: { pack: PackDetail; play: (from: PlayFrom | null) => void; reloadError: Error | null; reload: () => void }) {
+function PackPage({ pack, play, reloadError, reload }: { pack: PackDetail; play: (from: PlayFrom | null) => void; reloadError: Error | null; reload: () => Promise<unknown> }) {
   const router = useRouter();
   const client = useQueryClient();
   const toast = useToast();
   const requireSignIn = useRequireSignIn();
   const { color, radius } = useTheme();
   const [shown, setShown] = useState<Shown>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const close = () => setShown(null);
   const like = useLike('pack');
   const save = useSave('pack');
@@ -91,7 +92,7 @@ function PackPage({ pack, play, reloadError, reload }: { pack: PackDetail; play:
       toast(done);
     },
     // It changed on another phone: show that before the next try.
-    onError: reload,
+    onError: () => void reload(),
   });
   const publish = () => change.mutate({ step: 'publish', done: 'Published.' });
   const remove = async () => {
@@ -134,7 +135,11 @@ function PackPage({ pack, play, reloadError, reload }: { pack: PackDetail; play:
   return (
     <Screen
       scroll
-      onRefresh={reload}
+      refreshing={refreshing}
+      onRefresh={() => {
+        setRefreshing(true);
+        void reload().finally(() => setRefreshing(false));
+      }}
       style={{ paddingTop: 0 }}
       header={
         <Header

@@ -72,7 +72,14 @@ export function ProfileView({ profile, startTab }: { profile: Profile; startTab?
         source={tab === 'saved' ? 'saved_packs' : 'profile_packs'}
         hideCreator={tab !== 'saved'}
         errorTitle={tab === 'packs' || (tab === 'saved' && savedKind === 'packs') ? 'The packs did not load.' : 'The posts did not load.'}
-        onRefresh={() => void client.invalidateQueries({ queryKey: [path] })}
+        onRefresh={() => {
+          void client.invalidateQueries({ queryKey: [path] });
+          if (isMe) {
+            void client.invalidateQueries({ queryKey: [`${path}/posts`, { limit: 10 }] });
+            void client.invalidateQueries({ queryKey: ['/api/users/me/storage'] });
+          }
+          if (hasPacks && list !== packs) packs.refresh();
+        }}
         header={
           <View style={{ gap: 20, paddingTop: 20 }}>
             <Identity profile={profile} />

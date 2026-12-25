@@ -18,17 +18,22 @@ export function PackEditorScreen() {
   const { packId } = useLocalSearchParams<{ packId?: string }>();
   const { user, status } = useSession();
   const config = useConfig();
-  const { data: pack, error, isFetching, refetch } = usePack(packId ?? '', Boolean(packId && user));
+  const { data: pack, error, isFetching, isFetchedAfterMount, refetch } = usePack(packId ?? '', Boolean(packId && user));
   const title = packId ? 'Edit Reel Pack' : 'New Reel Pack';
 
-  if (user && packId && pack?.viewer_state.can_edit) return <Editor key={packId} title={title} username={user.username} initial={draftOf(pack)} />;
-  if (user && !packId && config.data?.features.reel_packs.creation) return <Editor title={title} username={user.username} initial={emptyDraft} />;
+  // The draft lives in the editor. It stays open when the session ends, for the same person to sign in and save.
+  const [editing, setEditing] = useState<{ username: string; initial: PackDraft } | null>(null);
+  if (editing && user && user.username !== editing.username) setEditing(null);
+  // The cached pack can be older than the one to change.
+  if (!editing && user && packId && isFetchedAfterMount && !error && pack?.viewer_state.can_edit) setEditing({ username: user.username, initial: draftOf(pack) });
+  if (!editing && user && !packId && config.data?.features.reel_packs.creation) setEditing({ username: user.username, initial: emptyDraft });
+  if (editing) return <Editor title={title} {...editing} />;
 
   return (
     <Screen header={<Header title={title} />}>
       {!user && status !== 'loading' ? (
         <EmptyState title="Sign in to make a Reel Pack." body="A pack puts 3 to 30 reels in one collection, in your order." action={{ label: 'Sign in', onPress: () => router.push('/login') }} />
-      ) : pack ? (
+      ) : pack && !pack.viewer_state.can_edit ? (
         <EmptyState title="This pack is not yours." body="Only its creator can edit it." action={{ label: 'Open the pack', onPress: () => router.replace({ pathname: '/packs/[packId]', params: { packId: pack.id } }) }} />
       ) : error?.status === 404 ? (
         <EmptyState title="This pack is not here." body="It was removed, or it is a draft that only its creator can see." />

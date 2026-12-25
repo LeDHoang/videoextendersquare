@@ -2,13 +2,16 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 
 import type { TagPage } from '@/api/types';
 import { CollectionPage } from '@/features/explore/CollectionPage';
+import { slug } from '@/features/explore/locationKey';
 import { usePagedList } from '@/features/explore/usePagedList';
 import { Chip } from '@/ui';
 
 export function TagScreen() {
   const router = useRouter();
   const tag = useLocalSearchParams<{ tag: string }>().tag.replace(/^#/, '');
-  const list = usePagedList<TagPage>(`/api/reels/tags/${encodeURIComponent(tag)}`, { sort: 'trending', limit: 24 });
+  // A label can hold what an address cannot: "24/7".
+  const key = slug(tag) || tag;
+  const list = usePagedList<TagPage>(`/api/reels/tags/${encodeURIComponent(key)}`, { sort: 'trending', limit: 24 });
   const first = list.pages?.[0];
   const name = `#${first?.tag.name ?? tag}`;
   return (
@@ -17,7 +20,7 @@ export function TagScreen() {
       kind="Tag"
       title={name}
       stats={first?.tag}
-      filter={{ tag: first?.tag.slug ?? tag }}
+      filter={{ tag: key }}
       packsTitle={`Curated for ${name}`}
       related={{
         title: 'Related tags',
