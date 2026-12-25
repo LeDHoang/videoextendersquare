@@ -113,7 +113,7 @@ export function markReadUpTo(thread: Thread, messageId: string): Thread {
 /** The loaded thread answers for this message: it contains it, or it starts after it. */
 export function covers({ conversation, messages, before }: Thread, { to, clientId, message }: OutboxEntry): boolean {
   if (to !== conversation.id) return false;
-  return messages.some((row) => row.id === message?.id || row.client_id === clientId)
+  return messages.some((row) => row.client_id === clientId)
     || Boolean(before && message && inOrder(message, messages[0]!) < 0);
 }
 
@@ -128,7 +128,7 @@ export type ThreadRow = {
 /** What the screen shows: the server's messages, then the ones still on their way out, in the order they were written. */
 export function threadRows(messages: Message[], outbox: OutboxEntry[], me: string): ThreadRow[] {
   const rows: ThreadRow[] = messages.map((message) => ({
-    key: message.client_id ?? outbox.find((entry) => entry.message?.id === message.id)?.clientId ?? message.id,
+    key: message.client_id ?? message.id,
     message,
     status: 'sent',
   }));
@@ -147,10 +147,11 @@ export function threadRows(messages: Message[], outbox: OutboxEntry[], me: strin
 
 function unsent(entry: OutboxEntry, me: string): Message {
   const { body } = entry;
+  const text = body.kind === 'text' ? body.text : body.kind === 'emote' ? body.emote : '';
   return {
     id: entry.clientId, conversation_id: entry.to, sender_id: me, kind: body.kind,
-    content: body.kind === 'text' ? { text: body.text } : { emote: body.emote },
-    text: body.kind === 'text' ? body.text : body.emote,
+    content: body.kind === 'gif' ? { url: body.gif_url, preview_url: body.gif_preview_url, title: body.gif_title } : { [body.kind]: text },
+    text,
     post_id: null, post: null, pack_id: null, pack: null, attachment_unavailable: false, encryption_unavailable: false,
     deleted: false, can_delete: false, can_report: false, read_by_recipient: false,
     created_at: entry.createdAt, client_id: entry.clientId,

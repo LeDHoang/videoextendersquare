@@ -3,6 +3,9 @@ import { SplashScreen, Stack, ThemeProvider as NavigationTheme, DarkTheme, Defau
 import { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
+import { AppGate } from '@/features/auth/AppGate';
+import { MessagesProvider } from '@/features/messages/MessagesProvider';
+import { AppNotifications } from '@/features/notifications/Notifications';
 import { SessionProvider } from '@/session';
 import { ThemeProvider, fontFiles, useTheme } from '@/theme';
 import { Button, Screen, Text, ToastProvider } from '@/ui';
@@ -15,9 +18,11 @@ export default function RootLayout() {
       <KeyboardProvider>
         <ThemeProvider>
           <SessionProvider>
-            <ToastProvider>
-              <Pages />
-            </ToastProvider>
+            <MessagesProvider>
+              <ToastProvider>
+                <Pages />
+              </ToastProvider>
+            </MessagesProvider>
           </SessionProvider>
         </ThemeProvider>
       </KeyboardProvider>
@@ -37,10 +42,13 @@ function Pages() {
   const base = scheme === 'dark' ? DarkTheme : DefaultTheme;
   return (
     <NavigationTheme value={{ ...base, colors: { ...base.colors, background: color.bg, card: color.bg, text: color.ink, border: color.rule, primary: color.accent } }}>
-      <Stack screenOptions={{ headerShown: false }}>
-        <Stack.Screen name="(tabs)" />
-        <Stack.Screen name="look/[postId]" options={{ presentation: 'fullScreenModal' }} />
-      </Stack>
+      <AppGate>
+        <Stack screenOptions={{ headerShown: false }}>
+          <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="look/[postId]" options={{ presentation: 'fullScreenModal' }} />
+        </Stack>
+        <AppNotifications />
+      </AppGate>
     </NavigationTheme>
   );
 }

@@ -24,9 +24,9 @@ const SCREENS: [path: RegExp, params?: string[]][] = [
   [/^\/profile\/[^/]+$/, ['tab']],
   [/^\/packs\/[^/]+$/, ['play', 'item', 'restart']],
   [/^\/packs\/[^/]+\/edit$/],
-  [/^\/messages$/, ['user']],
+  [/^\/messages$/],
   [/^\/messages\/[^/]+$/],
-  [/^\/(upload|settings\/profile|terms|privacy|rules|about|forgot-password)$/],
+  [/^\/(upload|settings\/profile|terms|privacy|rules|about|forgot-password|notices)$/],
   [/^\/support$/, ['category', 'link']],
   [/^\/(login|signup)$/, ['next']],
   [/^\/(verify-email|reset-password)$/, ['token']],
@@ -40,6 +40,9 @@ export function appPath(pathname: string, query: URLSearchParams): string | null
   // The site's old form of a reel link.
   const post = path === '/reels' ? query.get('post') : null;
   if (post) return `/reels/${encodeURIComponent(post)}`;
+  // The site's link to write to somebody.
+  const user = path === '/messages' ? query.get('user') : null;
+  if (user) return `/messages/@${encodeURIComponent(user)}`;
   const screen = SCREENS.find(([pattern]) => pattern.test(path));
   if (!screen) return null;
   const kept = new URLSearchParams();

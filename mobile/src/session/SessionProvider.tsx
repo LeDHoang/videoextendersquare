@@ -7,6 +7,7 @@ import { ApiError, api, onSessionLost } from '@/api/client';
 import { queryClient } from '@/api/query';
 import type { Me } from '@/api/types';
 import { dropSession, hasSession, ready } from '@/session/jar';
+import { stopPush } from '@/session/push';
 
 export type Credentials = {
   /** Email address or username. */
@@ -100,6 +101,7 @@ export function SessionProvider({ children }: PropsWithChildren) {
     // Signing out always works on this device, also when the server cannot be told.
     await api.post('/api/auth/logout', {}, { signal: stop.signal }).catch(() => {});
     clearTimeout(timer);
+    void stopPush();
     dropSession(sent);
     settle(null);
   }, [settle]);
