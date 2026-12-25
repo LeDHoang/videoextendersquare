@@ -36,9 +36,10 @@ describe('usePagedList', () => {
     const { result } = await list();
     await waitFor(() => expect(result.current.hasMore).toBe(true));
     await act(async () => result.current.loadMore());
+    await waitFor(() => expect(rows(result.current.pages)).toEqual(['a', 'b']));
     await act(async () => result.current.loadMore());
+    await waitFor(() => expect(rows(result.current.pages)).toEqual(['a', 'b', 'c']));
     await act(async () => result.current.loadMore());
-    expect(rows(result.current.pages)).toEqual(['a', 'b', 'c']);
     expect(params()).toEqual([{ sort: 'newest' }, { sort: 'newest', cursor: 'c1' }, { sort: 'newest', offset: 24 }]);
   });
 
