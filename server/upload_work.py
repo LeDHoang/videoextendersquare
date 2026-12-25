@@ -24,8 +24,9 @@ from server.settings import env_int
 
 # How long a request waits for the work before replying that it is under way.
 INLINE_WAIT_S = float(env_int("SX_UPLOAD_INLINE_WAIT_S", 20, minimum=0))
-# Work is dropped this long after it started, once it is done.
-KEEP_S = 3600
+# Work is dropped this long after it started, once it is done: as long as the
+# stage it describes lives (STAGE_TTL_S in server/routers/video.py).
+KEEP_S = 6 * 60 * 60
 
 _POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="upload-work")
 

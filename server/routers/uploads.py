@@ -19,10 +19,12 @@ from concurrent.futures import Future, ThreadPoolExecutor, wait
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal
+from weakref import WeakValueDictionary
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from PIL import Image, ImageOps
 from pydantic import BaseModel, field_validator
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from pipeline.stereo_detect import detect_single_fisheye, eye_size
@@ -33,8 +35,9 @@ from server.jobs import JobStatus, job_manager, job_retention_seconds
 from server.social.auth import AuthContext, aware, require_auth, require_auth_csrf, stage_owner_matches
 from server.social.database import get_db
 from server.social.geometry import GeometryError, check_geometry, normalize_geometry
+from server.social.models import Post
 from server.social.services import (
-    MAX_POST_IMAGES, create_or_update_post, pending_post_card, post_card, stereo_half_for,
+    MAX_POST_IMAGES, create_or_update_post, pending_post_card, post_card, shared_preview_urls, stereo_half_for,
 )
 
 logger = logging.getLogger(__name__)
@@ -869,6 +872,23 @@ def my_uploads(
     }
 
 
+# One publish at a time per person and stage: the second of two finds the first one's post.
+_publishing: WeakValueDictionary = WeakValueDictionary()
+
+
+def _stage_post(db: Session, user_id: str, stage_id: str) -> tuple[str, Post | None]:
+    """The id a post of this stage gets, and that post when it exists.
+
+    The id follows from the person and the stage, so the primary key keeps a
+    stage from becoming two posts. A deleted or failed post does not count:
+    the stage can be posted again, under the next id.
+    """
+    post_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"echo-upload:{user_id}:{stage_id}"))
+    while (post := db.get(Post, post_id)) and (post.deleted_at is not None or post.status == "failed"):
+        post_id = str(uuid.uuid5(uuid.NAMESPACE_URL, post_id))
+    return post_id, post
+
+
 @router.post("/publish")
 def publish_upload(
     req: PublishRequest,
@@ -876,11 +896,57 @@ def publish_upload(
     context: AuthContext = Depends(require_auth_csrf),
     db: Session = Depends(get_db),
 ):
+    """Create an owned post of the chosen file. A stage makes one post: asked again
+    (an app that lost the answer), the reply is the post it already made."""
+    if not req.stage_id:
+        return _publish_once(req, request, context, db, None)
+    user_id = context.user.id
+    db.commit()  # Waiting holds no pooled connection.
+    with _publishing.setdefault((user_id, req.stage_id), threading.Lock()):
+        post_id, post = _stage_post(db, user_id, req.stage_id)
+        if post is None:
+            try:
+                return _publish_once(req, request, context, db, post_id)
+            except IntegrityError:
+                post = _stage_post(db, user_id, req.stage_id)[1]
+                if post is None:
+                    raise
+    preview_url = shared_preview_urls(post)["preview_url"] if post.media_type == "image" else None
+    return _publish_answer(post, db, user_id, preview_url)
+
+
+def _publish_answer(post: Post, db: Session, user_id: str, preview_url: str | None) -> dict:
+    card = post_card(post, db, user_id)
+    processing = post.status == "processing"
+    return {
+        "post_id": post.id,
+        "rel_path": post.media_path,
+        "media_url": None if processing else media_store.public_url(post.media_path),
+        "media_type": post.media_type,
+        # A video's poster and copies come from the media worker, so its
+        # response carries neither URL.
+        "preview_url": preview_url,
+        "poster_url": preview_url,
+        # Nothing is stored under a waiting post's names until the conversion lands.
+        "meta": pending_post_card(card, post) if processing else card,
+        # A video post is hidden until the media worker has made its copies;
+        # its media_url, preview_url and poster_url are null until then.
+        "processing": processing,
+    }
+
+
+def _publish_once(
+    req: PublishRequest,
+    request: Request,
+    context: AuthContext,
+    db: Session,
+    post_id: str | None,
+) -> dict:
     """Copy the chosen file into output/uploads/ and create an owned post."""
     trace_id = req.stage_id or upload_log.trace_for_job(req.job_id)
     started = time.monotonic()
     try:
-        body = _publish_upload(req, request, context, db, trace_id)
+        body = _publish_upload(req, request, context, db, trace_id, post_id)
     except Exception as ex:
         upload_log.record(
             trace_id, "publish_failed", user_id=context.user.id, job_id=req.job_id,
@@ -913,6 +979,7 @@ def _publish_upload(
     context: AuthContext,
     db: Session,
     trace_id: str | None,
+    post_id: str | None,
 ):
     from server.routers import reels as reels_router
 
@@ -1016,10 +1083,7 @@ def _publish_upload(
             if target == dest:
                 cover_renditions = built
 
-    # A video's poster and copies come from the media worker, so its
-    # response carries neither URL.
     preview_url: str | None = None
-    poster_url: str | None = None
     root = OUTPUT_DIR.resolve()
     try:
         if req.kind == "image":
@@ -1027,7 +1091,7 @@ def _publish_upload(
                 poster = SM.make_image_poster(grid_source(dest))
                 tile = cover_renditions.get("tile") or poster
                 if tile:
-                    poster_url = preview_url = media_store.public_url(Path(tile).resolve().relative_to(root).as_posix())
+                    preview_url = media_store.public_url(Path(tile).resolve().relative_to(root).as_posix())
             except Exception:
                 pass
     except ValueError:
@@ -1069,6 +1133,7 @@ def _publish_upload(
             stereo_half=half,
             projection=req.projection,
             visibility=req.visibility,
+            post_id=post_id,
         )
         post.geometry = geometry
         if req.kind == "video" and req.stereo_layout == "sbs" and post.width and staged_is_spatial(req.stage_id):
@@ -1093,27 +1158,13 @@ def _publish_upload(
     if req.kind == "video":
         _submit_captions(dest)
     reels_router.invalidate_scan_cache()
-    entry = post_card(post, db, context.user.id)
-    processing = post.status == "processing"
-    if processing:
-        # Nothing is stored under these names until the conversion lands.
-        entry = pending_post_card(entry, post)
-        preview_url = poster_url = None
+    answer = _publish_answer(post, db, context.user.id, preview_url)
     if req.kind == "image":
         # No background job reads them: R2 holds the post from here on.
         media_store.drop_local([path for stored in (dest, *extra_dests) for path in SM.derived_files(stored)])
     return {
-        "post_id": post.id,
-        "rel_path": rel,
-        "media_url": None if processing else media_store.public_url(rel),
-        "media_type": req.kind,
-        "preview_url": preview_url,
-        "poster_url": poster_url,
-        "meta": entry,
-        # A video post is hidden until the media worker has made its copies;
-        # its media_url, preview_url and poster_url are null until then.
-        "processing": processing,
-        # For the upload log only (publish_upload pops it).
+        **answer,
+        # For the upload log only (_publish_once pops it).
         "spatial": {
             "files": [path.name for path in spatial_files],
             "bytes": sum(Path(source).stat().st_size for source in spatial_sources),
