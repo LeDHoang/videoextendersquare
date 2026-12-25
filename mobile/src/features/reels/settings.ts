@@ -7,14 +7,14 @@ export type PlayerSettings = {
   /** Go on to the next reel at the end; off: play the reel again. */
   auto: boolean;
   captions: boolean;
-  /** Look around follows the phone's own turns. */
+  /** Look around follows the phone's own turns (gyroscope). */
   motion: boolean;
 };
 
 const KEY = 'echo.player';
 
 // Muted until the viewer asks for sound: an app that plays video cannot see the phone's silent switch.
-let settings: PlayerSettings = { muted: true, auto: true, captions: true, motion: false };
+let settings: PlayerSettings = { muted: true, auto: true, captions: true, motion: true };
 const listeners = new Set<() => void>();
 
 function show(next: PlayerSettings) {

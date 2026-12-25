@@ -61,10 +61,13 @@ class Person {
 class App {
   constructor(page, flow, project) {
     Object.assign(this, { page, flow, project, problems: [], allowed: [], pending: new Map(), me: new Person(page.context().request) });
-    page.on('pageerror', (error) => this.problems.push(`uncaught ${error.stack || error}`));
+    page.on('pageerror', (error) => {
+      // Only in browsers: expo-video does not wait for the promise of play(), and a pause ends it.
+      if (!/^The play\(\) request was interrupted/.test(error.message)) this.problems.push(`uncaught ${error.stack || error}`);
+    });
     page.on('console', (message) => {
-      // Failed requests are reported below, with their address.
-      if (message.type() === 'error' && !message.text().startsWith('Failed to load resource')) this.problems.push(`console.error ${message.text()}`);
+      // Failed requests are reported below, with their address. A phone may read every header, a browser says no.
+      if (message.type() === 'error' && !/^(Failed to load resource|Refused to get unsafe header)/.test(message.text())) this.problems.push(`console.error ${message.text()}`);
     });
     page.on('response', (response) => {
       if (response.status() >= 400) this.problems.push(`${response.status()} ${response.request().method()} ${response.url()}`);

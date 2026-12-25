@@ -142,11 +142,12 @@ function Look({ title, media, from, onClose }: LookProps) {
   );
 }
 
-/** The phone's own turns, sent to the page once it shows a picture. Off until the viewer turns it on. */
+/** The phone's own turns, sent to the page once it shows a picture, until the viewer turns that off. */
 function useMotion(send: (command: LookCommand) => void, ready: boolean) {
   const { motion } = usePlayerSettings();
   // No sensor, or the phone keeps motion from apps: the events never come.
   const [silent, setSilent] = useState(false);
+  const [asked, setAsked] = useState(false);
   const on = motion && !silent;
   const watching = ready && on;
   useEffect(() => {
@@ -164,10 +165,12 @@ function useMotion(send: (command: LookCommand) => void, ready: boolean) {
   }, [watching, send]);
   return {
     on,
-    missing: silent,
+    // Said only to someone who asked for it: anyone else simply drags.
+    missing: silent && asked,
     toggle: () => {
       setPlayerSettings({ motion: !on });
       setSilent(false);
+      setAsked(!on);
     },
   };
 }
