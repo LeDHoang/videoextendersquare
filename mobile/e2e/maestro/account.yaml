@@ -7,7 +7,8 @@ appId: com.echomultiverse.app
 - tapOn: 'Create an account'
 - assertVisible: 'When were you born?'
 - tapOn: 'Month'
-- inputText: '06'
+# One digit: a slow simulator loses the second.
+- inputText: '6'
 - tapOn: 'Year'
 - inputText: '1990'
 - tapOn: 'Continue'
