@@ -34,6 +34,8 @@ router = APIRouter(prefix="/api/image", tags=["image"])
 # stage_id -> (path, staged_at, owner, original filename)
 STAGED_UPLOADS: dict[str, tuple] = {}
 STAGE_TTL_S = 6 * 3600
+# An upload Pillow cannot read as a photo.
+UNREADABLE_IMAGE = "This file could not be read as a photo. Export it as JPEG and try again."
 
 
 def cleanup_stale_uploads() -> int:
@@ -91,6 +93,8 @@ def upload_image(
             raise quotas.storage_full_error(str(ex)) from ex
     # HEIC, MPO, JPS and Google VR photos become a JPEG; the stereo ones
     # name the eyes they hold.
+    dest_path = stage_convert.named_by_bytes(dest_path)
+    whole_eyes = Path(dest_path).suffix.lstrip(".").lower() in stage_convert.WHOLE_EYE_EXTS
     converted, file_layout = stage_convert.needs_convert(dest_path), None
     if converted:
         try:
@@ -111,6 +115,10 @@ def upload_image(
         except OSError:
             pass
         raise HTTPException(status_code=413, detail=f"Image dimensions are too large: {ex}") from ex
+    except OSError as ex:
+        STAGED_UPLOADS.pop(stage_id, None)
+        Path(dest_path).unlink(missing_ok=True)
+        raise HTTPException(status_code=400, detail=UNREADABLE_IMAGE) from ex
     # Dims, padding and the stereo layout follow the still as shown (EXIF
     # orientation applied), the shape the quote prices.
     w, h = shown_image_size(dest_path, w, h)
@@ -159,7 +167,7 @@ def upload_image(
         **({"preview_url": f"/api/image/staged/{stage_id}"} if converted else {}),
         # An MPO or Apple spatial pair is two whole photos side by side, never
         # squeezed: FULL even when the frame is 16:9, the shape of a half SBS.
-        **({"stereo_half": False} if file_layout and Path(filename or "").suffix.lstrip(".").lower() in stage_convert.WHOLE_EYE_EXTS else {}),
+        **({"stereo_half": False} if file_layout and whole_eyes else {}),
     }
 
 

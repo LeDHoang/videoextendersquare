@@ -51,6 +51,29 @@ def _ext(path: str | Path) -> str:
     return Path(path).suffix.lstrip(".").lower()
 
 
+_HEIF_BRANDS = {b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx", b"mif1", b"msf1"}
+
+
+def named_by_bytes(path: str | Path) -> str:
+    """The staged photo's path, renamed when its first bytes say another kind
+    than its name: Android's photo picker calls every HEIC ".jpeg". A name that
+    says more than the bytes (.mpo, .jps and .insp are JPEGs) stays."""
+    src = Path(path)
+    with open(src, "rb") as f:
+        head = f.read(12)
+    if head.startswith(b"\xff\xd8\xff"):
+        names = ("jpg", "jpeg", "mpo", "jps", "insp")
+    elif head.startswith(b"\x89PNG"):
+        names = ("png",)
+    elif head[:4] == b"RIFF" and head[8:] == b"WEBP":
+        names = ("webp",)
+    elif head[4:8] == b"ftyp" and head[8:] in _HEIF_BRANDS:
+        names = ("heic", "heif")
+    else:
+        return str(path)
+    return str(path) if _ext(src) in names else str(src.rename(src.with_suffix(f".{names[0]}")))
+
+
 def needs_convert(path: str | Path) -> bool:
     ext = _ext(path)
     if ext in ("jpg", "jpeg"):
