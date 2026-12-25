@@ -161,9 +161,10 @@ export type Reel = PostFields & {
   master_mbps: number | null;
   stream_tag: string;
   tunnel_url: string;
-  /** The feed carries the comments; the paged list carries only their number. */
+  comments_count: number;
+  /** Player feed only: the first page of comments, and the cursor for the next one at GET /api/posts/{id}/comments. */
   comments?: Comment[];
-  comments_count?: number;
+  comments_next_cursor?: string | null;
   /** Image posts only. */
   images?: ImageEntry[];
   dwell_ms?: number;
@@ -201,14 +202,12 @@ export type FeedPage = {
   feed_params: Record<string, unknown>;
 };
 
-/** GET /api/reels?limit=…: the paged list behind Explore, tag and location pages. */
-export type ReelsPage = {
-  total: number;
-  count: number;
-  folders: string[];
+/** One page of reels without their comments: 48, or `limit` (at most 100). `count` is the length of the whole list. */
+type ListPage = { total: number; count: number; folders: string[]; videos: Reel[]; next_cursor: string | null };
+
+/** GET /api/reels. `packs` comes only when asked for with `packs=true` and `sort=for_you`. */
+export type ReelsPage = ListPage & {
   active_tag: string | null;
-  videos: Reel[];
-  next_cursor: string | null;
   packs?: (Pack & { slot: number })[];
 };
 
@@ -245,12 +244,13 @@ export type Comment = {
   text: string;
   likes: number;
   liked_by_me: boolean;
+  /** Its author can, and the creator of the post. Whether to offer a report depends on `author_id` instead. */
   can_delete: boolean;
   created_at: string | null;
 };
 
-/** GET /api/posts/{id}/comments: all of them, oldest first. */
-export type CommentList = { post_id: string; comments: Comment[] };
+/** GET /api/posts/{id}/comments: oldest first, 30 a page, or `limit` (at most 100). */
+export type CommentList = { post_id: string; comments: Comment[]; next_cursor: string | null };
 
 /* Tags, places and search */
 
@@ -264,8 +264,10 @@ export type Tag = {
   video_count: number;
   score: number;
   reason: string;
-  related_tags: { name: string; slug: string; shared_reels: number; reel_count: number }[];
+  related_tags: RelatedTag[];
 };
+
+export type RelatedTag = { name: string; slug: string; shared_reels: number; reel_count: number };
 
 export type Place = {
   name: string;
@@ -275,6 +277,17 @@ export type Place = {
   reel_count: number;
   views: number;
   likes: number;
+};
+
+export type RelatedPlace = { name: string; slug: string; reel_count: number; same_country: boolean; distance_km?: number };
+
+/** GET /api/reels/tags/{tag}. */
+export type TagPage = ListPage & { tag: Omit<Tag, 'score' | 'reason' | 'related_tags'>; related_tags: RelatedTag[] };
+
+/** GET /api/reels/locations/{key}. */
+export type PlacePage = ListPage & {
+  location: Place & { image_count: number; video_count: number; lat: number | null; lon: number | null };
+  related_locations: RelatedPlace[];
 };
 
 /** GET /api/search/suggestions. */
@@ -456,6 +469,9 @@ export type SupportRequest = {
   created_at: string | null;
   replies: { body: string; created_at: string | null }[];
 };
+
+/** GET /api/users/me/storage. A publish past the limit answers 413 STORAGE_QUOTA_EXCEEDED. */
+export type StorageUsage = { used_bytes: number; limit_bytes: number | null };
 
 /* Server settings */
 

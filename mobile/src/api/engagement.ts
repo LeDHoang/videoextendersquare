@@ -102,6 +102,19 @@ export function useBlock() {
   });
 }
 
+/**
+ * Changes a post or a pack in every cached answer, or with `null` takes it out of every cached list: after an edit
+ * or a deletion, so no list has to load again. A screen that shows the one post keeps it.
+ */
+export function patchCached(target: 'post' | 'pack', id: string, change: object | null): void {
+  edit((node) => {
+    // The row of a pack goes with its post.
+    if (!change && target === 'post' && 'position' in node && (node.post as Node | null)?.post_id === id) return GONE;
+    if (!isTarget(node, target, id)) return node;
+    return change ? { ...node, ...change } : GONE;
+  });
+}
+
 export type Report = {
   target_type: 'user' | 'post' | 'pack' | 'comment' | 'message';
   target_id: string;
