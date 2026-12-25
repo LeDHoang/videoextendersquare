@@ -42,7 +42,13 @@ export function CollectionPage({ list, kind, title, subtitle, stats, filter, pac
   return (
     <Screen style={FULL_WIDTH} header={<Header title={kind} />}>
       <Grid
-        list={list}
+        list={{
+          ...list,
+          retry: () => {
+            list.retry();
+            if (packs.error) packs.retry();
+          },
+        }}
         items={items}
         from={filter}
         source={'tag' in filter ? 'tag_explore' : 'location_explore'}
