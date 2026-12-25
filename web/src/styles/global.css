@@ -13556,6 +13556,14 @@ button.sx-au-linkbtn:disabled { opacity: 0.5; cursor: default; }
     inset: calc((var(--sx-chip) - 44px) / 2) -3px;
   }
 
+  /* The place chip clips its text, so its extra height is a clear border. It grows downward only:
+     the creator chip sits right above it. */
+  button.sx-explore-loc-link {
+    height: 44px;
+    border-bottom: calc(44px - var(--sx-chip)) solid transparent;
+    background-clip: padding-box;
+  }
+
   /* Small message keys keep their look; the clear area around them is the target. */
   .sx-message-back,
   .sx-message-thread-actions button,
