@@ -85,7 +85,7 @@ export function reduceDraft(draft: PackDraft, action: DraftAction): PackDraft {
       const theirs = fieldsOf(action.pack);
       const mine = Object.entries(draft).filter(([name, value]) => name in before && !same(value, before[name as keyof PackFields]));
       const merged: PackFields = { ...theirs, ...Object.fromEntries(mine) };
-      const stillIn = merged.members.some((member) => member.post_id === merged.coverId);
+      const stillIn = !merged.coverId || merged.members.some((member) => member.post_id === merged.coverId);
       return { base: action.pack, ...merged, coverId: stillIn ? merged.coverId : (merged.members[0]?.post_id ?? null) };
     }
   }

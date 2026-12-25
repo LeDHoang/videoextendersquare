@@ -20,7 +20,8 @@ export function PendingPosts({ username }: { username: string }) {
   if (!pending.length && !chosen) return null;
 
   const remove = async () => {
-    await api.delete(`/api/posts/${encodeURIComponent(chosen!.id)}`);
+    if (!chosen) return;
+    await api.delete(`/api/posts/${encodeURIComponent(chosen.id)}`);
     await client.invalidateQueries({ queryKey: [`${userPath(username)}/posts`] });
   };
   return (
