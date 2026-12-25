@@ -1536,6 +1536,9 @@
     align-items: stretch;
     height: 44px;
   }
+  .comments-off-note { display: none; margin: 0; line-height: 44px; text-align: center; color: var(--sx-ink-2); font-size: 15px; }
+  .comments-off .comments-off-note { display: block; }
+  .comments-off .comment-form, .comments-off .sync-time-toggle { display: none !important; }
   .comment-input-wrap {
     flex: 1;
     display: flex;
@@ -2768,6 +2771,7 @@
         </div>
         <button type="submit" class="comment-submit-btn" id="commentSubmitBtn">SEND</button>
       </form>
+      <p class="comments-off-note">Comments are off</p>
       <div class="drawer-telemetry">
         <div class="drawer-telemetry-line"></div><div class="drawer-telemetry-dot"></div>
         <div class="drawer-telemetry-line"></div><div class="drawer-telemetry-dot"></div>
@@ -6391,6 +6395,10 @@
     async function postComment(text, timestamp, parentId) {
       const item = videoData[idx];
       if (!item || !item.post_id) return null;
+      if (item.comments_enabled === false) {
+        showFlash('COMMENTS ARE OFF');
+        return null;
+      }
       const parent = parentId || null;
       // Replies are general: they never pop up on the timeline.
       const normalizedTimestamp = timestamp !== null && timestamp !== undefined && !parent
@@ -6435,6 +6443,15 @@
             timestamp: normalizedTimestamp,
             parent_id: parent,
           });
+        } else if (error.code === 'COMMENTS_OFF') {
+          // Turned off since this reel was loaded.
+          const typing = !!(commentForm && commentForm.contains(document.activeElement));
+          FeedState.turnCommentsOff(item);
+          cancelReply();
+          renderDrawerComments();
+          renderCommentMarkers();
+          if (typing && commentsDrawer) commentsDrawer.focus({ preventScroll: true });
+          showFlash('COMMENTS ARE OFF');
         } else {
           showFlash('COMMENT FAILED');
         }
@@ -6643,6 +6660,9 @@
 
       commentsList.replaceChildren();
       const reel = videoData[idx];
+      const off = !!reel && reel.comments_enabled === false;
+      if (commentsDrawer) commentsDrawer.classList.toggle('comments-off', off);
+      if (off) return; // the footer says so
       const hasMore = !!(reel && reel.comments_next_cursor);
       if (!filtered.length && !hasMore) {
         const empty = document.createElement('div');
@@ -6770,7 +6790,8 @@
     // to the drawer's close button, so a screen reader still lands inside it.
     function drawerFocusTarget() {
       const touch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
-      return (currentUser && !touch) ? commentInput : (closeDrawerBtn || commentInput);
+      const reel = videoData[idx];
+      return (currentUser && !touch && !(reel && reel.comments_enabled === false)) ? commentInput : (closeDrawerBtn || commentInput);
     }
     function toggleDrawer(open) {
       if (!commentsDrawer) return;
@@ -8968,6 +8989,7 @@
         onSelectLocation: function(locationRow) { return switchToLocationFeed(locationRow); },
         onRestoreAllLocations: restoreAllLocations,
         getComments: function() { FeedState.loadRestOfComments(videoData[idx], requestJson); return getCurrentComments(); },
+        getCommentCount: currentCommentCount,
         getCurrentUser: function() { return currentUser; },
         onOpenAccount: function() {
           if (currentUser) openProfile(currentUser.username);

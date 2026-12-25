@@ -8,7 +8,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import case, func
+from sqlalchemy import case
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, selectinload
 
@@ -16,7 +16,6 @@ from server.features import reel_pack_features
 from server.social.auth import AuthContext, get_optional_auth, normalize_username, public_user, rate_limiter, require_auth, require_auth_csrf
 from server.social.database import get_db
 from server.social.models import (
-    Comment,
     Follow,
     Post,
     ReelPack,
@@ -30,7 +29,7 @@ from server.social.models import (
     utcnow,
 )
 from server.social.safety import blocked_user_ids, users_blocked
-from server.social.services import post_card, record_event, tag_slug
+from server.social.services import comment_counts, post_card, record_event, tag_slug, viewer_post_state
 
 
 router = APIRouter(tags=["packs"])
@@ -90,6 +89,7 @@ def pack_query(db: Session):
         selectinload(ReelPack.items)
         .joinedload(ReelPackItem.post)
         .selectinload(Post.tags),
+        selectinload(ReelPack.items).joinedload(ReelPackItem.post).selectinload(Post.slides),
         selectinload(ReelPack.tags).joinedload(ReelPackTag.tag),
     )
 
@@ -327,7 +327,8 @@ def cover_cards(pack: ReelPack, db: Session, user_id: str | None, blocked_owner_
         rows.append(item.post)
         if len(rows) >= 4:
             break
-    return [post_card(post, db, user_id) for post in rows]
+    state = viewer_post_state(db, user_id, rows, blocked_owner_ids)
+    return [post_card(post, db, user_id, state) for post in rows]
 
 
 def progress_card(db: Session, pack: ReelPack, user_id: str | None) -> dict | None:
@@ -356,24 +357,14 @@ def pack_comment_count(
     user_id: str | None,
     blocked_owner_ids: set[str] | None = None,
 ) -> int:
-    """Collections surface a read-only comment counter: the number of live
-    comments across the member reels the viewer can currently see. Comments
-    by creators the viewer blocks (or is blocked by) are excluded, matching
-    how the reels feed hides them."""
+    """Collections surface a read-only comment counter: the comments the viewer
+    can see across the member reels they can currently see."""
     post_ids = [
         item.post_id
         for item in pack.items
         if item.post_id and member_available_for_viewer(db, item, user_id, blocked_owner_ids)
     ]
-    if not post_ids:
-        return 0
-    query = db.query(func.count(Comment.id)).filter(
-        Comment.post_id.in_(post_ids),
-        Comment.deleted_at.is_(None),
-    )
-    if blocked_owner_ids:
-        query = query.filter(~Comment.author_id.in_(blocked_owner_ids))
-    return int(query.scalar() or 0)
+    return sum(comment_counts(db, post_ids, blocked_owner_ids or set()).values())
 
 
 def serialize_pack(
@@ -460,18 +451,16 @@ def serialize_pack(
         "updated_at": pack.updated_at.isoformat() if pack.updated_at else None,
     }
     if include_items:
+        available = {item.id for item in pack.items if member_available_for_viewer(db, item, user_id, hidden_owners)}
+        state = viewer_post_state(db, user_id, [item.post for item in pack.items if item.id in available], hidden_owners)
         payload["items"] = [
             {
                 "id": item.id,
                 "position": item.position,
-                "available": member_available_for_viewer(db, item, user_id, hidden_owners),
+                "available": item.id in available,
                 "created_at": item.created_at.isoformat() if item.created_at else None,
                 "updated_at": item.updated_at.isoformat() if item.updated_at else None,
-                "post": (
-                    post_card(item.post, db, user_id)
-                    if member_available_for_viewer(db, item, user_id, hidden_owners)
-                    else None
-                ),
+                "post": post_card(item.post, db, user_id, state) if item.id in available else None,
             }
             for item in sorted(pack.items, key=lambda row: row.position)
         ]

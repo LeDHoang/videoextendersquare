@@ -809,6 +809,7 @@
       idx = 0,
       item = null,
       comments = [],
+      commentCount = comments.length,
       hoveredButton = -1,
       pressedButton = -1,
       isCurved = true,
@@ -938,7 +939,7 @@
     ctx.fillStyle = isCommentHover ? T.ink : T.ink2;
     ctx.font = `600 13.2px ${TOKENS.font.mono}`;
     ctx.textAlign = 'center';
-    ctx.fillText(String(comments.length || 0), commentBtn.x + 50, 24);
+    ctx.fillText(fmtCount(commentCount), commentBtn.x + 50, 24);
 
     // Help pill: shows/hides the controller guide; an accent edge while it is open.
     const guideBtnIdx = CTRL_BUTTONS.findIndex((b) => b.action === 'guide');
@@ -1247,7 +1248,9 @@
 
     if (canvasY > CP_LIST_BOTTOM) {
       if (canvasY >= CP_LIST_BOTTOM + 10 && canvasY < CP_LIST_BOTTOM + 44 && canvasX >= 16 && canvasX < 216) return 'account';
-      if (canvasY >= CP_LIST_BOTTOM + 54 && canvasY < CP_LIST_BOTTOM + 98 && canvasX >= 16 && canvasX < CPANEL_W - 16) return 'add';
+      if (canvasY >= CP_LIST_BOTTOM + 54 && canvasY < CP_LIST_BOTTOM + 98 && canvasX >= 16 && canvasX < CPANEL_W - 16) {
+        return item && item.comments_enabled === false ? 'panel' : 'add';
+      }
       return 'panel';
     }
 
@@ -1278,7 +1281,7 @@
   // ─── Render Comments Panel ──────────────────────────────────────────
   // Creator block, mirroring the 2D docked column: avatar, name, handle + age,
   // FOLLOW, title, caption, chips (tags, place, specs) and the stats row.
-  function renderCommentsPanelInfo(ctx, item, itemState, comments, cPanelHover) {
+  function renderCommentsPanelInfo(ctx, item, itemState, commentCount, cPanelHover) {
     const accent = TOKENS.hex.accent;
     const unavailable = !item || item.available === false;
     const creator = cpCreator(item);
@@ -1406,7 +1409,7 @@
     const liked = !unavailable && !!itemState.liked;
     const stats = [
       [liked ? 'liked' : 'like', unavailable ? '0' : fmtCount(item.likes), liked],
-      ['comment', unavailable ? '0' : fmtCount(comments.length), false],
+      ['comment', unavailable ? '0' : fmtCount(commentCount), false],
       ['view', unavailable ? '0' : fmtCount(item.views), false],
     ];
     const statsTop = (chips.length ? chipsEnd : y) + CP_STATS_GAP;
@@ -1436,6 +1439,7 @@
     if (!ctx) return;
     const {
       comments = [],
+      commentCount = comments.length,
       cPanelTab = 'all',
       cPanelScrollY = 0,
       cPanelHover = '',
@@ -1446,6 +1450,7 @@
       itemState = {},
     } = options;
     const hover = cPanelHover || '';
+    const commentsOff = !!item && item.comments_enabled === false;
     const filtered = filterPanelComments(comments, cPanelTab);
     const shownIds = new Set(filtered.map((c) => c.id));
 
@@ -1465,7 +1470,7 @@
     ctx.fillStyle = accent;
     ctx.fillRect(0, 0, CPANEL_W, 3);
 
-    renderCommentsPanelInfo(ctx, item, itemState || {}, comments, hover);
+    renderCommentsPanelInfo(ctx, item, itemState || {}, commentCount, hover);
 
     // Header
     const headY = cpInfoH + CP_HEADER_H / 2;
@@ -1479,7 +1484,7 @@
     ctx.fillText('COMMENTS', 40, headY);
     ctx.fillStyle = TOKENS.hex.accentHi;
     const titleW = ctx.measureText('COMMENTS').width;
-    ctx.fillText('(' + comments.length + ')', 40 + titleW + 10, headY);
+    ctx.fillText('(' + commentCount + ')', 40 + titleW + 10, headY);
 
     // Time-sync toggle: lit while synced comments are included (default).
     const syncOn = cPanelTab !== 'general';
@@ -1513,7 +1518,9 @@
     ctx.rect(0, cpListTop(), CP_LIST_X + CP_LIST_W, listH);
     ctx.clip();
 
-    if (filtered.length === 0) {
+    if (commentsOff) {
+      // The footer says so.
+    } else if (filtered.length === 0) {
       ctx.fillStyle = accent;
       ctx.font = cpFont('600', 10, TOKENS.font.mono);
       ctx.textAlign = 'center';
@@ -1614,18 +1621,20 @@
     ctx.fillStyle = TOKENS.hex.bg;
     ctx.fillRect(0, footerY, CPANEL_W, CPANEL_H - footerY);
 
-    const addHover = cPanelHover === 'add';
-    ctx.fillStyle = addHover ? TOKENS.hex.accentHi : accent;
-    ctx.strokeStyle = addHover ? TOKENS.hex.accentHi : accent;
-    roundRectPath(ctx, 16, footerY + 54, CPANEL_W - 32, 44, TOKENS.radiusPx);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = TOKENS.hex.onAccent;
+    if (!commentsOff) {
+      const addHover = cPanelHover === 'add';
+      ctx.fillStyle = addHover ? TOKENS.hex.accentHi : accent;
+      ctx.strokeStyle = addHover ? TOKENS.hex.accentHi : accent;
+      roundRectPath(ctx, 16, footerY + 54, CPANEL_W - 32, 44, TOKENS.radiusPx);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.fillStyle = commentsOff ? TOKENS.hex.ink2 : TOKENS.hex.onAccent;
     ctx.font = cpFont('600', 11, TOKENS.font.mono);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     // fix28: signed out, the button leads to sign-in instead.
-    ctx.fillText(user ? '+ ADD COMMENT' : 'SIGN IN TO COMMENT', CPANEL_W / 2, footerY + 77);
+    ctx.fillText(commentsOff ? 'COMMENTS ARE OFF' : user ? '+ ADD COMMENT' : 'SIGN IN TO COMMENT', CPANEL_W / 2, footerY + 77);
     ctx.restore();
     // Hairline border over the clipped fills
     ctx.strokeStyle = TOKENS.hex.ruleStrong;

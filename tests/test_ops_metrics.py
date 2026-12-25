@@ -388,3 +388,48 @@ def test_sentry_issues_follow_sentry_environment_over_sx_env(app, sentry_env, mo
     body = sign_in(app, "the_admin").get("/api/ops/sentry").json()
     assert body["environment"] == "sit"
     assert calls[0][1]["params"]["environment"] == "sit"
+
+
+SMTP_NAMES = ("SX_SMTP_HOST", "SX_SMTP_FROM", "SX_SMTP_USERNAME", "SX_SMTP_PASSWORD")
+
+
+def _smtp(monkeypatch, **values):
+    for name in SMTP_NAMES:
+        monkeypatch.delenv(name, raising=False)
+    for name, value in values.items():
+        monkeypatch.setenv(name, value)
+
+
+def test_ops_metrics_say_whether_email_is_set_up_and_never_the_settings(app, monkeypatch):
+    add_user(app, "the_admin", role="admin")
+    client = sign_in(app, "the_admin")
+    _smtp(monkeypatch)
+    assert client.get("/api/ops/metrics").json()["email_configured"] is False
+    _smtp(monkeypatch, SX_SMTP_HOST="smtp.hidden.example")
+    assert client.get("/api/ops/metrics").json()["email_configured"] is False
+    _smtp(monkeypatch, SX_SMTP_HOST="smtp.hidden.example", SX_SMTP_FROM="from@hidden.example", SX_SMTP_PASSWORD="hidden-pass")
+    response = client.get("/api/ops/metrics")
+    assert response.json()["email_configured"] is True
+    assert "hidden" not in response.text
+
+
+def test_startup_warns_once_when_production_has_no_email(monkeypatch, caplog):
+    from server.social import email
+
+    def warnings():
+        caplog.clear()
+        with caplog.at_level("WARNING", logger=email.logger.name):
+            email.log_email_status()
+        return [record.getMessage() for record in caplog.records]
+
+    monkeypatch.setenv("SX_ENV", "production")
+    _smtp(monkeypatch)
+    assert len(warnings()) == 1
+    assert "SX_SMTP_HOST" in warnings()[0] and "SX_SMTP_FROM" in warnings()[0]
+    _smtp(monkeypatch, SX_SMTP_HOST="smtp.hidden.example")
+    assert len(warnings()) == 1 and "hidden" not in warnings()[0]
+    _smtp(monkeypatch, SX_SMTP_HOST="smtp.hidden.example", SX_SMTP_FROM="from@hidden.example")
+    assert warnings() == []
+    monkeypatch.setenv("SX_ENV", "development")
+    _smtp(monkeypatch)
+    assert warnings() == []

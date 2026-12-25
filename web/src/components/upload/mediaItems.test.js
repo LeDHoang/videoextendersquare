@@ -250,6 +250,13 @@ describe('publishBody', () => {
     expect(publishBody([a], { ...draft, visibility: 'private' }, null).visibility).toBe('private');
     expect(emptyDraft('t').visibility).toBe('public');
   });
+
+  it('allows comments unless the draft turns them off', () => {
+    const a = item('a.png', 400, 400);
+    expect(emptyDraft('t').comments_enabled).toBe(true);
+    expect(publishBody([a], draft, null).comments_enabled).toBe(true);
+    expect(publishBody([a], { ...draft, comments_enabled: false }, null).comments_enabled).toBe(false);
+  });
 });
 
 describe('groupProblem', () => {

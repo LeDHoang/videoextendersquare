@@ -8789,6 +8789,7 @@ window.WebXRVR = window.WebXRVR || (function () {
         source, itemState, sceneMode, packMode, screenPicker,
       });
       const comments = callbacks.getComments ? callbacks.getComments() : [];
+      const commentCount = callbacks.getCommentCount ? callbacks.getCommentCount() : comments.length;
       const earth = sceneMode === 'earth' ? earthDockStatus() : null;
       const autoNext = getAutoNext();
       const stereo = textureStereo !== 'mono' && eyeTextures ? textureStereo : 'mono';
@@ -8807,7 +8808,7 @@ window.WebXRVR = window.WebXRVR || (function () {
         size.w, size.h, Math.floor(duration), Math.floor(currentTime),
         itemState.liked, itemState.saved, itemState.following, itemState.available,
         item ? (item.title || item.filename || item.path || item.rel_path || '') : '',
-        comments.length, hoveredButton, pressedButton, isCurved, curvatureMode,
+        commentCount, hoveredButton, pressedButton, isCurved, curvatureMode,
         lockToViewer, autoNext, sceneMode, packMode, playlist.length, idx, guidePanelVisible,
         packContext ? (packContext.title || '') + '/' + !!packContext.queueOpen : '',
         stereo, projection, earth ? JSON.stringify(earth) : '',
@@ -8838,6 +8839,7 @@ window.WebXRVR = window.WebXRVR || (function () {
           idx,
           item,
           comments,
+          commentCount,
           hoveredButton,
           pressedButton,
           isCurved,
@@ -8887,6 +8889,7 @@ window.WebXRVR = window.WebXRVR || (function () {
       refreshPanelScrollBounds(comments);
       const panel = {
         comments,
+        commentCount: callbacks.getCommentCount ? callbacks.getCommentCount() : comments.length,
         cPanelTab,
         cPanelScrollY,
         cPanelHover,
@@ -8900,7 +8903,7 @@ window.WebXRVR = window.WebXRVR || (function () {
       // "5M AGO" age current. A key that cannot be built repaints every tick.
       let panelKey = '';
       try {
-        panelKey = JSON.stringify([comments, cPanelTab, cPanelScrollY, cPanelHover, cPanelHighlightId,
+        panelKey = JSON.stringify([comments, panel.commentCount, cPanelTab, cPanelScrollY, cPanelHover, cPanelHighlightId,
           panel.user, panel.item, panel.itemState, Math.floor(nowMs() / 60000)]);
       } catch (e) { panelKey = ''; }
       if (!panelKey || panelKey !== lastCommentsPanelKey) {
