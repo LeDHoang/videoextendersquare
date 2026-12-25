@@ -177,11 +177,17 @@ def test_a_removed_app_is_forgotten_and_an_outage_is_not_an_error(app, pair, sen
     assert "ConnectError" in caplog.text and ANN not in caplog.text
 
 
-def test_a_closed_account_leaves_no_phone(app, pair):
+def test_a_closed_account_leaves_no_phone_and_no_age_group(app, pair):
     _ann, bob = pair
+    with app.state.Session() as db:
+        bob_id = db.query(User.id).filter(User.username_norm == "bob").scalar()
+        db.query(User).filter(User.id == bob_id).update({User.age_band: "18+"})
+        db.commit()
     response = call(bob, "DELETE", "/api/users/me", json={"confirmation": "DELETE", "current_password": PASSWORD})
     assert response.status_code == 200, response.text
     assert tokens(app) == {ANN}
+    with app.state.Session() as db:
+        assert db.get(User, bob_id).age_band is None
 
 
 @pytest.mark.parametrize("token", ["", "abc", "ExponentPushToken[a b]", "ExponentPushToken[" + "a" * 200 + "]"])
