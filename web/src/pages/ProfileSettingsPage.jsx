@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useId, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { api } from '../api/client.js';
 import { PasswordMeter } from '../components/auth/AuthKit.jsx';
@@ -93,7 +93,7 @@ function EmailPanel({ email }) {
     api.get('/api/users/me/email-change').then((result) => setWaiting(result.pending_email || '')).catch(() => {});
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (moved.current) (waiting ? noteRef : inputRef).current?.focus();
   }, [waiting]);
 

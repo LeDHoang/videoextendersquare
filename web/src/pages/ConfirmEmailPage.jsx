@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client.js';
 import { AuthLayout, AuthNotice, StatusGlyph } from '../components/auth/AuthKit.jsx';
@@ -27,7 +27,7 @@ export default function ConfirmEmailPage() {
   const outcome = useRef(null);
 
   // The button that had focus is gone; the outcome takes it.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (pressed.current) outcome.current?.focus();
   }, [state]);
 
