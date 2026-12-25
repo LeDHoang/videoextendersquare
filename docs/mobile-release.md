@@ -213,7 +213,7 @@ So: "Tracking" is No in Apple's form, and the app must not show the tracking pro
 | Search words, for about a day | `server/routers/reels.py:2045` | Search History | In-app search history |
 | Two random ids that stay for one year (viewer, device); push token, kept until sign-out | `server/social/auth.py:349`, `:375`, `server/social/models.py:78`, `server/social/push.py` | Device ID | Device or other IDs |
 | Coded IP address, app or browser name per session | `server/social/models.py:75`, `:76` | Other Data | Device or other IDs |
-| Age group | being built, not in the code yet | Other Data | Other info |
+| Age group, and when the person confirmed being 13 or older | `server/social/models.py:69`, `:71` | Other Data | Other info |
 | Request path, time, account id in error reports | `server/app.py:94`, `:106` | Other Diagnostic Data | Diagnostics |
 
 Purposes. Views, watch time, likes, follows: App Functionality and Personalization (`server/social/recommendations/`). Device id and coded IP address:
