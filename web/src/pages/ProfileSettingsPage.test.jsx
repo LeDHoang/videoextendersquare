@@ -489,8 +489,9 @@ describe('ProfileSettingsPage', () => {
       fireEvent.change(screen.getByLabelText('CURRENT PASSWORD'), { target: { value: 'old-password-1' } });
       fireEvent.change(screen.getByLabelText('NEW PASSWORD'), { target: { value: 'new-password-22' } });
       fireEvent.click(screen.getByRole('button', { name: 'Change password' }));
-      await waitFor(() => expect(panel().queryByText('Safari on iPhone')).toBeNull());
-      expect(panel().getByText('Chrome on Mac')).toBeInTheDocument();
+      await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+      expect(await panel().findByText('Chrome on Mac')).toBeInTheDocument();
+      expect(panel().queryByText('Safari on iPhone')).toBeNull();
     });
   });
 
