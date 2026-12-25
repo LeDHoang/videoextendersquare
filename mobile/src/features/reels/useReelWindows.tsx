@@ -36,6 +36,8 @@ export function useReelWindows({ reels, stage, packId, onDismiss }: Options) {
   const [opened, setReel] = useState<PostedReel | null>(null);
   /** The comment a report or a block is about; null: the reel. */
   const [comment, setComment] = useState<CommentTarget | null>(null);
+  /** Where the reel stopped when the window opened. */
+  const [moment, setMoment] = useState(0);
   const then = useRef<(() => void) | null>(null);
 
   const close = () => setShown(null);
@@ -47,6 +49,7 @@ export function useReelWindows({ reels, stage, packId, onDismiss }: Options) {
   const show = (name: Shown, about: PostedReel) => {
     if (name === 'share') recordReelEvent('share', about, packId);
     setReel(about);
+    setMoment(stage.current?.time() ?? 0);
     setComment(null);
     setShown(name);
   };
@@ -100,7 +103,7 @@ export function useReelWindows({ reels, stage, packId, onDismiss }: Options) {
         onClose={close}
         onClosed={closed}
         reel={reel}
-        time={() => stage.current?.time() ?? 0}
+        moment={moment}
         onJump={(seconds) => after(() => stage.current?.seek(seconds))}
         onPerson={(username) => after(() => router.push({ pathname: '/profile/[username]', params: { username } }))}
         onSignIn={() => after(() => ask(reel.post_id))}

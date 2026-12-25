@@ -38,7 +38,7 @@ type ReelPageProps = {
   current: boolean;
   /** Holds its player and its pictures. */
   loaded: boolean;
-  /** The screen is in front and the app is open. */
+  /** The screen is in front, the app is open, and no window covers the reel. */
   live: boolean;
   /** Seconds to start at. */
   start: number;
@@ -73,6 +73,7 @@ export function ReelPage({ reel, index, room, current, loaded, live, start, bott
   // Null: as the phone wants it. With Reduce Motion nothing plays by itself.
   const [choice, setChoice] = useState<boolean | null>(null);
   const [held, setHeld] = useState(false);
+  /** Held on the picture: nothing lies over it. (On the bar, the bar stays.) */
   const [clean, setClean] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [burst, setBurst] = useState<{ id: number; x: number; y: number } | null>(null);
@@ -162,11 +163,20 @@ export function ReelPage({ reel, index, room, current, loaded, live, start, bott
   const poster = mediaUrl(reel.poster_url);
   const pictured = poster ? { uri: poster, headers: mediaHeaders(poster) } : null;
 
-  // A finger that moves scrolls: to the next reel, or to the next photo. (No shared object: the worklets plugin takes no spread.)
-  const once = useTapGesture({ runOnJS: true, maxDistance: 12, touchAction: 'manipulation', maxDuration: 260, onActivate: toggle });
+  // A finger that moves scrolls: to the next reel, or to the next photo. Browsers need `touchAction` for it, which works
+  // but is not in the types; on the detector it gets lost with the next update. (The worklets plugin takes no spread.)
+  const once = useTapGesture({
+    runOnJS: true,
+    maxDistance: 12,
+    // @ts-expect-error See above.
+    touchAction: 'manipulation',
+    maxDuration: 260,
+    onActivate: toggle,
+  });
   const twice = useTapGesture({
     runOnJS: true,
     maxDistance: 12,
+    // @ts-expect-error See above.
     touchAction: 'manipulation',
     numberOfTaps: 2,
     maxDelay: 260,
@@ -181,6 +191,7 @@ export function ReelPage({ reel, index, room, current, loaded, live, start, bott
   const press = useLongPressGesture({
     runOnJS: true,
     maxDistance: 12,
+    // @ts-expect-error See above.
     touchAction: 'manipulation',
     minDuration: 320,
     onActivate: () => {
@@ -265,7 +276,7 @@ export function ReelPage({ reel, index, room, current, loaded, live, start, bott
       {clean || !loaded ? null : (
         <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { justifyContent: 'flex-end' }]}>
           <LinearGradient colors={['transparent', 'rgba(0, 0, 0, 0.42)', 'rgba(0, 0, 0, 0.78)']} pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: Math.min(380, room.height * 0.55) }} />
-          <View pointerEvents="box-none" style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 12, paddingLeft: 14, paddingRight: 10 }}>
+          <View pointerEvents="box-none" style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 12, paddingLeft: 14, paddingRight: 10, opacity: held ? 0 : 1 }}>
             <View pointerEvents="box-none" style={{ flex: 1, gap: 8 }}>
               {current && reel.comments ? <MomentComment comments={reel.comments} clock={clock} onPress={() => onWindow('comments')} /> : null}
               {current && settings.captions && reel.captions_url ? <Captions url={mediaUrl(reel.captions_url)} clock={clock} /> : null}

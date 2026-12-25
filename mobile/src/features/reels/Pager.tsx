@@ -121,7 +121,7 @@ export function Pager({ ref, feed, room, place, start = 0, bottomInset, packId, 
   const windows = useReelWindows({ reels, stage, packId, onDismiss: (action) => (reason.current = action) });
   const isLast = now.index === ids.length - 1;
   const onEnd = () => {
-    if (!auto || reading || windows.open || (isLast && hasNextPage)) return false;
+    if (!auto || reading || (isLast && hasNextPage)) return false;
     goTo(now.index + 1);
     return true;
   };
@@ -156,7 +156,7 @@ export function Pager({ ref, feed, room, place, start = 0, bottomInset, packId, 
               room={room}
               current={index === now.index}
               loaded={wanted.includes(reel.post_id)}
-              live={focused && open}
+              live={focused && open && !windows.open}
               start={reel.post_id === first.id ? start : 0}
               bottomInset={bottomInset}
               packId={packId}

@@ -6,6 +6,7 @@ import { useTheme } from '@/theme';
 import { Text } from '@/ui';
 import { useClock, type Clock } from './clock';
 
+const SIDE = 12;
 const STEP_S = 5;
 /** While the finger moves, the picture follows at most this often: every step is a new request to the decoder. */
 const SEEK_EVERY_MS = 120;
@@ -57,7 +58,10 @@ export function ScrubBar({ clock, parts = 1, onSeek, onHold }: ScrubBarProps) {
         accessible
         accessibilityRole="adjustable"
         accessibilityLabel="Position"
-        accessibilityValue={{ min: 0, max: Math.round(duration), now: Math.round(time), text: `${formatClock(time)} of ${formatClock(duration)}` }}
+        aria-valuemin={0}
+        aria-valuemax={Math.round(duration)}
+        aria-valuenow={Math.round(time)}
+        aria-valuetext={`${formatClock(time)} of ${formatClock(duration)}`}
         accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
         onAccessibilityAction={({ nativeEvent }) => onSeek(Math.max(0, Math.min(duration, time + (nativeEvent.actionName === 'increment' ? STEP_S : -STEP_S))))}
         onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
@@ -80,4 +84,3 @@ export function ScrubBar({ clock, parts = 1, onSeek, onHold }: ScrubBarProps) {
     </GestureDetector>
   );
 }
-const SIDE = 12;

@@ -94,7 +94,7 @@ export function ReelVideo({ ref, source, clock, active, play, muted, start, ...o
       // Only this one is cut and moved with the page around it.
       surfaceType="textureView"
       playsInline
-      style={{ position: 'absolute', inset: 0 }}
+      style={{ width: '100%', height: '100%', position: 'absolute' }}
     />
   );
 }

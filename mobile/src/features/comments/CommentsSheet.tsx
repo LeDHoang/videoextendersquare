@@ -19,8 +19,8 @@ type CommentsSheetProps = {
   onClose: () => void;
   onClosed: () => void;
   reel: PostedReel;
-  /** Where the video is, in seconds. */
-  time: () => number;
+  /** Where the video stands while the sheet is open, in seconds. */
+  moment: number;
   // These close the sheet first.
   onJump: (seconds: number) => void;
   onPerson: (username: string) => void;
@@ -31,14 +31,13 @@ type CommentsSheetProps = {
 
 const LONGEST = 500;
 
-export function CommentsSheet({ open, onClose, onClosed, reel, time, onJump, onPerson, onSignIn, onReport, onBlock }: CommentsSheetProps) {
+export function CommentsSheet({ open, onClose, onClosed, reel, moment, onJump, onPerson, onSignIn, onReport, onBlock }: CommentsSheetProps) {
   const { status } = useSession();
   const { query, post, remove, comments } = useComments(reel, open);
   const list = useRef<FlashListRef<(typeof comments)[number]>>(null);
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   const [text, setText] = useState('');
   const [answered, setAnswered] = useState<Comment | null>(null);
-  const [moment, setMoment] = useState<number | null>(null);
   const [pinned, setPinned] = useState(true);
   const [chosen, setChosen] = useState<string | null>(null);
 
@@ -49,11 +48,10 @@ export function CommentsSheet({ open, onClose, onClosed, reel, time, onJump, onP
     setText('');
     setAnswered(null);
     post.mutate(
-      { text: words, timestamp: canPin && pinned ? (moment ?? time()) : null, parentId: answered?.id ?? null },
+      { text: words, timestamp: canPin && pinned ? moment : null, parentId: answered?.id ?? null },
       {
         onSuccess: (comment) => {
           haptic('success');
-          setMoment(null);
           // After the row is there.
           if (!comment.parent_id) requestAnimationFrame(() => list.current?.scrollToEnd({ animated: true }));
         },
@@ -97,8 +95,6 @@ export function CommentsSheet({ open, onClose, onClosed, reel, time, onJump, onP
             answered={answered}
             onStopAnswer={() => setAnswered(null)}
             moment={canPin ? { seconds: moment, pinned, onPin: setPinned } : null}
-            // The moment is the one that made them write, not the one when they are done.
-            onFocus={() => setMoment((old) => (text && old !== null ? old : time()))}
             onSend={send}
           />
         )
@@ -254,12 +250,11 @@ type ComposerProps = {
   answered: Comment | null;
   onStopAnswer: () => void;
   /** Null where there is no moment to pin to: a photo, an answer. */
-  moment: { seconds: number | null; pinned: boolean; onPin: (pinned: boolean) => void } | null;
-  onFocus: () => void;
+  moment: { seconds: number; pinned: boolean; onPin: (pinned: boolean) => void } | null;
   onSend: () => void;
 };
 
-function Composer({ ref, text, onText, error, busy, answered, onStopAnswer, moment, onFocus, onSend }: ComposerProps) {
+function Composer({ ref, text, onText, error, busy, answered, onStopAnswer, moment, onSend }: ComposerProps) {
   const { scheme, color, type, radius } = useTheme();
   const { maxScale, ...look } = type.body;
   const label = answered ? `Reply to @${answered.author_name}` : 'Add a comment';
@@ -278,7 +273,6 @@ function Composer({ ref, text, onText, error, busy, answered, onStopAnswer, mome
           ref={ref}
           value={text}
           onChangeText={onText}
-          onFocus={onFocus}
           multiline
           maxLength={LONGEST}
           placeholder={label}
@@ -305,7 +299,7 @@ function Composer({ ref, text, onText, error, busy, answered, onStopAnswer, mome
               style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 32 }}>
               <Icon name="timesync" size={18} active={moment.pinned} color={moment.pinned ? 'ink' : 'ink3'} />
               <Text variant="small" color={moment.pinned ? 'ink' : 'ink3'}>
-                {moment.pinned ? `At ${moment.seconds === null ? 'this moment' : formatClock(moment.seconds)}` : 'About the whole reel'}
+                {moment.pinned ? `At ${formatClock(moment.seconds)}` : 'About the whole reel'}
               </Text>
             </Pressable>
           ) : <View />}
