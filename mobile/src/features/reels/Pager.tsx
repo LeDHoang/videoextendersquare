@@ -1,8 +1,10 @@
 import { useIsFocused } from 'expo-router';
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from 'react';
-import { AccessibilityInfo, AppState, FlatList, StyleSheet, View, type ListViewToken } from 'react-native';
+import { AccessibilityInfo, AppState, FlatList, Platform, StyleSheet, View, type ListViewToken } from 'react-native';
+import { useSession } from '@/session';
 import { useTheme } from '@/theme';
 import { ErrorState, Loading, Refresh, useReduceMotion } from '@/ui';
+import { setEventOwner } from './events';
 import type { PostedReel, useReelFeed } from './feed';
 import { follow, toLoad, type At } from './paging';
 import { ReelPage, type Stage } from './ReelPage';
@@ -40,6 +42,8 @@ const useAppOpen = () => useSyncExternalStore(watchApp, () => AppState.currentSt
 function useScreenReader(): boolean {
   const [on, setOn] = useState(false);
   useEffect(() => {
+    // A browser does not tell, and react-native-web then answers yes.
+    if (Platform.OS === 'web') return;
     AccessibilityInfo.isScreenReaderEnabled().then(setOn, () => {});
     const change = AccessibilityInfo.addEventListener('screenReaderChanged', setOn);
     return () => change.remove();
@@ -58,6 +62,7 @@ export function Pager({ ref, feed, room, place, start = 0, bottomInset, packId, 
   const still = useReduceMotion();
   const reading = useScreenReader();
   const { auto } = usePlayerSettings();
+  const { user, status } = useSession();
   const { reels, query, restart } = feed;
   const ids = reels.map((reel) => reel.post_id);
   const rows = [...reels.map((reel) => ({ key: reel.post_id, reel })), END];
@@ -75,6 +80,11 @@ export function Pager({ ref, feed, room, place, start = 0, bottomInset, packId, 
   const [loaded, setLoaded] = useState<string[]>([]);
   const wanted = toLoad(loaded, ids, now.index, settledId === now.id, focused);
   if (wanted.join() !== loaded.join()) setLoaded(wanted);
+
+  const viewer = status === 'loading' ? undefined : (user?.id ?? null);
+  useEffect(() => {
+    if (viewer !== undefined) setEventOwner(viewer);
+  }, [viewer]);
 
   const { id } = now;
   useEffect(() => {

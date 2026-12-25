@@ -25,7 +25,7 @@ export function Room({ left, right, children }: { left: ReactNode; right: ReactN
       }}>
       {focused ? <StatusBar style="light" animated /> : null}
       {room ? children(room) : null}
-      <View style={{ position: 'absolute', top: 0, left: 0, right: 0, paddingTop: top + 6, paddingHorizontal: 12, minHeight: top + 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, pointerEvents: 'box-none' }}>
+      <View pointerEvents="box-none" style={{ position: 'absolute', top: 0, left: 0, right: 0, paddingTop: top + 6, paddingHorizontal: 12, minHeight: top + 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
         <View style={{ flexShrink: 1 }}>{left}</View>
         {right}
       </View>

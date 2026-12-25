@@ -12,7 +12,7 @@ export function Captions({ url, clock }: { url: string | null; clock: Clock }) {
   const text = useClock(clock, ({ time }) => cues.filter((cue) => time >= cue.start && time < cue.end).map((cue) => cue.text).join('\n'));
   if (!text) return null;
   return (
-    <View style={{ alignSelf: 'center', maxWidth: '96%', paddingHorizontal: 10, paddingVertical: 5, backgroundColor: color.mediaScrim, pointerEvents: 'none' }}>
+    <View pointerEvents="none" style={{ alignSelf: 'center', maxWidth: '96%', paddingHorizontal: 10, paddingVertical: 5, backgroundColor: color.mediaScrim }}>
       <Text variant="bodyStrong" color="onMedia" style={{ textAlign: 'center' }}>{text}</Text>
     </View>
   );

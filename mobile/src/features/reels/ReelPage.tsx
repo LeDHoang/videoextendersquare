@@ -162,9 +162,12 @@ export function ReelPage({ reel, index, room, current, loaded, live, start, bott
   const poster = mediaUrl(reel.poster_url);
   const pictured = poster ? { uri: poster, headers: mediaHeaders(poster) } : null;
 
-  const once = useTapGesture({ runOnJS: true, maxDuration: 260, onActivate: toggle });
+  // A finger that moves scrolls: to the next reel, or to the next photo. (No shared object: the worklets plugin takes no spread.)
+  const once = useTapGesture({ runOnJS: true, maxDistance: 12, touchAction: 'manipulation', maxDuration: 260, onActivate: toggle });
   const twice = useTapGesture({
     runOnJS: true,
+    maxDistance: 12,
+    touchAction: 'manipulation',
     numberOfTaps: 2,
     maxDelay: 260,
     onActivate: ({ x, y }) => {
@@ -177,6 +180,8 @@ export function ReelPage({ reel, index, room, current, loaded, live, start, bott
   };
   const press = useLongPressGesture({
     runOnJS: true,
+    maxDistance: 12,
+    touchAction: 'manipulation',
     minDuration: 320,
     onActivate: () => {
       haptic('thud');
@@ -233,7 +238,7 @@ export function ReelPage({ reel, index, room, current, loaded, live, start, bott
       </GestureDetector>
 
       {burst ? <Burst key={burst.id} {...burst} onDone={() => setBurst(null)} /> : null}
-      <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', gap: 14, padding: 24, pointerEvents: 'box-none' }]}>
+      <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', gap: 14, padding: 24 }]}>
         {phase === 'failed' ? (
           <>
             <Text variant="voice" color="onMedia" accessibilityRole="alert" style={{ textAlign: 'center' }}>This reel did not play.</Text>
@@ -258,10 +263,10 @@ export function ReelPage({ reel, index, room, current, loaded, live, start, bott
       </View>
 
       {clean || !loaded ? null : (
-        <View style={[StyleSheet.absoluteFill, { justifyContent: 'flex-end', pointerEvents: 'box-none' }]}>
-          <LinearGradient colors={['transparent', 'rgba(0, 0, 0, 0.42)', 'rgba(0, 0, 0, 0.78)']} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: Math.min(380, room.height * 0.55), pointerEvents: 'none' }} />
-          <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 12, paddingLeft: 14, paddingRight: 10, pointerEvents: 'box-none' }}>
-            <View style={{ flex: 1, gap: 8, pointerEvents: 'box-none' }}>
+        <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { justifyContent: 'flex-end' }]}>
+          <LinearGradient colors={['transparent', 'rgba(0, 0, 0, 0.42)', 'rgba(0, 0, 0, 0.78)']} pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: Math.min(380, room.height * 0.55) }} />
+          <View pointerEvents="box-none" style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 12, paddingLeft: 14, paddingRight: 10 }}>
+            <View pointerEvents="box-none" style={{ flex: 1, gap: 8 }}>
               {current && reel.comments ? <MomentComment comments={reel.comments} clock={clock} onPress={() => onWindow('comments')} /> : null}
               {current && settings.captions && reel.captions_url ? <Captions url={mediaUrl(reel.captions_url)} clock={clock} /> : null}
               <Meta
@@ -285,7 +290,7 @@ export function ReelPage({ reel, index, room, current, loaded, live, start, bott
 function PlayMark() {
   const { color, radius } = useTheme();
   return (
-    <View aria-hidden style={{ padding: 14, borderRadius: radius.sm, backgroundColor: color.mediaScrim, pointerEvents: 'none' }}>
+    <View aria-hidden pointerEvents="none" style={{ padding: 14, borderRadius: radius.sm, backgroundColor: color.mediaScrim }}>
       <Icon name="play" size={34} color="onMedia" />
     </View>
   );
@@ -311,7 +316,7 @@ function Burst({ x, y, onDone }: { x: number; y: number; onDone: () => void }) {
     return () => clearTimeout(timer);
   }, []);
   return (
-    <Animated.View entering={ZoomIn.springify().duration(320)} exiting={FadeOut.duration(220)} style={{ position: 'absolute', left: x - HEART / 2, top: y - HEART / 2, pointerEvents: 'none' }}>
+    <Animated.View entering={ZoomIn.springify().duration(320)} exiting={FadeOut.duration(220)} pointerEvents="none" style={{ position: 'absolute', left: x - HEART / 2, top: y - HEART / 2 }}>
       <Icon name="like" size={HEART} active />
     </Animated.View>
   );

@@ -51,7 +51,6 @@ export function ReelPhotos({ ref, photos, dwellMs, room, clock, active, play, st
         <Image
           source={{ uri: photo.url, headers: mediaHeaders(photo.url) }}
           contentFit="fill"
-          transition={150}
           priority={active && index === 0 ? 'high' : 'normal'}
           onLoad={() => {
             if (index > 0) return;

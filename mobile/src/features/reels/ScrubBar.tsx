@@ -63,7 +63,7 @@ export function ScrubBar({ clock, parts = 1, onSeek, onHold }: ScrubBarProps) {
         onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
         style={{ height: 32, paddingHorizontal: SIDE, justifyContent: 'center' }}>
         {finger === null ? null : (
-          <View style={{ position: 'absolute', bottom: 34, left: 0, right: 0, alignItems: 'center', pointerEvents: 'none' }}>
+          <View pointerEvents="none" style={{ position: 'absolute', bottom: 34, left: 0, right: 0, alignItems: 'center' }}>
             <Text variant="numeral" color="onMedia" style={{ backgroundColor: color.mediaScrim, paddingHorizontal: 10, paddingVertical: 4 }}>
               {formatClock(finger * duration)} / {formatClock(duration)}
             </Text>

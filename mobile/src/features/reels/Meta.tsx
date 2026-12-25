@@ -31,7 +31,7 @@ export function Meta({ reel, packId, expanded, onExpand, onLook }: MetaProps) {
   const format = formatLabel(reel);
 
   return (
-    <View style={{ gap: 6, pointerEvents: 'box-none' }}>
+    <View pointerEvents="box-none" style={{ gap: 6 }}>
       {onLook ? (
         <Pressable
           accessibilityRole="button"
@@ -45,7 +45,7 @@ export function Meta({ reel, packId, expanded, onExpand, onLook }: MetaProps) {
       ) : null}
 
       {creator ? (
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, pointerEvents: 'box-none' }}>
+        <View pointerEvents="box-none" style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
           <Pressable
             accessibilityRole="link"
             accessibilityLabel={`${creator.display_name}, @${creator.username}`}
