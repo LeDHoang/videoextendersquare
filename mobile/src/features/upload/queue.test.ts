@@ -1,0 +1,401 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+import { ApiError, api } from '@/api/client';
+
+import { cut } from './errors';
+import { createQueue, STORE, type Queue } from './queue';
+import { local, stage } from './testing';
+import * as transport from './transport';
+import type { LocalFile, PublishBody } from './types';
+
+const mockGone = new Set<string>();
+const mockRemoved: string[] = [];
+jest.mock('./transport');
+jest.mock('./files', () => ({
+  exists: (uri: string) => !mockGone.has(uri),
+  sizeOf: () => 2_500_000,
+  remove: (uri: string) => void mockRemoved.push(uri),
+  current: (uri: string) => uri,
+}));
+jest.mock('expo-network', () => ({ addNetworkStateListener: () => ({ remove() {} }), getNetworkStateAsync: async () => ({ isConnected: true }) }));
+
+const SIZE = 2_500_000;
+const video = (over: Partial<LocalFile> = {}) => local({ key: 'v1', uri: 'file:///v1.mov', size: SIZE, ...over });
+const photo = (key: string) => local({ key, uri: `file:///${key}.heic`, name: 'IMG_0001.heic', size: SIZE, kind: 'image' });
+
+/** The ECHO server as this feature sees it: what it keeps in memory, and the posts, which outlive a restart. */
+class Server {
+  uploads = new Map<string, { name: string; size: number; received: number }>();
+  work = new Map<string, { filename: string; asked: number }>();
+  stages = new Map<string, string>();
+  posts: (PublishBody & { id: string; files: string[]; asked: number })[] = [];
+  opened = 0;
+  private ids = 0;
+  private id = (prefix: string) => `${prefix}${(this.ids += 1)}`;
+
+  restart() {
+    [this.uploads, this.work, this.stages].forEach((memory) => memory.clear());
+  }
+  private upload(id: string) {
+    const upload = this.uploads.get(id);
+    if (!upload) throw new ApiError('No such upload', 404);
+    return upload;
+  }
+  open({ name, size }: { name: string; size: number }) {
+    const upload_id = this.id('u');
+    this.opened += 1;
+    this.uploads.set(upload_id, { name, size, received: 0 });
+    return { upload_id, part_max: 16 << 20 };
+  }
+  write(id: string, offset: number, length: number) {
+    const upload = this.upload(id);
+    if (offset > upload.received) throw new ApiError('gap', 409, undefined, null, { received: upload.received });
+    upload.received = offset + length;
+    return { received: upload.received };
+  }
+  claim(kind: string, id: string) {
+    const { name, size, received } = this.upload(id);
+    if (received < size) throw new ApiError('The upload is not finished', 409, undefined, null, { received });
+    this.uploads.delete(id);
+    const stage_id = this.id('s');
+    if (kind === 'video') this.work.set(stage_id, { filename: name, asked: 0 });
+    this.stages.set(stage_id, name);
+    return kind === 'video' ? { stage_id, processing: true } : stage({ stage_id, filename: name });
+  }
+  read(stage_id: string) {
+    const work = this.work.get(stage_id);
+    if (!work) throw new ApiError('No such upload', 404);
+    return (work.asked += 1) < 2 ? { stage_id, processing: true } : stage({ stage_id, filename: work.filename, duration: 2 });
+  }
+  mine() {
+    return {
+      processing: [...this.work].filter(([, { asked }]) => asked < 2).map(([stage_id, { filename }]) => ({ stage_id, filename })),
+      stages: [...this.stages].map(([stage_id, filename]) => ({ stage_id, filename })),
+    };
+  }
+  publish(body: PublishBody) {
+    let post = this.posts.find(({ stage_id }) => stage_id === body.stage_id);
+    if (!post) {
+      const files = [body.stage_id, ...(body.extra_stage_ids ?? [])].map((id) => this.stages.get(id));
+      if (files.some((file) => !file)) throw new ApiError('Invalid or expired stage_id', 400);
+      this.posts.push((post = { ...body, id: this.id('p'), files: files as string[], asked: 0 }));
+    }
+    return { post_id: post.id, processing: body.kind === 'video', meta: { poster_url: null } };
+  }
+  look(id: string) {
+    const post = this.posts.find((other) => other.id === id);
+    if (!post) throw new ApiError('Not found', 404);
+    return { post: (post.asked += 1) < 2 ? { status: 'processing', processing: true, poster_url: null } : { poster_url: '/p.jpg' } };
+  }
+}
+
+let server: Server;
+/** Every request passes here. It counts them, and `trouble` may strike at one. */
+let count = 0;
+let trouble: (request: number, handle: () => unknown) => unknown = (_, handle) => handle();
+const request = async (handle: () => unknown): Promise<never> => (await trouble((count += 1), handle)) as never;
+
+beforeEach(async () => {
+  jest.useFakeTimers();
+  server = new Server();
+  count = 0;
+  trouble = (_, handle) => handle();
+  mockGone.clear();
+  mockRemoved.length = 0;
+  await AsyncStorage.clear();
+  jest.spyOn(api, 'post').mockImplementation((path, body) => request(() => (path === '/api/uploads/parts' ? server.open(body as never) : server.publish(body as never))));
+  jest.spyOn(api, 'put').mockImplementation((path) => request(() => server.write(path.match(/parts\/(\w+)/)![1], Number(path.split('offset=')[1]), 0)));
+  jest.spyOn(api, 'form').mockImplementation((path, form) => request(() => server.claim(path.split('/')[2], String(form.get('upload_id')))));
+  jest.spyOn(api, 'get').mockImplementation((path) =>
+    request(() => (path === '/api/uploads/mine' ? server.mine() : path.startsWith('/api/posts/') ? server.look(path.split('/')[3]) : server.read(path.split('/').at(-1)!))),
+  );
+  jest.mocked(transport.sendPiece).mockImplementation(async (path, _file, start, length) => {
+    try {
+      const answer = await request(() => server.write(path.match(/parts\/(\w+)/)![1], start, length));
+      return { status: 200, body: JSON.stringify(answer) };
+    } catch (error) {
+      const { status, detail, message } = error as ApiError;
+      if (status === 0) throw error;
+      return { status, body: JSON.stringify({ detail: detail ?? message }) };
+    }
+  });
+});
+afterEach(() => {
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+});
+
+const minutes = (count: number) => jest.advanceTimersByTimeAsync(count * 60_000);
+const FORM = { title: ' Night train ', caption: 'Rain #neon', place: 'Hanoi' };
+
+/** Picks the files, fills in the form and presses Post at once, as an impatient person does. */
+async function postNow(queue: Queue, files: LocalFile[]) {
+  await queue.open('me');
+  const key = queue.add(files);
+  await queue.setForm(key, FORM);
+  await queue.post(key);
+  return key;
+}
+const only = (queue: Queue) => queue.state().posts[0];
+
+it('sends, publishes and follows a video until it is live, then deletes the copy', async () => {
+  const queue = createQueue();
+  await postNow(queue, [video()]);
+  await minutes(1);
+  expect(server.posts).toHaveLength(1);
+  expect(server.posts[0]).toMatchObject({ kind: 'video', title: 'Night train', caption: 'Rain #neon', location: { city: 'Hanoi' }, visibility: 'public', files: ['v1-IMG_0001.mov'] });
+  expect(only(queue)).toMatchObject({ phase: 'posted', live: 'live', posterUrl: '/p.jpg' });
+  expect(mockRemoved).toEqual(['file:///v1.mov']);
+});
+
+it('sends photos one after the other and keeps their order', async () => {
+  const queue = createQueue();
+  await postNow(queue, [photo('a'), photo('b'), photo('c')]);
+  await minutes(1);
+  expect(server.posts.map(({ files }) => files)).toEqual([['a-IMG_0001.heic', 'b-IMG_0001.heic', 'c-IMG_0001.heic']]);
+  expect(server.opened).toBe(3);
+});
+
+/** Runs the whole way once, to know how many requests there are to strike at. */
+async function requests(files: LocalFile[]): Promise<number> {
+  const queue = createQueue();
+  await postNow(queue, files);
+  await minutes(1);
+  expect(server.posts).toHaveLength(1);
+  await queue.open(null);
+  await AsyncStorage.clear();
+  server = new Server();
+  const total = count;
+  count = 0;
+  return total;
+}
+
+const cases: [string, LocalFile[], string[]][] = [
+  ['a video', [video()], ['v1-IMG_0001.mov']],
+  ['two photos', [photo('a'), photo('b')], ['a-IMG_0001.heic', 'b-IMG_0001.heic']],
+];
+
+describe.each(cases)('%s is posted exactly once', (_name, files, names) => {
+  const check = (queue: Queue, what: string) => {
+    expect([what, server.posts.map((post) => post.files)]).toEqual([what, [names]]);
+    expect([what, only(queue)?.live, only(queue)?.form.title]).toEqual([what, 'live', FORM.title]);
+  };
+
+  it.each(['before the server gets it', 'after the server did its work'])('when any request is cut %s', async (when) => {
+    const total = await requests(files);
+    for (let at = 1; at <= total; at += 1) {
+      server = new Server();
+      count = 0;
+      await AsyncStorage.clear();
+      trouble = (number, handle) => {
+        if (number !== at) return handle();
+        if (when.startsWith('after')) handle();
+        throw cut();
+      };
+      const queue = createQueue();
+      await postNow(queue, files);
+      await minutes(3);
+      check(queue, `request ${at} of ${total}`);
+      // Only an upload whose id was lost, or a photo whose findings were lost, goes up a second time.
+      if (files[0].kind === 'video' && at > 1) expect([at, server.opened]).toEqual([at, 1]);
+      await queue.open(null);
+    }
+  });
+
+  it.each(['before the server gets a request', 'after the server did its work'])('when the app is killed %s, at any request', async (when) => {
+    const total = await requests(files);
+    for (let at = 1; at <= total; at += 1) {
+      server = new Server();
+      count = 0;
+      await AsyncStorage.clear();
+      let stored: string | null = null;
+      trouble = async (number, handle) => {
+        if (number < at) return handle();
+        if (number > at) return new Promise(() => {});
+        if (when.startsWith('after')) handle();
+        stored = await AsyncStorage.getItem(STORE + 'me');
+        return new Promise(() => {});
+      };
+      const killed = createQueue();
+      await postNow(killed, files);
+      await minutes(1);
+      await killed.open(null);
+      expect(stored).not.toBeNull();
+      await AsyncStorage.setItem(STORE + 'me', stored!);
+      trouble = (_, handle) => handle();
+
+      const queue = createQueue();
+      await queue.open('me');
+      // The very first request can come before the person has pressed Post.
+      if (only(queue).phase === 'editing') {
+        await queue.setForm(only(queue).key, FORM);
+        await queue.post(only(queue).key);
+      }
+      await minutes(3);
+      check(queue, `request ${at} of ${total}`);
+      await queue.open(null);
+    }
+  });
+
+  it.each(['before the server gets a request', 'after the server did its work'])('when the server restarts %s, at any request', async (when) => {
+    const total = await requests(files);
+    for (let at = 1; at <= total; at += 1) {
+      server = new Server();
+      count = 0;
+      await AsyncStorage.clear();
+      trouble = (number, handle) => {
+        if (number !== at) return handle();
+        if (when.startsWith('after')) handle();
+        server.restart();
+        throw new ApiError('Bad gateway', 502);
+      };
+      const queue = createQueue();
+      await postNow(queue, files);
+      await minutes(3);
+      check(queue, `request ${at} of ${total}`);
+      await queue.open(null);
+    }
+  });
+});
+
+describe('a draft', () => {
+  it('comes back with its text, and goes up again when the server lost its files meanwhile', async () => {
+    const first = createQueue();
+    await first.open('me');
+    await first.setForm(first.add([video()]), { title: 'Later' });
+    await minutes(1);
+    expect(only(first).files[0].phase).toBe('ready');
+    expect(server.posts).toEqual([]);
+    await first.open(null);
+    server.restart();
+
+    const queue = createQueue();
+    await queue.open('me');
+    await minutes(1);
+    expect(only(queue)).toMatchObject({ phase: 'editing', form: { title: 'Later' }, files: [{ phase: 'ready' }] });
+    expect(server.opened).toBe(2);
+    await queue.post(only(queue).key);
+    await minutes(1);
+    expect(server.posts).toHaveLength(1);
+  });
+
+  it('says when its file is gone from the phone', async () => {
+    const queue = createQueue();
+    await queue.open('me');
+    mockGone.add('file:///v1.mov');
+    queue.add([video()]);
+    await minutes(1);
+    expect(only(queue).files[0].phase).toBe('gone');
+    expect(server.opened).toBe(0);
+  });
+
+  it('stays with its account', async () => {
+    const queue = createQueue();
+    await queue.open('me');
+    queue.add([video()]);
+    await queue.open('somebody else');
+    expect(queue.state().posts).toEqual([]);
+    await minutes(1);
+    expect(server.posts).toEqual([]);
+    await queue.open('me');
+    await minutes(1);
+    expect(only(queue).files[0].phase).toBe('ready');
+  });
+});
+
+it('sends one file at a time, also for several posts', async () => {
+  const queue = createQueue();
+  await queue.open('me');
+  queue.add([video({ key: 'one' })]);
+  queue.add([video({ key: 'two' })]);
+  const pieces = jest.mocked(transport.sendPiece).mock;
+  pieces.calls.length = 0;
+  await minutes(1);
+  const order = pieces.calls.map(([, { key }]) => key);
+  expect(order).toEqual(['one', 'one', 'two', 'two']);
+});
+
+it('holds the post when the server is not sure how it plays, until the person has said it', async () => {
+  const queue = createQueue();
+  jest.spyOn(server, 'read').mockImplementation((stage_id) => stage({ stage_id, width: 2000, height: 1000, stereo: { candidate: 'sbs', detected: false, method: null } }) as never);
+  const key = await postNow(queue, [video()]);
+  await minutes(1);
+  expect(server.posts).toEqual([]);
+  expect(only(queue).phase).toBe('queued');
+  await queue.setView(key, { projection: 'flat', stereo: 'sbs' });
+  await minutes(1);
+  expect(server.posts[0]).toMatchObject({ stereo_layout: 'sbs', eye_order: 'lr' });
+});
+
+describe('a refusal', () => {
+  const refuse = (path: RegExp, error: ApiError) => {
+    const post = jest.mocked(api.post).getMockImplementation()!;
+    jest.mocked(api.post).mockImplementation((to, ...rest) => (path.test(to) ? Promise.reject(error) : post(to, ...rest)));
+    return () => jest.mocked(api.post).mockImplementation(post);
+  };
+
+  it('of a word puts the person back in the form, at the field, and the corrected post goes out once', async () => {
+    const queue = createQueue();
+    const allow = refuse(/publish/, new ApiError('No.', 422, 'CONTENT_NOT_ALLOWED', 'title'));
+    const key = await postNow(queue, [video()]);
+    await minutes(1);
+    expect(only(queue)).toMatchObject({ phase: 'editing', body: null, problem: { field: 'title', message: expect.stringContaining('not allowed') } });
+    allow();
+    await queue.setForm(key, { title: 'Better' });
+    await queue.post(key);
+    await minutes(1);
+    expect(server.posts.map(({ title }) => title)).toEqual(['Better']);
+    expect(server.opened).toBe(1);
+  });
+
+  it('of the hourly limit keeps the file for another try', async () => {
+    const queue = createQueue();
+    const allow = refuse(/parts/, new ApiError('Too many requests. Try again shortly.', 429, 'RATE_LIMITED'));
+    const key = await postNow(queue, [video()]);
+    await minutes(1);
+    expect(only(queue).files[0]).toMatchObject({ phase: 'failed', problem: expect.stringContaining('an hour') });
+    allow();
+    await queue.retry(key);
+    await minutes(1);
+    expect(server.posts).toHaveLength(1);
+  });
+
+  it('of a file the server crashes on is final after one more try', async () => {
+    const queue = createQueue();
+    jest.mocked(api.form).mockRejectedValue(new ApiError('Internal Server Error', 500));
+    await postNow(queue, [photo('a')]);
+    await minutes(5);
+    expect(only(queue).files[0]).toMatchObject({ phase: 'failed', problem: expect.stringContaining('could not read') });
+    expect(server.opened).toBe(2);
+  });
+
+  it('for lack of a session changes nothing, and the post goes out after sign-in', async () => {
+    const queue = createQueue();
+    const allow = refuse(/publish/, new ApiError('Sign in to continue.', 401, 'AUTH_REQUIRED'));
+    await postNow(queue, [video()]);
+    await minutes(1);
+    expect(only(queue).phase).toBe('publishing');
+    await queue.open(null);
+    allow();
+    await queue.open('me');
+    await minutes(1);
+    expect(server.posts).toHaveLength(1);
+  });
+});
+
+it('stops sending and deletes the copy when the post is discarded', async () => {
+  const queue = createQueue();
+  await queue.open('me');
+  const key = queue.add([video()]);
+  trouble = () => new Promise(() => {});
+  await minutes(0.1);
+  queue.discard(key);
+  await minutes(1);
+  expect(queue.state().posts).toEqual([]);
+  expect(mockRemoved).toEqual(['file:///v1.mov']);
+  expect(await AsyncStorage.getItem(STORE + 'me')).toBeNull();
+  trouble = (_, handle) => handle();
+  queue.add([video({ key: 'next' })]);
+  await minutes(1);
+  expect(only(queue).files[0].phase).toBe('ready');
+});

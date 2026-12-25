@@ -7,6 +7,7 @@ import { AppGate } from '@/features/auth/AppGate';
 import { MessagesProvider } from '@/features/messages/MessagesProvider';
 import { AppNotifications } from '@/features/notifications/Notifications';
 import { finishClearing } from '@/features/settings/storage';
+import { UploadQueue } from '@/features/upload';
 import { SessionProvider } from '@/session';
 import { ThemeProvider, fontFiles, useTheme } from '@/theme';
 import { Button, Screen, Text, ToastProvider } from '@/ui';
@@ -50,6 +51,7 @@ function Pages() {
           <Stack.Screen name="look/[postId]" options={{ presentation: 'fullScreenModal' }} />
         </Stack>
         <AppNotifications />
+        <UploadQueue />
       </AppGate>
     </NavigationTheme>
   );
