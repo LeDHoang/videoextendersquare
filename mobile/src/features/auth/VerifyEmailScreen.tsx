@@ -27,33 +27,35 @@ function UseLink({ token }: { token: string }) {
   const { user, setUser } = useSession();
   const [state, setState] = useState<State>({ step: 'working' });
 
+  /** Uses the link and leaves, or says what to show instead. */
   const open = useCallback(
-    async (agreed: boolean) => {
+    async (agreed: boolean): Promise<State> => {
       try {
         // A link from a stranger would sign this phone in to the stranger's account, so only the account that was
         // made here goes on without a question.
         if (!agreed) {
           const { username } = await api.post<{ username: string }>('/api/auth/verify-email', { token, peek: true });
-          if (username !== (await startedSignup())) return setState({ step: 'ask', username });
+          if (username !== (await startedSignup())) return { step: 'ask', username };
         }
         const answer = await api.post<{ user: Me }>('/api/auth/verify-email', { token });
         await rememberSignup(null);
         router.dismissTo('/reels');
         setUser(answer.user);
         toast(`Welcome to ECHO, @${answer.user.username}.`);
+        return { step: 'working' };
       } catch (error) {
-        setState(error instanceof ApiError && error.code === 'INVALID_VERIFICATION_TOKEN' ? { step: 'dead' } : { step: 'failed', error });
+        return error instanceof ApiError && error.code === 'INVALID_VERIFICATION_TOKEN' ? { step: 'dead' } : { step: 'failed', error };
       }
     },
     [token, router, setUser, toast],
   );
   useEffect(() => {
-    void open(false);
+    void open(false).then(setState);
   }, [open]);
 
   const again = (agreed: boolean) => {
     setState({ step: 'working' });
-    void open(agreed);
+    void open(agreed).then(setState);
   };
 
   if (state.step === 'dead') return <AskForLink dead />;
