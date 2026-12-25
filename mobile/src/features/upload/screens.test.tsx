@@ -78,7 +78,7 @@ describe('Post', () => {
 });
 
 it.each([
-  ['Send it again', [uploadFile({ phase: 'failed', problem: 'Try again in an hour.' })]],
+  ['Try again', [uploadFile({ phase: 'failed', problem: 'Try again in an hour.' })]],
   ['Choose another', [uploadFile({ phase: 'failed', problem: 'Too large.', final: true })]],
   ['Choose another', [uploadFile({ phase: 'gone' })]],
   ['Remove it', [uploadFile({ key: 'a', phase: 'gone' }), ready()]],

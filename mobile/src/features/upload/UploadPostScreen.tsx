@@ -267,7 +267,7 @@ function Progress({ post, onReplace }: { post: UploadPost; onReplace: () => void
   const failed = lost[0] ?? files.find((file) => file.phase === 'failed');
   if (failed) {
     const action = !lost.length
-      ? { label: 'Send it again', onPress: () => queue.retry(key) }
+      ? { label: 'Try again', onPress: () => queue.retry(key) }
       : lost.length === files.length
         ? { label: 'Choose another', onPress: onReplace }
         : { label: 'Remove it', onPress: () => lost.forEach((file) => queue.removeFile(key, file.key)) };
@@ -297,7 +297,7 @@ function Progress({ post, onReplace }: { post: UploadPost; onReplace: () => void
           Keep ECHO open while it sends. If you leave, it goes on when you are back.
         </Text>
       ) : (
-        <Button label="Try now" size="sm" icon="redo" style={{ alignSelf: 'flex-start' }} onPress={tryNow} />
+        <Button label="Try again" size="sm" icon="redo" style={{ alignSelf: 'flex-start' }} onPress={tryNow} />
       )}
     </View>
   );
