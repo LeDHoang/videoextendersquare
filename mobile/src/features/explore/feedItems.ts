@@ -7,10 +7,8 @@ export type TilePost = Pick<PostCard, 'post_id' | 'media_type' | 'title' | 'crea
 
 export type GridItem = { kind: 'reel'; key: string; post: TilePost } | { kind: 'pack'; key: string; pack: Pack };
 
-export type ReelsListPage = ReelsPage & {
-  /** The cursor was dead, so the server's list starts again with this page. */
-  restarted?: boolean;
-};
+/** A page of Explore, or of a tag or a place, which has no packs. */
+export type ReelsListPage = Pick<ReelsPage, 'videos' | 'packs'>;
 
 export const postItem = (post: TilePost): GridItem => ({ kind: 'reel', key: post.post_id, post });
 export const packItem = (pack: Pack): GridItem => ({ kind: 'pack', key: `pack ${pack.id}`, pack });
@@ -26,7 +24,6 @@ export function feedItems(pages: ReelsListPage[]): GridItem[] {
   const items: GridItem[] = [];
   let base = 0;
   for (const page of pages) {
-    if (page.restarted) base = 0;
     const packs = [...(page.packs ?? [])].sort((a, b) => a.slot - b.slot);
     page.videos.forEach((reel, index) => {
       while (packs.length && packs[0].slot <= base + index) items.push(packItem(packs.shift()!));
@@ -38,7 +35,7 @@ export function feedItems(pages: ReelsListPage[]): GridItem[] {
   return unique(items, (item) => item.key);
 }
 
-/** Lists sorted by likes or views can repeat a row on the next page. */
+/** A list paged by offset repeats a row when something new came in above it. */
 export function unique<T>(rows: T[], key: (row: T) => string): T[] {
   const seen = new Set<string>();
   return rows.filter((row) => !seen.has(key(row)) && seen.add(key(row)));
