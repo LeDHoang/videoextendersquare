@@ -2,6 +2,7 @@ import type { StyleProp, ViewStyle } from 'react-native';
 
 import type { useFollow } from '@/api/engagement';
 import type { PublicUser } from '@/api/types';
+import { askForNotifications } from '@/features/notifications/permission';
 import { useRequireSignIn } from '@/session';
 import { Button, haptic } from '@/ui';
 
@@ -19,7 +20,7 @@ export function FollowButton({ user, follow, size = 'sm', style }: FollowButtonP
   const toggle = () => {
     if (!requireSignIn()) return;
     haptic('tap');
-    follow.mutate({ username, on: !on });
+    follow.mutate({ username, on: !on }, { onSuccess: () => void (on || askForNotifications()) });
   };
   return <Button label={on ? 'Following' : 'Follow'} icon={on ? 'check' : 'follow'} variant={on ? 'outline' : 'primary'} size={size} hint={on ? `Stops following @${username}` : `Follows @${username}`} onPress={toggle} style={style} />;
 }
