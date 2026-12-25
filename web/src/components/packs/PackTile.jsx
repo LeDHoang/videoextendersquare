@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../../api/client.js';
 import { clientId } from '../../hooks/MessagingContext.jsx';
 import { formatCompactCount, locationKey } from '../explore/ExploreTile.jsx';
+import TileLink from '../explore/TileLink.jsx';
 import { LocationIcon, LikeIcon, ViewIcon, CommentIcon, ShareIcon, EditIcon, ReelPackIcon } from '../icons/index.jsx';
 import { stereoCropClass } from '../../utils/mediaFormat.js';
 
@@ -122,21 +123,9 @@ export default function PackTile({ pack, onOpen, onShare, onChanged, ownerAction
   return (
     <article
       ref={tileRef}
-      role="button"
-      tabIndex={0}
       className={'sx-explore-tile sx-pack-tile--reel' + (ready || !activeClip ? '' : ' sx-skel')}
       aria-busy={ready || !activeClip ? undefined : true}
-      onClick={handleOpen}
-      onKeyDown={(event) => {
-        // Keys bubbling up from the nested buttons belong to those buttons, not to the tile.
-        if (event.target !== event.currentTarget) return;
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          handleOpen();
-        }
-      }}
       title={[pack?.title, place ? 'Location: ' + place : '', 'Reel Pack'].filter(Boolean).join(' — ')}
-      aria-label={`Open Reel Pack: ${pack?.title}, ${pack?.reel_count ?? members.length} reels, by ${pack?.creator?.username || 'creator'}`}
     >
       <span className="sx-pack-cover-stack" aria-hidden="true" />
       {poster ? (
@@ -176,14 +165,16 @@ export default function PackTile({ pack, onOpen, onShare, onChanged, ownerAction
         />
       ) : null}
 
+      <TileLink
+        href={pack?.id ? '/packs/' + encodeURIComponent(pack.id) : undefined}
+        label={`Open Reel Pack: ${pack?.title}, ${pack?.reel_count ?? members.length} reels, by ${pack?.creator?.username || 'creator'}`}
+        onOpen={handleOpen}
+      />
       {pack?.creator ? (
         <button
           type="button"
           className="sx-explore-creator"
-          onClick={(event) => {
-            event.stopPropagation();
-            navigate('/profile/' + encodeURIComponent(pack.creator.username));
-          }}
+          onClick={() => navigate('/profile/' + encodeURIComponent(pack.creator.username))}
           title={'Open @' + pack.creator.username}
           // Phones hide the @handle, which left only the initial (or nothing, with a photo) as the name.
           aria-label={'Open @' + pack.creator.username}
@@ -203,10 +194,7 @@ export default function PackTile({ pack, onOpen, onShare, onChanged, ownerAction
         <span className="sx-explore-owner-actions">
           <button
             type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              navigate(`/packs/${encodeURIComponent(pack.id)}/edit`);
-            }}
+            onClick={() => navigate(`/packs/${encodeURIComponent(pack.id)}/edit`)}
             aria-label={'Edit ' + (pack.title || 'collection')}
           >
             <EditIcon className="sx-explore-action-icon" />
@@ -218,10 +206,7 @@ export default function PackTile({ pack, onOpen, onShare, onChanged, ownerAction
         <span className="sx-explore-share">
           <button
             type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              onShare({ kind: 'pack', id: pack.id, title: pack.title });
-            }}
+            onClick={() => onShare({ kind: 'pack', id: pack.id, title: pack.title })}
             aria-label={'Share ' + (pack.title || 'collection')}
           >
             <ShareIcon className="sx-explore-share-icon" />
@@ -248,10 +233,7 @@ export default function PackTile({ pack, onOpen, onShare, onChanged, ownerAction
             type="button"
             className="sx-explore-loc sx-explore-loc-link"
             title={place + ' — open location feed'}
-            onClick={(event) => {
-              event.stopPropagation();
-              navigate('/explore/location/' + encodeURIComponent(placeKey));
-            }}
+            onClick={() => navigate('/explore/location/' + encodeURIComponent(placeKey))}
           >
             <LocationIcon />
             {place}

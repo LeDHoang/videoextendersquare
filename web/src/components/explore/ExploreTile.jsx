@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { LocationIcon, LikeIcon, ViewIcon, CommentIcon, IndustrialImageIcon, ShareIcon, EditIcon, TrashIcon } from '../icons/index.jsx';
 import { stereoCropClass, stereoLayout } from '../../utils/mediaFormat.js';
 import { tileAspect } from '../../utils/aspect.js';
+import { reelPath } from '../../utils/profileLinks.js';
+import TileLink from './TileLink.jsx';
 
 export function formatCompactCount(value) {
   const count = Number(value) || 0;
@@ -186,28 +188,16 @@ export default function ExploreTile({ video, onOpen, contextTag = '', onEdit, on
   return (
     <article
       ref={wrapRef}
-      role="button"
-      tabIndex={0}
       className={'sx-explore-tile' + (ready ? '' : ' sx-skel')}
       style={{ '--tile-aspect': tileAspect(video) }}
       aria-busy={ready ? undefined : true}
-      onClick={() => onOpen(video)}
-      onKeyDown={(event) => {
-        // Keys bubbling up from the nested buttons belong to those buttons, not to the tile.
-        if (event.target !== event.currentTarget) return;
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          onOpen(video);
-        }
-      }}
       title={[label, place ? 'Location: ' + place : '', tagHint].filter(Boolean).join(' — ')}
-      aria-label={'Open ' + label + (stereoLayout(video) !== 'mono' ? ' (3D)' : '') + ' in Reels player'}
     >
       {isImage ? (
         <img
           src={video.poster_url || video.preview_url || video.url}
           className={withCrop('sx-explore-image')}
-          alt={label}
+          alt=""
           loading="lazy"
           draggable="false"
           onLoad={() => setReady(true)}
@@ -260,14 +250,17 @@ export default function ExploreTile({ video, onOpen, contextTag = '', onEdit, on
         </>
       )}
 
+      <TileLink
+        // Profile posts carry their post id as `id`; a library file has no post, so no address of its own.
+        href={video.post_id || video.id ? reelPath(video.post_id || video.id) : undefined}
+        label={'Open ' + label + (stereoLayout(video) !== 'mono' ? ' (3D)' : '') + ' in Reels player'}
+        onOpen={() => onOpen(video)}
+      />
       {video.creator ? (
         <button
           type="button"
           className="sx-explore-creator"
-          onClick={(event) => {
-            event.stopPropagation();
-            navigate('/profile/' + video.creator.username);
-          }}
+          onClick={() => navigate('/profile/' + video.creator.username)}
           title={'Open @' + video.creator.username}
           // Phones hide the @handle, which left only the initial (or nothing, with a photo) as the name.
           aria-label={'Open @' + video.creator.username}
@@ -281,10 +274,7 @@ export default function ExploreTile({ video, onOpen, contextTag = '', onEdit, on
           {onEdit ? (
             <button
               type="button"
-              onClick={(event) => {
-                event.stopPropagation();
-                onEdit(video);
-              }}
+              onClick={() => onEdit(video)}
               aria-label={'Edit ' + label}
             >
               <EditIcon className="sx-explore-action-icon" />
@@ -293,10 +283,7 @@ export default function ExploreTile({ video, onOpen, contextTag = '', onEdit, on
           {onDelete ? (
             <button
               type="button"
-              onClick={(event) => {
-                event.stopPropagation();
-                onDelete(video);
-              }}
+              onClick={() => onDelete(video)}
               aria-label={'Delete ' + label}
             >
               <TrashIcon className="sx-explore-action-icon" />
@@ -308,10 +295,7 @@ export default function ExploreTile({ video, onOpen, contextTag = '', onEdit, on
         <span className="sx-explore-share">
           <button
             type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              onShare(video);
-            }}
+            onClick={() => onShare(video)}
             aria-label={'Share ' + label}
           >
             <ShareIcon className="sx-explore-share-icon" />
@@ -330,10 +314,7 @@ export default function ExploreTile({ video, onOpen, contextTag = '', onEdit, on
             type="button"
             className="sx-explore-loc sx-explore-loc-link"
             title={place + ' — open location feed'}
-            onClick={(event) => {
-              event.stopPropagation();
-              navigate('/explore/location/' + encodeURIComponent(placeKey));
-            }}
+            onClick={() => navigate('/explore/location/' + encodeURIComponent(placeKey))}
           >
             <LocationIcon />
             {place}

@@ -154,8 +154,8 @@ describe('PackPage', () => {
       const stats = screen.getByLabelText('Pack statistics');
       expect(within(stats).getByText('REELS').closest('div')).toHaveTextContent('3');
       expect(within(stats).queryByText('LIKES')).not.toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'LIKE' })).toHaveTextContent('1.5K');
-      expect(screen.getByRole('button', { name: 'SAVE PACK' })).toHaveTextContent('2');
+      expect(screen.getByRole('button', { name: 'LIKE, 1.5K' })).toHaveTextContent('1.5K');
+      expect(screen.getByRole('button', { name: 'SAVE PACK, 2' })).toHaveTextContent('2');
       expect(screen.getByText('PUBLIC')).toBeInTheDocument();
       expect(screen.getByText('3 OF 3 REELS AVAILABLE')).toBeInTheDocument();
     });
@@ -433,25 +433,25 @@ describe('PackPage', () => {
       mocks.api.put.mockResolvedValue({ pack_id: 'pack-1', likes: 1501, liked_by_me: true });
       mocks.api.delete.mockResolvedValue({ pack_id: 'pack-1', likes: 1500, liked_by_me: false });
       await loaded();
-      const like = screen.getByRole('button', { name: 'LIKE' });
+      const like = screen.getByRole('button', { name: /^LIKE,/ });
       expect(like).toHaveAttribute('aria-pressed', 'false');
       fireEvent.click(like);
-      const liked = await screen.findByRole('button', { name: 'LIKED' });
+      const liked = await screen.findByRole('button', { name: /^LIKE,/, pressed: true });
       expect(mocks.api.put).toHaveBeenCalledWith('/api/packs/pack-1/like');
       expect(liked).toHaveAttribute('aria-pressed', 'true');
       expect(liked).toHaveTextContent('1.5K');
 
       fireEvent.click(liked);
-      await screen.findByRole('button', { name: 'LIKE' });
+      await screen.findByRole('button', { name: /^LIKE,/, pressed: false });
       expect(mocks.api.delete).toHaveBeenCalledWith('/api/packs/pack-1/like');
     });
 
     it('keeps the old state and shows the error when liking fails', async () => {
       mocks.api.put.mockRejectedValue(new Error('Too many requests'));
       await loaded();
-      fireEvent.click(screen.getByRole('button', { name: 'LIKE' }));
+      fireEvent.click(screen.getByRole('button', { name: /^LIKE,/ }));
       expect(await screen.findByRole('alert')).toHaveTextContent('Too many requests');
-      expect(screen.getByRole('button', { name: 'LIKE' })).toHaveAttribute('aria-pressed', 'false');
+      expect(screen.getByRole('button', { name: /^LIKE,/ })).toHaveAttribute('aria-pressed', 'false');
       fireEvent.click(screen.getByRole('button', { name: 'DISMISS' }));
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
@@ -460,12 +460,12 @@ describe('PackPage', () => {
       mocks.api.put.mockResolvedValue({ saved: true, saves: 3 });
       mocks.api.delete.mockResolvedValue({ saved: false, saves: 2 });
       await loaded();
-      fireEvent.click(screen.getByRole('button', { name: 'SAVE PACK' }));
-      const saved = await screen.findByRole('button', { name: 'SAVED PACK' });
+      fireEvent.click(screen.getByRole('button', { name: /^SAVE PACK,/ }));
+      const saved = await screen.findByRole('button', { name: /^SAVE PACK,/, pressed: true });
       expect(mocks.api.put).toHaveBeenCalledWith('/api/packs/pack-1/save');
       expect(saved).toHaveTextContent('3');
       fireEvent.click(saved);
-      await screen.findByRole('button', { name: 'SAVE PACK' });
+      await screen.findByRole('button', { name: /^SAVE PACK,/, pressed: false });
       expect(mocks.api.delete).toHaveBeenCalledWith('/api/packs/pack-1/save');
     });
 
@@ -473,19 +473,19 @@ describe('PackPage', () => {
       let finish;
       mocks.api.put.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
       await loaded();
-      const like = screen.getByRole('button', { name: 'LIKE' });
+      const like = screen.getByRole('button', { name: /^LIKE,/ });
       fireEvent.click(like);
       await waitFor(() => expect(like).toBeDisabled());
       fireEvent.click(like);
       expect(mocks.api.put).toHaveBeenCalledTimes(1);
       finish({ likes: 1501, liked_by_me: true });
-      await screen.findByRole('button', { name: 'LIKED' });
+      await screen.findByRole('button', { name: /^LIKE,/, pressed: true });
     });
 
     it.each([['LIKE'], ['SAVE PACK'], ['REPORT']])('sends signed-out visitors to log in before %s', async (label) => {
       mocks.auth.user = null;
       await loaded();
-      fireEvent.click(screen.getByRole('button', { name: label }));
+      fireEvent.click(screen.getByRole('button', { name: new RegExp('^' + label) }));
       expect(await screen.findByText('LOGIN SCREEN')).toBeInTheDocument();
       expect(where()).toBe('/login?next=%2Fpacks%2Fpack-1');
       expect(mocks.api.put).not.toHaveBeenCalled();

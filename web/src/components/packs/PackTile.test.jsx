@@ -1,4 +1,4 @@
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, fireEvent, render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import PackTile from './PackTile.jsx';
@@ -59,5 +59,23 @@ describe('PackTile creator button', () => {
   it('names the creator button by the handle, which phones hide', () => {
     const { getByRole } = renderPack([member({ poster_url: '/p.jpg' })], { creator: { username: 'kira_vr', avatar_url: '/k.jpg' } });
     expect(getByRole('button', { name: 'Open @kira_vr' })).toBeInTheDocument();
+  });
+});
+
+describe('PackTile opening', () => {
+  beforeEach(() => { vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} }); });
+  afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+  it('is a link to the pack beside its buttons, not a button around them', () => {
+    const onOpen = vi.fn();
+    const pack = { id: 'p1', title: 'Pack', cover_items: [member()], creator: { username: 'kira' }, reel_count: 3 };
+    const { container, getByRole } = render(<MemoryRouter><PackTile pack={pack} onOpen={onOpen} onShare={() => {}} /></MemoryRouter>);
+    expect(container.querySelector('a a, a button, button a, button button, [role="button"] button')).toBeNull();
+    const link = getByRole('link', { name: 'Open Reel Pack: Pack, 3 reels, by kira' });
+    expect(link).toHaveAttribute('href', '/packs/p1');
+    fireEvent.click(getByRole('button', { name: 'Share Pack' }));
+    expect(onOpen).not.toHaveBeenCalled();
+    fireEvent.click(link);
+    expect(onOpen).toHaveBeenCalledWith(pack);
   });
 });

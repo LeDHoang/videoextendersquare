@@ -5620,6 +5620,7 @@ body.sx-vr-active .sx-reels-mount,
 
 /* Enter VR: purple, icon and label; the label drops below 1024px so the bar keeps its room. */
 .sx-top-vr-btn {
+  position: relative;
   height: var(--sx-top-ctl, var(--sx-control-h-lg));
   display: inline-flex;
   align-items: center;
@@ -5641,12 +5642,19 @@ body.sx-vr-active .sx-reels-mount,
   flex-shrink: 0;
   box-sizing: border-box;
   align-self: center;
-  transition: box-shadow 150ms ease, filter 150ms ease;
+  transition: box-shadow 150ms ease;
 }
 
+/* The same hit area as the icon buttons beside it. */
+.sx-top-vr-btn::after {
+  content: '';
+  position: absolute;
+  inset: min(0px, (100% - var(--sx-control-h-lg)) / 2);
+}
+
+/* The glow alone: a brighter fill would drop the label under 4.5:1. */
 .sx-top-vr-btn:hover,
 .sx-top-vr-btn:focus-visible {
-  filter: brightness(1.1);
   box-shadow: 0 0 12px var(--sx-vr-glow);
 }
 
@@ -6060,13 +6068,24 @@ body.sx-vr-active .sx-reels-mount,
   cursor: pointer;
 }
 
+/* Opens the post from anywhere on the tile (TileLink.jsx). The chips come later in the tile, so their
+   own buttons stay on top; the plain ones let clicks through. */
+.sx-tile-link {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
 /* Keyboard focus gets a ring the pointer hover does not (reel and pack tiles share this class). Tiles sit
    edge to edge and the picture fills them, so the ring is drawn inside, over the media. */
-.sx-explore-tile:focus-visible {
+.sx-tile-link:focus-visible {
   outline: none;
 }
 
-.sx-explore-tile:focus-visible::after {
+.sx-explore-tile:has(> .sx-tile-link:focus-visible)::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -6077,7 +6096,7 @@ body.sx-vr-active .sx-reels-mount,
 }
 
 .sx-explore-tile:hover .sx-explore-video,
-.sx-explore-tile:focus-visible .sx-explore-video {
+.sx-explore-tile:has(> .sx-tile-link:focus-visible) .sx-explore-video {
   transform: scale(1.04);
 }
 
@@ -6232,7 +6251,7 @@ button.sx-explore-loc-link:hover {
 }
 
 .sx-explore-tile:hover .sx-explore-image,
-.sx-explore-tile:focus-visible .sx-explore-image {
+.sx-explore-tile:has(> .sx-tile-link:focus-visible) .sx-explore-image {
   transform: scale(1.04);
 }
 
@@ -13555,5 +13574,33 @@ button.sx-au-linkbtn:disabled { opacity: 0.5; cursor: default; }
     content: '';
     position: absolute;
     inset: calc((var(--sx-chip) - 44px) / 2) -3px;
+  }
+
+  /* The place chip clips its text, so its extra height is a clear border. It grows downward only:
+     the creator chip sits right above it. */
+  button.sx-explore-loc-link {
+    height: 44px;
+    border-bottom: calc(44px - var(--sx-chip)) solid transparent;
+    background-clip: padding-box;
+  }
+
+  /* Small message keys keep their look; the clear area around them is the target. */
+  .sx-message-back,
+  .sx-message-thread-actions button,
+  .sx-message-bubble footer button {
+    position: relative;
+  }
+
+  .sx-message-back::after,
+  .sx-message-thread-actions button::after {
+    content: '';
+    position: absolute;
+    inset: -8px -5px;
+  }
+
+  .sx-message-bubble footer button::after {
+    content: '';
+    position: absolute;
+    inset: -16px -4px;
   }
 }

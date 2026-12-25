@@ -80,4 +80,27 @@ describe('AnimatedEchoLogo', () => {
     const { container } = render(<AnimatedEchoLogo />);
     expect(container.querySelectorAll('.sx-echo-echo')).toHaveLength(2);
   });
+
+  it('stops glancing when reduced motion is switched on, and starts again when it is off', () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, 'random').mockReturnValue(0.9);
+    const listeners = new Set();
+    const media = { matches: false, addEventListener: (type, fn) => listeners.add(fn), removeEventListener: (type, fn) => listeners.delete(fn) };
+    vi.stubGlobal('matchMedia', () => media);
+    const setReduced = (value) => act(() => { media.matches = value; listeners.forEach((fn) => fn()); });
+    const { container, unmount } = render(<AnimatedEchoLogo />);
+    const gaze = () => container.querySelector('.sx-echo-gaze').style.transform;
+    act(() => vi.advanceTimersByTime(4000));
+    expect(gaze()).not.toBe('translate(0px, 0px)');
+    setReduced(true);
+    expect(gaze()).toBe('translate(0px, 0px)');
+    act(() => vi.advanceTimersByTime(12000));
+    expect(gaze()).toBe('translate(0px, 0px)');
+    setReduced(false);
+    act(() => vi.advanceTimersByTime(4000));
+    expect(gaze()).not.toBe('translate(0px, 0px)');
+    unmount();
+    expect(listeners.size).toBe(0);
+    vi.unstubAllGlobals();
+  });
 });

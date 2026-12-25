@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import vm from 'node:vm';
+import { JSDOM } from 'jsdom';
 
 // Screen-reader fixes from the 2026-12-17 browser and accessibility pass
 // (docs/verify-2026-12-17/browsers-a11y.md, area 3).
@@ -48,9 +49,10 @@ test('closing the save dialog sends focus back to its opener', () => {
   const fn = html.match(/    function closeCollectOverlay\(\) \{[\s\S]*?\n    \}\n/);
   assert.ok(fn, 'closeCollectOverlay present');
   assert.match(fn[0], /const focusWasInDialog = !!collectMenuPanel && \(collectMenuPanel\.contains\(document\.activeElement\)/);
-  assert.match(fn[0], /if \(focusWasInDialog\) \{\n\s+try \{ if \(saveBtn && !saveBtn\.closest\('\[hidden\]'\)\) saveBtn\.focus\(\{ preventScroll: true \}\); else if \(moreBtn\) moreBtn\.focus/);
-  // Focus moves before the panel's own state is torn down further.
-  assert.ok(fn[0].indexOf('focusWasInDialog) {') < fn[0].indexOf("frame.classList.remove('sx-collect-open')"));
+  assert.match(fn[0], /if \(focusWasInDialog\) \{\n[^\n]*\n\s+setTimeout\(\(\) => \{\n\s+if \(collectOpen\) return;\n\s+try \{ if \(saveBtn && !saveBtn\.closest\('\[hidden\]'\)\) saveBtn\.focus\(\{ preventScroll: true \}\); else if \(moreBtn\) moreBtn\.focus/);
+  // The rail is visibility:hidden while the dialog is up, and a hidden button cannot take focus.
+  assert.ok(fn[0].indexOf("frame.classList.remove('sx-collect-open')") < fn[0].indexOf('collectMenuPanel.close()'));
+  assert.ok(fn[0].indexOf('collectMenuPanel.close()') < fn[0].indexOf('focusWasInDialog) {'));
 });
 
 // Narrow-width (375/320 px) and reduced-motion fixes from the same pass (areas 4 and 5).
@@ -270,4 +272,157 @@ test('the Settings avatar shows CHANGE and lifts only where a pointer hovers', (
   assert.match(hoverBlock[0], /\.sx-ps-avatar-badge \{ transform: rotate\(-12deg\) scale\(1\.12\); \}/);
   const outside = globalCss.replace(hoverBlock[0], '').replace(/@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?\n\}/g, '');
   assert.doesNotMatch(outside, /\.sx-ps-avatar-dock:hover/);
+});
+
+// Open items of the 2026-12-17 pass: modal dialogs, hidden Tab stops, targets, names and contrast.
+test('Save and the VR notice are native modal dialogs, so Tab stays inside', () => {
+  for (const id of ['collectMenuPanel', 'vrNoticePanel']) {
+    assert.match(html, new RegExp(`<dialog class="reels-collect-dialog" id="${id}"[^>]*>[\\s\\S]*?</dialog>`), id);
+  }
+  assert.doesNotMatch(html, /reels-collect-backdrop|collectMenuBackdrop|vrNoticeBackdrop/);
+  assert.match(html, /\.reels-collect-dialog::backdrop \{/);
+  // display on the class itself would show a closed <dialog>.
+  assert.doesNotMatch(cssRule('.reels-collect-dialog'), /display:/);
+  assert.match(html, /\.reels-collect-dialog\[open\] \{ display:flex; \}/);
+  assert.match(html, /collectMenuPanel\.showModal\(\);/);
+  // Escape, Android Back and any other native close all end here.
+  assert.match(html, /collectMenuPanel\.addEventListener\('close', \(\) => closeCollectOverlay\(\)\);/);
+});
+
+test('player shortcuts stay off while a native dialog is open', () => {
+  const body = html.slice(html.indexOf('function onKeydown(e)'), html.indexOf('window.__sxReelsKeydown = onKeydown'));
+  assert.match(body, /querySelectorAll\('dialog\[open\], \[role="dialog"\]\[aria-modal="true"\]'\)/);
+  assert.match(body, /dialog\.open \|\| \(!dialog\.hidden && !keyHost\.contains\(dialog\)\)/);
+});
+
+// Runs the real <reels-inert> block over a small copy of the page.
+function loadInert({ docked = false } = {}) {
+  const { document } = new JSDOM(`<body>
+    <div id="root">
+      <header id="header"></header>
+      <main id="main"><div id="page"><div id="hero"></div><div id="filters" inert></div><div id="mount">
+        <div id="host"><div id="frame"><div id="status" aria-live="polite"></div><div id="rail"></div>
+          <dialog id="report"></dialog><div id="drawer"></div></div></div></div></div></main>
+      <nav class="sx-bottom-nav" id="nav"></nav><dialog id="share"></dialog><div id="toasts" aria-live="polite"></div>
+    </div></body>`).window;
+  const $ = (id) => document.getElementById(id);
+  $('filters').inert = true; // inert for a reason of its own
+  $('drawer').inert = true; // as in the markup
+  const state = { document, commentsDrawer: $('drawer'), frame: $('frame'), isDocked: docked, open: false, full: false, narrow: true };
+  state.drawerBlocksPlayer = () => state.open;
+  state.isCurrentFullscreen = () => state.full;
+  state.sheetMQ = { get matches() { return state.narrow; } };
+  const block = html.match(/\/\/ <reels-inert>[^\n]*\n([\s\S]*?)\/\/ <\/reels-inert>/);
+  assert.ok(block, 'reels-inert markers present');
+  vm.createContext(state);
+  vm.runInContext(`${block[1]}\nthis.syncInert = syncInert; this.releaseInert = releaseInert;`, state);
+  const inert = () => [...document.querySelectorAll('[id]')].filter((node) => node.inert).map((node) => node.id).join(' ');
+  return { state, inert };
+}
+
+test('Tab reaches nothing the reader cannot see: closed sheet, covered player, page behind fullscreen', () => {
+  const { state, inert } = loadInert();
+  const expectInert = (change, ids, label) => {
+    Object.assign(state, change);
+    state.syncInert();
+    assert.equal(inert(), ids, label);
+  };
+  expectInert({}, 'filters drawer', 'closed sheet');
+  expectInert({ open: true }, 'filters rail', 'the open sheet covers the player only');
+  expectInert({ open: true, narrow: false }, 'filters', 'a sheet over part of a wide player takes nothing away');
+  expectInert({ open: false, narrow: true, full: true }, 'header hero filters drawer', 'fullscreen: the page behind it');
+  expectInert({ open: true }, 'header hero filters rail', 'fullscreen sheet');
+  expectInert({ isDocked: true, open: false, full: false }, 'filters', 'docked: the column is an ordinary region');
+  expectInert({ isDocked: false, full: true }, 'header hero filters drawer', 'undocked again');
+  state.releaseInert();
+  assert.equal(inert(), 'filters', 'leaving the player gives everything back');
+});
+
+test('a player that starts docked frees the comments column', () => {
+  const { state, inert } = loadInert({ docked: true });
+  state.syncInert();
+  assert.equal(inert(), 'filters');
+});
+
+test('the sheet starts inert and every change of state syncs it', () => {
+  assert.match(html, /<div class="reels-comments-drawer" id="commentsDrawer"[^>]* inert>/);
+  const toggle = html.match(/    function toggleDrawer\(open\) \{[\s\S]*?\n    \}\n/)[0];
+  assert.equal((toggle.match(/syncInert\(\);/g) || []).length, 2);
+  // The opener is inert while the sheet covers it: give it back before focusing it.
+  assert.ok(toggle.lastIndexOf('syncInert();') < toggle.indexOf('target.focus({ preventScroll: true });'));
+  const dock = html.slice(html.indexOf('function applyDock()'), html.indexOf('function teardownDock()'));
+  assert.equal((dock.match(/syncInert\(\);/g) || []).length, 2);
+  assert.match(html, /function teardownDock\(\) \{\n\s+releaseInert\(\);/);
+});
+
+test('the seek bar is a target of its own size, drawn 6px tall', () => {
+  const bar = cssRule('.reels-progress-bar');
+  assert.match(bar, /height: 6px;/);
+  // Its flex parent is 26px tall and would squeeze the drawn part away.
+  assert.match(bar, /flex-shrink: 0;/);
+  assert.match(bar, /box-sizing: content-box;/);
+  assert.match(bar, /padding-top: 18px;/);
+  assert.match(bar, /background-clip: content-box;/);
+  assert.match(html, /@media \(pointer: coarse\) \{[\s\S]*?\.reels-progress-bar \{\n\s+padding-top: 30px;/);
+});
+
+test('the like button is named with the count it shows', () => {
+  assert.match(html, /likeBtn\.setAttribute\('aria-label', \(item\._liked \? 'Unlike reel' : 'Like reel'\) \+ ', ' \+ fmtCount\(item\.likes\) \+ ' likes'\);/);
+});
+
+test('the comments panel text passes 4.5:1', () => {
+  assert.doesNotMatch(cssRule('.drawer-title-count'), /opacity/);
+  assert.match(html, /\n  \.sync-time-toggle \{[^}]*color: var\(--sx-accent-hi\);/);
+  assert.match(html, /\n  \.sync-time-toggle:not\(\.inactive\) \{[^}]*color: var\(--sx-accent-hi\);/);
+  // Off is grey, not a dimmed red: at 0.6 opacity the red was about 2.5:1.
+  assert.match(cssRule('.sync-time-toggle.inactive'), /color: var\(--sx-ink-3\);/);
+  assert.doesNotMatch(cssRule('.sync-time-toggle.inactive'), /opacity/);
+});
+
+test('reduced motion stops every animation in the standalone player too', () => {
+  assert.match(html, /@media \(prefers-reduced-motion: reduce\) \{\n    \*, \*::before, \*::after \{\n      animation-duration: 0\.01ms !important;/);
+});
+
+test('the comment placeholder fits a 320px phone and says the rest in its label', () => {
+  // 16px mono is 9.6px a letter and the box has 148px: 15 letters.
+  const shown = [...html.matchAll(/commentInput\.placeholder = (['`])(.*?)\1;/g)].map((match) => match[2].replace(/\$\{.*\}$/, '0:00'));
+  const own = shown.filter((text) => !text.startsWith('Reply'));
+  assert.ok(own.includes('Comment at 0:00') && own.length >= 5);
+  for (const text of [...own, html.match(/id="commentInput"[^>]* placeholder="([^"]*)"/)[1]]) assert.ok(text.length <= 15, text);
+  assert.match(html, /commentInput\.setAttribute\('aria-label', 'Add a comment'\);/);
+});
+
+test('ENTER VR reads at 4.5:1 in every theme, hover included', () => {
+  const tokens = readFileSync(join(here, '..', 'src', 'styles', 'tokens.css'), 'utf-8');
+  const luminance = (rgb) => rgb.map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4))
+    .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const text = luminance(rgb(tokens.match(/--sx-on-vr: (#[0-9a-f]{6});/)[1]));
+  const fills = [...tokens.matchAll(/--sx-vr: (#[0-9a-f]{6});/g)].map((match) => rgb(match[1]));
+  assert.equal(fills.length, 3);
+  for (const fill of fills) {
+    const ratio = (text + 0.05) / (luminance(fill) + 0.05);
+    assert.ok(ratio >= 4.5, `${fill}: ${ratio.toFixed(2)}`);
+  }
+  assert.match(globalCss, /\.sx-top-vr-btn:focus-visible \{\n  box-shadow: 0 0 12px var\(--sx-vr-glow\);\n\}/);
+});
+
+test('ENTER VR and the message keys have a 44px target on touch screens', () => {
+  assert.match(globalCss, /\.sx-top-vr-btn::after \{\n  content: '';\n  position: absolute;\n  inset: min\(0px, \(100% - var\(--sx-control-h-lg\)\) \/ 2\);/);
+  assert.match(globalCss, /@media \(pointer: coarse\) \{[^@]*\.sx-message-bubble footer button::after \{\n    content: '';\n    position: absolute;\n    inset: -16px -4px;/);
+});
+
+test('a title the server cut at 100 letters ends in an ellipsis', () => {
+  const fn = html.match(/    function reelTitle\(item\) \{[\s\S]*?\n    \}\n/);
+  assert.ok(fn, 'reelTitle present');
+  const ctx = {};
+  vm.runInNewContext(`${fn[0]}\nthis.reelTitle = reelTitle;`, ctx);
+  assert.equal(ctx.reelTitle({ title: 'x'.repeat(98) + ' A' }), 'x'.repeat(98) + ' A…');
+  assert.equal(ctx.reelTitle({ title: 'x'.repeat(98) + 'y ' }), 'x'.repeat(98) + 'y…');
+  assert.equal(ctx.reelTitle({ title: 'x'.repeat(99) + '.' }), 'x'.repeat(99) + '.');
+  assert.equal(ctx.reelTitle({ title: 'Short' }), 'Short');
+  assert.equal(ctx.reelTitle({ filename: 'a.mp4' }), 'a.mp4');
+  assert.equal(ctx.reelTitle({}), '');
+  assert.match(html, /metaTitle\.textContent = reelTitle\(item\);/);
+  assert.match(html, /sideTitle\.textContent = unavailable \? 'Reel unavailable' : reelTitle\(item\);/);
 });

@@ -15,14 +15,17 @@ function block(name) {
 }
 
 function fakeElement() {
-  return { hidden: true, onclick: null, onkeydown: null, focused: false, focus() { this.focused = true; } };
+  return { onclick: null, onkeydown: null, focused: false, focus() { this.focused = true; } };
+}
+
+function fakeDialog() {
+  return { ...fakeElement(), open: false, showModal() { this.open = true; }, close() { this.open = false; } };
 }
 
 // Runs the real <vr-pose-notice> block against a fake DOM and storage.
 function loadNotice({ stored = null, storageThrows = false } = {}) {
   const elements = {
-    vrNoticePanel: fakeElement(),
-    vrNoticeBackdrop: fakeElement(),
+    vrNoticePanel: fakeDialog(),
     vrNoticeContinue: fakeElement(),
     vrNoticeCancel: fakeElement(),
   };
@@ -50,34 +53,34 @@ test('notice shows once, and Continue calls enterVR inside its own click', () =>
 
   let entered = 0;
   api.showVrPoseNotice(() => { entered += 1; });
-  assert.equal(elements.vrNoticePanel.hidden, false);
-  assert.equal(elements.vrNoticeBackdrop.hidden, false);
+  assert.equal(elements.vrNoticePanel.open, true);
   assert.equal(elements.vrNoticeContinue.focused, true);
   assert.equal(entered, 0, 'opening the notice must not enter VR');
 
   // The click handler itself (synchronously) starts the session.
   elements.vrNoticeContinue.onclick();
   assert.equal(entered, 1);
-  assert.equal(elements.vrNoticePanel.hidden, true);
+  assert.equal(elements.vrNoticePanel.open, false);
   assert.equal(store.get('echo_vr_pose_notice_v1'), '1');
   assert.equal(api.vrPoseNoticeSeen(), true);
   assert.deepEqual(confirmCalls, [], 'never uses window.confirm');
 });
 
-test('Cancel, backdrop and Escape close the notice without entering or remembering', () => {
-  for (const dismiss of ['cancel', 'backdrop', 'escape']) {
+test('Cancel and the backdrop close the notice without entering or remembering', () => {
+  // Escape is the native <dialog>'s own: it closes the notice and runs none of these handlers.
+  for (const dismiss of ['cancel', 'backdrop']) {
     const { api, elements, store } = loadNotice();
     let entered = 0;
     api.showVrPoseNotice(() => { entered += 1; });
     if (dismiss === 'cancel') elements.vrNoticeCancel.onclick();
-    if (dismiss === 'backdrop') elements.vrNoticeBackdrop.onclick();
-    if (dismiss === 'escape') {
-      let stopped = false;
-      elements.vrNoticePanel.onkeydown({ key: 'Escape', preventDefault() {}, stopPropagation() { stopped = true; } });
-      assert.equal(stopped, true, 'Escape does not reach the player shortcuts');
+    if (dismiss === 'backdrop') {
+      const panel = elements.vrNoticePanel;
+      panel.onclick({ target: elements.vrNoticeContinue });
+      assert.equal(panel.open, true, 'a click inside keeps the notice open');
+      panel.onclick({ target: panel });
     }
     assert.equal(entered, 0, `${dismiss} does not enter VR`);
-    assert.equal(elements.vrNoticePanel.hidden, true, `${dismiss} hides the notice`);
+    assert.equal(elements.vrNoticePanel.open, false, `${dismiss} closes the notice`);
     assert.equal(store.has('echo_vr_pose_notice_v1'), false, `${dismiss} is not remembered`);
     assert.equal(api.vrPoseNoticeSeen(), false);
   }
@@ -111,5 +114,5 @@ test('VR button gates enterVR on the notice and the copy says pose stays on-devi
   assert.match(text[1], /head and hand position/);
   assert.match(text[1], /on your device only/);
   assert.match(text[1], /never sends it to a server or stores it/);
-  assert.match(html, /id="vrNoticePanel" role="dialog" aria-modal="true"/);
+  assert.match(html, /<dialog class="reels-collect-dialog" id="vrNoticePanel" aria-labelledby="vrNoticeTitle"/);
 });

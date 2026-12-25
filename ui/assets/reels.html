@@ -517,6 +517,12 @@
 
   /* Motion preferences: no slide or pulse and no transitions on the chrome. */
   @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
     .reels-comments-drawer,
     .action-btn,
     .edge-chevron,
@@ -962,10 +968,15 @@
     justify-content: flex-end;
     z-index: 30;
   }
+  /* Drawn 6px tall; the clear padding above it is part of the target (24px, and more for a thumb below). */
   .reels-progress-bar {
+    flex-shrink: 0;
     width: 100%;
     height: 6px;
+    box-sizing: content-box;
+    padding-top: 18px;
     background: var(--sx-rule);
+    background-clip: content-box;
     cursor: pointer;
     position: relative;
     transition: height 0.15s;
@@ -1022,7 +1033,8 @@
   /* SoundCloud-Style Comment Dots on Timeline */
   .reels-comment-markers {
     position: absolute;
-    inset: 0;
+    inset: auto 0 0;
+    height: inherit;
     pointer-events: none;
     z-index: 6;
   }
@@ -1241,7 +1253,7 @@
     gap: 6px;
     white-space: nowrap;
   }
-  .drawer-title-count { font-family: 'JetBrains Mono', monospace; font-size: 12px; opacity: 0.7; font-weight: 400; letter-spacing: 0.08em; }
+  .drawer-title-count { font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 400; letter-spacing: 0.08em; }
   .drawer-header-right {
     display: flex;
     align-items: center;
@@ -1508,7 +1520,7 @@
     display: inline-flex; align-items: center; gap: 6px;
     background: var(--sx-surface-3);
     border: 1px solid var(--sx-rule-strong);
-    color: var(--sx-accent);
+    color: var(--sx-accent-hi);
     padding: 5px 12px;
     border-radius: 0;
     cursor: pointer;
@@ -1522,14 +1534,14 @@
   .sync-time-toggle:not(.inactive) {
     background: var(--sx-surface-3);
     border-color: var(--sx-accent);
-    color: var(--sx-accent);
+    color: var(--sx-accent-hi);
   }
   .sync-time-toggle.inactive {
     background: var(--sx-surface-3);
-    border-color: var(--sx-accent);
-    color: var(--sx-accent);
-    opacity: 0.6;
+    border-color: var(--sx-rule-strong);
+    color: var(--sx-ink-3);
   }
+  .sync-time-toggle.inactive svg { opacity: 0.4; }
   .comment-form {
     display: flex;
     gap: 8px;
@@ -1901,6 +1913,31 @@
       position: absolute;
       inset: -6px;
     }
+    /* These keep their small look; the clear area around them brings the target to 44px. */
+    .comment-name {
+      padding: 14px 0;
+      margin: -14px 0;
+    }
+    .comment-delete-btn,
+    .sync-time-toggle,
+    .account-btn {
+      position: relative;
+    }
+    .comment-delete-btn::after {
+      content: '';
+      position: absolute;
+      inset: -12px -5px;
+    }
+    .sync-time-toggle::after,
+    .account-btn::after {
+      content: '';
+      position: absolute;
+      inset: -9px 0;
+    }
+    /* 36px is all the room there is: the rail's last key ends 36px above the bottom edge. */
+    .reels-progress-bar {
+      padding-top: 30px;
+    }
     .reels-comment-dot {
       position: relative;
     }
@@ -1976,9 +2013,9 @@
   .reels-pack-queue-item:disabled { color:var(--sx-ink-muted); cursor:not-allowed; background:repeating-linear-gradient(135deg,color-mix(in srgb, var(--sx-warn) 6%, transparent) 0 4px,transparent 4px 8px); }
   .reels-pack-queue-item:disabled .reels-pack-queue-state { border-style:dashed; border-color:color-mix(in srgb, var(--sx-warn) 50%, transparent); color:var(--sx-warn); --sx-icon-accent:var(--sx-warn); }
   .reels-pack-queue-empty { margin:0; padding:18px 14px; color:var(--sx-ink-3); font:700 12px/1.4 "JetBrains Mono",monospace; letter-spacing:.04em; }
-  .reels-collect-backdrop { position:absolute; inset:0; z-index:90; background:rgba(3,5,9,.78); backdrop-filter:blur(3px); }
-  .reels-collect-dialog { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); z-index:91; width:min(560px,94%); max-height:calc(100% - 48px); display:flex; flex-direction:column; min-height:0; overflow:hidden; border:1px solid var(--sx-rule); border-top:3px solid var(--sx-accent); background:rgba(13,14,16,.98); color:var(--sx-ink); box-shadow:0 24px 90px rgba(0,0,0,.75); }
-  .reels-collect-dialog[hidden], .reels-collect-backdrop[hidden] { display:none !important; }
+  .reels-collect-dialog::backdrop { background:rgba(3,5,9,.78); backdrop-filter:blur(3px); }
+  .reels-collect-dialog { margin:auto; padding:0; width:min(560px,94vw); max-width:none; max-height:calc(100dvh - 48px); flex-direction:column; min-height:0; overflow:hidden; border:1px solid var(--sx-rule); border-top:3px solid var(--sx-accent); background:rgba(13,14,16,.98); color:var(--sx-ink); box-shadow:0 24px 90px rgba(0,0,0,.75); }
+  .reels-collect-dialog[open] { display:flex; }
   .reels-report-dialog { margin:auto; width:min(440px,94vw); max-height:calc(100vh - 48px); padding:0; overflow:auto; border:1px solid var(--sx-rule-strong); border-top:3px solid var(--sx-accent); background:rgba(13,14,16,.98); color:var(--sx-ink); box-shadow:0 24px 90px rgba(0,0,0,.75); }
   .reels-report-dialog::backdrop { background:rgba(3,5,9,.78); }
   .reels-report-dialog form { display:flex; flex-direction:column; gap:14px; padding:16px; }
@@ -2532,8 +2569,7 @@
     </div>
   </div>
 
-  <div class="reels-collect-backdrop" id="collectMenuBackdrop" hidden></div>
-  <section class="reels-collect-dialog" id="collectMenuPanel" role="dialog" aria-modal="true" aria-label="Save reel" hidden>
+  <dialog class="reels-collect-dialog" id="collectMenuPanel" aria-label="Save reel">
     <div class="reels-pack-queue-head">
       <div><strong>SAVE REEL</strong><small id="collectMenuHint">All saved items, or pick a collection</small></div>
       <button type="button" class="reels-pack-queue-close" id="collectMenuClose" aria-label="Close save menu">CLOSE</button>
@@ -2548,11 +2584,10 @@
       <button type="button" id="collectMenuNew">+ NEW COLLECTION</button>
       <button type="button" id="collectMenuJustSave">ALL SAVED</button>
     </div>
-  </section>
+  </dialog>
 
   <!-- One-time notice shown before the first immersive VR session. -->
-  <div class="reels-collect-backdrop" id="vrNoticeBackdrop" hidden></div>
-  <section class="reels-collect-dialog" id="vrNoticePanel" role="dialog" aria-modal="true" aria-labelledby="vrNoticeTitle" aria-describedby="vrNoticeText" hidden>
+  <dialog class="reels-collect-dialog" id="vrNoticePanel" aria-labelledby="vrNoticeTitle" aria-describedby="vrNoticeText">
     <div class="reels-pack-queue-head">
       <div><strong id="vrNoticeTitle">BEFORE YOU ENTER VR</strong><small>Shown once on this device</small></div>
     </div>
@@ -2561,7 +2596,7 @@
       <button type="button" id="vrNoticeCancel">CANCEL</button>
       <button type="button" id="vrNoticeContinue">CONTINUE TO VR</button>
     </div>
-  </section>
+  </dialog>
 
   <!-- Report form: browser prompts are invisible in a headset, so reports use a native modal dialog. -->
   <dialog class="reels-report-dialog" id="reportDialog" aria-labelledby="reportDialogTitle">
@@ -2736,7 +2771,7 @@
   </div>
 
   <!-- ECHO Industrial Comments Drawer — 2D Viewport Aesthetic -->
-  <div class="reels-comments-drawer" id="commentsDrawer" role="dialog" aria-modal="false" aria-label="Comments" tabindex="-1">
+  <div class="reels-comments-drawer" id="commentsDrawer" role="dialog" aria-modal="false" aria-label="Comments" tabindex="-1" inert>
     <div class="drawer-header">
       <div class="drawer-header-left">
         <span class="drawer-header-icon" aria-hidden="true">__ICON_COMMENT__</span>
@@ -2763,7 +2798,7 @@
       </div>
       <form class="comment-form" id="commentForm">
         <div class="comment-input-wrap">
-          <input type="text" class="comment-input" id="commentInput" aria-label="Add a comment" maxlength="500" placeholder="Add a comment at 0:00..." autocomplete="off" />
+          <input type="text" class="comment-input" id="commentInput" aria-label="Add a comment" maxlength="500" placeholder="Comment at 0:00" autocomplete="off" />
           <button type="button" class="comment-reply-cancel" id="commentReplyCancel" aria-label="Cancel reply" title="Cancel reply" hidden>×</button>
         </div>
         <button type="submit" class="comment-submit-btn" id="commentSubmitBtn">SEND</button>
@@ -2916,7 +2951,6 @@
     const packQueueActions = document.getElementById('packQueueActions');
     const packStageIco = document.getElementById('packStageIco');
     const collectMenuPanel = document.getElementById('collectMenuPanel');
-    const collectMenuBackdrop = document.getElementById('collectMenuBackdrop');
     const collectMenuList = document.getElementById('collectMenuList');
     const collectMenuClose = document.getElementById('collectMenuClose');
     const collectMenuNew = document.getElementById('collectMenuNew');
@@ -5171,8 +5205,7 @@
       renderCollectVisual();
       if (!collectPresenting() && collectMenuPanel) {
         renderCollectMenuDom();
-        if (collectMenuBackdrop) collectMenuBackdrop.hidden = false;
-        collectMenuPanel.hidden = false;
+        collectMenuPanel.showModal();
         // The edge nav is a page-level sibling of the frame, so the class
         // goes on body as well to hide it while the modal is up.
         if (frame) frame.classList.add('sx-collect-open');
@@ -5191,13 +5224,17 @@
       collectOpen = false;
       collectPostId = null;
       packVisualMode = '';
-      if (collectMenuPanel) collectMenuPanel.hidden = true;
-      if (collectMenuBackdrop) collectMenuBackdrop.hidden = true;
-      if (focusWasInDialog) {
-        try { if (saveBtn && !saveBtn.closest('[hidden]')) saveBtn.focus({ preventScroll: true }); else if (moreBtn) moreBtn.focus({ preventScroll: true }); } catch (focusError) {}
-      }
+      // First show the rail again: focus cannot go to a button that is still hidden.
       if (frame) frame.classList.remove('sx-collect-open');
       document.body.classList.remove('sx-collect-open');
+      if (collectMenuPanel && collectMenuPanel.open) collectMenuPanel.close();
+      if (focusWasInDialog) {
+        // The rail keys animate every property, so they stay hidden, and refuse focus, for one more frame.
+        setTimeout(() => {
+          if (collectOpen) return;
+          try { if (saveBtn && !saveBtn.closest('[hidden]')) saveBtn.focus({ preventScroll: true }); else if (moreBtn) moreBtn.focus({ preventScroll: true }); } catch (focusError) {}
+        }, 50);
+      }
       hideCollectNewRow();
       notifyVisualSourceChange();
       if (isPackMode) resumeCurrentPlayback();
@@ -5838,6 +5875,13 @@
       if (currentUser && isPackMode && packState.phase === 'playing') schedulePackProgress();
     }
 
+    // The server keeps the first 100 letters of a title and drops the rest unmarked. One that fills them
+    // all without ending in a full stop was almost surely cut, so say so.
+    function reelTitle(item) {
+      const title = String(item.title || item.filename || '');
+      return [...title].length === 100 && !/[.!?…)]$/.test(title) ? title.trimEnd() + '…' : title;
+    }
+
     // Compact engagement counts (1250 -> "1.2K").
     function fmtCount(n) {
       n = Number(n) || 0;
@@ -5869,7 +5913,7 @@
       if (likeBtn) {
         likeBtn.classList.toggle('active', item._liked);
         likeBtn.setAttribute('aria-pressed', item._liked ? 'true' : 'false');
-        likeBtn.setAttribute('aria-label', (item._liked ? 'Unlike reel' : 'Like reel') + ', ' + (Number(item.likes) || 0) + ' likes');
+        likeBtn.setAttribute('aria-label', (item._liked ? 'Unlike reel' : 'Like reel') + ', ' + fmtCount(item.likes) + ' likes');
       }
       if (saveBtn) {
         saveBtn.classList.toggle('active', item._saved);
@@ -6795,6 +6839,7 @@
         commentsDrawer.classList.add('open');
         commentBtn.classList.add('active');
         commentBtn.setAttribute('aria-expanded', 'true');
+        syncInert();
         renderDrawerComments();
         setTimeout(() => {
           const target = drawerFocusTarget();
@@ -6809,6 +6854,7 @@
         commentBtn.setAttribute('aria-expanded', 'false');
         // Focus inside the closing drawer would be left on hidden controls; hand it back to the opener.
         const focused = document.activeElement;
+        syncInert();
         if (!focused || focused === document.body || commentsDrawer.contains(focused)) {
           const target = (drawerOpener && document.contains(drawerOpener)) ? drawerOpener : commentBtn;
           try { target.focus({ preventScroll: true }); } catch (focusError) {}
@@ -6826,7 +6872,12 @@
     if (likeBtn) likeBtn.addEventListener('click', () => likeCurrentReel());
     if (saveBtn) saveBtn.addEventListener('click', () => openCollectOverlay());
     if (collectMenuClose) collectMenuClose.addEventListener('click', () => closeCollectOverlay());
-    if (collectMenuBackdrop) collectMenuBackdrop.addEventListener('click', () => closeCollectOverlay());
+    if (collectMenuPanel) {
+      // The dialog has no padding, so a click on the element itself is a click on its backdrop.
+      collectMenuPanel.addEventListener('click', (event) => { if (event.target === collectMenuPanel) closeCollectOverlay(); });
+      // Escape and Android's Back close it natively.
+      collectMenuPanel.addEventListener('close', () => closeCollectOverlay());
+    }
     if (collectMenuNew) collectMenuNew.addEventListener('click', () => {
       if (collectPresenting() || !collectNewRow) {
         createCollectionFromCurrentReel();
@@ -6907,9 +6958,10 @@
         return;
       }
       commentInput.setAttribute('aria-label', 'Add a comment');
-      if (still) commentInput.placeholder = 'Add a comment...';
-      else if (isSyncTimeActive) commentInput.placeholder = `Add a comment at ${formatTime(video.currentTime || 0)}...`;
-      else commentInput.placeholder = 'Add a general comment...';
+      // 15 letters is all a 320px phone has room for.
+      if (still) commentInput.placeholder = 'Add a comment';
+      else if (isSyncTimeActive) commentInput.placeholder = `Comment at ${formatTime(video.currentTime || 0)}`;
+      else commentInput.placeholder = 'General comment';
     }
 
     // Replying to a reply joins the same thread; the "@name" prefill says who it answers.
@@ -6944,11 +6996,11 @@
         if (isSyncTimeActive) {
           syncTimeToggle.classList.remove('inactive');
           syncTimeToggle.classList.add('active');
-          if (commentInput) commentInput.placeholder = `Add a comment at ${formatTime(video.currentTime)}...`;
+          if (commentInput) commentInput.placeholder = `Comment at ${formatTime(video.currentTime)}`;
         } else {
           syncTimeToggle.classList.remove('active');
           syncTimeToggle.classList.add('inactive');
-          if (commentInput) commentInput.placeholder = 'Add a general comment...';
+          if (commentInput) commentInput.placeholder = 'General comment';
         }
       });
     }
@@ -7246,9 +7298,9 @@
       }
       if (counter) counter.textContent = (idx + 1) + ' / ' + videoData.length + (feedHasMore ? '+' : '');
       if (isPackMode) metaFolder.textContent = '▦ PACK ' + (idx + 1) + ' OF ' + videoData.length;
-      metaTitle.textContent = item.title || item.filename;
+      metaTitle.textContent = reelTitle(item);
       try {
-        metaTitle.title = item.title || item.filename;
+        metaTitle.title = reelTitle(item);
       } catch (e) {}
       refreshEngagementUI();
       renderSidePanel();
@@ -8345,7 +8397,7 @@
         progressBar.setAttribute('aria-valuetext', formatTime(video.currentTime) + ' of ' + formatTime(video.duration));
         if (syncTimeDisplay) syncTimeDisplay.textContent = formatTime(video.currentTime);
         if (isSyncTimeActive && commentInput && !commentInput.value && !replyTarget) {
-          commentInput.placeholder = `Add a comment at ${formatTime(video.currentTime)}...`;
+          commentInput.placeholder = `Comment at ${formatTime(video.currentTime)}`;
         }
       }
       updateTwitchTicker();
@@ -8486,6 +8538,8 @@
     const FS_DOCK_QUERY = '(min-width:1000px) and (min-height:520px)';
     const dockMQ = (typeof window.matchMedia === 'function') ? window.matchMedia(DOCK_QUERY) : null;
     const fsDockMQ = (typeof window.matchMedia === 'function') ? window.matchMedia(FS_DOCK_QUERY) : null;
+    // At this width the comments sheet covers the whole player (see its height in the 700px block of the CSS).
+    const sheetMQ = (typeof window.matchMedia === 'function') ? window.matchMedia('(max-width: 700px)') : null;
     // Only the SPA embed has these hosts; the standalone player page never docks.
     const dockHost = document.getElementById('sxReelsHost');
     const dockRoot = document.getElementById('sxReelsRoot');
@@ -8515,6 +8569,33 @@
     function drawerBlocksPlayer() {
       return !isDocked && !!commentsDrawer && commentsDrawer.classList.contains('open');
     }
+    // <reels-inert> (extracted by web/tests/reels-a11y.test.js)
+    // Takes out of the Tab order what the reader cannot see: the closed comments sheet, the page behind
+    // a fullscreen player, and the player under the phone's full-size sheet. The phone tab bar stays in
+    // view beside the sheet, and dialogs and live regions must keep working, so those are left alone.
+    let inertNodes = [commentsDrawer]; // inert in the markup already
+    function syncInert() {
+      const hidden = [];
+      const sheetOpen = drawerBlocksPlayer();
+      if (!isDocked && !sheetOpen) hidden.push(commentsDrawer);
+      const full = isCurrentFullscreen();
+      const top = full ? document.body : frame;
+      let node = sheetOpen && sheetMQ && sheetMQ.matches ? commentsDrawer : (full ? frame.parentElement : frame);
+      for (; node && node !== top; node = node.parentElement) {
+        for (const sibling of node.parentElement ? node.parentElement.children : []) {
+          if (sibling === node || sibling.matches('dialog, script, style, template, [aria-live], .sx-bottom-nav')) continue;
+          if (!sibling.inert || inertNodes.includes(sibling)) hidden.push(sibling);
+        }
+      }
+      inertNodes.forEach((element) => { if (!hidden.includes(element)) element.inert = false; });
+      hidden.forEach((element) => { element.inert = true; });
+      inertNodes = hidden;
+    }
+    function releaseInert() {
+      inertNodes.forEach((element) => { element.inert = false; });
+      inertNodes = [];
+    }
+    // </reels-inert>
     function applyDock() {
       if (!dockHost) return;
       const mode = dockMode();
@@ -8522,7 +8603,10 @@
       // Entering or leaving fullscreen while docked only changes the layout class, nothing moves.
       dockHost.classList.toggle('sx-fs-docked', mode === 'fullscreen');
       if (dockRoot) dockRoot.classList.toggle('sx-fs-docked', mode === 'fullscreen');
-      if (next === isDocked) return;
+      if (next === isDocked) {
+        syncInert();
+        return;
+      }
       const focused = document.activeElement;
       const inDrawer = !!(focused && commentsDrawer && commentsDrawer.contains(focused));
       let selStart = null;
@@ -8563,6 +8647,7 @@
       dockHost.classList.toggle('sx-reels-docked', next);
       if (dockRoot) dockRoot.classList.toggle('sx-reels-docked', next);
       if (next) renderSidePanel();
+      syncInert();
       if (inDrawer && focused && document.contains(focused)) {
         try {
           focused.focus({ preventScroll: true });
@@ -8574,6 +8659,8 @@
       renderCaptions();
     }
     function teardownDock() {
+      releaseInert();
+      if (sheetMQ && sheetMQ.removeEventListener) sheetMQ.removeEventListener('change', syncInert);
       if (dockObserver) { dockObserver.disconnect(); dockObserver = null; }
       if (dockMQ) {
         if (dockMQ.removeEventListener) dockMQ.removeEventListener('change', applyDock);
@@ -8592,6 +8679,7 @@
       if (mq.addEventListener) mq.addEventListener('change', applyDock);
       else if (mq.addListener) mq.addListener(applyDock);
     });
+    if (sheetMQ && sheetMQ.addEventListener) sheetMQ.addEventListener('change', syncInert);
     document.addEventListener('fullscreenchange', applyDock);
     document.addEventListener('webkitfullscreenchange', applyDock);
     // Fullscreen and VR toggle classes on <html>, the host and the frame.
@@ -8695,7 +8783,7 @@
         const handle = creator && creator.username ? '@' + creator.username : '';
         sideAge.textContent = [handle, age].filter(Boolean).join(' · ');
       }
-      sideTitle.textContent = unavailable ? 'Reel unavailable' : (item.title || item.filename || '');
+      sideTitle.textContent = unavailable ? 'Reel unavailable' : reelTitle(item);
       // The title is clamped to 3 lines so give the full text on hover.
       sideTitle.title = sideTitle.textContent;
 
@@ -8790,8 +8878,8 @@
     function onKeydown(e) {
       const keyHost = frame.parentElement || frame;
       const foreignModalOpen = Array.prototype.some.call(
-        document.querySelectorAll('[role="dialog"][aria-modal="true"]'),
-        (dialog) => !dialog.hidden && !keyHost.contains(dialog)
+        document.querySelectorAll('dialog[open], [role="dialog"][aria-modal="true"]'),
+        (dialog) => dialog.open || (!dialog.hidden && !keyHost.contains(dialog))
       );
       const mode = reelsKeyFilter(e, foreignModalOpen);
       if (mode === 'skip') return;
@@ -9061,33 +9149,18 @@
       }
       function showVrPoseNotice(onContinue) {
         const panel = document.getElementById('vrNoticePanel');
-        const backdrop = document.getElementById('vrNoticeBackdrop');
         const continueBtn = document.getElementById('vrNoticeContinue');
         const cancelBtn = document.getElementById('vrNoticeCancel');
         if (!panel || !continueBtn) { onContinue(); return; }
-        const close = () => {
-          panel.hidden = true;
-          if (backdrop) backdrop.hidden = true;
-          continueBtn.onclick = null;
-          if (cancelBtn) cancelBtn.onclick = null;
-          if (backdrop) backdrop.onclick = null;
-          panel.onkeydown = null;
-        };
         continueBtn.onclick = () => {
-          close();
+          panel.close();
           rememberVrPoseNotice();
           onContinue();
         };
-        if (cancelBtn) cancelBtn.onclick = close;
-        if (backdrop) backdrop.onclick = close;
-        // Keep player shortcuts (arrows, Esc → drawer) from acting behind the notice.
-        panel.onkeydown = (ev) => {
-          if (ev.key === 'Tab') return;
-          if (ev.key === 'Escape') { ev.preventDefault(); close(); }
-          ev.stopPropagation();
-        };
-        panel.hidden = false;
-        if (backdrop) backdrop.hidden = false;
+        if (cancelBtn) cancelBtn.onclick = () => panel.close();
+        // The dialog has no padding, so a click on the element itself is a click on its backdrop.
+        panel.onclick = (ev) => { if (ev.target === panel) panel.close(); };
+        panel.showModal();
         try { continueBtn.focus(); } catch (e) {}
       }
       // </vr-pose-notice>
