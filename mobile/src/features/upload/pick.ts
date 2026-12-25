@@ -6,7 +6,7 @@ import { Platform } from 'react-native';
 import type { Config } from '@/api/types';
 
 import { firstBytes, keep, remove, sizeOf } from './files';
-import { PHOTOS_MAX, PIXELS_MAX, groupProblem } from './form';
+import { PHOTOS_MAX, groupProblem } from './form';
 import { HEAD, identify } from './format';
 import type { Kind, LocalFile } from './types';
 
@@ -30,7 +30,8 @@ function refusalOf({ kind, size, width, height }: Omit<LocalFile, 'key' | 'uri' 
     const thing = kind === 'image' ? 'photos' : 'videos';
     return `It is ${Math.ceil(size / MB)} MB, and ECHO takes ${thing} up to ${limit} MB.${kind === 'video' ? ' Make it shorter in your photo app, then choose it again.' : ''}`;
   }
-  if (kind === 'image' && width * height > PIXELS_MAX) return `It has ${((width * height) / 1_000_000).toFixed(1)} megapixels, and ECHO takes photos up to ${PIXELS_MAX / 1_000_000}.`;
+  const pixels = limits?.image_pixels;
+  if (kind === 'image' && pixels && width * height > pixels) return `It has ${Math.ceil((width * height) / 1_000_000)} megapixels, and ECHO takes photos up to ${pixels / 1_000_000}.`;
   return groupProblem(group, kind);
 }
 

@@ -1,6 +1,5 @@
 import { ApiError } from '@/api/client';
 
-import { PIXELS_MAX } from './form';
 import type { Form, Problem } from './types';
 
 /** The connection failed: no answer came. */
@@ -45,7 +44,7 @@ export function fileProblem(error: unknown): string {
   if (error.code in PAUSED) return PAUSED[error.code as keyof typeof PAUSED];
   if (error.status === 429) return "You have reached this hour's upload limit. Try again in an hour.";
   if (error.status === 507) return FULL;
-  if (error.status === 413 && /dimensions/i.test(error.message)) return `This photo is too large. ECHO takes photos up to ${PIXELS_MAX / 1_000_000} megapixels.`;
+  if (error.status === 413 && /dimensions/i.test(error.message)) return 'This photo has too many megapixels for ECHO. Make a smaller copy, then choose that one.';
   if (/too many uploads/i.test(error.message)) return 'Too many unfinished uploads. Wait an hour or two, then try again.';
   return error.status >= 500 ? UNREADABLE : error.message;
 }

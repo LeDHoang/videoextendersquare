@@ -479,7 +479,7 @@ export type StorageUsage = { used_bytes: number; limit_bytes: number | null };
 export type Config = {
   /** Empty: the server asks for no Turnstile token. */
   turnstile_site_key: string;
-  upload_limits: { image_mb: number; video_mb: number };
+  upload_limits: { image_mb: number; video_mb: number; image_pixels: number };
   /** The oldest app version the server works with, like "1.2.0"; empty means every version. See `useUpdateRequired`. */
   mobile_min_version: string;
   processing: { free: boolean; paid: boolean };

@@ -6,7 +6,6 @@ export const CAPTION_MAX = 2200;
 export const TAGS_MAX = 5;
 export const PLACE_MAX = 120;
 export const PHOTOS_MAX = 10;
-export const PIXELS_MAX = 50_000_000;
 
 export const emptyForm = (): Form => ({ title: '', caption: '', tags: [], place: '', visibility: 'public' });
 

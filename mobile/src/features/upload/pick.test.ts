@@ -65,7 +65,7 @@ const put = (uri: string, head: string, size = 1000, more = {}) => {
   mockDisk.set(uri, { head, size });
   return { uri, name: uri, ...more };
 };
-const LIMITS = { image_mb: 50, video_mb: 95 };
+const LIMITS = { image_mb: 50, video_mb: 95, image_pixels: 50_000_000 };
 const MB = 1024 * 1024;
 beforeEach(() => void (mockRemoved.length = 0));
 
@@ -79,7 +79,7 @@ it('refuses single files with a reason and keeps the others', async () => {
   expect(refused).toEqual([
     expect.stringMatching(/^b\.gif: ECHO cannot use/),
     'c.jpg: It is 51 MB, and ECHO takes photos up to 50 MB.',
-    'd.jpg: It has 50.1 megapixels, and ECHO takes photos up to 50.',
+    'd.jpg: It has 51 megapixels, and ECHO takes photos up to 50.',
     'e.jpg: This file is empty.',
     'f.mov: Photos and videos cannot share a post.',
   ]);
