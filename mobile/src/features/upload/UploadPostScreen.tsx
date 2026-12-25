@@ -1,0 +1,385 @@
+import { router, useLocalSearchParams } from 'expo-router';
+import { useRef, useState, type ComponentRef } from 'react';
+import { Pressable, ScrollView, View, type TextInput } from 'react-native';
+
+import { api } from '@/api/client';
+import { Icon } from '@/icons';
+import { useSession } from '@/session';
+import { useTheme } from '@/theme';
+import { Button, Chip, ConfirmDialog, EmptyState, Field, Header, IconButton, Kicker, Loading, Menu, Notice, ProgressBar, Rule, Screen, Switch, Text, haptic } from '@/ui';
+
+import { CAPTION_MAX, PHOTOS_MAX, PLACE_MAX, TITLE_MAX, addTags, captionTags } from './form';
+import { tryNow } from './line';
+import { Preview } from './Preview';
+import { queue } from './queue';
+import { statusOf } from './status';
+import type { UploadFile, UploadPost } from './types';
+import { useLine, useUploads } from './UploadQueue';
+import { usePick } from './usePick';
+import { viewQuestion } from './view';
+import { ViewChoice } from './ViewChoice';
+
+const leave = () => (router.canGoBack() ? router.back() : router.replace('/upload'));
+
+/** One upload: its form, then its way to the server, then what became of it. */
+export function UploadPostScreen() {
+  const { key } = useLocalSearchParams<{ key: string }>();
+  const { status } = useSession();
+  const { account, posts } = useUploads();
+  const post = posts.find((each) => each.key === key);
+
+  if (!post) {
+    return (
+      <Screen header={<Header title="New post" />}>
+        {status === 'signedOut' ? (
+          <EmptyState title="Your upload is waiting." body="Sign in again and it goes on where it stopped." action={{ label: 'Sign in', onPress: () => router.push('/login') }} />
+        ) : account ? (
+          <EmptyState title="This upload is no longer here." body="It was posted or deleted." action={{ label: 'Upload something', onPress: () => router.replace('/upload') }} />
+        ) : (
+          <Loading label="Loading the upload" />
+        )}
+      </Screen>
+    );
+  }
+  return post.phase === 'editing' ? <Editor key={key} post={post} /> : <OnItsWay post={post} />;
+}
+
+function Editor({ post }: { post: UploadPost }) {
+  const { key, files, form, problem } = post;
+  const [tag, setTag] = useState('');
+  const [tagError, setTagError] = useState<string | null>(null);
+  const [blocker, setBlocker] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const title = useRef<ComponentRef<typeof TextInput>>(null);
+  const errorOf = (field: keyof typeof form) => (problem?.field === field ? problem.message : null);
+  const change = (next: Partial<typeof form>) => {
+    setBlocker(null);
+    void queue.setForm(key, next);
+  };
+
+  function takeTag(typed: string): string | null {
+    const { tags, error } = addTags(form.tags, typed);
+    if (tags.length !== form.tags.length) change({ tags });
+    setTagError(error);
+    if (!error) setTag('');
+    return error;
+  }
+
+  function submit() {
+    const wrongTag = takeTag(tag);
+    const stop =
+      wrongTag ??
+      (!form.title.trim()
+        ? 'Give it a title first.'
+        : files.some((file) => file.phase === 'failed' || file.phase === 'gone')
+          ? 'One file did not get through. See above.'
+          : viewQuestion(post)
+            ? 'Choose how it plays first.'
+            : null);
+    setBlocker(stop);
+    if (!stop) {
+      haptic('success');
+      return void queue.post(key);
+    }
+    haptic('error');
+    if (!form.title.trim()) title.current?.focus();
+  }
+
+  const more = captionTags(form);
+  return (
+    <Screen
+      scroll
+      padded
+      style={{ gap: 24 }}
+      header={<Header title="New post" subtitle="Kept on this phone until you post it" right={<IconButton icon="trash" label="Delete this draft" onPress={() => setDeleting(true)} />} />}
+      footer={
+        <View style={{ gap: 10 }}>
+          {blocker ? (
+            <Text variant="small" color="danger" accessibilityRole="alert">
+              {blocker}
+            </Text>
+          ) : null}
+          <Button label="Post" variant="primary" size="lg" hint={files.every((file) => file.phase === 'ready') ? undefined : 'It goes out when the files are there'} onPress={submit} />
+        </View>
+      }>
+      <Files post={post} />
+      {problem && !problem.field ? <Notice tone="danger">{problem.message}</Notice> : null}
+      <Field
+        ref={title}
+        label="Title"
+        value={form.title}
+        maxLength={TITLE_MAX}
+        counter
+        error={errorOf('title') ?? (blocker && !form.title.trim() ? 'A post needs a title.' : null)}
+        onChangeText={(text) => change({ title: text })}
+      />
+      <Field label="Caption" value={form.caption} maxLength={CAPTION_MAX} counter multiline error={errorOf('caption')} onChangeText={(text) => change({ caption: text })} />
+      <View style={{ gap: 10 }}>
+        <Field
+          label="Tags"
+          value={tag}
+          prefix="#"
+          autoCapitalize="none"
+          autoCorrect={false}
+          submitBehavior="submit"
+          returnKeyType="done"
+          hint={more.length ? `From your caption: ${more.map((each) => `#${each}`).join(' ')}` : 'Up to 5. They help people find it.'}
+          error={tagError ?? errorOf('tags')}
+          onChangeText={(text) => (text.includes(',') ? takeTag(text) : (setTag(text), setTagError(null)))}
+          onSubmitEditing={() => takeTag(tag)}
+          onBlur={() => takeTag(tag)}
+        />
+        {form.tags.length ? (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            {form.tags.map((each) => (
+              <Chip key={each} label={`#${each}`} removable onPress={() => change({ tags: form.tags.filter((other) => other !== each) })} />
+            ))}
+          </View>
+        ) : null}
+      </View>
+      <Field label="Place" value={form.place} maxLength={PLACE_MAX} hint="A city or a spot, in your own words. Leave it empty if you like." error={errorOf('place')} onChangeText={(text) => change({ place: text })} />
+      <Switch
+        label="Only people with the link"
+        hint={form.visibility === 'private' ? 'It stays out of the reels and off your profile for others.' : 'Everyone on ECHO can see it.'}
+        value={form.visibility === 'private'}
+        onChange={(on) => change({ visibility: on ? 'private' : 'public' })}
+      />
+      <Rule />
+      <ViewChoice post={post} />
+      <ConfirmDialog
+        open={deleting}
+        onClose={() => setDeleting(false)}
+        title="Delete this draft?"
+        body="The text goes, and the files stop sending. Your originals stay in your library."
+        confirmLabel="Delete draft"
+        cancelLabel="Keep it"
+        destructive
+        onConfirm={() => {
+          leave();
+          queue.discard(key);
+        }}
+      />
+    </Screen>
+  );
+}
+
+/** The picked files with how far they are, and what can be done about them. */
+function Files({ post }: { post: UploadPost }) {
+  const { files, key } = post;
+  const [chosen, setChosen] = useState<UploadFile | null>(null);
+  const [menu, setMenu] = useState(false);
+  const { start, picking, refused } = usePick((more) => queue.addFiles(key, more), post);
+  const [cover] = files;
+  const isVideo = cover.kind === 'video';
+  const aspect = cover.width && cover.height ? cover.width / cover.height : 4 / 3;
+  return (
+    <View style={{ gap: 12 }}>
+      {files.length === 1 ? (
+        <Preview file={cover} label={isVideo ? 'Your video' : 'Your photo'} style={{ width: '100%', aspectRatio: Math.max(aspect, 1.1), maxHeight: 360 }} />
+      ) : (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -16 }} contentContainerStyle={{ gap: 10, paddingHorizontal: 16 }}>
+          {files.map((file, index) => (
+            <Tile
+              key={file.key}
+              file={file}
+              number={index + 1}
+              onPress={() => {
+                setChosen(file);
+                setMenu(true);
+              }}
+            />
+          ))}
+        </ScrollView>
+      )}
+      <Progress post={post} />
+      {isVideo || files.length >= PHOTOS_MAX ? null : (
+        <Button label="Add photos" icon="plus" size="sm" style={{ alignSelf: 'flex-start' }} loading={picking !== null} onPress={() => start('library')} />
+      )}
+      {refused.length ? <Notice tone="danger">{refused.join('\n')}</Notice> : null}
+      <Menu
+        open={menu}
+        onClose={() => setMenu(false)}
+        title={chosen ? `Photo ${files.indexOf(chosen) + 1}` : ''}
+        items={[
+          { label: 'Make it the cover', icon: 'image', hint: 'It comes first', disabled: chosen === cover, onPress: () => queue.makeCover(key, chosen!.key) },
+          { label: 'Remove from this post', icon: 'trash', destructive: true, onPress: () => queue.removeFile(key, chosen!.key) },
+        ]}
+      />
+    </View>
+  );
+}
+
+const TILE = {
+  waiting: 'Waiting',
+  sending: 'Sending',
+  claiming: 'Sending',
+  processing: 'Reading',
+  ready: null,
+  failed: 'Not sent',
+  gone: 'Missing',
+} as const;
+
+function Tile({ file, number, onPress }: { file: UploadFile; number: number; onPress: () => void }) {
+  const { color, radius } = useTheme();
+  const state = TILE[file.phase];
+  const isBad = file.phase === 'failed' || file.phase === 'gone';
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={`Photo ${number}${number === 1 ? ', the cover' : ''}, ${state ?? 'ready'}`} accessibilityHint="Move or remove it" onPress={onPress} style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}>
+      <Preview file={file} label="" fit="cover" style={{ width: 112, height: 140, borderRadius: radius.sm, borderWidth: isBad ? 2 : 1, borderColor: isBad ? color.danger : color.rule }} />
+      <View style={{ position: 'absolute', left: 6, top: 6, minWidth: 24, height: 24, alignItems: 'center', justifyContent: 'center', borderRadius: radius.sm, backgroundColor: color.mediaScrim }}>
+        <Text variant="caption" color="onMedia">
+          {number}
+        </Text>
+      </View>
+      {state ? (
+        <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, paddingVertical: 4, alignItems: 'center', backgroundColor: isBad ? color.danger : color.mediaScrim }}>
+          <Text variant="caption" color={isBad ? 'onDanger' : 'onMedia'}>
+            {state}
+          </Text>
+        </View>
+      ) : null}
+    </Pressable>
+  );
+}
+
+/** How far the files are. */
+function Progress({ post }: { post: UploadPost }) {
+  const { sent } = useUploads();
+  const line = useLine();
+  const { files, key } = post;
+  const gone = files.filter((file) => file.phase === 'gone');
+  const failed = files.find((file) => file.phase === 'failed');
+  // The form shows its own errors, and the choice of a view its own question.
+  const { text, share } = statusOf({ ...post, problem: null, form: { ...post.form, title: 'x' } }, sent, line);
+  if (failed) return <Notice tone="danger" action={{ label: 'Send it again', onPress: () => queue.retry(key) }}>{failed.problem!}</Notice>;
+  if (gone.length) {
+    const isAll = gone.length === files.length;
+    return (
+      <Notice
+        tone="danger"
+        action={isAll ? undefined : { label: 'Remove it', onPress: () => gone.forEach((file) => queue.removeFile(key, file.key)) }}>
+        {isAll ? 'The file is no longer on this phone, and ECHO does not have it. Delete this draft and choose the file again.' : 'A photo is no longer on this phone. Remove it, then add it again.'}
+      </Notice>
+    );
+  }
+  if (share === null) {
+    const isReady = files.every((file) => file.phase === 'ready');
+    return (
+      <View accessibilityLiveRegion="polite" style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <Icon name={isReady ? 'check' : 'clock'} size={18} color="ink2" />
+        <Text variant="small" color="ink2">
+          {isReady ? 'ECHO has the original.' : text}
+        </Text>
+      </View>
+    );
+  }
+  return (
+    <View style={{ gap: 8 }}>
+      <ProgressBar value={share} label="Sending" />
+      <Text variant="small">{text}</Text>
+      {line === 'ok' ? (
+        <Text variant="small" color="ink3">
+          Keep ECHO open while it sends. If you leave, it goes on when you are back.
+        </Text>
+      ) : (
+        <Button label="Try now" size="sm" icon="redo" style={{ alignSelf: 'flex-start' }} onPress={tryNow} />
+      )}
+    </View>
+  );
+}
+
+/** After Post: nothing to do here any more but to look. */
+function OnItsWay({ post }: { post: UploadPost }) {
+  const { key, files, form, phase, live, postId } = post;
+  const [deleting, setDeleting] = useState(false);
+  const { sent } = useUploads();
+  const { text, share, needsPerson } = statusOf(post, sent, useLine());
+  const isSent = files.every((file) => ['processing', 'ready'].includes(file.phase));
+  const isRead = files.every((file) => file.phase === 'ready');
+  const isPosted = phase === 'posted';
+
+  const voice = live === 'live' ? 'It is out.' : live === 'failed' ? 'This one did not work.' : isPosted ? 'Posted. Nearly there.' : 'It is on its way.';
+  const steps: [string, boolean][] = [
+    [files.length > 1 ? `Send ${files.length} photos` : `Send the ${files[0].kind === 'video' ? 'video' : 'photo'}`, isSent],
+    ['ECHO reads the original', isRead],
+    ['Post it', isPosted],
+    ...(live && files[0].kind === 'video' ? [['Make it ready for every screen', live === 'live'] as [string, boolean]] : []),
+  ];
+
+  return (
+    <Screen
+      scroll
+      padded
+      style={{ gap: 20 }}
+      header={<Header title={isPosted ? 'Posted' : 'Posting'} />}
+      footer={
+        phase === 'queued' ? (
+          <Button label="Change something" icon="edit" hint="Back to the form. It goes out when you press Post again." onPress={() => queue.hold(key)} />
+        ) : live === 'live' ? (
+          <View style={{ gap: 10 }}>
+            <Button label="See it" variant="primary" size="lg" icon="play" onPress={() => router.replace({ pathname: '/reels/[postId]', params: { postId: postId! } })} />
+            <Button
+              label="Done"
+              variant="quiet"
+              onPress={() => {
+                leave();
+                queue.discard(key);
+              }}
+            />
+          </View>
+        ) : live === 'failed' ? (
+          <Button label="Delete this post" variant="danger" icon="trash" onPress={() => setDeleting(true)} />
+        ) : isPosted ? (
+          <Button label="Upload something else" onPress={leave} />
+        ) : undefined
+      }>
+      <View accessibilityLiveRegion="polite" style={{ gap: 8 }}>
+        <Kicker>{form.visibility === 'private' ? 'Only people with the link' : 'For everyone'}</Kicker>
+        <Text variant="voice">{voice}</Text>
+        <Text variant="title" numberOfLines={3}>
+          {form.title.trim()}
+        </Text>
+      </View>
+      {share === null ? null : <ProgressBar value={share} label="Sending" />}
+      {needsPerson && live !== 'failed' ? (
+        <Notice tone="danger" action={{ label: 'Take a look', onPress: () => queue.hold(key) }}>
+          {text}
+        </Notice>
+      ) : live === 'live' ? null : (
+        <Text color="ink2" accessibilityLiveRegion="polite">
+          {live === 'failed'
+            ? 'ECHO could not get this video ready to play. Nobody else sees it. Delete it here, then try another copy of the file.'
+            : isPosted
+              ? 'ECHO makes copies for phones and headsets. This goes on without you, and your profile shows it when it is done.'
+              : `${text}${share === null || /\.$/.test(text) ? '' : '. Keep ECHO open while it sends.'}`}
+        </Text>
+      )}
+      <View>
+        <Rule variant="ink" />
+        {steps.map(([label, isDone]) => (
+          <View key={label} accessible accessibilityLabel={`${label}, ${isDone ? 'done' : 'not done yet'}`}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48 }}>
+              <Icon name={isDone ? 'check' : 'clock'} size={20} color={isDone ? 'accent' : 'ink3'} accent={isDone ? 'accent' : 'ink3'} />
+              <Text color={isDone ? 'ink' : 'ink3'}>{label}</Text>
+            </View>
+            <Rule />
+          </View>
+        ))}
+      </View>
+      <ConfirmDialog
+        open={deleting}
+        onClose={() => setDeleting(false)}
+        title="Delete this post?"
+        body="It goes from ECHO. The original stays in your library."
+        confirmLabel="Delete post"
+        cancelLabel="Keep it"
+        destructive
+        onConfirm={async () => {
+          await api.delete(`/api/posts/${postId}`);
+          leave();
+          queue.discard(key);
+        }}
+      />
+    </Screen>
+  );
+}
