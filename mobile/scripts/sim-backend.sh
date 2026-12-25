@@ -52,10 +52,11 @@ while [ $# -gt 0 ]; do
 done
 
 # The process id in $1.pid while that process runs; $2 is part of its command line, so a reused id never matches.
+# -ww: without a terminal, macOS cuts the line at 80 characters.
 running() {
   local pid
   pid=$(cat "$data/$1.pid" 2>/dev/null) || return 1
-  ps -p "$pid" -o command= 2>/dev/null | grep -q "$2" && echo "$pid"
+  ps -ww -p "$pid" -o command= 2>/dev/null | grep -q "$2" && echo "$pid"
 }
 
 api_pid() { running api "server.app:app"; }

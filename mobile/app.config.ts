@@ -5,10 +5,10 @@ import type { ExpoConfig } from 'expo/config';
 const APP_ID = 'com.echomultiverse.app';
 const SITE_HOST = 'echomultiverse.com';
 
-// A build that talks to a local server (EXPO_PUBLIC_API_ORIGIN=http://...) needs clear-text HTTP.
-const localServer = (process.env.EXPO_PUBLIC_API_ORIGIN ?? '').startsWith('http://');
 // Set by the production profile in eas.json: a build for the stores.
 const storeBuild = process.env.ECHO_STORE_BUILD === '1';
+// A build that talks to a local server (EXPO_PUBLIC_API_ORIGIN=http://...) needs clear-text HTTP. A store build never does.
+const localServer = !storeBuild && (process.env.EXPO_PUBLIC_API_ORIGIN ?? '').startsWith('http://');
 
 // The web pages this app has a screen for. Every other page (home, landing pages, prices, legal and staff pages) stays
 // in the browser. The server gives iPhones the same list in /.well-known/apple-app-site-association.
@@ -67,7 +67,8 @@ const config: ExpoConfig = {
     associatedDomains: [`applinks:${SITE_HOST}`, `webcredentials:${SITE_HOST}`],
     infoPlist: {
       ITSAppUsesNonExemptEncryption: false,
-      ...(localServer ? { NSAppTransportSecurity: { NSAllowsLocalNetworking: true } } : {}),
+      // Expo's template allows it in every build. A development build needs it to load its code from this computer.
+      NSAppTransportSecurity: { NSAllowsLocalNetworking: !storeBuild },
     },
     // Lets expo-age-range ask the App Store for the person's age group, which some US states require.
     entitlements: { 'com.apple.developer.declared-age-range': true },
