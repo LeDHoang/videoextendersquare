@@ -49,7 +49,7 @@ export function usePeople(search: string) {
 }
 
 /** The value once it has stood still, so that not every letter is a request. */
-function useSettled(value: string): string {
+export function useSettled(value: string): string {
   const [settled, setSettled] = useState(value);
   useEffect(() => {
     const timer = setTimeout(setSettled, 200, value);

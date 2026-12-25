@@ -40,7 +40,9 @@ test.each([
   [`/packs/${ID}?play=1&item=2`, `/packs/${ID}?play=1&item=2`],
   [`/packs/${ID}/edit`, `/packs/${ID}/edit`],
   ['/messages', '/messages'],
-  ['/messages?user=ana_1', '/messages?user=ana_1'],
+  ['/messages?user=ana_1', '/messages/@ana_1'],
+  ['/messages/@ana_1', '/messages/@ana_1'],
+  ['/notices', '/notices'],
   [`/messages/${ID}`, `/messages/${ID}`],
   ['/upload', '/upload'],
   ['/settings/profile', '/settings/profile'],
@@ -87,7 +89,7 @@ test.each([
 
 test('after sign-in the app only goes to its own screens', () => {
   expect(safeNext(`/reels/${ID}#comments`)).toBe(`/reels/${ID}`);
-  expect(safeNext('/messages?user=ana_1')).toBe('/messages?user=ana_1');
+  expect(safeNext('/messages?user=ana_1')).toBe('/messages/@ana_1');
   for (const bad of [null, '', 'reels', '//evil.example/reels', '/\\evil.example', '/login?next=/login', '/reset-password?token=x', '/wallet']) {
     expect(safeNext(bad)).toBeNull();
   }
