@@ -2,7 +2,8 @@ name: CI
 
 on:
   push:
-    branches: [main, dev, 3dreels]
+    # The last one goes when the phone app is merged (see mobile.yml). It gets the checks, never a deploy.
+    branches: [main, dev, 3dreels, claude/eloquent-mendel-ke5244]
   pull_request:
 
 concurrency:
