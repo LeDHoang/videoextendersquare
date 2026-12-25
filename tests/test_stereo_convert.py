@@ -500,7 +500,8 @@ def test_flat_publish_has_no_spatial_version(client, tmp_path, monkeypatch):
     assert published.status_code == 200, published.text
     assert published.json()["meta"]["depth_url"] is None
     assert [fields["spatial"] for event, fields in log if event == "publish"] == [None]
-    # A MAKE 3D (sbs) job is not a spatial version.
+    # A MAKE 3D (sbs) job is not a spatial version. (An upload makes one post, so this is another.)
+    stage = _stage(tmp_path, user, "sq2")
     sbs = _convert(client, {"kind": "image", "stage_id": stage}).json()["job_id"]
     _wait(sbs)
     wrong = _publish(client, {"kind": "image", "title": "Flat", "stage_id": stage, "spatial_job_ids": [sbs]})
