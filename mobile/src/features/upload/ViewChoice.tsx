@@ -57,7 +57,7 @@ export function ViewChoice({ post }: { post: UploadPost }) {
       {isOpen ? (
         <>
           <Tabs variant="segment" label="Shape" items={SHAPES} value={view.projection} onChange={(projection) => queue.setView(post.key, { ...view, projection })} />
-          <View>
+          <View style={{ marginHorizontal: -16 }}>
             <Rule />
             {depths.map(({ stereo, ...row }) => (
               <ListRow key={stereo} {...row} checked={(post.view !== null || !question) && view.stereo === stereo} onPress={() => queue.setView(post.key, { ...view, stereo })} />

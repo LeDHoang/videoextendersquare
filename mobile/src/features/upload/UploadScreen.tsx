@@ -14,7 +14,7 @@ import type { UploadPost } from './types';
 import { useLine, useUploads } from './UploadQueue';
 import { usePick } from './usePick';
 
-const open = (key: string, refused: string[] = []) => router.push({ pathname: '/upload/[key]', params: { key, ...(refused.length ? { refused } : {}) } });
+const open = (key: string, refused: string[] = []) => router.push({ pathname: '/upload/[key]', params: { key, ...(refused.length ? { refused: refused.join('\n') } : {}) } });
 
 export function UploadScreen() {
   const { status } = useSession();

@@ -77,7 +77,7 @@ it('refuses single files with a reason and keeps the others', async () => {
   );
   expect(files.map(({ name }) => name)).toEqual(['a.jpg', 'g.jpg']);
   expect(refused).toEqual([
-    expect.stringMatching(/^b\.gif: ECHO takes JPEG/),
+    expect.stringMatching(/^b\.gif: ECHO cannot use/),
     'c.jpg: It is 51 MB, and ECHO takes photos up to 50 MB.',
     'd.jpg: It has 50.1 megapixels, and ECHO takes photos up to 50.',
     'e.jpg: This file is empty.',

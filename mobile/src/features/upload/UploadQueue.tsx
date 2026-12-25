@@ -1,4 +1,4 @@
-import { router } from 'expo-router';
+import { router, usePathname } from 'expo-router';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 
@@ -69,14 +69,16 @@ export function UploadQueue() {
   }, [isSending]);
 
   const { posts } = useUploads();
+  const path = usePathname();
   const preparing = useRef<string[]>([]);
   useEffect(() => {
     const done = posts.find((post) => post.live === 'live' && preparing.current.includes(post.key));
     preparing.current = posts.filter((post) => post.live !== 'live').map((post) => post.key);
     if (!done) return;
     haptic('success');
-    toast(`“${done.form.title.trim()}” is live.`, { label: 'See it', onPress: () => router.push(`/reels/${done.postId}`) });
-  }, [posts, toast]);
+    // Its own page says so itself.
+    if (path !== `/upload/${done.key}`) toast(`“${done.form.title.trim()}” is live.`, { label: 'See it', onPress: () => router.push(`/reels/${done.postId}`) });
+  }, [posts, toast, path]);
 
   return null;
 }

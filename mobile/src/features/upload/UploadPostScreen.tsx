@@ -1,8 +1,9 @@
+import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useRef, useState, type ComponentRef } from 'react';
 import { Pressable, ScrollView, View, type TextInput } from 'react-native';
 
-import { api } from '@/api/client';
+import { api, mediaUrl } from '@/api/client';
 import { Icon } from '@/icons';
 import { useSession } from '@/session';
 import { useTheme } from '@/theme';
@@ -145,8 +146,8 @@ function Editor({ post }: { post: UploadPost }) {
         hint={form.visibility === 'private' ? 'It stays out of the reels and off your profile for others.' : 'Everyone on ECHO can see it.'}
         value={form.visibility === 'private'}
         onChange={(on) => change({ visibility: on ? 'private' : 'public' })}
+        style={{ marginHorizontal: -16 }}
       />
-      <Rule />
       <ViewChoice post={post} />
       <ConfirmDialog
         open={deleting}
@@ -167,11 +168,11 @@ function Editor({ post }: { post: UploadPost }) {
 
 /** The picked files with how far they are, and what can be done about them. */
 function Files({ post }: { post: UploadPost }) {
-  const { refused: before } = useLocalSearchParams<{ refused?: string[] }>();
+  const { refused: before } = useLocalSearchParams<{ refused?: string }>();
   const { files, key } = post;
   const [chosen, setChosen] = useState<UploadFile | null>(null);
   const [menu, setMenu] = useState(false);
-  const { start, picking, refused } = usePick((more) => (isStuck(post) ? queue.replaceFiles(key, more) : queue.addFiles(key, more)), post, before ? [before].flat() : []);
+  const { start, picking, refused } = usePick((more) => (isStuck(post) ? queue.replaceFiles(key, more) : queue.addFiles(key, more)), post, before ? [before] : []);
   const [choosing, setChoosing] = useState(false);
   const [cover] = files;
   const isVideo = cover.kind === 'video';
@@ -305,6 +306,7 @@ function Progress({ post, onReplace }: { post: UploadPost; onReplace: () => void
 /** After Post: nothing to do here any more but to look. */
 function OnItsWay({ post }: { post: UploadPost }) {
   const { key, files, form, phase, live, postId } = post;
+  const { color } = useTheme();
   const [deleting, setDeleting] = useState(false);
   const { sent } = useUploads();
   const { text, share, needsPerson } = statusOf(post, sent, useLine());
@@ -354,6 +356,11 @@ function OnItsWay({ post }: { post: UploadPost }) {
           {form.title.trim()}
         </Text>
       </View>
+      {post.posterUrl ? (
+        <Image source={mediaUrl(post.posterUrl)} contentFit="cover" accessible accessibilityLabel="The picture of your post" style={{ width: '100%', height: 200, backgroundColor: color.surface3 }} />
+      ) : live === 'live' ? null : (
+        <Preview file={files[0]} label={files[0].kind === 'video' ? 'Your video' : 'Your photo'} style={{ width: '100%', height: 200 }} />
+      )}
       {share === null ? null : <ProgressBar value={share} label="Sending" />}
       {needsPerson && live !== 'failed' ? (
         <Notice tone="danger" action={{ label: 'Take a look', onPress: () => queue.hold(key) }}>

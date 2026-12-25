@@ -45,7 +45,7 @@ export async function take(assets: Asset[], group: Kind[], limits: Limits): Prom
       const uri = await keep(from, key, file);
       const found = identify(await firstBytes(uri, HEAD), given);
       const size = sizeOf(uri);
-      const problem = found ? refusalOf({ kind: found.kind, size, width, height }, [...group, ...files.map(({ kind }) => kind)], limits) : 'ECHO takes JPEG, PNG, WebP and HEIC photos, and MP4, MOV, MKV and WebM videos.';
+      const problem = found ? refusalOf({ kind: found.kind, size, width, height }, [...group, ...files.map(({ kind }) => kind)], limits) : 'ECHO cannot use this kind of file. Save it as JPEG or MP4 first.';
       if (found && !problem) files.push({ key, uri, name: found.name, size, kind: found.kind, width, height });
       else {
         refused.push(`${label}: ${problem}`);
