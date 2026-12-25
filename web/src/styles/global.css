@@ -5621,7 +5621,7 @@ body.sx-vr-active .sx-reels-mount,
   flex-shrink: 0;
   box-sizing: border-box;
   align-self: center;
-  transition: box-shadow 150ms ease, background 150ms ease;
+  transition: box-shadow 150ms ease;
 }
 
 /* The same hit area as the icon buttons beside it. */
@@ -5631,10 +5631,9 @@ body.sx-vr-active .sx-reels-mount,
   inset: min(0px, (100% - var(--sx-control-h-lg)) / 2);
 }
 
-/* A darker fill, not a brighter one, keeps the label above 4.5:1. */
+/* The glow alone: a brighter fill would drop the label under 4.5:1. */
 .sx-top-vr-btn:hover,
 .sx-top-vr-btn:focus-visible {
-  background: color-mix(in srgb, var(--sx-vr) 90%, #000);
   box-shadow: 0 0 12px var(--sx-vr-glow);
 }
 

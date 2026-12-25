@@ -392,12 +392,10 @@ test('ENTER VR reads at 4.5:1 in every theme, hover included', () => {
   const fills = [...tokens.matchAll(/--sx-vr: (#[0-9a-f]{6});/g)].map((match) => rgb(match[1]));
   assert.equal(fills.length, 3);
   for (const fill of fills) {
-    for (const shade of [1, 0.9]) {
-      const ratio = (text + 0.05) / (luminance(fill.map((v) => v * shade)) + 0.05);
-      assert.ok(ratio >= 4.5, `${fill} x ${shade}: ${ratio.toFixed(2)}`);
-    }
+    const ratio = (text + 0.05) / (luminance(fill) + 0.05);
+    assert.ok(ratio >= 4.5, `${fill}: ${ratio.toFixed(2)}`);
   }
-  assert.match(globalCss, /\.sx-top-vr-btn:focus-visible \{\n  background: color-mix\(in srgb, var\(--sx-vr\) 90%, #000\);/);
+  assert.match(globalCss, /\.sx-top-vr-btn:focus-visible \{\n  box-shadow: 0 0 12px var\(--sx-vr-glow\);\n\}/);
 });
 
 test('ENTER VR and the message keys have a 44px target on touch screens', () => {

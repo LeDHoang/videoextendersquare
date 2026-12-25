@@ -7295,7 +7295,7 @@
       if (isPackMode) metaFolder.textContent = '▦ PACK ' + (idx + 1) + ' OF ' + videoData.length;
       metaTitle.textContent = reelTitle(item);
       try {
-        metaTitle.title = item.title || item.filename;
+        metaTitle.title = reelTitle(item);
       } catch (e) {}
       refreshEngagementUI();
       renderSidePanel();
