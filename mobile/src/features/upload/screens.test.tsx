@@ -58,7 +58,7 @@ describe('Post', () => {
   });
 
   it.each([
-    ['a title is missing', uploadPost(), 'Give it a title first.'],
+    ['a title is missing', uploadPost(), 'A post needs a title.'],
     ['a file did not get through', uploadPost({ form, files: [uploadFile({ phase: 'failed', problem: 'No.' })] }), 'One file did not get through. See above.'],
     ['ECHO is not sure how it plays', uploadPost({ form, files: [ready({ width: 2000, height: 1000, stereo: { candidate: 'sbs', detected: false, method: null } })] }), 'Choose how it plays first.'],
   ])('stops when %s', async (_what, post, words) => {
@@ -75,6 +75,17 @@ describe('Post', () => {
     expect(queue.setForm).toHaveBeenCalledWith('p1', { tags: ['neon'] });
     expect(queue.post).toHaveBeenCalled();
   });
+});
+
+it.each([
+  ['Send it again', [uploadFile({ phase: 'failed', problem: 'Try again in an hour.' })]],
+  ['Choose another', [uploadFile({ phase: 'failed', problem: 'Too large.', final: true })]],
+  ['Choose another', [uploadFile({ phase: 'gone' })]],
+  ['Remove it', [uploadFile({ key: 'a', phase: 'gone' }), ready()]],
+])('offers "%s" when that helps', async (label, files) => {
+  show([uploadPost({ form, files })]);
+  await render(<UploadPostScreen />);
+  expect(screen.getByRole('button', { name: label })).toBeOnTheScreen();
 });
 
 it('shows a refusal at its field', async () => {

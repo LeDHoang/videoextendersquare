@@ -36,6 +36,9 @@ const FULL = 'ECHO has no room for new uploads right now. Your post is saved her
 
 export const UNREADABLE = 'ECHO could not read this file.';
 
+/** Sending the same file again cannot help. */
+export const isFinal = (error: unknown): boolean => error instanceof ApiError && ![429, 507].includes(error.status) && !/too many uploads/i.test(error.message);
+
 /** Why a file did not go up. */
 export function fileProblem(error: unknown): string {
   if (!(error instanceof ApiError)) return 'Your phone could not prepare this file. Free some space, then try again.';

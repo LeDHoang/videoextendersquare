@@ -77,6 +77,8 @@ export type UploadFile = LocalFile & {
   restarts: number;
   /** Why it failed, in words for the person. */
   problem: string | null;
+  /** It failed for good: only another file can help. */
+  final: boolean;
 };
 
 export type Problem = { message: string; field: keyof Form | null };

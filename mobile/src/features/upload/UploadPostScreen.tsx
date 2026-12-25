@@ -15,7 +15,7 @@ import { queue } from './queue';
 import { statusOf } from './status';
 import type { UploadFile, UploadPost } from './types';
 import { useLine, useUploads } from './UploadQueue';
-import { usePick } from './usePick';
+import { isStuck, usePick } from './usePick';
 import { viewQuestion } from './view';
 import { ViewChoice } from './ViewChoice';
 
@@ -44,6 +44,8 @@ export function UploadPostScreen() {
   return post.phase === 'editing' ? <Editor key={key} post={post} /> : <OnItsWay post={post} />;
 }
 
+const NO_TITLE = 'A post needs a title.';
+
 function Editor({ post }: { post: UploadPost }) {
   const { key, files, form, problem } = post;
   const [tag, setTag] = useState('');
@@ -70,7 +72,7 @@ function Editor({ post }: { post: UploadPost }) {
     const stop =
       wrongTag ??
       (!form.title.trim()
-        ? 'Give it a title first.'
+        ? NO_TITLE
         : files.some((file) => file.phase === 'failed' || file.phase === 'gone')
           ? 'One file did not get through. See above.'
           : viewQuestion(post)
@@ -91,10 +93,10 @@ function Editor({ post }: { post: UploadPost }) {
       scroll
       padded
       style={{ gap: 24 }}
-      header={<Header title="New post" subtitle="Kept on this phone until you post it" right={<IconButton icon="trash" label="Delete this draft" onPress={() => setDeleting(true)} />} />}
+      header={<Header title="New post" subtitle="Saved on this phone" right={<IconButton icon="trash" label="Delete this draft" onPress={() => setDeleting(true)} />} />}
       footer={
         <View style={{ gap: 10 }}>
-          {blocker ? (
+          {blocker && blocker !== NO_TITLE ? (
             <Text variant="small" color="danger" accessibilityRole="alert">
               {blocker}
             </Text>
@@ -110,7 +112,7 @@ function Editor({ post }: { post: UploadPost }) {
         value={form.title}
         maxLength={TITLE_MAX}
         counter
-        error={errorOf('title') ?? (blocker && !form.title.trim() ? 'A post needs a title.' : null)}
+        error={errorOf('title') ?? (blocker === NO_TITLE ? NO_TITLE : null)}
         onChangeText={(text) => change({ title: text })}
       />
       <Field label="Caption" value={form.caption} maxLength={CAPTION_MAX} counter multiline error={errorOf('caption')} onChangeText={(text) => change({ caption: text })} />
@@ -165,10 +167,12 @@ function Editor({ post }: { post: UploadPost }) {
 
 /** The picked files with how far they are, and what can be done about them. */
 function Files({ post }: { post: UploadPost }) {
+  const { refused: before } = useLocalSearchParams<{ refused?: string[] }>();
   const { files, key } = post;
   const [chosen, setChosen] = useState<UploadFile | null>(null);
   const [menu, setMenu] = useState(false);
-  const { start, picking, refused } = usePick((more) => queue.addFiles(key, more), post);
+  const { start, picking, refused } = usePick((more) => (isStuck(post) ? queue.replaceFiles(key, more) : queue.addFiles(key, more)), post, before ? [before].flat() : []);
+  const [choosing, setChoosing] = useState(false);
   const [cover] = files;
   const isVideo = cover.kind === 'video';
   const aspect = cover.width && cover.height ? cover.width / cover.height : 4 / 3;
@@ -191,11 +195,20 @@ function Files({ post }: { post: UploadPost }) {
           ))}
         </ScrollView>
       )}
-      <Progress post={post} />
-      {isVideo || files.length >= PHOTOS_MAX ? null : (
-        <Button label="Add photos" icon="plus" size="sm" style={{ alignSelf: 'flex-start' }} loading={picking !== null} onPress={() => start('library')} />
+      <Progress post={post} onReplace={() => setChoosing(true)} />
+      {isVideo || files.length >= PHOTOS_MAX || isStuck(post) ? null : (
+        <Button label="Add photos" icon="plus" size="sm" style={{ alignSelf: 'flex-start' }} loading={picking !== null} onPress={() => setChoosing(true)} />
       )}
       {refused.length ? <Notice tone="danger">{refused.join('\n')}</Notice> : null}
+      <Menu
+        open={choosing}
+        onClose={() => setChoosing(false)}
+        title={isStuck(post) ? 'Choose another' : 'Add photos'}
+        items={[
+          { label: 'From your library', icon: 'image', onPress: () => start('library') },
+          { label: 'From files', icon: 'stack', onPress: () => start('files') },
+        ]}
+      />
       <Menu
         open={menu}
         onClose={() => setMenu(false)}
@@ -243,22 +256,23 @@ function Tile({ file, number, onPress }: { file: UploadFile; number: number; onP
 }
 
 /** How far the files are. */
-function Progress({ post }: { post: UploadPost }) {
+function Progress({ post, onReplace }: { post: UploadPost; onReplace: () => void }) {
   const { sent } = useUploads();
   const line = useLine();
   const { files, key } = post;
-  const gone = files.filter((file) => file.phase === 'gone');
-  const failed = files.find((file) => file.phase === 'failed');
   // The form shows its own errors, and the choice of a view its own question.
   const { text, share } = statusOf({ ...post, problem: null, form: { ...post.form, title: 'x' } }, sent, line);
-  if (failed) return <Notice tone="danger" action={{ label: 'Send it again', onPress: () => queue.retry(key) }}>{failed.problem!}</Notice>;
-  if (gone.length) {
-    const isAll = gone.length === files.length;
+  const lost = files.filter((file) => file.phase === 'gone' || file.final);
+  const failed = lost[0] ?? files.find((file) => file.phase === 'failed');
+  if (failed) {
+    const action = !lost.length
+      ? { label: 'Send it again', onPress: () => queue.retry(key) }
+      : lost.length === files.length
+        ? { label: 'Choose another', onPress: onReplace }
+        : { label: 'Remove it', onPress: () => lost.forEach((file) => queue.removeFile(key, file.key)) };
     return (
-      <Notice
-        tone="danger"
-        action={isAll ? undefined : { label: 'Remove it', onPress: () => gone.forEach((file) => queue.removeFile(key, file.key)) }}>
-        {isAll ? 'The file is no longer on this phone, and ECHO does not have it. Delete this draft and choose the file again.' : 'A photo is no longer on this phone. Remove it, then add it again.'}
+      <Notice tone="danger" action={action}>
+        {failed.problem ?? 'This file is no longer on your phone, and ECHO does not have it.'}
       </Notice>
     );
   }

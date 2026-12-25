@@ -17,7 +17,7 @@ export function local(over: Partial<LocalFile> = {}): LocalFile {
 }
 
 export function uploadFile(over: Partial<UploadFile> = {}): UploadFile {
-  return { ...local(), phase: 'waiting', uploadId: null, received: 0, stageId: null, result: null, restarts: 0, problem: null, ...over };
+  return { ...local(), phase: 'waiting', uploadId: null, received: 0, stageId: null, result: null, restarts: 0, problem: null, final: false, ...over };
 }
 
 export function uploadPost(over: Partial<UploadPost> = {}): UploadPost {

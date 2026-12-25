@@ -14,7 +14,7 @@ import type { UploadPost } from './types';
 import { useLine, useUploads } from './UploadQueue';
 import { usePick } from './usePick';
 
-const open = (key: string) => router.push({ pathname: '/upload/[key]', params: { key } });
+const open = (key: string, refused: string[] = []) => router.push({ pathname: '/upload/[key]', params: { key, ...(refused.length ? { refused } : {}) } });
 
 export function UploadScreen() {
   const { status } = useSession();
@@ -34,7 +34,7 @@ export function UploadScreen() {
 
 function SignedIn() {
   const { posts } = useUploads();
-  const { start, picking, refused, limits } = usePick((files) => open(queue.add(files)));
+  const { start, picking, refused, limits } = usePick((files, left) => open(queue.add(files), left));
   const drafts = posts.filter((post) => post.phase === 'editing');
   const sent = posts.filter((post) => post.phase !== 'editing');
   return (
@@ -42,7 +42,7 @@ function SignedIn() {
       <View style={{ paddingHorizontal: 16, gap: 12 }}>
         <Text variant="voice">What did you see?</Text>
         <Button label="Choose from library" icon="image" variant="primary" size="lg" loading={picking === 'library'} disabled={picking !== null} onPress={() => start('library')} />
-        <Button label="Choose from files" icon="device" size="lg" loading={picking === 'files'} disabled={picking !== null} onPress={() => start('files')} />
+        <Button label="Choose from files" icon="stack" size="lg" loading={picking === 'files'} disabled={picking !== null} onPress={() => start('files')} />
         <Text variant="small" color="ink3" accessibilityLiveRegion="polite">
           {picking
             ? 'Getting it from your phone. A file that is only in the cloud takes a while.'

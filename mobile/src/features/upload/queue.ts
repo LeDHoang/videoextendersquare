@@ -4,7 +4,7 @@ import { api, type ApiError } from '@/api/client';
 import { queryClient } from '@/api/query';
 import type { PendingPost, PostCard } from '@/api/types';
 
-import { FileGone, UNREADABLE, cut, fileProblem, postProblem } from './errors';
+import { FileGone, UNREADABLE, cut, fileProblem, isFinal, postProblem } from './errors';
 import { exists, remove, current } from './files';
 import { emptyForm } from './form';
 import { pause, steady, whenFree } from './line';
@@ -33,7 +33,7 @@ export const POLL = { firstMs: 500, everyMs: 2000, liveMs: 5000, liveLateMs: 30_
 
 const SENDS: UploadFile['phase'][] = ['waiting', 'sending', 'claiming'];
 const newKey = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-const fresh = (file: LocalFile): UploadFile => ({ ...file, phase: 'waiting', uploadId: null, received: 0, stageId: null, result: null, restarts: 0, problem: null });
+const fresh = (file: LocalFile): UploadFile => ({ ...file, phase: 'waiting', uploadId: null, received: 0, stageId: null, result: null, restarts: 0, problem: null, final: false });
 
 /** The name the server sees. The key makes it the only one, so a file can be found again when an answer was lost. */
 export const remoteName = ({ key, name }: LocalFile) => `${key}-${name}`;
@@ -141,7 +141,7 @@ export function createQueue() {
     const { status } = error as ApiError;
     if (status === 404) return startOver(key, RESTARTS, 'ECHO lost this file on the way. Try again.');
     if (status === 500) return startOver(key, 1, UNREADABLE);
-    await setFile(key, { phase: 'failed', problem: fileProblem(error) });
+    await setFile(key, { phase: 'failed', problem: fileProblem(error), final: isFinal(error) });
   }
 
   /** The server does not have the file any more: send it from the start, unless that has happened `limit` times. */
@@ -151,7 +151,7 @@ export function createQueue() {
     setSent(key, 0);
     const again = { uploadId: null, received: 0, stageId: null, result: null };
     if (!exists(file.uri)) await setFile(key, { ...again, phase: 'gone' });
-    else if (file.restarts >= limit) await setFile(key, { ...again, phase: 'failed', problem });
+    else if (file.restarts >= limit) await setFile(key, { ...again, phase: 'failed', problem, final: problem === UNREADABLE });
     else await setFile(key, { ...again, phase: 'waiting', restarts: file.restarts + 1 });
   }
 
@@ -331,6 +331,11 @@ export function createQueue() {
       return key;
     },
     addFiles: (key: string, files: LocalFile[]) => setPost(key, { files: [...postOf(key)!.files, ...files.map(fresh)] }),
+    /** Other files in the place of all that the post has. */
+    replaceFiles(key: string, files: LocalFile[]) {
+      drop(postOf(key)!.files);
+      void setPost(key, { files: files.map(fresh), view: null });
+    },
     removeFile(key: string, fileKey: string) {
       const { files } = postOf(key)!;
       const kept = files.filter((file) => file.key !== fileKey);
