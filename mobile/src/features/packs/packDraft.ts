@@ -1,4 +1,5 @@
-import type { Location, PackDetail, PostCard } from '@/api/types';
+import type { Location, PackDetail } from '@/api/types';
+import type { TilePost } from '@/features/explore/feedItems';
 
 export const PACK_LIMITS = { title: 80, description: 500, tags: 5, min: 3, max: 30 };
 
@@ -10,7 +11,7 @@ export type PackFields = {
   city: string;
   country: string;
   coverId: string | null;
-  members: PostCard[];
+  members: TilePost[];
 };
 
 export type PackDraft = PackFields & {
@@ -20,7 +21,7 @@ export type PackDraft = PackFields & {
 
 export type DraftAction =
   | { type: 'set'; fields: Partial<Omit<PackFields, 'members' | 'coverId'>> }
-  | { type: 'toggle'; post: PostCard }
+  | { type: 'toggle'; post: TilePost }
   | { type: 'move'; from: number; to: number }
   | { type: 'cover'; postId: string }
   /** The server's answer to a save: nothing is left to save. */
