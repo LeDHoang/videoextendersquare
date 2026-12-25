@@ -24,6 +24,8 @@ change, devices), `server/routers/social.py` (sign-up, Terms notice, password ch
 - The app shows it as a banner at the top of the page (`TermsNotice.jsx`). It cannot be dismissed,
   and it blocks nothing: no route checks it, so reading, the data download and account deletion
   keep working. Full-screen viewers do not show it.
+  The phone app shows it as a line over its tab bar, which opens the question on a page of its own. Its links to the
+  Terms and the Privacy Policy open the website, because an app that was not updated still holds the old text.
 - `POST /api/users/me/terms` stores the answer. It names the version that was shown; if the Terms
   changed meanwhile the answer is 409 `TERMS_CHANGED`.
 - To publish new Terms: change the text and its date, then `TERMS_VERSION` (an ISO date). Every
@@ -65,5 +67,5 @@ confirmations in 15 minutes per IP address. Only the hash of a link is stored
   last use, and which one is this device. Tokens, their hashes and IP hashes are never returned.
 - `DELETE /api/users/me/sessions/{id}` signs out one, `DELETE /api/users/me/sessions` all others.
   The current one is refused (400 `CURRENT_SESSION`): that is Sign out.
-- The device name is read from the browser's user agent ("Chrome on Mac"), so it is a hint, not
-  proof. Last use is stored at most every 5 minutes.
+- The device name is read from the user agent ("Chrome on Mac", "ECHO app on iPhone"), so it is a
+  hint, not proof. Last use is stored at most every 5 minutes.
