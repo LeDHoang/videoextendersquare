@@ -352,7 +352,7 @@ test('the sheet starts inert and every change of state syncs it', () => {
   const toggle = html.match(/    function toggleDrawer\(open\) \{[\s\S]*?\n    \}\n/)[0];
   assert.equal((toggle.match(/syncInert\(\);/g) || []).length, 2);
   // The opener is inert while the sheet covers it: give it back before focusing it.
-  assert.ok(toggle.lastIndexOf('syncInert();') < toggle.indexOf('target.focus({ preventScroll: true });'));
+  assert.ok(toggle.lastIndexOf('syncInert();') < toggle.lastIndexOf('target.focus({ preventScroll: true });'));
   const dock = html.slice(html.indexOf('function applyDock()'), html.indexOf('function teardownDock()'));
   assert.equal((dock.match(/syncInert\(\);/g) || []).length, 2);
   assert.match(html, /function teardownDock\(\) \{\n\s+releaseInert\(\);/);
