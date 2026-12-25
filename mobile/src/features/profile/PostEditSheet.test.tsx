@@ -10,7 +10,8 @@ const post = {
   projection: 'flat', stereo_layout: 'mono', width: 4000, height: 2000, images: [], viewer_state: {},
 };
 const FOR_YOU = ['/api/reels/feed', { surface: 'for_you' }];
-const PROFILE = ['/api/users/mina/posts'];
+
+const reel = () => queryClient.getQueryData<any>(FOR_YOU).pages[0].items[0];
 
 const open = async (more = {}) => {
   const patch = jest.spyOn(api, 'patch').mockImplementation(async (_path, change) => ({ post: { ...post, ...more, ...(change as object) } }));
@@ -31,8 +32,7 @@ const open = async (more = {}) => {
 };
 
 beforeEach(() => {
-  queryClient.setQueryData(FOR_YOU, { pages: [{ items: [{ post_id: 'p1', viewer_state: {}, comments_enabled: true }] }] });
-  queryClient.setQueryData(PROFILE, { items: [] });
+  queryClient.setQueryData(FOR_YOU, { pages: [{ items: [{ post_id: 'p1', viewer_state: {}, comments_enabled: true, projection: 'flat', url: '/copy.mp4', display_url: '/h264.mp4' }] }] });
 });
 afterEach(() => queryClient.clear());
 
@@ -40,16 +40,23 @@ test('comments off reaches the reel in the feed, which stays', async () => {
   const { save } = await open();
   await fireEvent.press(screen.getByRole('switch', { name: 'Comments' }));
   expect(await save()).toEqual({ comments_enabled: false });
-  expect(queryClient.getQueryData<any>(FOR_YOU).pages[0].items[0].comments_enabled).toBe(false);
+  expect(reel()).toMatchObject({ comments_enabled: false, projection: 'flat' });
 });
 
-test('another view sends only what changed, and what showed the old one loads again', async () => {
+test('another view sends only what changed, and shows at once in the feed that is open', async () => {
   const { save } = await open();
   await fireEvent.press(screen.getByRole('button', { name: 'Change' }));
   await fireEvent.press(screen.getByText('360°'));
   expect(await save()).toEqual({ projection: 'equirect360' });
-  expect(queryClient.getQueryData(FOR_YOU)).toBeUndefined();
-  expect(queryClient.getQueryState(PROFILE)?.isInvalidated).toBe(true);
+  expect(reel()).toMatchObject({ projection: 'equirect360', url: '/copy.mp4', display_url: '/h264.mp4' });
+});
+
+test('another layout also takes its new files, not the copy of the old one', async () => {
+  const { save } = await open({ url: '/whole.mp4', stereo_crop: true, aspect: 1 });
+  await fireEvent.press(screen.getByRole('button', { name: 'Change' }));
+  await fireEvent.press(screen.getByText('3D, side by side'));
+  expect(await save()).toEqual({ stereo_layout: 'sbs' });
+  expect(reel()).toMatchObject({ stereo_layout: 'sbs', stereo_crop: true, aspect: 1, url: '/whole.mp4', display_url: null });
 });
 
 test('a layout that would make an eye too small is not offered', async () => {

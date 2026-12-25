@@ -18,7 +18,6 @@ type Toggle = {
   impressionId?: string;
 };
 
-const FEED = '/api/reels/feed';
 const PATHS: Record<Target, string> = { post: '/api/posts/', pack: '/api/packs/', comment: '/api/comments/' };
 
 /** `useLike().mutate({ id: reel.post_id, on: true })`; `useLike('pack')` and `useLike('comment')` for the others. */
@@ -103,8 +102,8 @@ export function useBlock() {
         : edit((node) => (node.username === username ? GONE : node), '/api/users/me/blocked'),
     onSuccess: (_answer, { on }) => {
       stale('/api/');
-      // Unblocked, their things come back, also on the screen that shows now.
-      if (!on) reloadShown();
+      // Unblocked, their things come back, also on the screen that shows now. Only the reels do not jump.
+      if (!on) void queryClient.refetchQueries({ type: 'active', predicate: ({ queryKey, state }) => state.isInvalidated && queryKey[0] !== '/api/reels/feed' });
     },
     onError: (_error, _change, undo) => undo?.(),
   });
@@ -166,25 +165,12 @@ function takeTurn(key: string): () => boolean {
 }
 
 /** Refetches what starts with `path` when it is next shown. What is on screen stays: a feed must not jump. */
-/** Asks again for what is on screen and out of date. Only the reels do not jump. */
-function reloadShown() {
-  void queryClient.refetchQueries({ type: 'active', predicate: ({ queryKey, state }) => state.isInvalidated && queryKey[0] !== FEED });
-}
-
-/** After a change of how a post plays: its files and shape are others now, in every answer that holds it. */
-export function reloadMedia(): void {
-  stale('/api/');
-  // A feed never loads again by itself.
-  queryClient.removeQueries({ queryKey: [FEED], type: 'inactive' });
-  reloadShown();
-}
-
 function stale(path: string) {
   void queryClient.invalidateQueries({ predicate: (query) => String(query.queryKey[0]).startsWith(path), refetchType: 'none' });
 }
 
 function isEmptyFollowing({ queryKey: [path, scope], state: { data } }: Query): boolean {
-  return path === FEED && (scope as Node).surface === 'following' && !(data as FeedPages | undefined)?.pages.some((page) => page.items.length);
+  return path === '/api/reels/feed' && (scope as Node).surface === 'following' && !(data as FeedPages | undefined)?.pages.some((page) => page.items.length);
 }
 
 function isTarget(node: Node, target: Target, id: string): boolean {

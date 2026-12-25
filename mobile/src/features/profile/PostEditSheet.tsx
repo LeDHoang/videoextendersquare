@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { View } from 'react-native';
 
 import { api } from '@/api/client';
-import { patchCached, reloadMedia } from '@/api/engagement';
+import { patchCached } from '@/api/engagement';
 import { queryClient } from '@/api/query';
 import type { PostCard, StereoLayout } from '@/api/types';
 import { TAGS_HINT, tagsError } from '@/features/explore/fields';
@@ -18,6 +18,15 @@ const postPath = (id: string) => `/api/posts/${encodeURIComponent(id)}`;
 const allows = (post: PostCard, stereo: StereoLayout) =>
   stereo === 'mono' || (post.images.length ? post.images : [post]).every(({ width, height }) => !width || !height || !eyeTooSmall(stereo, width, height));
 
+/** What another view changes in a post, wherever it is shown. */
+function viewOf(post: PostCard, change: object) {
+  const { projection, stereo_layout, stereo_half, stereo_url, stereo_crop, geometry, aspect, images, url, preview_url, poster_url } = post;
+  if (!('projection' in change || 'stereo_layout' in change)) return null;
+  const view = { projection, stereo_layout, stereo_half, stereo_url, stereo_crop, geometry, aspect, images };
+  // Another layout has other files. The copy that every phone decodes comes later.
+  return 'stereo_layout' in change ? { ...view, url, preview_url, poster_url, display_url: null } : view;
+}
+
 /** The words of one's own post, how it plays, and who can see it and comment on it. */
 export function PostEditSheet({ postId, open, onClose }: { postId: string; open: boolean; onClose: () => void }) {
   const toast = useToast();
@@ -31,9 +40,8 @@ export function PostEditSheet({ postId, open, onClose }: { postId: string; open:
     mutationFn: (change: object) => api.patch<{ post: PostCard }>(postPath(postId), change),
     onSuccess: (answer, change) => {
       const { title, caption, tags, location, visibility, comments_enabled } = answer.post;
-      patchCached('post', postId, { title, caption, tags, location, visibility, comments_enabled });
+      patchCached('post', postId, { title, caption, tags, location, visibility, comments_enabled, ...viewOf(answer.post, change) });
       if ('comments_enabled' in change) void queryClient.invalidateQueries({ queryKey: [`${postPath(postId)}/comments`] });
-      if ('projection' in change || 'stereo_layout' in change) reloadMedia();
       toast('Saved.');
       onClose();
     },
