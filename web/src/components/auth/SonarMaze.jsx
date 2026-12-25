@@ -1,10 +1,12 @@
 import { useEffect, useRef } from 'react';
+import useReducedMotion from '../../hooks/useReducedMotion.js';
 
 /*
  * Sonar maze behind the auth rail's copy. A hidden maze fills 75% of the rail; sonar pings
  * (from the cursor, clicks, and at random) run as a small wave simulation, bounce off the
  * maze walls and the rail edges, and briefly light up the walls they hit. A new maze is
- * built on every mount and resize. On phones the rail is a short strip, so the maze is small.
+ * built on every mount and resize. On phones the rail is a short strip: the maze is small and
+ * sits under the brand row, and nothing is drawn behind the copy.
  */
 
 const RAMP = ' .·:-=+*#%@';
@@ -31,6 +33,7 @@ const parseColor = (value, fallback) => {
 
 export function SonarMaze() {
   const canvasRef = useRef(null);
+  const reduced = useReducedMotion();
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -38,7 +41,6 @@ export function SonarMaze() {
     const ctx = canvas?.getContext?.('2d');
     if (!rail || !ctx) return undefined;
 
-    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
     const s = { m: null, click: null, lastPing: 0, nextRandom: 0, u: null, ink: [245, 241, 232], acc: [255, 59, 31] };
 
     function readColors() {
@@ -49,7 +51,7 @@ export function SonarMaze() {
 
     function buildMaze() {
       const k = Math.sqrt(MAZE_AREA);
-      const mw = s.w * k, mh = s.h * k, ox = (s.w - mw) / 2, oy = (s.h - mh) / 2;
+      const mw = s.w * k, mh = (s.h - s.top) * k, ox = (s.w - mw) / 2, oy = s.top + (s.h - s.top - mh) / 2;
       // 64px cells on the desktop rail, down to 32px in the short phone strip
       const cell = clamp(s.h / 5, 32, 64);
       const mc = Math.max(3, Math.round(mw / cell)), mr = Math.max(3, Math.round(mh / cell));
@@ -158,11 +160,15 @@ export function SonarMaze() {
       s.nx = Math.ceil(w / DX) + 1; s.ny = Math.ceil(h / DX) + 1;
       s.u = new Float32Array(s.nx * s.ny);
       s.p = new Float32Array(s.nx * s.ny);
+      // on the phone strip (a row) the art starts below the copy
+      s.top = getComputedStyle(rail).flexDirection === 'row'
+        ? Math.max(0, ...[...rail.children].filter((el) => el !== canvas).map((el) => el.offsetTop + el.offsetHeight))
+        : 0;
       readColors();
       buildMaze();
 
       // text keep-out: dim everything under the rail's copy
-      s.dim = new Float32Array(s.cols * s.rows).fill(1);
+      s.dim = new Float32Array(s.cols * s.rows).fill(1).fill(0, 0, Math.ceil(s.top / s.ch) * s.cols);
       const base = rail.getBoundingClientRect(), walker = document.createTreeWalker(rail, NodeFilter.SHOW_TEXT);
       for (let n; (n = walker.nextNode());) {
         if (!n.textContent.trim()) continue;
@@ -172,7 +178,7 @@ export function SonarMaze() {
           const c0 = Math.floor((b.left - base.left - 6) / s.cw), c1 = Math.ceil((b.right - base.left + 6) / s.cw);
           const r0 = Math.floor((b.top - base.top - 2) / s.ch), r1 = Math.ceil((b.bottom - base.top + 2) / s.ch);
           for (let r = Math.max(0, r0); r < Math.min(s.rows, r1); r++)
-            for (let c = Math.max(0, c0); c < Math.min(s.cols, c1); c++) s.dim[r * s.cols + c] = TEXT_DIM;
+            for (let c = Math.max(0, c0); c < Math.min(s.cols, c1); c++) s.dim[r * s.cols + c] = Math.min(s.dim[r * s.cols + c], TEXT_DIM);
         }
       }
       if (reduced) draw();
@@ -280,7 +286,7 @@ export function SonarMaze() {
       rail.removeEventListener('pointerleave', onLeave);
       rail.removeEventListener('pointerdown', onDown);
     };
-  }, []);
+  }, [reduced]);
 
   return <canvas ref={canvasRef} className="sx-au-sonar" aria-hidden="true" />;
 }

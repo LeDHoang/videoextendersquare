@@ -5870,6 +5870,13 @@
       if (currentUser && isPackMode && packState.phase === 'playing') schedulePackProgress();
     }
 
+    // The server keeps the first 100 letters of a title and drops the rest unmarked. One that fills them
+    // all without ending in a full stop was almost surely cut, so say so.
+    function reelTitle(item) {
+      const title = String(item.title || item.filename || '');
+      return [...title].length === 100 && !/[.!?…)]$/.test(title) ? title.trimEnd() + '…' : title;
+    }
+
     // Compact engagement counts (1250 -> "1.2K").
     function fmtCount(n) {
       n = Number(n) || 0;
@@ -7286,7 +7293,7 @@
       }
       if (counter) counter.textContent = (idx + 1) + ' / ' + videoData.length + (feedHasMore ? '+' : '');
       if (isPackMode) metaFolder.textContent = '▦ PACK ' + (idx + 1) + ' OF ' + videoData.length;
-      metaTitle.textContent = item.title || item.filename;
+      metaTitle.textContent = reelTitle(item);
       try {
         metaTitle.title = item.title || item.filename;
       } catch (e) {}
@@ -8771,7 +8778,7 @@
         const handle = creator && creator.username ? '@' + creator.username : '';
         sideAge.textContent = [handle, age].filter(Boolean).join(' · ');
       }
-      sideTitle.textContent = unavailable ? 'Reel unavailable' : (item.title || item.filename || '');
+      sideTitle.textContent = unavailable ? 'Reel unavailable' : reelTitle(item);
       // The title is clamped to 3 lines so give the full text on hover.
       sideTitle.title = sideTitle.textContent;
 

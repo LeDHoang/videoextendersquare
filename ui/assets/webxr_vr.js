@@ -90,7 +90,12 @@ window.WebXRVR = window.WebXRVR || (function () {
   let isCurved = true;
   let stereoMode = false;
   let lockToViewer = false;
-  let reducedMotion = !!(typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  // Follows the setting while the page is open. The preview's own switch wins until the setting next changes.
+  const reducedMotionQuery = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  let reducedMotion = !!(reducedMotionQuery && reducedMotionQuery.matches);
+  if (reducedMotionQuery && reducedMotionQuery.addEventListener) {
+    reducedMotionQuery.addEventListener('change', (event) => setReducedMotion(event.matches));
+  }
 
   // ─── Screen transform (v8.3 lock-to-viewer + PlayVR scale/distance) ──
   // Upstream v5.2 screen state verbatim, plus the v8.3 screenDistance control

@@ -382,3 +382,40 @@ test('the comment placeholder fits a 320px phone and says the rest in its label'
   for (const text of [...own, html.match(/id="commentInput"[^>]* placeholder="([^"]*)"/)[1]]) assert.ok(text.length <= 15, text);
   assert.match(html, /commentInput\.setAttribute\('aria-label', 'Add a comment'\);/);
 });
+
+test('ENTER VR reads at 4.5:1 in every theme, hover included', () => {
+  const tokens = readFileSync(join(here, '..', 'src', 'styles', 'tokens.css'), 'utf-8');
+  const luminance = (rgb) => rgb.map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4))
+    .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const text = luminance(rgb(tokens.match(/--sx-on-vr: (#[0-9a-f]{6});/)[1]));
+  const fills = [...tokens.matchAll(/--sx-vr: (#[0-9a-f]{6});/g)].map((match) => rgb(match[1]));
+  assert.equal(fills.length, 3);
+  for (const fill of fills) {
+    for (const shade of [1, 0.9]) {
+      const ratio = (text + 0.05) / (luminance(fill.map((v) => v * shade)) + 0.05);
+      assert.ok(ratio >= 4.5, `${fill} x ${shade}: ${ratio.toFixed(2)}`);
+    }
+  }
+  assert.match(globalCss, /\.sx-top-vr-btn:focus-visible \{\n  background: color-mix\(in srgb, var\(--sx-vr\) 90%, #000\);/);
+});
+
+test('ENTER VR and the message keys have a 44px target on touch screens', () => {
+  assert.match(globalCss, /\.sx-top-vr-btn::after \{\n  content: '';\n  position: absolute;\n  inset: min\(0px, \(100% - var\(--sx-control-h-lg\)\) \/ 2\);/);
+  assert.match(globalCss, /@media \(pointer: coarse\) \{[^@]*\.sx-message-bubble footer button::after \{\n    content: '';\n    position: absolute;\n    inset: -16px -4px;/);
+});
+
+test('a title the server cut at 100 letters ends in an ellipsis', () => {
+  const fn = html.match(/    function reelTitle\(item\) \{[\s\S]*?\n    \}\n/);
+  assert.ok(fn, 'reelTitle present');
+  const ctx = {};
+  vm.runInNewContext(`${fn[0]}\nthis.reelTitle = reelTitle;`, ctx);
+  assert.equal(ctx.reelTitle({ title: 'x'.repeat(98) + ' A' }), 'x'.repeat(98) + ' A…');
+  assert.equal(ctx.reelTitle({ title: 'x'.repeat(98) + 'y ' }), 'x'.repeat(98) + 'y…');
+  assert.equal(ctx.reelTitle({ title: 'x'.repeat(99) + '.' }), 'x'.repeat(99) + '.');
+  assert.equal(ctx.reelTitle({ title: 'Short' }), 'Short');
+  assert.equal(ctx.reelTitle({ filename: 'a.mp4' }), 'a.mp4');
+  assert.equal(ctx.reelTitle({}), '');
+  assert.match(html, /metaTitle\.textContent = reelTitle\(item\);/);
+  assert.match(html, /sideTitle\.textContent = unavailable \? 'Reel unavailable' : reelTitle\(item\);/);
+});
