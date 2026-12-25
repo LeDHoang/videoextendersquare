@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { MessagesProvider } from '@/features/messages/MessagesProvider';
+import { AppNotifications } from '@/features/notifications/Notifications';
 import { SessionProvider } from '@/session';
 import { ThemeProvider, fontFiles, useTheme } from '@/theme';
 import { Button, Screen, Text, ToastProvider } from '@/ui';
@@ -44,6 +45,7 @@ function Pages() {
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="look/[postId]" options={{ presentation: 'fullScreenModal' }} />
       </Stack>
+      <AppNotifications />
     </NavigationTheme>
   );
 }

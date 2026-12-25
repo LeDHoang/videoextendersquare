@@ -7,6 +7,8 @@ import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 
 import { useBlock } from '@/api/engagement';
 import type { Profile } from '@/api/types';
+import { useQuietConversation } from '@/features/notifications/Notifications';
+import { askForNotifications } from '@/features/notifications/permission';
 import { useSession } from '@/session';
 import { useTheme } from '@/theme';
 import {
@@ -17,6 +19,7 @@ import {
 import { Bubble } from './Bubble';
 import { Composer } from './Composer';
 import { threadItems, type ThreadItem } from './display';
+import { hideMessage, useHidden } from './hidden';
 import { useConversationWith, useForeground, useMessaging, useOutbox, useThread } from './MessagesProvider';
 import { OfflineStrip, PrivacyCover, SignedOut } from './parts';
 import { nameOf } from './people';
@@ -60,10 +63,13 @@ function Thread({ address }: { address: string }) {
 
   const name = (person?.username ?? username)?.toLowerCase();
   const outbox = useOutbox();
+  const hidden = useHidden();
+  const isFocused = useIsFocused();
+  useQuietConversation(isFocused && id ? id : null);
   const items = useMemo(() => {
     const mine = outbox.filter((entry) => entry.to === id || (name && [entry.to, `user:${entry.username}`].some((to) => to.toLowerCase() === `user:${name}`)));
-    return threadItems(threadRows(thread.data?.messages ?? [], mine, me), me);
-  }, [thread.data, outbox, id, name, me]);
+    return threadItems(threadRows(thread.data?.messages ?? [], mine, me).filter((row) => !hidden.has(row.message.id)), me);
+  }, [thread.data, outbox, hidden, id, name, me]);
 
   const error = thread.error ?? found.error;
   // Blocked, closed, or never there: the server does not say which, and neither does the app.
@@ -121,7 +127,10 @@ function Thread({ address }: { address: string }) {
                 draftKey={`${me} ${name}`}
                 held={!id && items.length > 0}
                 autoFocus={found.data?.conversation === null && !items.length}
-                onSend={(body: MessageBody) => messaging.outbox.add(id ?? `user:${person?.username ?? username}`, body)}
+                onSend={(body: MessageBody) => {
+                  messaging.outbox.add(id ?? `user:${person?.username ?? username}`, body);
+                  void askForNotifications();
+                }}
               />
             )}
           </View>
@@ -285,7 +294,7 @@ function Messages({ items, name, conversation, before }: MessagesProps) {
       <Menu open={menu} onClose={() => setMenu(false)} title="Message" items={actions} />
       {message ? (
         <>
-          <ReportSheet open={asked === 'report'} onClose={() => setAsked(null)} subject="this message" target={{ target_type: 'message', target_id: message.id }} path={`/messages/${message.conversation_id}`} />
+          <ReportSheet open={asked === 'report'} onClose={() => setAsked(null)} subject="this message" target={{ target_type: 'message', target_id: message.id }} path={`/messages/${message.conversation_id}`} onReported={() => hideMessage(message.id)} />
           <ConfirmDialog
             open={asked === 'delete'}
             onClose={() => setAsked(null)}

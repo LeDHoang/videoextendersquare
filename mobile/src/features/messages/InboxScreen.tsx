@@ -9,6 +9,7 @@ import { useTheme } from '@/theme';
 import { Avatar, Badge, EmptyState, ErrorState, Header, IconButton, Loading, Refresh, Screen, Skeleton, Tabs, Text } from '@/ui';
 
 import { inboxRows, rowLabel, type InboxRow } from './display';
+import { useHidden } from './hidden';
 import { useBox, useMessaging, useOutbox } from './MessagesProvider';
 import { OfflineStrip, PrivacyCover, SignedOut } from './parts';
 import { nameOf } from './people';
@@ -62,10 +63,11 @@ function Conversations({ box }: { box: Box }) {
   const { user } = useSession();
   const list = useBox(box);
   const outbox = useOutbox();
+  const hidden = useHidden();
   const [refreshing, setRefreshing] = useState(false);
 
   // What was written to somebody new waits here until it has arrived, also while the list cannot load.
-  const rows = inboxRows(list.data ?? [], box === 'inbox' ? outbox : [], user?.id ?? '');
+  const rows = inboxRows(list.data ?? [], box === 'inbox' ? outbox : [], user?.id ?? '', hidden);
   if (!rows.length) {
     if (list.error) return <ErrorState title="Your messages did not load." error={list.error} retrying={list.isFetching} onRetry={() => void list.refetch()} />;
     if (!list.data) return <Placeholders />;

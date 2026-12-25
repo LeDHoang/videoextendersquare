@@ -82,10 +82,10 @@ export type InboxRow = {
 };
 
 /** The conversations, each with its newest message, also one that did not go out yet. */
-export function inboxRows(conversations: Conversation[], outbox: OutboxEntry[], me: string): InboxRow[] {
+export function inboxRows(conversations: Conversation[], outbox: OutboxEntry[], me: string, hidden: ReadonlySet<string> = new Set()): InboxRow[] {
   const waiting = new Map(outbox.filter((entry) => !entry.message).map((entry) => [entry.to, entry]));
   const row = (key: string, person: InboxRow['person'], entry: OutboxEntry | undefined, last: Message | null, unread: number): InboxRow => {
-    const words = entry ? (entry.body.kind === 'text' ? entry.body.text : entry.body.kind === 'emote' ? entry.body.emote : 'GIF') : last ? describe(last) : '';
+    const words = entry ? (entry.body.kind === 'text' ? entry.body.text : entry.body.kind === 'emote' ? entry.body.emote : 'GIF') : !last ? '' : hidden.has(last.id) ? 'Reported message' : describe(last);
     const failed = entry?.status === 'failed';
     const mine = entry !== undefined || (last?.sender_id === me && !last.deleted);
     return {
