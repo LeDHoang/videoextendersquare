@@ -1,5 +1,5 @@
 // An older copy kept by a long-lived window lacks loadMoreComments: replace it.
-window.ReelsFeedState = (window.ReelsFeedState && window.ReelsFeedState.loadMoreComments) || (function () {
+window.ReelsFeedState = (window.ReelsFeedState && window.ReelsFeedState.loadMoreComments && window.ReelsFeedState) || (function () {
   'use strict';
 
   function capture(state) {
