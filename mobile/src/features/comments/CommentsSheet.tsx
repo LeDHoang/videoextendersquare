@@ -109,7 +109,7 @@ export function CommentsSheet({ open, onClose, onClosed, reel, moment, onJump, o
         <FlashList
           ref={list}
           data={comments}
-          extraData={[chosen, remove.error]}
+          extraData={[chosen, remove.status]}
           keyExtractor={(comment) => comment.id}
           renderScrollComponent={SheetScrollView}
           keyboardShouldPersistTaps="handled"
@@ -118,6 +118,7 @@ export function CommentsSheet({ open, onClose, onClosed, reel, moment, onJump, o
             <Row
               comment={item}
               isOpen={chosen === item.id}
+              isLeaving={remove.isPending && remove.variables.id === item.id}
               problem={remove.isError && remove.variables.id === item.id ? errorText(remove.error) : null}
               onOpen={() => setChosen(chosen === item.id ? null : item.id)}
               onJump={onJump}
@@ -151,6 +152,8 @@ type RowProps = {
   comment: ReturnType<typeof thread>[number];
   /** Shows what else can be done with it. In the row, because a menu would be a window over a window. */
   isOpen: boolean;
+  /** It is being deleted. */
+  isLeaving: boolean;
   problem: string | null;
   onOpen: () => void;
   onJump: (seconds: number) => void;
@@ -162,7 +165,7 @@ type RowProps = {
   onBlock: () => void;
 };
 
-function Row({ comment, isOpen, problem, onOpen, onJump, onPerson, onSignIn, onAnswer, onDelete, onReport, onBlock }: RowProps) {
+function Row({ comment, isOpen, isLeaving, problem, onOpen, onJump, onPerson, onSignIn, onAnswer, onDelete, onReport, onBlock }: RowProps) {
   const { color } = useTheme();
   const { user, status } = useSession();
   const like = useLike('comment');
@@ -176,7 +179,7 @@ function Row({ comment, isOpen, problem, onOpen, onJump, onPerson, onSignIn, onA
   };
 
   return (
-    <View style={{ flexDirection: 'row', gap: 10, paddingRight: 8, paddingLeft: comment.isReply ? 56 : 16, paddingTop: 10, opacity: sending ? 0.5 : 1, backgroundColor: isOpen ? color.surface2 : undefined }}>
+    <View style={{ flexDirection: 'row', gap: 10, paddingRight: 8, paddingLeft: comment.isReply ? 56 : 16, paddingTop: 10, opacity: sending || isLeaving ? 0.5 : 1, backgroundColor: isOpen ? color.surface2 : undefined }}>
       <Pressable
         accessibilityRole="link"
         accessibilityLabel={`${comment.author_display_name || comment.author_name}, profile`}
@@ -211,7 +214,7 @@ function Row({ comment, isOpen, problem, onOpen, onJump, onPerson, onSignIn, onA
         )}
         {isOpen ? (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingBottom: 12 }}>
-            {comment.can_delete ? <Button label="Delete comment" size="sm" icon="trash" onPress={onDelete} /> : null}
+            {comment.can_delete ? <Button label="Delete comment" size="sm" icon="trash" loading={isLeaving} onPress={onDelete} /> : null}
             {isMine ? null : <Button label="Report" size="sm" icon="report" onPress={onReport} />}
             {isMine ? null : <Button label={`Block @${comment.author_name}`} size="sm" icon="none" onPress={() => (status === 'signedOut' ? onSignIn() : onBlock())} />}
           </View>

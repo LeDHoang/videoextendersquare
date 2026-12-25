@@ -13,7 +13,7 @@ export type Draft = { text: string; timestamp: number | null; parentId: string |
 
 export const isSending = (comment: Comment) => comment.id.startsWith('sending ');
 
-/** The comments of a reel, and what a person can do with them. Changes show at once and are taken back when they fail. */
+/** The comments of a reel. An own one shows at once and goes again when it is refused; one to delete stays, pale, until it is gone. */
 export function useComments(reel: PostedReel, open: boolean) {
   const { user } = useSession();
   const path = `/api/posts/${encodeURIComponent(reel.post_id)}/comments`;
@@ -29,50 +29,35 @@ export function useComments(reel: PostedReel, open: boolean) {
     initialDataUpdatedAt: 0,
   });
 
-  type Copy = { pages?: Pages; count: number; onReel?: Comment[] };
-  const copy = (): Copy => ({ pages: queryClient.getQueryData<Pages>(queryKey), count: reel.comments_count, onReel: reel.comments });
   /** The comments are in two places: in the list here, and the first ones on the reel, with their number. */
-  const show = ({ pages, count, onReel }: Copy) => {
-    queryClient.setQueryData<Pages>(queryKey, pages);
-    patchCached('post', reel.post_id, { comments_count: count, ...(onReel && { comments: onReel }) });
+  const edit = (change: (comments: Comment[]) => Comment[], step = 0) => {
+    queryClient.setQueryData<Pages>(queryKey, (data) => data && { ...data, pages: data.pages.map((page) => ({ ...page, comments: change(page.comments) })) });
+    patchCached('post', reel.post_id, { comments_count: Math.max(0, reel.comments_count + step), ...(reel.comments && { comments: change(reel.comments) }) });
   };
-  const change = ({ pages, count, onReel }: Copy, edit: (comments: Comment[]) => Comment[], step = 0): Copy => ({
-    pages: pages && { ...pages, pages: pages.pages.map((page) => ({ ...page, comments: edit(page.comments) })) },
-    count: Math.max(0, count + step),
-    onReel: onReel && edit(onReel),
-  });
-  const without = (from: Copy, id: string) => change(from, (comments) => comments.filter((one) => one.id !== id), -1);
+  const drop = (id: string) => edit((comments) => comments.filter((one) => one.id !== id), -1);
 
   const post = useMutation({
     mutationFn: ({ text, timestamp, parentId }: Draft) =>
       api.post<Comment>(path, { text, timestamp, parent_id: parentId }, { headers: reel.recommendation ? { 'X-Recommendation-Impression-Id': reel.recommendation.impression_id } : undefined }),
     onMutate: async ({ text, timestamp, parentId }) => {
       await queryClient.cancelQueries({ queryKey });
-      const before = copy();
       const id = `sending ${Date.now()}`;
       const mine: Comment = {
         id, post_id: reel.post_id, parent_id: parentId, video_path: null, timestamp, text,
         author_id: user!.id, author_name: user!.username, author_display_name: user!.display_name, author_avatar: '', author_avatar_url: user!.avatar_url, avatar_color: user!.avatar_color,
         likes: 0, liked_by_me: false, can_delete: false, created_at: new Date().toISOString(),
       };
-      const last = before.pages?.pages.at(-1)?.comments;
-      const sending = change(before, (comments) => (comments === last || comments === before.onReel ? [...comments, mine] : comments), 1);
-      show(sending);
-      return { before, sending, id };
+      const last = queryClient.getQueryData<Pages>(queryKey)?.pages.at(-1)?.comments;
+      edit((comments) => (comments === last || comments === reel.comments ? [...comments, mine] : comments), 1);
+      return id;
     },
-    onSuccess: (comment, _draft, { sending, id }) => show(change(sending, (comments) => comments.map((one) => (one.id === id ? comment : one)))),
-    onError: (_error, _draft, kept) => kept && show(kept.before),
+    onSuccess: (comment, _draft, id) => edit((comments) => comments.map((one) => (one.id === id ? comment : one))),
+    onError: (_error, _draft, id) => id && drop(id),
   });
 
   const remove = useMutation({
     mutationFn: (comment: Comment) => api.delete(`/api/comments/${encodeURIComponent(comment.id)}`),
-    onMutate: async (comment) => {
-      await queryClient.cancelQueries({ queryKey });
-      const before = copy();
-      show(without(before, comment.id));
-      return before;
-    },
-    onError: (_error, _comment, before) => before && show(before),
+    onSuccess: (_answer, comment) => drop(comment.id),
   });
 
   return { query, post, remove, comments: thread(query.data?.pages.map((page) => page.comments) ?? []) };
