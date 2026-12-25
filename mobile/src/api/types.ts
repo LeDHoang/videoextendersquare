@@ -27,7 +27,12 @@ export type Me = PublicUser & {
   can_moderate: boolean;
   /** Missing in the answer to verify-email. */
   unread_notices?: number;
+  /** What this person still has to accept or confirm; null or missing when nothing. Nothing is refused over it. */
+  terms_notice?: { version: string; accept_terms: boolean; confirm_age: boolean } | null;
 };
+
+/** One sign-in of the account. GET /api/users/me/sessions answers `{ sessions: Device[] }`, this one first. */
+export type Device = { id: string; device: string; current: boolean; signed_in_at: string; last_used_at: string };
 
 /** GET /api/users/{username} answers `{ user: Profile }`. */
 export type Profile = PublicUser & { is_blocked_by_me: boolean; like_count: number };

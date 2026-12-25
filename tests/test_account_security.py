@@ -561,6 +561,8 @@ def test_ended_sessions_are_not_listed(app):
     ("Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36", "Chrome on ChromeOS"),
     ("Mozilla/5.0 (X11; Linux x86_64; rv:132.0) Gecko/20100101 Firefox/132.0", "Firefox on Linux"),
     ("Mozilla/5.0 (Windows NT 10.0) Something/1.0", "Browser on Windows"),
+    ("ECHO/1.0.0 (iPhone)", "ECHO app on iPhone"),
+    ("ECHO/1.0.0 (Android)", "ECHO app on Android"),
     ("python-requests/2.32", "Unknown device"),
     ("", "Unknown device"),
 ])

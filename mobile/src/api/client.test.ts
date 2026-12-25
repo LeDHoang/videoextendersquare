@@ -13,6 +13,12 @@ beforeEach(async () => {
   dropSession(await ready());
 });
 
+test('names the app, for the list of signed-in devices', async () => {
+  answer(200, {});
+  await api.post('/api/auth/login', {});
+  expect(lastCall()[1].headers['User-Agent']).toMatch(/^ECHO\/\S+ \(iPhone\)$/);
+});
+
 test('leaves empty params out of the query', async () => {
   answer(200, { items: [] });
   await api.get('/api/reels/feed', { surface: 'for_you', cursor: null, tag: undefined, limit: 12 });

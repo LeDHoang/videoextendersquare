@@ -172,6 +172,7 @@ def confirm_email_change(
 
 # First match wins: most browsers also name the ones they are built on or pretend to be.
 _BROWSERS = (
+    ("ECHO/", "ECHO app"),  # mobile/src/api/client.ts
     ("OculusBrowser/", "Meta Quest Browser"),
     ("Edg", "Edge"),
     ("OPR/", "Opera"),

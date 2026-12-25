@@ -31,8 +31,9 @@ export function SettingsScreen() {
         <>
           <Section title="Account">
             <ListRow title={user.display_name || user.username} subtitle={`@${user.username}, edit profile`} leading={<Avatar user={user} size={44} />} onPress={() => router.push('/settings/profile')} />
-            <ListRow title="Email" subtitle={user.email} icon="mail" />
+            <ListRow title="Email" subtitle={user.email} icon="mail" onPress={() => router.push('/settings/email')} />
             <ListRow title="Password" icon="lock" onPress={() => router.push('/settings/password')} />
+            <ListRow title="Signed-in devices" icon="device" onPress={() => router.push('/settings/devices')} />
             <ListRow title="Your data" icon="download" onPress={() => router.push('/settings/data')} />
           </Section>
           <Section title="Privacy and notifications">

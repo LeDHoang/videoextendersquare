@@ -7,8 +7,11 @@ import { SessionProvider, useSession } from '@/session';
 import { ThemeProvider } from '@/theme';
 import { Button } from '@/ui';
 import { DeleteAccountScreen } from './DeleteAccountScreen';
+import { DevicesScreen } from './DevicesScreen';
 import { EditProfileScreen } from './EditProfileScreen';
+import { EmailScreen } from './EmailScreen';
 import { SupportScreen } from './SupportScreen';
+import { TermsBar, TermsNoticeScreen } from './TermsNoticeScreen';
 
 const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn(), dismissTo: jest.fn(), canGoBack: () => true };
 let mockParams: Record<string, string> = {};
@@ -26,12 +29,12 @@ const ME = { id: 'u1', username: 'mina', email: 'mina@example.com', display_name
 type Answer = { status?: number; body: unknown };
 /** What the server answers, by method and path. An error is a cut connection. */
 let answers: Record<string, () => Answer>;
-let me: typeof ME | null;
+let me: (typeof ME & { terms_notice?: object }) | null;
 const sent = (what: string) =>
   jest
     .mocked(fetch)
     .mock.calls.filter(([url, init]) => `${init?.method} ${new URL(String(url)).pathname}` === what)
-    .map(([, init]) => JSON.parse(String(init?.body)));
+    .map(([, init]) => (init?.body ? JSON.parse(String(init.body)) : null));
 
 function SignOut() {
   const { refresh } = useSession();
@@ -139,4 +142,104 @@ test('a profile change sends only what changed, and stays on screen without a se
   await screen.findByRole('button', { name: 'Save' });
   await press('Save');
   await waitFor(() => expect(sent('PATCH /api/users/me')).toEqual([{ bio: 'Snow' }]));
+});
+
+describe('the signed-in devices', () => {
+  const row = (id: string, device: string, current = false) => ({ id, device, current, signed_in_at: '2026-12-01T10:00:00Z', last_used_at: '2020-03-04T10:00:00Z' });
+  const LIST = '/api/users/me/sessions';
+  beforeEach(() => {
+    answers[`GET ${LIST}`] = () => ({ body: { sessions: [row('s1', 'ECHO app on iPhone', true), row('s2', 'Chrome on Mac'), row('s3', 'Firefox on Linux')] } });
+  });
+
+  test('one can be signed out, also when somebody was faster; this phone cannot', async () => {
+    answers[`DELETE ${LIST}/s2`] = () => ({ status: 404, body: { detail: { code: 'SESSION_NOT_FOUND', message: 'That device is already signed out.' } } });
+    await show(<DevicesScreen />);
+    await screen.findByText('This phone');
+    expect(screen.getAllByText('Last used 4 Mar 2020')).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: 'Sign out' })).toHaveLength(2);
+    await fireEvent.press(screen.getAllByRole('button', { name: 'Sign out' })[0]);
+    await waitFor(() => expect(screen.queryByText('Chrome on Mac')).toBeNull());
+    expect(screen.getByText('Firefox on Linux')).toBeOnTheScreen();
+  });
+
+  test('all the others go at once', async () => {
+    answers[`DELETE ${LIST}`] = () => ({ body: { signed_out: 2 } });
+    await show(<DevicesScreen />);
+    await screen.findByText('This phone');
+    await press('Sign out all other devices');
+    await waitFor(() => expect(screen.queryByText('Firefox on Linux')).toBeNull());
+    expect(screen.getByText('ECHO app on iPhone')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Sign out all other devices' })).toBeNull();
+  });
+
+  test('a refusal keeps the device in the list and says why', async () => {
+    answers[`DELETE ${LIST}/s2`] = () => ({ status: 400, body: { detail: { code: 'X', message: 'Not now.' } } });
+    await show(<DevicesScreen />);
+    await screen.findByText('This phone');
+    await fireEvent.press(screen.getAllByRole('button', { name: 'Sign out' })[0]);
+    await screen.findByText('Not now.');
+    expect(screen.getByText('Chrome on Mac')).toBeOnTheScreen();
+  });
+});
+
+test('a new email waits for its link and can be cancelled', async () => {
+  const PATH = '/api/users/me/email-change';
+  let wrong = true;
+  answers[`GET ${PATH}`] = () => ({ body: { pending_email: null } });
+  answers[`DELETE ${PATH}`] = () => ({ body: { pending_email: null } });
+  answers[`POST ${PATH}`] = () =>
+    wrong ? { status: 400, body: { detail: { code: 'INVALID_PASSWORD', message: 'Current password is incorrect.', field: 'current_password' } } } : { status: 202, body: { pending_email: 'new@example.com' } };
+  await show(<EmailScreen />);
+  await screen.findByLabelText('New email');
+  await type('New email', ' new@example.com ');
+  await type('Your password', 'secret-words');
+  await press('Change email');
+  await screen.findByText('Current password is incorrect.');
+  wrong = false;
+  await press('Change email');
+  await screen.findByText(/We sent a link to new@example.com/);
+  expect(sent(`POST ${PATH}`)[1]).toEqual({ new_email: 'new@example.com', current_password: 'secret-words' });
+  await press('Cancel the change');
+  await screen.findByLabelText('New email');
+});
+
+describe('Terms to accept', () => {
+  const due = { version: '2026-10-20', accept_terms: true, confirm_age: true };
+
+  test('the bar shows only while something is due', async () => {
+    await show(<TermsBar />);
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    expect(screen.queryByText('Please accept the current Terms')).toBeNull();
+    me = { ...ME, terms_notice: due };
+    await press('End the session');
+    await fireEvent.press(await screen.findByText('Please accept the current Terms'));
+    expect(mockRouter.push).toHaveBeenCalledWith('/settings/terms');
+  });
+
+  test('need the age ticked, and then the notice is gone', async () => {
+    me = { ...ME, terms_notice: due };
+    answers['POST /api/users/me/terms'] = () => ({ body: { user: { ...ME, terms_notice: null } } });
+    await show(<TermsNoticeScreen />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Accept' }));
+    await screen.findByText('Tick the box to confirm that you are 13 or older.');
+    expect(sent('POST /api/users/me/terms')).toEqual([]);
+    await fireEvent.press(screen.getByRole('checkbox', { name: 'I am 13 or older' }));
+    await press('Accept');
+    await waitFor(() => expect(mockRouter.back).toHaveBeenCalled());
+    expect(sent('POST /api/users/me/terms')).toEqual([{ version: '2026-10-20', accept_terms: true, confirm_age: true }]);
+    await screen.findByText('Nothing to accept.');
+  });
+
+  test('that changed again are asked for again, in their new version', async () => {
+    me = { ...ME, terms_notice: { ...due, confirm_age: false } };
+    answers['POST /api/users/me/terms'] = () => {
+      me = { ...ME, terms_notice: { ...due, version: '2027-01-01', confirm_age: false } };
+      return { status: 409, body: { detail: { code: 'TERMS_CHANGED', message: 'Reload the page.' } } };
+    };
+    await show(<TermsNoticeScreen />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Accept' }));
+    await screen.findByText(/The Terms changed again/);
+    await press('Accept');
+    await waitFor(() => expect(sent('POST /api/users/me/terms').map(({ version }) => version)).toEqual(['2026-10-20', '2027-01-01']));
+  });
 });

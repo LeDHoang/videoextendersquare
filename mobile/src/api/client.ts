@@ -1,3 +1,6 @@
+import { nativeApplicationVersion } from 'expo-application';
+import { Platform } from 'react-native';
+
 import { API_ORIGIN } from '@/config';
 import type { Cookies } from '@/session/cookies';
 import { absorb, apiHeaders, dropSession, ready, transport } from '@/session/jar';
@@ -50,6 +53,10 @@ function unreachable(): ApiError {
   return new ApiError('Could not reach ECHO. Check your connection and try again.', 0, 'NETWORK_ERROR');
 }
 
+// The server names the sign-in after it, in the list of signed-in devices (server/routers/account_security.py).
+// A browser sends its own.
+const APP: Record<string, string> = Platform.OS === 'web' ? {} : { 'User-Agent': `ECHO/${nativeApplicationVersion} (${Platform.OS === 'ios' ? 'iPhone' : 'Android'})` };
+
 function url(path: string): string {
   // The cookies go along, so the host must be the API's and nothing else.
   if (!path.startsWith('/')) throw new Error(`Not an API path: ${path}`);
@@ -75,7 +82,7 @@ async function accept(res: Response, sent: Cookies): Promise<Response> {
 async function send(method: string, path: string, init: RequestInit): Promise<Response> {
   const target = url(path);
   const sent = await ready();
-  const headers = { ...(init.headers as Record<string, string>), ...apiHeaders(method, sent) };
+  const headers = { ...APP, ...(init.headers as Record<string, string>), ...apiHeaders(method, sent) };
   let res: Response;
   try {
     res = await fetch(target, { ...init, ...transport, method, headers });

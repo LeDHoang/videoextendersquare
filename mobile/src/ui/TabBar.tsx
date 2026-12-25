@@ -1,4 +1,5 @@
 import type { BottomTabBarProps } from 'expo-router/js-tabs';
+import type { ReactNode } from 'react';
 import { Pressable, View } from 'react-native';
 import { Icon, type IconName } from '@/icons';
 import { DarkIsland, useTheme } from '@/theme';
@@ -12,15 +13,22 @@ type TabBarProps = BottomTabBarProps & {
   user: AvatarUser | null;
   /** The route whose page is the dark player: the bar goes dark with it. */
   darkRoute: string;
+  /** Stands on the bar, on every tab. */
+  above?: ReactNode;
 };
 
 /** Built here because the system's own tab bars take neither two-tone icons nor a portrait. */
-export function TabBar({ darkRoute, ...props }: TabBarProps) {
-  const bar = <Bar {...props} />;
+export function TabBar({ darkRoute, above, ...props }: TabBarProps) {
+  const bar = (
+    <>
+      {above}
+      <Bar {...props} />
+    </>
+  );
   return props.state.routes[props.state.index].name === darkRoute ? <DarkIsland>{bar}</DarkIsland> : bar;
 }
 
-function Bar({ state, descriptors, emitter, navigateToTab, insets, icons, user }: Omit<TabBarProps, 'darkRoute'>) {
+function Bar({ state, descriptors, emitter, navigateToTab, insets, icons, user }: Omit<TabBarProps, 'darkRoute' | 'above'>) {
   const { color } = useTheme();
   return (
     <View accessibilityRole="tablist" style={{ flexDirection: 'row', paddingBottom: insets.bottom, borderTopWidth: 1, borderColor: color.rule, backgroundColor: color.bg }}>
