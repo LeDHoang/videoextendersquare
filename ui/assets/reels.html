@@ -6803,7 +6803,9 @@
             sideEl.scrollIntoView({ block: 'nearest', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
           } catch (scrollError) {}
           setTimeout(() => {
-            try { if (commentInput) commentInput.focus({ preventScroll: true }); } catch (focusError) {}
+            const reel = videoData[idx];
+            const target = reel && reel.comments_enabled === false ? commentsDrawer : commentInput;
+            try { if (target) target.focus({ preventScroll: true }); } catch (focusError) {}
           }, 0);
         }
         updateTwitchTicker();

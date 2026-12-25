@@ -487,6 +487,17 @@ def test_report_claims_block_other_moderators_until_released_or_stale(app, staff
         assert late.status_code == 409 and code(late) == "REPORT_ALREADY_REVIEWED"
 
 
+def test_staff_still_find_and_remove_a_comment_on_a_post_with_comments_off(app, staff):
+    mod_client, _ = staff["mod"]
+    user_client, target = staff["user"]
+    post_id = create_post(app, target["id"], title="Lake")
+    comment_id = mutate(user_client, "POST", f"/api/posts/{post_id}/comments", {"text": "rude words"}).json()["id"]
+    assert mutate(user_client, "PATCH", f"/api/posts/{post_id}", {"comments_enabled": False}).status_code == 200
+    found = mod_client.get("/api/admin/content", params={"type": "comment", "owner": "@target_user"}).json()["items"]
+    assert [row["id"] for row in found] == [comment_id]
+    assert mutate(mod_client, "POST", f"/api/admin/content/comment/{comment_id}/remove", REASON).status_code == 200
+
+
 def test_reports_carry_a_preview_of_their_target(app, staff):
     mod_client, _ = staff["mod"]
     user_client, target = staff["user"]

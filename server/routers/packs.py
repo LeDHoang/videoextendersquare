@@ -29,7 +29,7 @@ from server.social.models import (
     utcnow,
 )
 from server.social.safety import blocked_user_ids, users_blocked
-from server.social.services import comment_counts, post_card, record_event, tag_slug, viewer_post_state
+from server.social.services import post_card, record_event, tag_slug, viewer_post_state
 
 
 router = APIRouter(tags=["packs"])
@@ -305,7 +305,9 @@ def claim_revision(db: Session, pack: ReelPack, expected: int) -> None:
     pack.updated_at = changed_at
 
 
-def cover_cards(pack: ReelPack, db: Session, user_id: str | None, blocked_owner_ids: set[str] | None = None) -> list[dict]:
+def cover_cards(
+    pack: ReelPack, db: Session, user_id: str | None, blocked_owner_ids: set[str], state: tuple,
+) -> list[dict]:
     rows: list[Post] = []
     if (
         pack.cover_post
@@ -327,7 +329,6 @@ def cover_cards(pack: ReelPack, db: Session, user_id: str | None, blocked_owner_
         rows.append(item.post)
         if len(rows) >= 4:
             break
-    state = viewer_post_state(db, user_id, rows, blocked_owner_ids)
     return [post_card(post, db, user_id, state) for post in rows]
 
 
@@ -351,20 +352,16 @@ def progress_card(db: Session, pack: ReelPack, user_id: str | None) -> dict | No
     }
 
 
-def pack_comment_count(
-    db: Session,
-    pack: ReelPack,
-    user_id: str | None,
-    blocked_owner_ids: set[str] | None = None,
-) -> int:
-    """Collections surface a read-only comment counter: the comments the viewer
-    can see across the member reels they can currently see."""
-    post_ids = [
-        item.post_id
-        for item in pack.items
-        if item.post_id and member_available_for_viewer(db, item, user_id, blocked_owner_ids)
-    ]
-    return sum(comment_counts(db, post_ids, blocked_owner_ids or set()).values())
+def pack_post_state(db: Session, packs: list[ReelPack], user_id: str | None, hidden_owners: set[str]) -> tuple:
+    """viewer_post_state of every member post of *packs*, for a page of packs in one go."""
+    return viewer_post_state(
+        db, user_id, [item.post for pack in packs for item in pack.items if item.post], hidden_owners,
+    )
+
+
+def serialize_packs(db: Session, packs: list[ReelPack], user_id: str | None) -> list[dict]:
+    state = pack_post_state(db, packs, user_id, blocked_user_ids(db, user_id) if user_id else set())
+    return [serialize_pack(db, pack, user_id, state=state) for pack in packs]
 
 
 def serialize_pack(
@@ -373,7 +370,9 @@ def serialize_pack(
     user_id: str | None = None,
     *,
     include_items: bool = False,
+    state: tuple | None = None,
 ) -> dict:
+    """*state*: pack_post_state of the page this pack is on, when there is one."""
     saved = bool(
         user_id
         and db.query(ReelPackSave.id).filter(
@@ -397,7 +396,11 @@ def serialize_pack(
     )
     active = playable_items(pack)
     hidden_owners = blocked_user_ids(db, user_id) if user_id else set()
-    covers = cover_cards(pack, db, user_id, hidden_owners)
+    if state is None:
+        state = pack_post_state(db, [pack], user_id, hidden_owners)
+    comment_counts = state[3]
+    available = {item.id for item in pack.items if member_available_for_viewer(db, item, user_id, hidden_owners)}
+    covers = cover_cards(pack, db, user_id, hidden_owners, state)
     cover = covers[0] if covers else None
     cover_url = None
     if cover:
@@ -439,7 +442,8 @@ def serialize_pack(
         "saved_by_me": saved,
         "likes": max(0, int(pack.like_count or 0)),
         "views": max(0, int(pack.view_count or 0)),
-        "comments": pack_comment_count(db, pack, user_id, hidden_owners),
+        # The comments the viewer can see on the member reels they can see.
+        "comments": sum(comment_counts.get(item.post_id, 0) for item in pack.items if item.id in available),
         "liked_by_me": liked,
         "viewer_state": {
             "saved": saved,
@@ -451,8 +455,6 @@ def serialize_pack(
         "updated_at": pack.updated_at.isoformat() if pack.updated_at else None,
     }
     if include_items:
-        available = {item.id for item in pack.items if member_available_for_viewer(db, item, user_id, hidden_owners)}
-        state = viewer_post_state(db, user_id, [item.post for item in pack.items if item.id in available], hidden_owners)
         payload["items"] = [
             {
                 "id": item.id,
@@ -566,7 +568,7 @@ def list_packs(
     start = max(0, int(offset))
     page = rows[start : start + bounded]
     return {
-        "items": [serialize_pack(db, pack, user_id) for pack in page],
+        "items": serialize_packs(db, page, user_id),
         "next_offset": start + bounded if start + bounded < len(rows) else None,
         "total": len(rows),
     }
@@ -623,7 +625,7 @@ def my_packs(
         owner_id=context.user.id,
         include_owner_private=True,
     )
-    return {"items": [serialize_pack(db, pack, context.user.id) for pack in rows]}
+    return {"items": serialize_packs(db, rows, context.user.id)}
 
 
 @router.get("/api/users/me/saved-packs")
@@ -643,7 +645,7 @@ def saved_packs(
     start = max(0, int(offset))
     page = rows[start : start + bounded]
     return {
-        "items": [serialize_pack(db, pack, context.user.id) for pack in page],
+        "items": serialize_packs(db, page, context.user.id),
         "next_offset": start + bounded if start + bounded < len(rows) else None,
     }
 
@@ -669,7 +671,7 @@ def user_packs(
         owner_id=owner.id,
         include_owner_private=user_id == owner.id,
     )
-    return {"items": [serialize_pack(db, pack, user_id) for pack in rows]}
+    return {"items": serialize_packs(db, rows, user_id)}
 
 
 @router.get("/api/packs/{pack_id}")

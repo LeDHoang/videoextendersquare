@@ -2392,13 +2392,15 @@ def list_reels(
             from server.features import reel_pack_features
 
             if reel_pack_features()["discovery"]:
-                from server.routers.packs import serialize_pack
+                from server.routers.packs import serialize_packs
 
-                pack_page = [
-                    {**serialize_pack(db, pack, viewer_id), "slot": slot}
+                slots = [
+                    (slot, pack)
                     for slot, pack in _pack_slots(db, viewer_id, ranked, path_to_post_id, search, tag, location, len(titled))
                     if slot >= page_start and (next_cursor is None or slot < page_start + len(videos))
                 ]
+                cards = serialize_packs(db, [pack for _, pack in slots], viewer_id)
+                pack_page = [{**card, "slot": slot} for card, (slot, _) in zip(cards, slots)]
     payload = _list_payload(videos, codec, viewer_id, db)
     return {
         "total": len(raw),

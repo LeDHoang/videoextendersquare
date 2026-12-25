@@ -181,6 +181,23 @@ def test_a_page_costs_the_same_number_of_queries_however_many_posts(app, people,
     assert costs[0] == costs[1]
 
 
+def test_a_page_of_packs_counts_comments_in_one_query(app, people):  # noqa: F811
+    posts = [make_post(app, people.ids["ann"], f"p{index}") for index in range(3)]
+    for post in posts:
+        talk(app, people, post.id)
+    made = 0
+    for size in (2, 6):
+        while made < size:
+            make_pack(app, people, [post.id for post in posts])
+            made += 1
+        for viewer in ("viv", "anyone"):
+            for path in ("/api/packs", "/api/users/ann/packs"):
+                with counted(app) as statements:
+                    items = people.clients[viewer].get(path).json()["items"]
+                assert [item["comments"] for item in items] == [EXPECTED[viewer] * 3] * size
+                assert len([text for text in statements if "FROM comments" in text]) == 1, (viewer, path)
+
+
 # --- Comments off --------------------------------------------------------------
 
 
@@ -217,14 +234,15 @@ def test_comments_off_hides_and_refuses_them_and_on_brings_them_back(app, people
             assert answer.status_code == 409 and answer.json()["detail"]["code"] == "COMMENTS_OFF"
     liked = bob.put(f"/api/comments/{comment_id}/like", headers=csrf_headers(bob))
     assert liked.status_code == 404 and liked.json()["detail"]["code"] == "COMMENT_NOT_FOUND"
-    # The creator can still delete one.
+    # The creator can still delete one, and so can its author.
     assert ann.delete(f"/api/comments/{post.id}-cat", headers=csrf_headers(ann)).status_code == 200
+    assert bob.delete(f"/api/comments/{post.id}-bob", headers=csrf_headers(bob)).status_code == 200
 
     # An edit that does not name the setting keeps it.
     renamed = ann.patch(f"/api/posts/{post.id}", json={"title": "x"}, headers=csrf_headers(ann))
     assert renamed.json()["post"]["comments_enabled"] is False
-    assert switch(ann, post.id, True).json()["post"]["comments_count"] == EXPECTED["ann"] - 1
-    assert drawer(bob, post.id) == EXPECTED["bob"] - 1
+    assert switch(ann, post.id, True).json()["post"]["comments_count"] == EXPECTED["ann"] - 2
+    assert drawer(bob, post.id) == EXPECTED["bob"] - 2
     assert bob.post(f"/api/posts/{post.id}/comments", json={"text": "back"}, headers=csrf_headers(bob)).status_code == 200
 
 
