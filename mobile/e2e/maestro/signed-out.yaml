@@ -11,10 +11,7 @@ appId: com.echomultiverse.app
     commands:
       - tapOn:
           point: '50%,45%'
-      - extendedWaitUntil:
-          visible: 'Never there'
-          timeout: 4000
-          optional: true
+          waitToSettleTimeoutMs: 1500
       - takeScreenshot: signed-out-playing
 - swipe:
     direction: UP

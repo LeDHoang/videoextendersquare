@@ -28,6 +28,10 @@ appId: com.echomultiverse.app
       - tapOn:
           text: 'Sign out'
           rightOf: 'Cancel'
+# Settings stays, and offers to sign in at its top.
 - extendedWaitUntil:
-    visible: 'Sign in'
+    notVisible: 'Delete account'
     timeout: 20000
+- scrollUntilVisible:
+    element: 'Sign in'
+    direction: UP
