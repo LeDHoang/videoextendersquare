@@ -18,6 +18,8 @@ appId: com.echomultiverse.app
 - inputText: ${output.name}@example.com
 - tapOn: 'Username'
 - inputText: ${output.name}
+# Shown, else the iPhone puts its own strong password over what is typed.
+- tapOn: 'Show password'
 - tapOn: 'Password'
 - inputText: 'demo-only-password-1'
 - hideKeyboard:

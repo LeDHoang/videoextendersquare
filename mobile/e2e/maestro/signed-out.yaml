@@ -15,4 +15,4 @@ appId: com.echomultiverse.app
 - tapOn: 'Messages'
 - takeScreenshot: signed-out-messages
 - tapOn: 'Sign in'
-- assertVisible: 'Your page is waiting.'
+- assertVisible: 'Welcome back.'
