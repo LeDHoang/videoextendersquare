@@ -72,4 +72,5 @@ class PhoneRequest {
 export function installPhoneNetwork(): void {
   globalThis.fetch = ((url: string, init: Init = {}) => exchange(url, init)) as unknown as typeof fetch;
   globalThis.XMLHttpRequest = PhoneRequest as unknown as typeof XMLHttpRequest;
+  globalThis.FormData = jest.requireActual('react-native/Libraries/Network/FormData').default;
 }
