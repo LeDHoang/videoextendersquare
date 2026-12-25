@@ -17,8 +17,8 @@ const post = jest.spyOn(api, 'post');
 const wait = () => act(async () => void (await jest.advanceTimersByTimeAsync(600)));
 const onJump = jest.fn();
 
-async function open(comments: Comment[]) {
-  jest.spyOn(api, 'get').mockResolvedValue({ post_id: 'p', comments, next_cursor: null });
+async function open(comments: Comment[], answer = {}) {
+  jest.spyOn(api, 'get').mockResolvedValue({ post_id: 'p', comments_enabled: true, comments, next_cursor: null, ...answer });
   const nothing = () => {};
   await render(
     <GestureHandlerRootView>
@@ -64,6 +64,13 @@ test('a refused comment goes, its words come back, and the reason stands beside 
   expect(screen.getByRole('alert')).toHaveTextContent('This text breaks the rules.');
   await fireEvent.changeText(input(), 'Good words');
   expect(screen.queryByRole('alert')).toBeNull();
+});
+
+test('a post whose creator turned comments off says so, and has no field to write in', async () => {
+  await open([aComment('a')], { comments_enabled: false, comments: [] });
+  expect(screen.getByText('Comments are off.')).toBeTruthy();
+  expect(screen.queryByPlaceholderText('Add a comment')).toBeNull();
+  expect(screen.queryByText('Text a')).toBeNull();
 });
 
 test('a comment that could not be deleted stays', async () => {

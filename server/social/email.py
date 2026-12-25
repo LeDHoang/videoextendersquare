@@ -8,6 +8,8 @@ import smtplib
 from email.message import EmailMessage
 from urllib.parse import urlencode
 
+from server.settings import is_production
+
 logger = logging.getLogger(__name__)
 
 
@@ -25,6 +27,10 @@ def password_reset_link(token: str) -> str:
 
 def email_verification_link(token: str) -> str:
     return _public_base() + "/verify-email?" + urlencode({"token": token})
+
+
+def email_change_link(token: str) -> str:
+    return _public_base() + "/confirm-email?" + urlencode({"token": token})
 
 
 def verification_ttl_minutes() -> int:
@@ -180,6 +186,15 @@ def smtp_configured() -> bool:
     return bool(os.environ.get("SX_SMTP_HOST", "").strip() and os.environ.get("SX_SMTP_FROM", "").strip())
 
 
+def log_email_status() -> None:
+    """One warning at startup: without SMTP, sign-up, password reset and notice emails never leave."""
+    if is_production() and not smtp_configured():
+        logger.warning(
+            "Email is not set up (SX_SMTP_HOST and SX_SMTP_FROM must both be set): "
+            "no verification, password reset or notice email is sent."
+        )
+
+
 def send_text_email(recipient: str, subject: str, text: str) -> str:
     """Send a notice or support reply. Returns "sent", "off" (SMTP unset) or "failed" (logged)."""
     message = EmailMessage()
@@ -191,6 +206,61 @@ def send_text_email(recipient: str, subject: str, text: str) -> str:
     except Exception:
         logger.exception("Email delivery failed: %s", subject)
         return "failed"
+
+
+def send_password_changed_email(recipient: str) -> str:
+    return send_text_email(
+        recipient,
+        "Your ECHO password was changed",
+        "The password of your ECHO account was just changed. "
+        "If you did this, there is nothing to do.\n\n"
+        "If this was not you, set a new password now: " + _public_base() + "/forgot-password\n"
+        "Need help? " + _public_base() + "/support\n",
+    )
+
+
+def send_email_change_link(recipient: str, username: str, token: str) -> str:
+    return send_text_email(
+        recipient,
+        "Confirm your new ECHO email address",
+        f"The ECHO account @{username} asked to use this email address. "
+        "Open this link to confirm it:\n\n"
+        + email_change_link(token)
+        + "\n\nThis link works once and expires in 1 hour. "
+        "If this is not your account, ignore this email and nothing will change.\n",
+    )
+
+
+def send_email_change_taken_email(recipient: str) -> str:
+    """The address already has an account: tell its owner, so Settings never says so."""
+    return send_text_email(
+        recipient,
+        "Your email address already has an ECHO account",
+        "Someone asked to use this email address for another ECHO account, "
+        "but it already belongs to yours.\n\n"
+        "If this was you, sign in to the account that uses this address: " + _public_base() + "/login\n"
+        "If this was not you, ignore this email. Nothing has changed on your account.\n",
+    )
+
+
+def send_email_change_requested_email(recipient: str, new_email: str) -> str:
+    return send_text_email(
+        recipient,
+        "A new email address was requested for your ECHO account",
+        f"Someone signed in to your ECHO account asked to change its email address to {new_email}. "
+        "It changes when the link sent to that address is opened.\n\n"
+        "If this was not you, set a new password now. That also stops the change: "
+        + _public_base() + "/forgot-password\n",
+    )
+
+
+def send_email_changed_email(recipient: str, new_email: str) -> str:
+    return send_text_email(
+        recipient,
+        "Your ECHO email address was changed",
+        f"Your ECHO account now uses {new_email}. This address no longer signs in or resets the password.\n\n"
+        "If this was not you, contact us at once: " + _public_base() + "/support\n",
+    )
 
 
 def _deliver(message: EmailMessage) -> bool:

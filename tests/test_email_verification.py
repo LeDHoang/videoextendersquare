@@ -65,6 +65,7 @@ def _register(client, username="newbie", email=None, **extra):
         "username": username,
         "password": PASSWORD,
         "accept_terms": True,
+        "confirm_age": True,
         **extra,
     }
     return client.post("/api/auth/register", json=payload)

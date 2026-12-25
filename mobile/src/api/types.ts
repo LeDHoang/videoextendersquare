@@ -120,6 +120,8 @@ export type PostCard = PostFields & {
   visibility: 'public' | 'private';
   creator: PublicUser;
   comments_count: number;
+  /** False when the creator turned comments off: there are none to read, and none can be written. */
+  comments_enabled: boolean;
   url: string;
   /** For a video this is a short MP4 clip, not a picture. */
   preview_url: string | null;
@@ -162,6 +164,8 @@ export type Reel = PostFields & {
   stream_tag: string;
   tunnel_url: string;
   comments_count: number;
+  /** False when the creator turned comments off: there are none to read, and none can be written. */
+  comments_enabled: boolean;
   /** Player feed only: the first page of comments, and the cursor for the next one at GET /api/posts/{id}/comments. */
   comments?: Comment[];
   comments_next_cursor?: string | null;
@@ -250,7 +254,7 @@ export type Comment = {
 };
 
 /** GET /api/posts/{id}/comments: oldest first, 30 a page, or `limit` (at most 100). */
-export type CommentList = { post_id: string; comments: Comment[]; next_cursor: string | null };
+export type CommentList = { post_id: string; comments_enabled: boolean; comments: Comment[]; next_cursor: string | null };
 
 /* Tags, places and search */
 

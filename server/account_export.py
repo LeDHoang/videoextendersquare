@@ -22,6 +22,7 @@ from server.social.models import (
     ConversationMember,
     CreditLedgerEntry,
     DirectMessage,
+    EmailChangeRequest,
     Follow,
     Notice,
     Post,
@@ -69,6 +70,7 @@ def _posts(db: Session, user_id: str) -> list[dict]:
     return [{
         "id": row.id, "link": _post_link(row.id), "type": row.media_type, "title": row.title, "caption": row.caption,
         "tags": [link.tag.name for link in row.tags], "location": row.location, "visibility": row.visibility,
+        "comments_enabled": row.comments_enabled,
         "status": row.status, "likes": row.like_count, "comments": row.comment_count, "views": row.view_count,
         "created_at": _at(row.created_at), "deleted_at": _at(row.deleted_at),
         "media": [] if row.media_purged_at else [
@@ -205,6 +207,9 @@ def _sign_ins(db: Session, user_id: str) -> list[dict]:
 def build(db: Session, user: User) -> dict:
     notices = db.query(Notice).filter(Notice.user_id == user.id).order_by(Notice.created_at)
     profile = private_user(user)
+    waiting = db.query(EmailChangeRequest.new_email).filter(
+        EmailChangeRequest.user_id == user.id, EmailChangeRequest.expires_at > utcnow(),
+    ).order_by(EmailChangeRequest.created_at.desc()).first()
     return {
         "exported_at": _at(utcnow()),
         "not_included": NOT_INCLUDED,
@@ -216,6 +221,8 @@ def build(db: Session, user: User) -> dict:
             "avatar_link": email.public_url(profile["avatar_url"]) if profile["avatar_url"] else None,
             "terms_version": user.terms_version, "terms_accepted_at": _at(user.terms_accepted_at),
             "age_band": user.age_band,
+            "age_confirmed_at": _at(user.age_confirmed_at),
+            "pending_email": waiting.new_email if waiting else None,
         },
         "posts": _posts(db, user.id),
         "packs": _packs(db, user.id),

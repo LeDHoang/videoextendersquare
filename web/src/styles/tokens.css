@@ -40,8 +40,9 @@
   --sx-accent-hi: #ff5c42;
   --sx-accent-dim: rgba(255, 59, 31, 0.12);
   --sx-accent-glow: rgba(255, 59, 31, 0.35);
-  /* Enter VR: the one purple action, kept apart from the vermilion accent. */
-  --sx-vr: #8b5cf6;
+  /* Enter VR: the one purple action, kept apart from the vermilion accent. #8055e2 is the
+     brand #8b5cf6 darkened by 8%, the least that gives its label 4.5:1. */
+  --sx-vr: #8055e2;
   --sx-on-vr: #faf7f0;
   --sx-vr-glow: rgba(139, 92, 246, 0.4);
   --sx-accent-border: rgba(255, 59, 31, 0.45);
@@ -312,7 +313,7 @@
   --sx-accent-hi: #ff5c42;
   --sx-accent-dim: rgba(255, 59, 31, 0.12);
   --sx-accent-glow: rgba(255, 59, 31, 0.3);
-  --sx-vr: #8b5cf6;
+  --sx-vr: #8055e2;
   --sx-vr-glow: rgba(139, 92, 246, 0.4);
   --sx-accent-border: rgba(255, 59, 31, 0.45);
   --sx-on-accent: #17140f;

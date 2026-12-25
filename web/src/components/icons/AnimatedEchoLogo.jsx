@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import useReducedMotion from '../../hooks/useReducedMotion.js';
 import { BOTTOM, DARK, ECHOES, GAZE_AMP, INK, IRIS, LENS, PUPIL, RED, SMALL_PX, TOP } from './echoGlass.js';
 
 // The ECHO "Echo Glass" mark, alive. The eye glances and blinks on its own;
@@ -42,6 +43,7 @@ export function AnimatedEchoLogo({ className, title }) {
   const [blink, setBlink] = useState({ n: 0, count: 1 });
   const [kick, setKick] = useState({ n: 0, kind: '' });
   const [asleep, setAsleep] = useState(false);
+  const still = useReducedMotion();
 
   // Optical size: measure the layout box (not the hover-scaled one).
   useLayoutEffect(() => {
@@ -112,7 +114,10 @@ export function AnimatedEchoLogo({ className, title }) {
   // Idle eye: at random intervals it glances somewhere, looks back, or blinks.
   // It sleeps while offscreen, in a hidden tab, or once the visitor goes idle.
   useEffect(() => {
-    if (reducedMotion()) return undefined;
+    if (still) {
+      setGaze({ x: 0, y: 0 });
+      return undefined;
+    }
     const svg = svgRef.current;
     let timer = 0;
     let away = false;
@@ -165,7 +170,7 @@ export function AnimatedEchoLogo({ className, title }) {
       unwatch();
       document.removeEventListener('visibilitychange', settle);
     };
-  }, []);
+  }, [still]);
 
   // Drop the kick class once its animation is over, so a re-render cannot replay it.
   useEffect(() => {

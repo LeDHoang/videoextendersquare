@@ -210,7 +210,7 @@ async function runAbuse() {
   // [name, session, documented limit, requests to send, request builder]
   const bursts = [
     ['login (per account)', anonymous, 10, 14, () => ({ path: '/api/auth/login', options: { method: 'POST', json: { identifier: `abuse-login-${process.pid}@example.com`, password: 'wrong-password-1' } } })],
-    ['register (per IP)', anonymous, 5, 8, () => ({ path: '/api/auth/register', options: { method: 'POST', json: { email: `abuse-${randomId()}@example.com`, username: `abuse${randomId()}`, password: 'wrong-password-1', accept_terms: true } } })],
+    ['register (per IP)', anonymous, 5, 8, () => ({ path: '/api/auth/register', options: { method: 'POST', json: { email: `abuse-${randomId()}@example.com`, username: `abuse${randomId()}`, password: 'wrong-password-1', accept_terms: true, confirm_age: true } } })],
     ['report', user, 20, 24, () => ({ path: '/api/reports', options: { method: 'POST', json: { target_type: 'post', target_id: crypto.randomUUID(), reason: 'spam' } } })],
     ['follow', user, 120, 126, () => ({ path: `/api/users/abuse-nobody-${process.pid}/follow`, options: { method: 'PUT' } })],
     ['direct message (conversations per hour)', user, 30, 34, () => ({ path: '/api/messages/direct', options: { method: 'POST', json: { username: `abuse-nobody-${process.pid}`, kind: 'text', text: 'x', client_id: randomId() } } })],

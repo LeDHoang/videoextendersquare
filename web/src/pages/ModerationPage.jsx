@@ -429,6 +429,11 @@ export default function ModerationPage() {
         : tab === 'overview' ? (
         stats ? (
           <>
+            {ops?.email_configured === false ? (
+              <div className="sx-error-box" role="alert">
+                Email is not set up, so no verification, password reset or notice email is sent. Set SX_SMTP_HOST and SX_SMTP_FROM on the server, then restart it.
+              </div>
+            ) : null}
             {isAdmin ? <KillSwitchCard /> : null}
             {isAdmin ? <ExtendPlusCard /> : null}
             {isAdmin ? <FileDeletionsCard /> : null}

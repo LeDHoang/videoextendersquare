@@ -209,12 +209,13 @@ def ops_metrics(
     context: AuthContext = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    """Admin-only operations snapshot: request window, events, job queue, DB pool, SSE, disk."""
+    """Admin-only operations snapshot: request window, events, job queue, DB pool, SSE, disk, email setup."""
     del context
     from server import metrics
+    from server.social.email import smtp_configured
 
     response.headers["Cache-Control"] = "no-store"
-    return metrics.snapshot(db)
+    return {**metrics.snapshot(db), "email_configured": smtp_configured()}
 
 
 # GET /api/ops/sentry: the Sentry issues for this server's environment, so admins see

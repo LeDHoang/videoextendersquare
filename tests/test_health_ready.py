@@ -155,6 +155,17 @@ def test_production_health_returns_probe_status_only(tmp_path, stub_probes, monk
     engine.dispose()
 
 
+def test_missing_email_setup_does_not_stop_production_or_fail_readyz(tmp_path, stub_probes, monkeypatch):
+    from server.settings import production_config_errors
+
+    monkeypatch.setenv("SX_ENV", "production")
+    monkeypatch.delenv("SX_SMTP_HOST", raising=False)
+    monkeypatch.delenv("SX_SMTP_FROM", raising=False)
+    assert not any("SMTP" in error for error in production_config_errors())
+    application, _ = _make_app(tmp_path, revision=EXPECTED_SCHEMA_REVISION)
+    assert TestClient(application).get("/api/readyz").status_code == 200
+
+
 def test_production_readyz_returns_status_only(tmp_path, stub_probes, monkeypatch, caplog):
     monkeypatch.setenv("SX_ENV", "production")
     application, engine = _make_app(tmp_path, revision="20200101_0001")

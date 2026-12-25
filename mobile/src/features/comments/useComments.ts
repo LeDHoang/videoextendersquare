@@ -25,7 +25,7 @@ export function useComments(reel: PostedReel, open: boolean) {
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
     // The feed brings the first page along. It can be old, so it is only shown until the answer comes.
-    initialData: reel.comments && { pages: [{ post_id: reel.post_id, comments: reel.comments, next_cursor: reel.comments_next_cursor ?? null }], pageParams: [null] },
+    initialData: reel.comments && { pages: [{ post_id: reel.post_id, comments_enabled: reel.comments_enabled, comments: reel.comments, next_cursor: reel.comments_next_cursor ?? null }], pageParams: [null] },
     initialDataUpdatedAt: 0,
   });
 
@@ -63,5 +63,8 @@ export function useComments(reel: PostedReel, open: boolean) {
     onSuccess: (_answer, comment) => drop(comment.id),
   });
 
-  return { query, post, remove, comments: thread(query.data?.pages.map((page) => page.comments) ?? []) };
+  // The newest answer knows best: the creator can turn comments off while the reel is on the screen.
+  const off = !(query.data?.pages[0]?.comments_enabled ?? reel.comments_enabled);
+
+  return { query, post, remove, off, comments: thread(query.data?.pages.map((page) => page.comments) ?? []) };
 }

@@ -1502,6 +1502,7 @@ def _build_payload_entries(
             "likes": meta.get("likes", 0),
             "views": meta.get("views", 0),
             "saves": meta.get("saves", 0),
+            "comments_enabled": meta.get("comments_enabled", True),
             # Probed media facts (null when unknown); the details column only
             # renders the chips it has real values for.
             "duration_ms": meta.get("duration_ms"),
@@ -1663,14 +1664,18 @@ def _pack_feed_data(
     # output/ scan — e.g. fresh uploads, test fixtures, cache TTL gaps. Without
     # this every such item renders as an unavailable tombstone even though the
     # post is published and viewable via post_card.
-    from server.social.services import post_card as _pack_post_card
+    from server.social.services import post_card as _pack_post_card, viewer_post_state
+
+    fallback_state = viewer_post_state(db, viewer_id, [
+        item.post for item in pack.items if item.post and item.post.media_path not in by_path
+    ])
 
     def _db_fallback_entry(item) -> dict | None:
         post = item.post
         if not post or not member_available_for_viewer(db, item, viewer_id):
             return None
         try:
-            card = _pack_post_card(post, db, viewer_id)
+            card = _pack_post_card(post, db, viewer_id, fallback_state)
         except Exception:
             return None
         is_image = (post.media_type == "image")
@@ -1710,7 +1715,9 @@ def _pack_feed_data(
             "projection": card.get("projection") or "flat",
             "images": card.get("images") or [],
             "dwell_ms": card.get("dwell_ms"),
-            "comments": [],
+            # Without "comments" the player asks for the list itself.
+            "comments_count": card.get("comments_count", 0),
+            "comments_enabled": card.get("comments_enabled", True),
             "author_name": card.get("author_name", ""),
             "author_avatar_url": (card.get("creator") or {}).get("avatar_url"),
             "creator": card.get("creator"),
@@ -2385,13 +2392,15 @@ def list_reels(
             from server.features import reel_pack_features
 
             if reel_pack_features()["discovery"]:
-                from server.routers.packs import serialize_pack
+                from server.routers.packs import serialize_packs
 
-                pack_page = [
-                    {**serialize_pack(db, pack, viewer_id), "slot": slot}
+                slots = [
+                    (slot, pack)
                     for slot, pack in _pack_slots(db, viewer_id, ranked, path_to_post_id, search, tag, location, len(titled))
                     if slot >= page_start and (next_cursor is None or slot < page_start + len(videos))
                 ]
+                cards = serialize_packs(db, [pack for _, pack in slots], viewer_id)
+                pack_page = [{**card, "slot": slot} for card, (slot, _) in zip(cards, slots)]
     payload = _list_payload(videos, codec, viewer_id, db)
     return {
         "total": len(raw),

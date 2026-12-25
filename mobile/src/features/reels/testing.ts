@@ -21,6 +21,7 @@ export function aReel(id: string, more: Partial<PostedReel> = {}): PostedReel {
     likes: 1,
     saves: 0,
     comments_count: 0,
+    comments_enabled: true,
     comments: [],
     liked_by_me: false,
     saved_by_me: false,

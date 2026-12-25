@@ -2,8 +2,8 @@
 
 Additive: one new table.
 
-Revision ID: 20261225_0040
-Revises: 20261225_0039
+Revision ID: 20261225_0042
+Revises: 20261225_0041
 Create Date: 2026-12-25
 """
 
@@ -11,8 +11,8 @@ import sqlalchemy as sa
 from alembic import op
 
 
-revision = "20261225_0040"
-down_revision = "20261225_0039"
+revision = "20261225_0042"
+down_revision = "20261225_0041"
 branch_labels = None
 depends_on = None
 

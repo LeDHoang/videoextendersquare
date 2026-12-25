@@ -33,7 +33,7 @@ const LONGEST = 500;
 
 export function CommentsSheet({ open, onClose, onClosed, reel, moment, onJump, onPerson, onSignIn, onReport, onBlock }: CommentsSheetProps) {
   const { status } = useSession();
-  const { query, post, remove, comments } = useComments(reel, open);
+  const { query, post, remove, off, comments } = useComments(reel, open);
   const list = useRef<FlashListRef<(typeof comments)[number]>>(null);
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   const [text, setText] = useState('');
@@ -76,11 +76,11 @@ export function CommentsSheet({ open, onClose, onClosed, reel, moment, onJump, o
       open={open}
       onClose={onClose}
       onClosed={onClosed}
-      title={reel.comments_count ? `Comments (${formatCount(reel.comments_count)})` : 'Comments'}
+      title={reel.comments_count && !off ? `Comments (${formatCount(reel.comments_count)})` : 'Comments'}
       tall
       scroll={false}
       footer={
-        status === 'signedOut' ? (
+        off ? null : status === 'signedOut' ? (
           <Button label="Sign in to comment" variant="primary" onPress={onSignIn} />
         ) : (
           <Composer
@@ -99,7 +99,9 @@ export function CommentsSheet({ open, onClose, onClosed, reel, moment, onJump, o
           />
         )
       }>
-      {query.isPending ? (
+      {off ? (
+        <EmptyState title="Comments are off." body="Nobody can comment on this post." />
+      ) : query.isPending ? (
         <Loading label="Loading comments" style={{ padding: 16, gap: 18 }}>
           {[0, 1, 2, 3].map((row) => <Skeleton key={row} height={44} />)}
         </Loading>

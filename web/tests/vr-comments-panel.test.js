@@ -95,3 +95,22 @@ test('one time-sync toggle flips between all comments and general only', () => {
   assert.ok(all.includes('synced') && all.includes('general'));
   assert.ok(!general.includes('synced') && general.includes('general'));
 });
+
+test('the count is the reel\'s own number while pages of a long list are missing', () => {
+  const api = loadCanvas();
+  const labels = panelText(api, { comments, commentCount: 128, item, itemState: {} });
+  assert.ok(labels.includes('(128)'), 'header');
+  assert.ok(labels.includes('128'), 'stats row');
+  assert.ok(panelText(api, { comments, item }).includes('(2)'), 'the list length without one');
+});
+
+test('with comments off the panel says so and offers nothing to press', () => {
+  const api = loadCanvas();
+  const off = { comments: [], commentCount: 0, item: { ...item, comments_enabled: false }, user: { id: 'u' } };
+  const labels = panelText(api, off);
+  assert.ok(labels.includes('COMMENTS ARE OFF'));
+  for (const text of ['+ ADD COMMENT', 'SIGN IN TO COMMENT', 'NO COMMENTS YET']) assert.ok(!labels.includes(text), `no ${text}`);
+  const add = { x: api.CPANEL_W / 2, y: api.CP_LIST_BOTTOM + 76 };
+  assert.equal(api.resolveCommentsPanelRegion(add.x, add.y, off), 'panel');
+  assert.equal(api.resolveCommentsPanelRegion(add.x, add.y, { comments: [], item }), 'add');
+});

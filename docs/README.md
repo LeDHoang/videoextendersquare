@@ -21,6 +21,7 @@ Last updated: 2026-12-25
 ## Architecture and design
 
 - [Storage design: what is stored where](storage-design.md)
+- [Account security](account-security.md): age check, Terms notice, email change, signed-in devices
 - [X-inspired Reels and creator recommendation plan](x-recommendation-system-plan.md)
 - [Stereo 3D reels](stereo-3d-reels.md) and [multi-format media](multi-format.md)
 - [PRD: VR media formats](prd-vr-media-formats.md), with [user-visible changes](ui-changes-vr-both.md) and [Quest checks](quest-checks-vr-both.md)

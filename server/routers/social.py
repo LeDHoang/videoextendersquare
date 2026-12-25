@@ -33,6 +33,7 @@ from server import media as media_service
 from server.social.auth import (
     AuthContext,
     aware,
+    cancel_email_change,
     clear_auth_cookies,
     create_auth_session,
     device_cookie,
@@ -59,7 +60,12 @@ from server.social.auth import (
 from server.social.database import get_db
 from server.social.geometry import GeometryError, check_geometry, normalize_geometry
 from server.social.notices import unread_count as unread_notices
-from server.social.email import send_account_exists_email, send_verification_email, verification_ttl_minutes
+from server.social.email import (
+    send_account_exists_email,
+    send_password_changed_email,
+    send_verification_email,
+    verification_ttl_minutes,
+)
 from server.social.models import (
     AuthSession,
     Comment,
@@ -99,6 +105,8 @@ from server.social.services import (
     stereo_half_for,
     sync_post_tags,
     tag_slug,
+    viewer_post_state,
+    visible_comments,
 )
 
 logger = logging.getLogger(__name__)
@@ -110,6 +118,7 @@ REGISTRATION_ENABLED = os.environ.get("SX_REGISTRATION_ENABLED", "1").lower() no
 # Version of the Terms of Service / Privacy Policy a new account agrees to. Bump it together with the
 # effective date on web/src/pages/TermsPage.jsx and PrivacyPage.jsx so each user row shows what they accepted.
 TERMS_VERSION = "2026-10-20"
+AGE_NOT_CONFIRMED = "You must confirm that you are 13 or older."
 
 
 def registration_enabled() -> bool:
@@ -317,8 +326,8 @@ def get_visible_comment(db: Session, comment_id: str, viewer_id: str | None) -> 
     ).first()
     if not comment:
         error(404, "COMMENT_NOT_FOUND", "Comment not found.")
-    get_visible_post(db, comment.post_id, viewer_id)
-    if comment.author.status != "active" or users_blocked(db, viewer_id, comment.author_id):
+    post = get_visible_post(db, comment.post_id, viewer_id)
+    if not post.comments_enabled or comment.author.status != "active" or users_blocked(db, viewer_id, comment.author_id):
         error(404, "COMMENT_NOT_FOUND", "Comment not found.")
     return comment
 
@@ -326,7 +335,7 @@ def media_card(
     post: Post,
     db: Session,
     viewer_id: str | None = None,
-    state: tuple[set[str], set[str], set[str]] | None = None,
+    state: tuple[set[str], set[str], set[str], dict[str, int]] | None = None,
 ) -> dict:
 
     card = post_card(post, db, viewer_id, state)
@@ -383,6 +392,7 @@ def post_query(db: Session, *, include_private_of: str | None = None):
     return db.query(Post).options(
         joinedload(Post.owner),
         selectinload(Post.tags).selectinload(PostTag.tag),
+        selectinload(Post.slides),
     ).filter(Post.status == "published", Post.deleted_at.is_(None), listed)
 
 
@@ -393,6 +403,7 @@ class RegisterRequest(BaseModel):
     display_name: str = ""
     # Strict so only a real JSON true counts as consent ("yes"/1 are rejected).
     accept_terms: StrictBool = False
+    confirm_age: StrictBool = False
     # Cloudflare Turnstile response; checked only when SX_TURNSTILE_SECRET is set.
     turnstile_token: str | None = None
     # Honeypot: hidden in the SPA, so a non-empty value means a bot.
@@ -425,6 +436,13 @@ class LoginRequest(BaseModel):
 class PasswordChangeRequest(BaseModel):
     current_password: str
     new_password: str
+
+
+class TermsAcceptRequest(BaseModel):
+    # The version the notice named, so a text that changed meanwhile is not accepted unseen.
+    version: str
+    accept_terms: StrictBool = False
+    confirm_age: StrictBool = False
 
 
 class ProfileUpdateRequest(BaseModel):
@@ -471,6 +489,7 @@ class PostUpdateRequest(BaseModel):
     tags: list[str] | None = None
     location: dict | None = None
     visibility: Literal["public", "private"] | None = None
+    comments_enabled: bool | None = None
     projection: Literal["flat", "equirect180", "equirect360"] | None = None
     stereo_layout: Literal["mono", "sbs", "tb"] | None = None
     # A flat SBS / TB post's eyes: squeezed to half width, full width, or
@@ -619,6 +638,14 @@ def _signup_accepted(raw_token: str | None, device_raw: str, device_minted: bool
     return response
 
 
+def drop_pending_user(db: Session, user: User) -> None:
+    """Delete a sign-up nobody confirmed, with its links (the caller commits)."""
+    db.query(EmailVerificationToken).filter(
+        EmailVerificationToken.user_id == user.id,
+    ).delete(synchronize_session=False)
+    db.delete(user)
+
+
 def _clear_expired_pending(db: Session, email: str, username: str) -> None:
     """Drop pending users holding this email/username whose verification lapsed."""
     rows = db.query(User).filter(
@@ -632,10 +659,7 @@ def _clear_expired_pending(db: Session, email: str, username: str) -> None:
         ).scalar()
         if latest is not None and aware(latest) > now:
             continue
-        db.query(EmailVerificationToken).filter(
-            EmailVerificationToken.user_id == row.id,
-        ).delete(synchronize_session=False)
-        db.delete(row)
+        drop_pending_user(db, row)
     db.commit()
 
 
@@ -664,6 +688,9 @@ def register(
     if req.accept_terms is not True:
         error(400, "TERMS_NOT_ACCEPTED", "You must agree to the Terms of Service and Privacy Policy.", "accept_terms")
     age_band = signup_age_band(req)
+    # An age of 13 or more, from the app, says the same as the box on the website.
+    if age_band is None and req.confirm_age is not True:
+        error(400, "AGE_NOT_CONFIRMED", AGE_NOT_CONFIRMED, "confirm_age")
     verify_turnstile(req.turnstile_token, request_identity(request), "signup")
     email = normalize_email(str(req.email))
     username = validate_username(req.username)
@@ -695,6 +722,7 @@ def register(
         terms_version=TERMS_VERSION,
         terms_accepted_at=utcnow(),
         age_band=age_band,
+        age_confirmed_at=utcnow(),
     )
     db.add(user)
     try:
@@ -743,7 +771,7 @@ def verify_email(req: VerifyEmailRequest, request: Request, db: Session = Depend
     db.refresh(user)
     device_raw, device_minted = device_cookie(request)
     _session, session_token, csrf_token = create_auth_session(db, user, request, token_hash(device_raw))
-    response = JSONResponse({"user": private_user(user)})
+    response = JSONResponse({"user": account_user(db, user)})
     set_auth_cookies(response, session_token, csrf_token)
     if device_minted:
         set_device_cookie(response, device_raw)
@@ -838,9 +866,20 @@ def logout(
     return {"ok": True}
 
 
+def terms_notice(user: User) -> dict | None:
+    """What the person still has to accept or confirm, else None. The app asks in a
+    banner; no route refuses anything over it. Probe accounts are not people."""
+    accept_terms = (user.terms_version or "") < TERMS_VERSION  # versions are ISO dates
+    confirm_age = user.age_confirmed_at is None
+    if user.account_type != "real" or not (accept_terms or confirm_age):
+        return None
+    return {"version": TERMS_VERSION, "accept_terms": accept_terms, "confirm_age": confirm_age}
+
+
 def account_user(db: Session, user: User) -> dict:
-    """The signed-in person's own record, with their unread staff notices (the app shows a banner)."""
-    return {**private_user(user), "unread_notices": unread_notices(db, user.id)}
+    """The signed-in person's own record, with what the app shows banners for:
+    unread staff notices, and Terms to accept or an age to confirm."""
+    return {**private_user(user), "unread_notices": unread_notices(db, user.id), "terms_notice": terms_notice(user)}
 
 
 @router.get("/api/auth/me")
@@ -854,9 +893,12 @@ def me(context: AuthContext | None = Depends(get_optional_auth), db: Session = D
 def change_password(
     req: PasswordChangeRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     context: AuthContext = Depends(require_auth_csrf),
     db: Session = Depends(get_db),
 ):
+    # Before the password check, so wrong guesses count.
+    rate_limiter.check(db, f"password-change:{context.user.id}", 5, 60 * 60)
     if not verify_password(context.user.password_hash, req.current_password):
         error(400, "INVALID_PASSWORD", "Current password is incorrect.", "current_password")
     new_password = validate_password(req.new_password)
@@ -866,8 +908,35 @@ def change_password(
         AuthSession.id != context.session.id,
         AuthSession.revoked_at.is_(None),
     ).update({AuthSession.revoked_at: utcnow()}, synchronize_session=False)
+    cancel_email_change(db, context.user.id)
     db.commit()
+    if context.user.email:
+        background_tasks.add_task(send_password_changed_email, context.user.email)
     return {"ok": True}
+
+
+@router.post("/api/users/me/terms")
+def accept_terms(
+    req: TermsAcceptRequest,
+    context: AuthContext = Depends(require_auth_csrf),
+    db: Session = Depends(get_db),
+):
+    """Store what the Terms notice asked for: the current version, the age confirmation or both."""
+    user = context.user
+    due = terms_notice(user) or {}
+    if req.version != TERMS_VERSION:
+        error(409, "TERMS_CHANGED", "The Terms changed again. Reload the page to read the current ones.")
+    if due.get("accept_terms") and not req.accept_terms:
+        error(400, "TERMS_NOT_ACCEPTED", "You must agree to the Terms of Service and Privacy Policy.", "accept_terms")
+    if due.get("confirm_age") and not req.confirm_age:
+        error(400, "AGE_NOT_CONFIRMED", AGE_NOT_CONFIRMED, "confirm_age")
+    if due.get("accept_terms"):
+        user.terms_version = TERMS_VERSION
+        user.terms_accepted_at = utcnow()
+    if due.get("confirm_age"):
+        user.age_confirmed_at = utcnow()
+    db.commit()
+    return {"user": account_user(db, user)}
 
 
 PROFILE_POST_SORTS = {"newest", "views", "likes"}
@@ -1070,18 +1139,16 @@ def get_profile_posts(
     # failed), on the first page only: nobody else sees them.
     pending = []
     if viewer_id == user.id and not cursor and media in {"all", "video"}:
-        pending = [
-            pending_post_card(post_card(post, db, viewer_id), post)
-            for post in db.query(Post).filter(
-                Post.owner_id == user.id,
-                Post.status.in_(PENDING_POST_STATUSES),
-                Post.deleted_at.is_(None),
-            ).order_by(Post.created_at.desc()).limit(limit)
-        ]
+        pending = db.query(Post).filter(
+            Post.owner_id == user.id,
+            Post.status.in_(PENDING_POST_STATUSES),
+            Post.deleted_at.is_(None),
+        ).order_by(Post.created_at.desc()).limit(limit).all()
+    state = viewer_post_state(db, viewer_id, [*rows, *pending])
     return {
-        "items": [media_card(post, db, viewer_id) for post in rows],
+        "items": [media_card(post, db, viewer_id, state) for post in rows],
         "next_cursor": next_cursor,
-        "pending": pending,
+        "pending": [pending_post_card(post_card(post, db, viewer_id, state), post) for post in pending],
     }
 
 
@@ -1221,8 +1288,9 @@ def saved_posts(
     rows = query.limit(limit + 1).all()
     has_more = len(rows) > limit
     rows = rows[:limit]
+    state = viewer_post_state(db, context.user.id, rows, hidden_ids)
     return {
-        "items": [media_card(post, db, context.user.id) for post in rows],
+        "items": [media_card(post, db, context.user.id, state) for post in rows],
         "next_cursor": encode_cursor(rows[-1]) if has_more and rows else None,
     }
 
@@ -1318,6 +1386,8 @@ def update_post(
     visibility_changed = req.visibility is not None and req.visibility != post.visibility
     if visibility_changed:
         post.visibility = req.visibility
+    if req.comments_enabled is not None:
+        post.comments_enabled = req.comments_enabled
     geometry_changed = geometry != post.geometry
     if geometry_changed:
         post.geometry = geometry
@@ -1506,17 +1576,10 @@ def list_comments(
     if cursor and not after:
         error(422, "INVALID_CURSOR", "This comment list cursor is not valid.", "cursor")
     limit = max(1, min(limit, COMMENTS_PAGE_MAX))
-    # Inactive authors' comments are hidden, as in the feed's records.
-    query = db.query(Comment).options(joinedload(Comment.author), joinedload(Comment.post)).join(
-        User, User.id == Comment.author_id
-    ).filter(
-        Comment.post_id == post.id,
-        Comment.deleted_at.is_(None),
-        User.status == "active",
-    )
-    hidden_ids = blocked_user_ids(db, viewer_id)
-    if hidden_ids:
-        query = query.filter(Comment.author_id.notin_(hidden_ids))
+    query = visible_comments(
+        db.query(Comment).options(joinedload(Comment.author), joinedload(Comment.post)),
+        blocked_user_ids(db, viewer_id),
+    ).filter(Comment.post_id == post.id)
     if after:
         query = query.filter(or_(
             Comment.created_at > after[0],
@@ -1539,6 +1602,7 @@ def list_comments(
         "post_id": post.id,
         "comments": comments,
         "next_cursor": comments_cursor(comments[-1]) if more else None,
+        "comments_enabled": post.comments_enabled,
     }
 
 
@@ -1552,6 +1616,9 @@ def create_post_comment(
 ):
     rate_limiter.check(db, f"comment:{context.user.id}", 20, 60)
     post = get_visible_post(db, post_id, context.user.id)
+    if not post.comments_enabled:
+        # Not 403: the player takes that for a lost session and opens sign-in.
+        error(409, "COMMENTS_OFF", "Comments are off for this post.")
     text = req.text.strip()
     if not text:
         error(422, "EMPTY_COMMENT", "Comment text cannot be empty.", "text")
@@ -1996,7 +2063,8 @@ def search_suggestions(
         if hidden_ids:
             rows = rows.filter(~Post.owner_id.in_(hidden_ids))
         rows = rows.order_by(Post.created_at.desc()).limit(bounded).all()
-        posts = [media_card(post, db, viewer_id) for post in rows]
+        state = viewer_post_state(db, viewer_id, rows, hidden_ids)
+        posts = [media_card(post, db, viewer_id, state) for post in rows]
 
     return {
         "query": query,

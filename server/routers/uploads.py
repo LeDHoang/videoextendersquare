@@ -97,6 +97,7 @@ class PublishRequest(BaseModel):
     # Each is stored beside its file as <stem>-depth for the VR player.
     spatial_job_ids: list[str] = []
     visibility: Literal["public", "private"] = "public"
+    comments_enabled: bool = True
     # How the VR player maps a video or photo: flat, or a VR180 / 360 equirectangular
     # panorama on a sphere around the viewer. Picked by hand, since
     # outpainted panoramas carry no spherical metadata.
@@ -1144,6 +1145,7 @@ def _publish_upload(
             post_id=post_id,
         )
         post.geometry = geometry
+        post.comments_enabled = req.comments_enabled
         if req.kind == "video" and req.stereo_layout == "sbs" and post.width and staged_is_spatial(req.stage_id):
             # An Apple spatial video's frame is both views side by side (the worker stacks them).
             post.width *= 2

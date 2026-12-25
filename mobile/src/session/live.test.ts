@@ -33,6 +33,7 @@ live('register, verify, write, sign out, sign in again and lose the session', as
     password: PASSWORD,
     display_name: 'Live',
     accept_terms: true,
+    confirm_age: true,
   });
   expect(registered.verification_sent).toBe(true);
   expect(await jar()).toEqual(['sx_device']);

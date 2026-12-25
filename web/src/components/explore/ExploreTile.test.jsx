@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render } from '@testing-library/react';
+import { act, cleanup, createEvent, fireEvent, render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ExploreTile from './ExploreTile.jsx';
@@ -267,5 +267,63 @@ describe('ExploreTile creator button', () => {
   it('names the creator button by the handle, which phones hide', () => {
     const { getByRole } = renderTile({ video: video({ creator: { username: 'auravibe', avatar_url: '/a.jpg' } }) });
     expect(getByRole('button', { name: 'Open @auravibe' })).toBeInTheDocument();
+  });
+});
+
+describe('ExploreTile opening', () => {
+  beforeEach(() => { vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} }); });
+  afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+  const post = (extra) => video({ post_id: 'p 1', creator: { username: 'kira' }, location: { city: 'Hanoi' }, ...extra });
+
+  it('holds no control inside another: the link and the chips are siblings', () => {
+    const { container, getByRole } = renderTile({ video: post(), onEdit() {}, onDelete() {}, onShare() {} });
+    const tile = container.querySelector('.sx-explore-tile');
+    expect(tile).not.toHaveAttribute('role');
+    expect(tile).not.toHaveAttribute('tabindex');
+    expect(container.querySelector('a a, a button, button a, button button, [role="button"] button')).toBeNull();
+    expect(container.querySelectorAll('button')).toHaveLength(5);
+    expect(getByRole('link', { name: 'Open Reel A in Reels player' })).toHaveAttribute('href', '/reels/p%201');
+  });
+
+  it('opens on a plain click and on Space, and leaves modified clicks to the browser', () => {
+    const onOpen = vi.fn();
+    const item = post();
+    const { getByRole } = renderTile({ video: item, onOpen });
+    const link = getByRole('link', { name: /Open Reel A/ });
+    const click = createEvent.click(link);
+    fireEvent(link, click);
+    expect(click.defaultPrevented).toBe(true);
+    fireEvent.keyDown(link, { key: ' ' });
+    expect(onOpen.mock.calls).toEqual([[item], [item]]);
+    for (const modifier of ['metaKey', 'ctrlKey', 'shiftKey']) {
+      const newTab = createEvent.click(link, { [modifier]: true });
+      link.addEventListener('click', (event) => event.preventDefault(), { once: true }); // jsdom cannot navigate
+      fireEvent(link, newTab);
+    }
+    expect(onOpen).toHaveBeenCalledTimes(2);
+  });
+
+  it('the chips do their own work and never open the post', () => {
+    const calls = { onOpen: vi.fn(), onEdit: vi.fn(), onDelete: vi.fn(), onShare: vi.fn() };
+    const { getByRole } = renderTile({ video: post(), ...calls });
+    fireEvent.click(getByRole('button', { name: 'Edit Reel A' }));
+    fireEvent.click(getByRole('button', { name: 'Delete Reel A' }));
+    fireEvent.click(getByRole('button', { name: 'Share Reel A' }));
+    fireEvent.click(getByRole('button', { name: 'Open @kira' }));
+    expect(calls.onEdit).toHaveBeenCalledTimes(1);
+    expect(calls.onDelete).toHaveBeenCalledTimes(1);
+    expect(calls.onShare).toHaveBeenCalledTimes(1);
+    expect(calls.onOpen).not.toHaveBeenCalled();
+  });
+
+  it('links a profile post by its id, and opens a library file, which has no address, with a button', () => {
+    const profile = renderTile({ video: video({ id: 'x9' }) });
+    expect(profile.getByRole('link', { name: /Open Reel A/ })).toHaveAttribute('href', '/reels/x9');
+    cleanup();
+    const onOpen = vi.fn();
+    const library = renderTile({ onOpen });
+    fireEvent.click(library.getByRole('button', { name: 'Open Reel A in Reels player' }));
+    expect(onOpen).toHaveBeenCalledTimes(1);
   });
 });

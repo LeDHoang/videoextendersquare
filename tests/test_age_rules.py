@@ -29,7 +29,7 @@ def _band(Session, username):
 
 
 @pytest.mark.parametrize("fields, band", [
-    ({}, None),  # the web form
+    ({"confirm_age": True}, None),  # the web form
     ({"birth_year": 2013, "birth_month": 11}, "13-15"),
     ({"birth_year": 2010, "birth_month": 11}, "16-17"),
     ({"birth_year": 2008, "birth_month": 12}, "16-17"),  # 18 this month, the day is not known
@@ -42,6 +42,8 @@ def test_the_lower_age_counts_and_only_the_band_is_stored(client_and_session, fi
     response = _register(client, "somebody", accept_terms=True, **fields)
     assert response.status_code == 202, response.text
     assert _band(Session, "somebody") == band
+    with Session() as db:
+        assert db.query(User).one().age_confirmed_at is not None
     assert not {name for name in _user_columns(Session.kw["bind"]) if "birth" in name}
 
 
@@ -74,9 +76,9 @@ def test_the_migration_round_trips(tmp_path, monkeypatch):
         engine = sa.create_engine(url)
         _reset_postgres(engine)
         try:
-            command.upgrade(config, "20261225_0039")
+            command.upgrade(config, "20261225_0041")
             assert "age_band" in _user_columns(engine)
-            command.downgrade(config, "20261224_0038")
+            command.downgrade(config, "20261225_0040")
             assert "age_band" not in _user_columns(engine) and "terms_version" in _user_columns(engine)
         finally:
             command.upgrade(config, "head")

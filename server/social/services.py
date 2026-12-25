@@ -15,7 +15,7 @@ from contextlib import nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 
-from sqlalchemy import and_, event, inspect, or_
+from sqlalchemy import and_, event, func, inspect, or_
 from sqlalchemy.orm import Bundle, Session, joinedload, selectinload
 
 from server import metrics
@@ -170,6 +170,30 @@ def comments_cursor(comment: dict) -> str:
     """The GET /api/posts/{id}/comments cursor for the comments after this serialized one."""
     payload = json.dumps({"created_at": comment["created_at"], "id": comment["id"]}, separators=(",", ":"))
     return base64.urlsafe_b64encode(payload.encode("utf-8")).decode("ascii").rstrip("=")
+
+
+def visible_comments(query, hidden_ids: set[str]):
+    """*query* over Comment, narrowed to what a viewer with these blocked_user_ids may see.
+
+    The comments list and every comment number use it, so they agree. A reply is one comment
+    like any other, whatever became of the one it answers.
+    """
+    query = query.join(User, User.id == Comment.author_id).join(Post, Post.id == Comment.post_id).filter(
+        Comment.deleted_at.is_(None), User.status == "active", Post.comments_enabled.is_(True),
+    )
+    return query.filter(Comment.author_id.notin_(hidden_ids)) if hidden_ids else query
+
+
+def comment_counts(db: Session, post_ids: list[str], hidden_ids: set[str]) -> dict[str, int]:
+    """Visible comments by post id, in one query. A post with none is left out."""
+    if not post_ids:
+        return {}
+    return dict(
+        visible_comments(db.query(Comment.post_id, func.count(Comment.id)), hidden_ids)
+        .filter(Comment.post_id.in_(post_ids))
+        .group_by(Comment.post_id)
+        .all()
+    )
 
 
 def serialize_comment(
@@ -329,7 +353,7 @@ _RECORD_POST = Bundle(
     Post.created_at,
     Post.like_count,
     Post.view_count,
-    Post.comment_count,
+    Post.comments_enabled,
     Post.save_count,
     Post.duration_ms,
     Post.width,
@@ -411,9 +435,8 @@ def _load_reel_records(db: Session, normalized: list[str], include_comments: boo
             slides_by_post.setdefault(slide.post_id, []).append(slide)
     if include_comments and post_ids:
         comments = (
-            db.query(_RECORD_COMMENT, _RECORD_CREATOR)
-            .join(User, User.id == Comment.author_id)
-            .filter(Comment.post_id.in_(post_ids), Comment.deleted_at.is_(None), User.status == "active")
+            visible_comments(db.query(_RECORD_COMMENT, _RECORD_CREATOR), set())
+            .filter(Comment.post_id.in_(post_ids))
             .order_by(Comment.created_at.asc(), Comment.id.asc())
             .all()
         )
@@ -434,7 +457,7 @@ def _load_reel_records(db: Session, normalized: list[str], include_comments: boo
             "created_at": post.created_at.isoformat() if post.created_at else "",
             "likes": post.like_count,
             "views": post.view_count,
-            "comments_count": post.comment_count,
+            "comments_enabled": post.comments_enabled,
             "saves": post.save_count,
             "duration_ms": post.duration_ms,
             "width": post.width,
@@ -1052,16 +1075,23 @@ def shared_preview_urls(post: Post) -> dict:
     return {"preview_url": preview or url, "poster_url": poster}
 
 
-def viewer_post_state(db: Session, viewer_id: str, posts: list[Post]) -> tuple[set[str], set[str], set[str]]:
-    """Liked post ids, saved post ids and followed owner ids for a page of posts.
+def viewer_post_state(
+    db: Session, viewer_id: str | None, posts: list[Post], hidden_ids: set[str] | None = None,
+) -> tuple[set[str], set[str], set[str], dict[str, int]]:
+    """Liked post ids, saved post ids, followed owner ids and comment counts for a page of posts.
 
-    Three queries for the whole page, so a list endpoint does not run three
-    per card.
+    A fixed number of queries for the whole page, so a list endpoint does not
+    run some per card. *hidden_ids*: the viewer's blocked_user_ids, when known.
     """
+    from .safety import blocked_user_ids
+
     post_ids = [post.id for post in posts]
     owner_ids = {post.owner_id for post in posts}
     if not post_ids:
-        return set(), set(), set()
+        return set(), set(), set(), {}
+    counts = comment_counts(db, post_ids, blocked_user_ids(db, viewer_id) if hidden_ids is None else hidden_ids)
+    if not viewer_id:
+        return set(), set(), set(), counts
     liked = {
         row[0]
         for row in db.query(PostLike.post_id)
@@ -1080,23 +1110,20 @@ def viewer_post_state(db: Session, viewer_id: str, posts: list[Post]) -> tuple[s
         .filter(Follow.follower_id == viewer_id, Follow.followee_id.in_(owner_ids))
         .all()
     }
-    return liked, saved, following
+    return liked, saved, following, counts
 
 
 def post_card(
     post: Post,
     db: Session,
     viewer_id: str | None = None,
-    state: tuple[set[str], set[str], set[str]] | None = None,
+    state: tuple[set[str], set[str], set[str], dict[str, int]] | None = None,
 ) -> dict:
-    liked = False
-    saved = False
-    following = False
-    if viewer_id:
-        liked_ids, saved_ids, following_ids = state if state is not None else viewer_post_state(db, viewer_id, [post])
-        liked = post.id in liked_ids
-        saved = post.id in saved_ids
-        following = post.owner_id in following_ids
+    """*state*: viewer_post_state of the whole page; without it, one card's worth is read here."""
+    liked_ids, saved_ids, following_ids, counts = state if state is not None else viewer_post_state(db, viewer_id, [post])
+    liked = post.id in liked_ids
+    saved = post.id in saved_ids
+    following = post.owner_id in following_ids
     creator = public_user(post.owner, viewer_id=viewer_id, is_following=following)
     card = {
         "id": post.id,
@@ -1112,7 +1139,8 @@ def post_card(
         "visibility": post.visibility or "public",
         "likes": post.like_count,
         "views": post.view_count,
-        "comments_count": post.comment_count,
+        "comments_count": counts.get(post.id, 0),
+        "comments_enabled": post.comments_enabled,
         "saves": post.save_count,
         "duration_ms": post.duration_ms,
         "width": post.width,

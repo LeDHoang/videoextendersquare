@@ -457,8 +457,10 @@ describe('AuthPage — create account', () => {
     type('EMAIL', ' New@Example.com ');
     type('USERNAME', 'new_maker');
     type('PASSWORD', 'a-long-password-1');
+    fireEvent.click(age());
     fireEvent.click(terms());
   };
+  const age = () => screen.getByRole('checkbox', { name: 'I am 13 or older' });
   const terms = () => screen.getByRole('checkbox', { name: /I agree to the Terms of Service and Privacy Policy/ });
 
   it('renders every field with the right autofill hints', () => {
@@ -538,6 +540,7 @@ describe('AuthPage — create account', () => {
       display_name: 'New Maker',
       password: 'a-long-password-1',
       accept_terms: true,
+      confirm_age: true,
       website: '',
     });
     expect(screen.getByText('New@Example.com')).toBeInTheDocument();
@@ -679,6 +682,22 @@ describe('AuthPage — create account', () => {
     expect(terms()).toHaveFocus();
     fireEvent.click(terms());
     expect(screen.queryByText(/Agree to the Terms of Service and Privacy Policy/)).not.toBeInTheDocument();
+  });
+
+  it('requires the age box, which starts unticked, and shows a server refusal on it', async () => {
+    renderAt('/signup');
+    expect(age()).not.toBeChecked();
+    fillValid();
+    fireEvent.click(age()); // untick again
+    submit();
+    expect(mocks.auth.register).not.toHaveBeenCalled();
+    expect(age()).toHaveAccessibleDescription('You must be 13 or older to create an account.');
+    expect(age()).toHaveFocus();
+    mocks.auth.register.mockRejectedValue(new FakeApiError('You must confirm that you are 13 or older.', { code: 'AGE_NOT_CONFIRMED', field: 'confirm_age', status: 400 }));
+    fireEvent.click(age());
+    submit();
+    expect(await screen.findByText('You must confirm that you are 13 or older.')).toBeInTheDocument();
+    expect(age()).toHaveFocus();
   });
 
   it('puts a server TERMS_NOT_ACCEPTED error on the checkbox', async () => {

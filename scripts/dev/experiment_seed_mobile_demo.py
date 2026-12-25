@@ -178,7 +178,7 @@ class Person:
     def join(self) -> dict:
         display, bio, website = PEOPLE[self.name]
         email = f"{self.name}@example.com"
-        sent = self.post("/api/auth/register", email=email, username=self.name, password=PASSWORD, display_name=display, accept_terms=True)
+        sent = self.post("/api/auth/register", email=email, username=self.name, password=PASSWORD, display_name=display, accept_terms=True, confirm_age=True)
         # sim-backend.sh sets SX_PASSWORD_RESET_EXPOSE_TOKEN, so the answer holds what the e-mail would.
         user = self.post("/api/auth/verify-email", token=sent["debug_token"])["user"]
         if bio or website:

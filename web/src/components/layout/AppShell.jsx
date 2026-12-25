@@ -12,6 +12,7 @@ import { useAuth } from '../../hooks/AuthContext.jsx';
 import { GatedReason } from '../ui/primitives.jsx';
 import MessageDock from '../messaging/MessageDock.jsx';
 import NoticeBanner from './NoticeBanner.jsx';
+import TermsNotice from './TermsNotice.jsx';
 import { UploadsBanner, UploadsProvider } from '../../hooks/UploadsContext.jsx';
 import ReelShareDialog from '../messaging/ReelShareDialog.jsx';
 
@@ -146,6 +147,7 @@ function Shell() {
         {/* Main Content Area */}
         <main id="main-content" className="sx-main" tabIndex="-1">
           {unreachable ? <GatedReason>CAN’T REACH ECHO · RETRYING</GatedReason> : null}
+          {!immersive ? <TermsNotice /> : null}
           {!immersive ? <NoticeBanner /> : null}
           {!immersive ? <UploadsBanner /> : null}
           <ErrorBoundary resetKey={location.pathname}>

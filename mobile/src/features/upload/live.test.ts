@@ -60,7 +60,7 @@ live(
   'a large clip arrives whole and is posted once, over a broken line and through a kill of the app',
   async () => {
     const password = 'correct-horse-battery';
-    const { debug_token: token } = await api.post<{ debug_token: string }>('/api/auth/register', { email: `${name}@example.com`, username: name, password, display_name: 'Clip', accept_terms: true });
+    const { debug_token: token } = await api.post<{ debug_token: string }>('/api/auth/register', { email: `${name}@example.com`, username: name, password, display_name: 'Clip', accept_terms: true, confirm_age: true });
     const { user } = await api.post<{ user: Me }>('/api/auth/verify-email', { token });
 
     let queue = createQueue();

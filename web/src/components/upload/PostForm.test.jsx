@@ -24,3 +24,24 @@ describe('PostForm private toggle', () => {
     expect(screen.getByText(NOTE)).toBeTruthy();
   });
 });
+
+describe('PostForm comments toggle', () => {
+  afterEach(cleanup);
+  const OFF = 'Nobody can comment on this post.';
+
+  it('is ticked on a new post and turns comments off', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<PostForm draft={emptyDraft('t')} onChange={onChange} />);
+    expect(screen.getByLabelText('ALLOW COMMENTS').checked).toBe(true);
+    expect(screen.queryByText(OFF)).toBeNull();
+    await user.click(screen.getByLabelText('ALLOW COMMENTS'));
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ comments_enabled: false }));
+  });
+
+  it('says so when comments are off', () => {
+    render(<PostForm draft={{ ...emptyDraft('t'), comments_enabled: false }} onChange={() => {}} />);
+    expect(screen.getByLabelText('ALLOW COMMENTS').checked).toBe(false);
+    expect(screen.getByText(OFF)).toBeTruthy();
+  });
+});

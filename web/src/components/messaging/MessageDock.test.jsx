@@ -30,9 +30,9 @@ describe('MessageDock focus', () => {
   it('moves focus into the dock on open and back to the launcher on close', async () => {
     const user = userEvent.setup();
     render(<MemoryRouter initialEntries={['/explore']}><Harness /></MemoryRouter>);
-    await user.click(screen.getByRole('button', { name: 'Open compact messages' }));
+    await user.click(screen.getByRole('button', { name: 'MESSAGE, open compact messages' }));
     expect(screen.getByRole('button', { name: /MESSAGES/ })).toHaveFocus();
     await user.click(screen.getByRole('button', { name: 'Close messages' }));
-    expect(screen.getByRole('button', { name: 'Open compact messages' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'MESSAGE, open compact messages' })).toHaveFocus();
   });
 });

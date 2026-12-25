@@ -170,7 +170,7 @@ Set `SX_PUBLIC_URL` to the public site origin so copied links and QR codes use t
 
 Tenor GIF search is optional. Configure `SX_TENOR_API_KEY` and `SX_TENOR_CLIENT_KEY` to enable it; `SX_TENOR_ALLOWED_HOSTS` controls the HTTPS media hosts accepted in messages. Without an API key, text, emote, and reel messages remain available.
 
-Password reset email requires `SX_PUBLIC_URL`, `SX_SMTP_HOST`, `SX_SMTP_FROM`, and the matching SMTP port/credentials. `SX_PASSWORD_RESET_EXPOSE_TOKEN=1` is for local development only.
+Password reset email requires `SX_PUBLIC_URL`, `SX_SMTP_HOST`, `SX_SMTP_FROM`, and the matching SMTP port/credentials. `SX_PASSWORD_RESET_EXPOSE_TOKEN=1` is for local development only. In production, a missing `SX_SMTP_HOST` or `SX_SMTP_FROM` logs a warning at startup and shows one on the staff Overview.
 
 Apply the database schema before starting the backend:
 

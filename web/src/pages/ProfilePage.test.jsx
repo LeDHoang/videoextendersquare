@@ -263,6 +263,26 @@ describe('ProfilePage private posts', () => {
     expect(within(dialog).getByLabelText('PRIVATE POST').checked).toBe(true);
     expect(within(dialog).getByText('Only you and anyone with the link can see it.')).toBeInTheDocument();
   });
+
+  it('turns comments off from EDIT POST and says the old ones come back', async () => {
+    const NOTE = 'Nobody can comment. Existing comments are hidden until you turn this back on.';
+    mockOwnProfile([post]);
+    mocks.api.patch.mockResolvedValue({ post: { ...post, comments_enabled: false } });
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Reel A' }));
+    let dialog = screen.getByRole('dialog', { name: 'Edit post' });
+    expect(within(dialog).getByLabelText('ALLOW COMMENTS').checked).toBe(true);
+    expect(within(dialog).queryByText(NOTE)).toBeNull();
+    fireEvent.click(within(dialog).getByLabelText('ALLOW COMMENTS'));
+    expect(within(dialog).getByText(NOTE)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'SAVE POST' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(mocks.api.patch).toHaveBeenCalledWith('/api/posts/post-1', expect.objectContaining({ comments_enabled: false }));
+    // Opened again, the switch shows what was saved.
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Reel A' }));
+    dialog = screen.getByRole('dialog', { name: 'Edit post' });
+    expect(within(dialog).getByLabelText('ALLOW COMMENTS').checked).toBe(false);
+  });
 });
 
 describe('ProfilePage VR view and 3D edits', () => {

@@ -106,6 +106,18 @@ describe('ModerationPage overview', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('warns an admin while the server cannot send email', async () => {
+    mocks.auth.user = { username: 'boss', role: 'admin', can_moderate: true };
+    mocks.api.get.mockImplementation(respond({ opsBody: { ...ops, email_configured: false } }));
+    renderOverview();
+    expect(await screen.findByText(/Email is not set up/)).toHaveAttribute('role', 'alert');
+    cleanup();
+    mocks.api.get.mockImplementation(respond({ opsBody: { ...ops, email_configured: true } }));
+    renderOverview();
+    await waitFor(() => expect(screen.getByText('OPEN REPORTS')).toBeTruthy());
+    expect(screen.queryByText(/Email is not set up/)).toBeNull();
+  });
+
   it('draws the hourly charts and hides them when the hourly call fails', async () => {
     mocks.api.get.mockImplementation(respond());
     renderOverview();

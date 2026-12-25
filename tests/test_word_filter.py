@@ -212,7 +212,7 @@ def client(tmp_path, monkeypatch):
 
 
 def signup_body(username: str, **changes) -> dict:
-    return {"email": f"{username}@example.com", "username": username, "password": PASSWORD, "accept_terms": True, **changes}
+    return {"email": f"{username}@example.com", "username": username, "password": PASSWORD, "accept_terms": True, "confirm_age": True, **changes}
 
 
 def register(client, username: str) -> dict:

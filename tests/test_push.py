@@ -201,9 +201,9 @@ def test_the_migration_round_trips(tmp_path, monkeypatch):
         engine = sa.create_engine(url)
         _reset_postgres(engine)
         try:
-            command.upgrade(config, "20261225_0040")
+            command.upgrade(config, "20261225_0042")
             assert "push_tokens" in sa.inspect(engine).get_table_names()
-            command.downgrade(config, "20261225_0039")
+            command.downgrade(config, "20261225_0041")
             assert "push_tokens" not in sa.inspect(engine).get_table_names()
         finally:
             command.upgrade(config, "head")

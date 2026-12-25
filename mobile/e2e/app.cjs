@@ -52,7 +52,7 @@ class Person {
     const password = 'demo-only-password-1';
     const address = [10, 40, 0, 0].map((part) => part || Math.floor(Math.random() * 250) + 1).join('.');
     const send = (url, data) => this.http.post(demo.origin + url, { data, headers: { 'X-Forwarded-For': address } }).then((answer) => answer.json());
-    const { debug_token: token } = await send('/api/auth/register', { email, username, password, display_name: 'Guest', accept_terms: true });
+    const { debug_token: token } = await send('/api/auth/register', { email, username, password, display_name: 'Guest', accept_terms: true, confirm_age: true });
     await send('/api/auth/verify-email', { token });
     return { username, email, password };
   }

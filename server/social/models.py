@@ -22,6 +22,7 @@ from sqlalchemy import (
     UniqueConstraint,
     event,
     false,
+    true,
 )
 from sqlalchemy.orm import relationship
 
@@ -66,6 +67,8 @@ class User(Base):
     # One of social.AGE_BANDS; NULL when sign-up did not ask. Only for rules about minors: never for
     # recommendations, statistics or logs (the app stores forbid any other use of their age signal).
     age_band = Column(String(8), nullable=True)
+    # When the person confirmed they are 13 or older; NULL until they do. No birth date is kept.
+    age_confirmed_at = Column(DateTime(timezone=True), nullable=True)
 
 
 class AuthSession(Base):
@@ -111,6 +114,20 @@ class EmailVerificationToken(Base):
     used_at = Column(DateTime(timezone=True), nullable=True)
 
 
+class EmailChangeRequest(Base):
+    """A new address waiting for the link sent to it. The row is deleted when it is
+    used, replaced, cancelled or lapsed: the address may be somebody else's."""
+
+    __tablename__ = "email_change_requests"
+
+    id = Column(String(36), primary_key=True, default=uuid4_string)
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    new_email = Column(String(320), nullable=False)
+    token_hash = Column(String(64), nullable=False, unique=True, index=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    expires_at = Column(DateTime(timezone=True), nullable=False, index=True)
+
+
 class RateLimitEvent(Base):
     __tablename__ = "rate_limit_events"
 
@@ -134,6 +151,8 @@ class Post(Base):
     source = Column(String(32), nullable=False, default="upload")
     status = Column(String(16), nullable=False, default="published", index=True)
     visibility = Column(String(16), nullable=False, default="public", server_default="public")
+    # Off: nobody can comment, and the comments already there are kept but hidden from everyone.
+    comments_enabled = Column(Boolean, nullable=False, default=True, server_default=true())
     legacy_like_count = Column(Integer, nullable=False, default=0)
     legacy_view_count = Column(Integer, nullable=False, default=0)
     like_count = Column(Integer, nullable=False, default=0)

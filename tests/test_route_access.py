@@ -60,6 +60,7 @@ admin     POST   /api/admin/users/{user_id}/reinstate
 admin     PUT    /api/admin/users/{user_id}/role
 moderator POST   /api/admin/users/{user_id}/sign-out
 moderator POST   /api/admin/users/{user_id}/suspend
+public    POST   /api/auth/confirm-email-change
 public    POST   /api/auth/login
 user      POST   /api/auth/logout
 public    GET    /api/auth/me
@@ -192,7 +193,14 @@ user      PUT    /api/uploads/parts/{upload_id}
 user      POST   /api/uploads/publish
 user      PATCH  /api/users/me
 user      DELETE /api/users/me
+user      GET    /api/users/me/email-change
+user      POST   /api/users/me/email-change
+user      DELETE /api/users/me/email-change
 user      GET    /api/users/me/export
+user      GET    /api/users/me/sessions
+user      DELETE /api/users/me/sessions
+user      DELETE /api/users/me/sessions/{session_id}
+user      POST   /api/users/me/terms
 user      GET    /api/users/me/storage
 user      POST   /api/users/me/avatar
 user      DELETE /api/users/me/avatar
