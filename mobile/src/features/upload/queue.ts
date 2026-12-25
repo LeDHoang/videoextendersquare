@@ -64,6 +64,8 @@ export function createQueue() {
   let lane: string | null = null;
   let writes: Promise<unknown> = Promise.resolve();
   let turn = 0;
+  /** Uploads begun in an earlier run that were asked for as they are: the server's storage may have the whole file. */
+  const askedFor = new Set<string>();
 
   function set(next: Partial<QueueState>) {
     state = { ...state, ...next };
@@ -157,12 +159,20 @@ export function createQueue() {
 
   async function sendStep(key: string, signal: AbortSignal) {
     let file = fileOf(key)!;
+    if (file.uploadId && !file.received && file.phase !== 'claiming' && !askedFor.has(file.uploadId)) {
+      askedFor.add(file.uploadId);
+      await setFile(key, { phase: 'claiming' });
+      file = fileOf(key)!;
+    }
     if (file.phase !== 'claiming') {
       if (!exists(file.uri)) throw new FileGone();
       void setFile(key, { phase: 'sending' });
       const uploadId = await sendFile(file, remoteName(file), file.uploadId, {
         signal,
-        onOpen: async (id) => void (await setFile(key, { uploadId: id })),
+        onOpen: async (id) => {
+          askedFor.add(id);
+          await setFile(key, { uploadId: id });
+        },
         onReceived: (received) => {
           setSent(key, received);
           void setFile(key, { received });
@@ -235,8 +245,7 @@ export function createQueue() {
       if ((status === 400 || status === 404) && (await dropLost([key], signal))) return void (await setPost(key, { phase: 'queued', body: null }));
       throw error;
     }
-    await setPost(key, { phase: 'posted', body: null, postId: answer.post_id });
-    await setLive(key, answer.processing ? 'preparing' : 'live', answer.meta);
+    await setLive(key, answer.processing ? 'preparing' : 'live', answer.meta, { phase: 'posted', body: null, postId: answer.post_id });
   }
 
   /** Files that the server read but no longer holds go up again. True when there were some. */
@@ -248,8 +257,8 @@ export function createQueue() {
     return lost.length > 0;
   }
 
-  async function setLive(key: string, live: UploadPost['live'], card: PostCard | PendingPost) {
-    await setPost(key, { live, posterUrl: card.poster_url });
+  async function setLive(key: string, live: UploadPost['live'], card: PostCard | PendingPost, change: Partial<UploadPost> = {}) {
+    await setPost(key, { ...change, live, posterUrl: card.poster_url });
     if (live === 'live') postOf(key)?.files.forEach((file) => remove(file.uri));
     // The own profile lists the post, first among those in preparation.
     void queryClient.invalidateQueries({ predicate: ({ queryKey: [path] }) => /^\/api\/(users\/[^/]+(\/posts)?|reels)$/.test(String(path)) });
@@ -330,11 +339,20 @@ export function createQueue() {
       void setPosts((posts) => [{ key, files: files.map(fresh), form: emptyForm(), view: null, phase: 'editing', body: null, problem: null, postId: null, live: null, posterUrl: null }, ...posts]);
       return key;
     },
-    addFiles: (key: string, files: LocalFile[]) => setPost(key, { files: [...postOf(key)!.files, ...files.map(fresh)] }),
+    /** False when the post went out or was deleted while the person was choosing. */
+    addFiles(key: string, files: LocalFile[]): boolean {
+      const post = postOf(key);
+      if (post?.phase !== 'editing') return false;
+      void setPost(key, { files: [...post.files, ...files.map(fresh)] });
+      return true;
+    },
     /** Other files in the place of all that the post has. */
-    replaceFiles(key: string, files: LocalFile[]) {
-      drop(postOf(key)!.files);
+    replaceFiles(key: string, files: LocalFile[]): boolean {
+      const post = postOf(key);
+      if (post?.phase !== 'editing') return false;
+      drop(post.files);
       void setPost(key, { files: files.map(fresh), view: null });
+      return true;
     },
     removeFile(key: string, fileKey: string) {
       const { files } = postOf(key)!;

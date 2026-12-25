@@ -36,7 +36,7 @@ export function watchLine(): () => void {
   const network = addNetworkStateListener(onNetwork);
   getNetworkStateAsync().then(onNetwork, () => {});
   const app = AppState.addEventListener('change', (next) => {
-    if (next === 'active') wake();
+    if (next === 'active') tryNow();
   });
   return () => {
     network.remove();
@@ -116,5 +116,8 @@ export function moved(): void {
   if (connected) show('ok');
 }
 
-/** The person asks to try now. */
-export const tryNow = wake;
+/** Tries now, and asks the phone again: it does not tell of every change of the network. */
+export function tryNow(): void {
+  getNetworkStateAsync().then(onNetwork, () => {});
+  wake();
+}

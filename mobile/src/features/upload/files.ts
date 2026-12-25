@@ -49,11 +49,17 @@ export function current(uri: string): string {
   return place ? `${Paths.cache.uri.replace(/\/*$/, '')}/${place.join('/')}` : uri;
 }
 
-/** Deletes what earlier runs left behind, except the files in `keep`. */
+/** Deletes the pieces that an earlier run was sending. Not while one is under way. */
+export function sweepPieces(): void {
+  const folder = new Directory(Paths.cache, PIECES);
+  if (folder.exists) folder.delete();
+}
+
+/** Deletes the copies that earlier runs left behind, except the files in `keep`. */
 export function sweep(keep: string[]): void {
   // By name, not by uri: iOS writes the same folder as /var and as /private/var. Every copy has a random name.
   const kept = new Set(keep.map((uri) => placeOf(uri)?.[1]));
-  for (const name of [PIECES, ...COPIES]) {
+  for (const name of COPIES) {
     const folder = new Directory(Paths.cache, name);
     if (!folder.exists) continue;
     for (const entry of folder.list()) {

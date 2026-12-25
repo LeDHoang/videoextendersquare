@@ -2,7 +2,7 @@ import { ApiError } from '@/api/client';
 import { API_ORIGIN } from '@/config';
 import { absorb, ready } from '@/session/jar';
 
-import { current, sweep } from './files';
+import { current, sweep, sweepPieces } from './files';
 import { Directory, File, Paths, seen } from './phoneFiles';
 import { local } from './testing';
 import { sendPiece, sendWhole } from './transport';
@@ -95,6 +95,7 @@ describe('files left behind', () => {
   it('deletes copies and pieces that no post names', () => {
     for (const path of ['ImagePicker/old.mov', 'DocumentPicker/A1.insv', 'DocumentPicker/B2.mp4', 'UploadPieces/1-1']) new File(Paths.cache, path).create();
     const kept = new File(Paths.cache, 'DocumentPicker/A1.insv');
+    sweepPieces();
     sweep([file.uri.replace('file:///', 'file:///private/'), kept.uri]);
     expect(folder.list().map(({ name }) => name)).toEqual(['clip.mov']);
     expect(new Directory(Paths.cache, 'DocumentPicker').list().map(({ name }) => name)).toEqual(['A1.insv']);

@@ -303,6 +303,39 @@ describe('a draft', () => {
   });
 });
 
+it('does not send again what the storage of the server got whole before the app was killed', async () => {
+  const saved = { key: 'p', files: [{ ...video(), phase: 'sending', uploadId: 'u9', received: 0, stageId: null, result: null, restarts: 0, problem: null, final: false }], form: { title: 'x', caption: '', tags: [], place: '', visibility: 'public' }, view: null, phase: 'queued' };
+  await AsyncStorage.setItem(`${STORE}me`, JSON.stringify([saved]));
+  // The server counts the bytes that went past it, and not those in its storage.
+  server.uploads.set('u9', { name: 'v1-IMG_0001.mov', size: SIZE, received: SIZE });
+  const pieces = jest.mocked(transport.sendPiece).mock;
+  pieces.calls.length = 0;
+  const queue = createQueue();
+  await queue.open('me');
+  await minutes(1);
+  expect(pieces.calls).toEqual([]);
+  expect(jest.mocked(api.put)).not.toHaveBeenCalled();
+  expect(server.posts).toHaveLength(1);
+});
+
+it('follows a post that was saved between its two steps', async () => {
+  const queue = createQueue();
+  await postNow(queue, [video()]);
+  await minutes(0.05);
+  for (let tries = 0; tries < 60 && only(queue).phase !== 'posted'; tries += 1) await minutes(0.02);
+  expect(only(queue)).toMatchObject({ phase: 'posted', live: 'preparing' });
+});
+
+it('takes no more files for a post that went out or was deleted', async () => {
+  const queue = createQueue();
+  const key = await postNow(queue, [photo('a')]);
+  expect(queue.addFiles(key, [photo('b')])).toBe(false);
+  queue.discard(key);
+  expect(queue.addFiles(key, [photo('b')])).toBe(false);
+  await minutes(1);
+  expect(server.posts).toEqual([]);
+});
+
 it('sends one file at a time, also for several posts', async () => {
   const queue = createQueue();
   await queue.open('me');
@@ -355,6 +388,19 @@ describe('a refusal', () => {
     await minutes(1);
     expect(only(queue).files[0]).toMatchObject({ phase: 'failed', problem: expect.stringContaining('an hour') });
     allow();
+    await queue.retry(key);
+    await minutes(1);
+    expect(server.posts).toHaveLength(1);
+  });
+
+  it('for maintenance keeps the file for another try', async () => {
+    const queue = createQueue();
+    const claim = jest.mocked(api.form).getMockImplementation()!;
+    jest.mocked(api.form).mockRejectedValue(new ApiError('Paused', 503, 'PROCESSING_PAUSED'));
+    const key = await postNow(queue, [photo('a')]);
+    await minutes(1);
+    expect(only(queue).files[0]).toMatchObject({ phase: 'failed', final: false, problem: expect.stringContaining('paused for maintenance') });
+    jest.mocked(api.form).mockImplementation(claim);
     await queue.retry(key);
     await minutes(1);
     expect(server.posts).toHaveLength(1);

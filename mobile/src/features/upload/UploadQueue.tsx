@@ -5,7 +5,7 @@ import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { useSession } from '@/session';
 import { haptic, useToast } from '@/ui';
 
-import { sweep } from './files';
+import { remove, sweep, sweepPieces } from './files';
 import { line, watchLine } from './line';
 import { lostPick } from './pick';
 import { queue, type QueueState } from './queue';
@@ -32,13 +32,14 @@ export function useUploadProgress(): { share: number | null; waiting: number } {
 let swept = false;
 
 async function start(account: string | null) {
+  if (!swept) sweepPieces();
   await queue.open(account);
   if (account) {
     const lost = await lostPick(account, undefined);
     if (lost?.files.length) {
-      const post = queue.state().posts.find(({ key }) => key === lost.post);
-      if (post) queue.addFiles(post.key, lost.files);
-      else queue.add(lost.files);
+      // Another account signed in meanwhile: these are not its files.
+      if (queue.state().account !== account) lost.files.forEach((file) => remove(file.uri));
+      else if (!lost.post || !queue.addFiles(lost.post, lost.files)) queue.add(lost.files);
     }
   }
   if (swept) return;

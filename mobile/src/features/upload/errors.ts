@@ -37,11 +37,12 @@ const FULL = 'ECHO has no room for new uploads right now. Your post is saved her
 export const UNREADABLE = 'ECHO could not read this file.';
 
 /** Sending the same file again cannot help. */
-export const isFinal = (error: unknown): boolean => error instanceof ApiError && ![429, 507].includes(error.status) && !/too many uploads/i.test(error.message);
+export const isFinal = (error: unknown): boolean => error instanceof ApiError && ![429, 507].includes(error.status) && !(error.code in PAUSED) && !/too many uploads/i.test(error.message);
 
 /** Why a file did not go up. */
 export function fileProblem(error: unknown): string {
   if (!(error instanceof ApiError)) return 'Your phone could not prepare this file. Free some space, then try again.';
+  if (error.code in PAUSED) return PAUSED[error.code as keyof typeof PAUSED];
   if (error.status === 429) return "You have reached this hour's upload limit. Try again in an hour.";
   if (error.status === 507) return FULL;
   if (error.status === 413 && /dimensions/i.test(error.message)) return `This photo is too large. ECHO takes photos up to ${PIXELS_MAX / 1_000_000} megapixels.`;

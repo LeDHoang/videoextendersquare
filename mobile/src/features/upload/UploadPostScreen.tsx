@@ -7,8 +7,9 @@ import { api, mediaUrl } from '@/api/client';
 import { Icon } from '@/icons';
 import { useSession } from '@/session';
 import { useTheme } from '@/theme';
-import { Button, Chip, ConfirmDialog, EmptyState, Field, Header, IconButton, Kicker, Loading, Menu, Notice, ProgressBar, Rule, Screen, Switch, Text, haptic } from '@/ui';
+import { Button, Chip, ConfirmDialog, EmptyState, Field, Header, IconButton, Kicker, Loading, Menu, Notice, ProgressBar, Rule, Screen, Switch, Text, haptic, useToast } from '@/ui';
 
+import { remove } from './files';
 import { CAPTION_MAX, PHOTOS_MAX, PLACE_MAX, TITLE_MAX, addTags, captionTags } from './form';
 import { tryNow } from './line';
 import { Preview } from './Preview';
@@ -55,6 +56,17 @@ function Editor({ post }: { post: UploadPost }) {
   const [deleting, setDeleting] = useState(false);
   const title = useRef<ComponentRef<typeof TextInput>>(null);
   const errorOf = (field: keyof typeof form) => (problem?.field === field ? problem.message : null);
+  const toast = useToast();
+  const { refused: before } = useLocalSearchParams<{ refused?: string }>();
+  const picker = usePick(
+    (more) => {
+      if (isStuck(post) ? queue.replaceFiles(key, more) : queue.addFiles(key, more)) return;
+      more.forEach((file) => remove(file.uri));
+      toast('The photos were not added: this draft is gone.');
+    },
+    post,
+    before ? [before] : [],
+  );
   const change = (next: Partial<typeof form>) => {
     setBlocker(null);
     void queue.setForm(key, next);
@@ -102,10 +114,10 @@ function Editor({ post }: { post: UploadPost }) {
               {blocker}
             </Text>
           ) : null}
-          <Button label="Post" variant="primary" size="lg" hint={files.every((file) => file.phase === 'ready') ? undefined : 'It goes out when the files are there'} onPress={submit} />
+          <Button label="Post" variant="primary" size="lg" hint={files.every((file) => file.phase === 'ready') ? undefined : 'It goes out when the files are there'} disabled={picker.picking !== null} onPress={submit} />
         </View>
       }>
-      <Files post={post} />
+      <Files post={post} picker={picker} />
       {problem && !problem.field ? <Notice tone="danger">{problem.message}</Notice> : null}
       <Field
         ref={title}
@@ -167,12 +179,10 @@ function Editor({ post }: { post: UploadPost }) {
 }
 
 /** The picked files with how far they are, and what can be done about them. */
-function Files({ post }: { post: UploadPost }) {
-  const { refused: before } = useLocalSearchParams<{ refused?: string }>();
+function Files({ post, picker: { start, picking, refused } }: { post: UploadPost; picker: ReturnType<typeof usePick> }) {
   const { files, key } = post;
   const [chosen, setChosen] = useState<UploadFile | null>(null);
   const [menu, setMenu] = useState(false);
-  const { start, picking, refused } = usePick((more) => (isStuck(post) ? queue.replaceFiles(key, more) : queue.addFiles(key, more)), post, before ? [before] : []);
   const [choosing, setChoosing] = useState(false);
   const [cover] = files;
   const isVideo = cover.kind === 'video';

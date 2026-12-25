@@ -17,4 +17,5 @@ export async function keep(uri: string, _name: string, file?: Blob): Promise<str
   return uri;
 }
 export const current = (uri: string): string => uri;
+export const sweepPieces = (): void => {};
 export const sweep = (_keep: string[]): void => {};
