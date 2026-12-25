@@ -210,6 +210,7 @@ refuses to boot until every check in `server/settings.py` passes.
 | `SX_TURNSTILE_DISABLED` | Kill switch for a Cloudflare outage: `1` skips every Turnstile check and sends the SPA no site key, so no widget renders. Recreate `app` and `app-read` after changing it | `0` |
 | `SX_IOS_APP_ID`, `SX_MOBILE_ANDROID_PACKAGE_ID`, `SX_MOBILE_ANDROID_CERT_SHA256` | Phone app ids that let links to the site open the app (`server/asset_links.py`, `docs/mobile-release.md` section 5) | unset (the files leave the app out) |
 | `SX_MOBILE_MIN_VERSION` | Oldest phone app version this server still works with, like `1.2.0`; an older app only asks its user to update | unset (every version works) |
+| `SX_PUSH_ENABLED` | `1` sends push notifications for messages, message requests and notices to the phone app, through Expo's push service (`server/social/push.py`). They name the sender and never quote a text | `0` |
 | `SX_LOGIN_RATE_LIMIT` | `0` lifts the sign-in limits (20 per IP, 10 per account, per 15 min) for scripted runs. Production refuses to boot with `0` unless `SX_PUBLIC_URL` is a localhost URL | `1` |
 | `SX_MOD_SPIKE_MIN` | Smallest count the moderation Overview flags as a spike (at least 3x the previous window) | `10` |
 | `SX_STEREO_CONVERT_ENABLED` | MAKE 3D (`POST /api/stereo/convert`, `docs/stereo-3d-reels.md`). It also needs `pip install -r requirements-3d.txt`; without those packages `/api/config` reports it off and the route answers 503 | `0` |

@@ -5,7 +5,7 @@ email with ``queue_email``). After its commit it calls ``send_queued_emails``,
 which mails them in the background and records on each row whether the email
 went out: ``sent``, ``failed`` (logged with the error), or ``off`` when SMTP is
 not configured (also logged). Nothing is mailed for a transaction that never
-commits.
+commits. A notice also goes to the person's phones, without its text (push.py).
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from fastapi import BackgroundTasks
 from sqlalchemy.orm import Session
 
 from server.social import email as email_module
-from server.social import notice_texts as texts
+from server.social import notice_texts as texts, push
 from server.social.models import Notice, SupportReply, User
 
 logger = logging.getLogger(__name__)
@@ -39,6 +39,7 @@ def notify(db: Session, user: User | None, kind: str, *, link: str = "", email: 
     if email and user.email:
         row.email_status = queue_email(db, "notice", row.id, user.email, title, body, kind, link)
     db.add(row)
+    push.queue(db, user.id, "ECHO", "You have a new notice.", {"type": "notice"})
     return row
 
 
@@ -59,6 +60,7 @@ def send_queued_emails(db: Session, background_tasks: BackgroundTasks) -> None:
     outbox = db.info.pop(OUTBOX_KEY, [])
     if outbox:
         background_tasks.add_task(deliver_outbox, db.get_bind(), outbox)
+    push.send_queued(db, background_tasks)
 
 
 def deliver_outbox(bind, outbox: list[tuple]) -> None:
