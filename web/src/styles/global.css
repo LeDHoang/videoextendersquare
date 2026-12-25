@@ -2338,6 +2338,26 @@ button:hover .sx-sidebar-hero-logo,
   letter-spacing: 0.1em;
 }
 
+/* Account notices and settings: TermsNotice.jsx, and the Email and Signed-in devices panels. */
+.sx-terms-notice form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sx-2) var(--sx-5);
+  width: 100%;
+}
+
+.sx-terms-notice form > p { flex: 1 1 320px; margin: 0; }
+.sx-notice-banner.sx-terms-notice a { font: inherit; letter-spacing: 0; text-decoration: underline; }
+.sx-terms-notice .sx-ps-btn { min-height: 44px; }
+.sx-terms-notice .sx-au-consent,
+.sx-au-form .sx-au-consent { align-items: center; }
+/* The whole 44px row of a one-line checkbox is the target. */
+.sx-terms-notice .sx-au-consent > label { padding-block: 12px; }
+.sx-ps-email { margin-bottom: var(--sx-4); overflow-wrap: anywhere; }
+.sx-ps-devices { border: 1px solid var(--sx-rule); background: var(--sx-surface-2); }
+.sx-ps-devices .sx-ps-btn { flex: none; }
+
 /* Upload still running, shown on every page but Upload (UploadsContext.jsx). */
 .sx-upload-bar {
   display: flex;

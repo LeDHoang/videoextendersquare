@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-do
 import { api } from '../api/client.js';
 import { AuthCheckbox, AuthField, AuthLayout, AuthNotice, PasswordField, PasswordRules, SubmitButton } from '../components/auth/AuthKit.jsx';
 import CheckEmailView from '../components/auth/CheckEmailView.jsx';
+import { LEGAL } from '../components/legal/LegalKit.jsx';
 import Turnstile from '../components/auth/Turnstile.jsx';
 import useBotCheck from '../components/auth/useBotCheck.js';
 import { useAuth } from '../hooks/AuthContext.jsx';
@@ -42,7 +43,9 @@ const RAIL = {
   },
 };
 
-const EMPTY_FORM = { email: '', username: '', display_name: '', identifier: '', password: '', accept_terms: false, website: '' };
+const EMPTY_FORM = { email: '', username: '', display_name: '', identifier: '', password: '', confirm_age: false, accept_terms: false, website: '' };
+// Required on the sign-up form, in the order they appear.
+const REGISTER_FIELDS = ['email', 'username', 'password', 'confirm_age', 'accept_terms'];
 
 function validate(mode, form) {
   const errors = {};
@@ -53,6 +56,7 @@ function validate(mode, form) {
     if (email) errors.email = email;
     if (username) errors.username = username;
     if (password) errors.password = password;
+    if (!form.confirm_age) errors.confirm_age = `You must be ${LEGAL.minimumAge} or older to create an account.`;
     if (!form.accept_terms) errors.accept_terms = 'Agree to the Terms of Service and Privacy Policy to create an account.';
   } else {
     if (!form.identifier.trim()) errors.identifier = 'Enter your email or username.';
@@ -118,11 +122,22 @@ export default function AuthPage({ mode = 'login' }) {
     error: shownError(key),
     inputRef: (node) => { fields.current[key] = node; },
   });
+  const bindBox = (key) => ({
+    checked: form[key],
+    onChange: (event) => {
+      const { checked } = event.target;
+      setForm((current) => ({ ...current, [key]: checked }));
+      setTouched((current) => ({ ...current, [key]: true }));
+      setServerErrors((current) => (current[key] ? { ...current, [key]: '' } : current));
+    },
+    error: shownError(key),
+    inputRef: (node) => { fields.current[key] = node; },
+  });
 
   const submit = async (event) => {
     event.preventDefault();
     if (busy) return;
-    const names = isRegister ? ['email', 'username', 'password', 'accept_terms'] : ['identifier', 'password'];
+    const names = isRegister ? REGISTER_FIELDS : ['identifier', 'password'];
     setTouched((current) => ({ ...current, ...Object.fromEntries(names.map((name) => [name, true])) }));
     const firstInvalid = names.find((name) => errors[name]);
     if (firstInvalid) {
@@ -145,6 +160,7 @@ export default function AuthPage({ mode = 'login' }) {
           username: form.username,
           display_name: form.display_name.trim(),
           password: form.password,
+          confirm_age: form.confirm_age,
           accept_terms: form.accept_terms,
           website: form.website,
         };
@@ -167,7 +183,7 @@ export default function AuthPage({ mode = 'login' }) {
     } catch (requestError) {
       const field = requestError?.detail?.field;
       const message = requestError?.message || 'Unable to continue.';
-      if (isRegister && ['email', 'username', 'password', 'accept_terms'].includes(field)) {
+      if (isRegister && REGISTER_FIELDS.includes(field)) {
         setServerErrors((current) => ({ ...current, [field]: message }));
         focusField(field);
       } else if (!isRegister && requestError?.code === 'BOT_CHECK_FAILED' && !botWanted) {
@@ -299,17 +315,8 @@ export default function AuthPage({ mode = 'login' }) {
                 />
               </label>
             </div>
-            <AuthCheckbox
-              checked={form.accept_terms}
-              onChange={(event) => {
-                const { checked } = event.target;
-                setForm((current) => ({ ...current, accept_terms: checked }));
-                setTouched((current) => ({ ...current, accept_terms: true }));
-                setServerErrors((current) => (current.accept_terms ? { ...current, accept_terms: '' } : current));
-              }}
-              error={shownError('accept_terms')}
-              inputRef={(node) => { fields.current.accept_terms = node; }}
-            >
+            <AuthCheckbox {...bindBox('confirm_age')}>I am {LEGAL.minimumAge} or older</AuthCheckbox>
+            <AuthCheckbox {...bindBox('accept_terms')}>
               I agree to the{' '}
               <Link className="sx-au-link" to="/terms" target="_blank" rel="noopener">Terms of Service</Link>
               {' '}and{' '}

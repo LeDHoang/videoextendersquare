@@ -27,6 +27,7 @@ const STATIC_TITLES = {
   '/vr-social-media': 'VR social media',
   '/pricing': 'Pricing',
   '/verify-email': 'Verify email',
+  '/confirm-email': 'Confirm new email',
 };
 
 function decode(part) {

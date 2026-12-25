@@ -76,6 +76,156 @@ function Check({ pass, children, advisory = false }) {
   );
 }
 
+const EMPTY_EMAIL = { new_email: '', current_password: '' };
+
+// The address changes only when the link sent to the new one is opened (server/routers/account_security.py).
+function EmailPanel({ email }) {
+  const [waiting, setWaiting] = useState('');
+  const [form, setForm] = useState(EMPTY_EMAIL);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const noteRef = useRef(null);
+  const inputRef = useRef(null);
+  // Set after a press, so focus moves with the form it was in; never on the first load.
+  const moved = useRef(false);
+
+  useEffect(() => {
+    api.get('/api/users/me/email-change').then((result) => setWaiting(result.pending_email || '')).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (moved.current) (waiting ? noteRef : inputRef).current?.focus();
+  }, [waiting]);
+
+  const send = async (work) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await work();
+      moved.current = true;
+      setForm(EMPTY_EMAIL);
+      setWaiting(result.pending_email || '');
+    } catch (requestError) {
+      setError({ field: requestError.detail?.field, text: requestError.message || 'Could not change your email.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const fieldError = (name) => (error?.field === name ? error.text : undefined);
+  const edit = (key) => (event) => { setForm({ ...form, [key]: event.target.value }); setError(null); };
+  const ready = form.new_email.trim() && form.current_password;
+
+  return (
+    <Panel title="Email">
+      <p className="sx-ps-hint sx-ps-email">Your email is <strong>{email}</strong></p>
+      {waiting ? (
+        <div className="sx-ps-form">
+          <p className="sx-ps-hint" role="status" tabIndex={-1} ref={noteRef}>
+            We sent a link to <strong>{waiting}</strong>. Open it within 1 hour to finish. Until then your email stays the same.
+          </p>
+          <button type="button" className="sx-ps-btn sx-ps-btn--block" disabled={busy} onClick={() => send(() => api.delete('/api/users/me/email-change'))}>Cancel change</button>
+        </div>
+      ) : (
+        <form
+          className="sx-ps-form"
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (ready) send(() => api.post('/api/users/me/email-change', { new_email: form.new_email.trim(), current_password: form.current_password }));
+          }}
+        >
+          <FormField label="NEW EMAIL" id="ps-new-email" error={fieldError('new_email')}>
+            <input ref={inputRef} className="sx-ps-input" type="email" autoComplete="email" autoCapitalize="none" spellCheck={false} placeholder="you@example.com" value={form.new_email} onChange={edit('new_email')} />
+          </FormField>
+          <FormField label="YOUR PASSWORD" id="ps-email-password" error={fieldError('current_password')}>
+            {(field) => <PasswordInput {...field} name="your password" autoComplete="current-password" placeholder="••••••••••••" value={form.current_password} onChange={edit('current_password')} />}
+          </FormField>
+          <button type="submit" className="sx-ps-btn sx-ps-btn--block" disabled={busy || !ready}>{busy ? 'Sending…' : 'Change email'}</button>
+        </form>
+      )}
+      {error && !['new_email', 'current_password'].includes(error.field) ? <Feedback state={error} /> : null}
+    </Panel>
+  );
+}
+
+const shortTime = (value) => new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
+function DevicesPanel() {
+  const toast = useToast();
+  const [devices, setDevices] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const listRef = useRef(null);
+
+  const load = useCallback(() => {
+    setFailed(false);
+    api.get('/api/users/me/sessions').then((result) => setDevices(result.sessions || [])).catch(() => setFailed(true));
+  }, []);
+  useEffect(load, [load]);
+
+  const signOut = async (path, keep, message) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.delete(path).catch((requestError) => {
+        if (requestError.code !== 'SESSION_NOT_FOUND') throw requestError;
+      });
+      setDevices((current) => current.filter(keep));
+      // The button that was pressed goes away with its row.
+      listRef.current?.focus();
+      toast(message);
+    } catch (requestError) {
+      setError({ text: requestError.message || 'Could not sign out this device.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Panel title="Signed-in devices">
+      {failed ? (
+        <p className="sx-ps-hint" role="alert">
+          Could not load your devices.{' '}
+          <button type="button" className="sx-ps-btn sx-ps-btn--small sx-ps-btn--quiet" onClick={load}>Retry</button>
+        </p>
+      ) : !devices ? <p className="sx-ps-hint">Loading…</p> : (
+        <div className="sx-ps-form">
+          <ul className="sx-ps-rows sx-ps-devices" aria-label="Signed-in devices" tabIndex={-1} ref={listRef}>
+            {devices.map((device) => (
+              <li key={device.id} className="sx-ps-row">
+                <span>
+                  <strong>{device.device}</strong>
+                  <small id={'ps-device-' + device.id}>{device.current ? 'This device' : 'Last used ' + shortTime(device.last_used_at)}</small>
+                </span>
+                {device.current ? null : (
+                  <button
+                    type="button"
+                    className="sx-ps-btn"
+                    aria-label={'Sign out ' + device.device}
+                    aria-describedby={'ps-device-' + device.id}
+                    disabled={busy}
+                    onClick={() => signOut('/api/users/me/sessions/' + device.id, (row) => row.id !== device.id, device.device + ' signed out.')}
+                  >
+                    Sign out
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+          {devices.some((device) => !device.current) ? (
+            <button type="button" className="sx-ps-btn sx-ps-btn--block" disabled={busy} onClick={() => signOut('/api/users/me/sessions', (row) => row.current, 'All other devices are signed out.')}>
+              Sign out all other devices
+            </button>
+          ) : null}
+          <p className="sx-ps-hint">Do you see a device you do not know? Sign it out, then change your password.</p>
+          <Feedback state={error} />
+        </div>
+      )}
+    </Panel>
+  );
+}
+
 /*
  * Account settings. Owner-only by construction: the route is wrapped in
  * <RequireAuth>, this page has no :username parameter, and every request below
@@ -96,6 +246,8 @@ export default function ProfileSettingsPage() {
   const [avatarStatus, setAvatarStatus] = useState(null);
   const [passwords, setPasswords] = useState({ current_password: '', new_password: '' });
   const [passwordStatus, setPasswordStatus] = useState(null);
+  // A new password signs out the other devices and stops a waiting email change: both panels read again.
+  const [passwordChanges, setPasswordChanges] = useState(0);
   const [blocked, setBlocked] = useState(null);
   const [blockHandle, setBlockHandle] = useState('');
   const [blockStatus, setBlockStatus] = useState(null);
@@ -258,6 +410,7 @@ export default function ProfileSettingsPage() {
       try {
         await api.patch('/api/auth/password', passwords);
         setPasswords({ current_password: '', new_password: '' });
+        setPasswordChanges((count) => count + 1);
         toast('Password updated. Other devices are signed out.');
       } catch (requestError) {
         setPasswordStatus({ ok: false, text: requestError.message || 'Could not update password.' });
@@ -432,6 +585,8 @@ export default function ProfileSettingsPage() {
         </div>
 
         <div className="sx-ps-col">
+          <EmailPanel key={'email-' + passwordChanges} email={user.email} />
+
           <Panel title="Password">
             <form className="sx-ps-form" onSubmit={changePassword}>
               <FormField label="CURRENT PASSWORD" id="ps-current-password">
@@ -458,6 +613,8 @@ export default function ProfileSettingsPage() {
               <Feedback state={passwordStatus} />
             </form>
           </Panel>
+
+          <DevicesPanel key={'devices-' + passwordChanges} />
 
           <Panel title="Blocked accounts">
             <form className="sx-ps-form" onSubmit={addBlock}>
