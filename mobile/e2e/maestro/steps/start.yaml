@@ -1,0 +1,9 @@
+# A phone that has never had the app.
+appId: com.echomultiverse.app
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- extendedWaitUntil:
+    visible: 'For you'
+    timeout: 60000

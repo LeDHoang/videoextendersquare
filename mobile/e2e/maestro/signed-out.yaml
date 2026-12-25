@@ -1,0 +1,18 @@
+# What a visitor sees: the reels play, and every tab opens.
+appId: com.echomultiverse.app
+---
+- runFlow: steps/start.yaml
+- assertVisible: 'Like.*'
+- takeScreenshot: signed-out-reels
+- swipe:
+    direction: UP
+- assertVisible: 'Like.*'
+- tapOn: 'Explore'
+- assertVisible: 'Search.*'
+- takeScreenshot: signed-out-explore
+- tapOn: 'Upload'
+- assertVisible: 'Every reel starts with someone’s eyes.'
+- tapOn: 'Messages'
+- takeScreenshot: signed-out-messages
+- tapOn: 'Sign in'
+- assertVisible: 'Your page is waiting.'

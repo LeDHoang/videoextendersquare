@@ -1,0 +1,59 @@
+# Makes an account, as a new person does, and deletes it again: both app stores ask for that.
+appId: com.echomultiverse.app
+---
+- evalScript: ${output.name = 'guest_' + Math.random().toString(36).slice(2, 10)}
+- runFlow: steps/start.yaml
+- tapOn: 'Sign in'
+- tapOn: 'Create an account'
+- assertVisible: 'When were you born?'
+- tapOn: 'Month'
+- inputText: '06'
+- tapOn: 'Year'
+- inputText: '1990'
+- tapOn: 'Continue'
+- extendedWaitUntil:
+    visible: 'Make your profile.'
+    timeout: 20000
+- tapOn: 'Email'
+- inputText: ${output.name}@example.com
+- tapOn: 'Username'
+- inputText: ${output.name}
+- tapOn: 'Password'
+- inputText: 'demo-only-password-1'
+- hideKeyboard:
+    optional: true
+- scrollUntilVisible:
+    element: 'Create account'
+- tapOn:
+    text: 'I agree.*'
+    index: 0
+- tapOn: 'Create account'
+# The local server sends no email: it hands out the link.
+- extendedWaitUntil:
+    visible: 'Open the link'
+    timeout: 20000
+- tapOn: 'Open the link'
+- extendedWaitUntil:
+    visible: 'Me'
+    timeout: 20000
+- takeScreenshot: account-made
+- tapOn: 'Me'
+- tapOn: 'Settings'
+- scrollUntilVisible:
+    element: 'Delete account'
+- tapOn: 'Delete account'
+- assertVisible: 'This is for good.'
+- scrollUntilVisible:
+    element: 'Delete my account'
+- tapOn: 'Password'
+- inputText: 'demo-only-password-1'
+- hideKeyboard:
+    optional: true
+- scrollUntilVisible:
+    element: 'Delete my account'
+- takeScreenshot: account-delete
+- tapOn: 'Delete my account'
+- tapOn: 'Delete for good'
+- extendedWaitUntil:
+    visible: 'Sign in'
+    timeout: 30000

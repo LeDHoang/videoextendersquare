@@ -1,0 +1,33 @@
+# A session outlives the app, and ends with Sign out.
+appId: com.echomultiverse.app
+---
+- runFlow: steps/start.yaml
+- runFlow:
+    file: steps/sign-in.yaml
+    env:
+      NAME: tidewatch
+- stopApp
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible: 'For you'
+    timeout: 60000
+- tapOn: 'Me'
+- extendedWaitUntil:
+    visible: '@tidewatch'
+    timeout: 20000
+- takeScreenshot: session-me
+- tapOn: 'Settings'
+- scrollUntilVisible:
+    element: 'Sign out'
+- tapOn: 'Sign out'
+- runFlow:
+    when:
+      visible: 'Sign out?'
+    commands:
+      - tapOn:
+          text: 'Sign out'
+          index: 1
+- extendedWaitUntil:
+    visible: 'Sign in'
+    timeout: 20000

@@ -1,0 +1,34 @@
+# Likes a reel, writes under it, and looks around in a 360° one.
+appId: com.echomultiverse.app
+---
+- runFlow: steps/start.yaml
+- runFlow:
+    file: steps/sign-in.yaml
+    env:
+      NAME: farside
+- tapOn: 'Reels'
+- tapOn: 'Like.*'
+- tapOn: 'Comments.*'
+- evalScript: ${output.words = 'Nice light ' + Math.floor(Math.random() * 1000000)}
+- tapOn: '.*comment…'
+- inputText: ${output.words}
+- tapOn: 'Send'
+- extendedWaitUntil:
+    visible: ${output.words}
+    timeout: 15000
+- takeScreenshot: engage-comment
+- tapOn: 'Close'
+- openLink: 'echo://explore?search=Compass%20room'
+- runFlow:
+    when:
+      visible: 'Open'
+    commands:
+      - tapOn: 'Open'
+- tapOn: 'Compass room.*'
+- tapOn: 'Look around.*'
+- extendedWaitUntil:
+    visible: 'Back to the front'
+    timeout: 20000
+- takeScreenshot: engage-look
+- tapOn: 'Close'
+- assertVisible: 'Look around.*'

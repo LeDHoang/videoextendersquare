@@ -1,0 +1,33 @@
+name: ECHO server with demo data
+description: Starts the API and the media worker on http://localhost:8787, filled with the demo accounts and posts (mobile/scripts/sim-backend.sh).
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v7
+      with:
+        python-version: "3.12"
+        cache: pip
+        cache-dependency-path: requirements-dev-lock.txt
+    - name: Install ffmpeg
+      shell: bash
+      run: |
+        if command -v ffmpeg; then exit 0; fi
+        if [ "$RUNNER_OS" = macOS ]; then
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install ffmpeg
+        else
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+        fi
+    - name: Install Python deps into .venv
+      shell: bash
+      run: |
+        python -m venv .venv
+        .venv/bin/pip install --require-hashes -r requirements-dev-lock.txt
+    # Drawing and encoding the demo media takes minutes; it only changes with these two scripts.
+    - uses: actions/cache@v6
+      with:
+        path: mobile/sim-output/demo
+        key: mobile-demo-${{ runner.os }}-${{ hashFiles('scripts/dev/experiment_seed_mobile_demo.py', 'scripts/dev/experiment_mobile_demo_media.py') }}
+    - name: Start and fill the server
+      shell: bash
+      run: mobile/scripts/sim-backend.sh start --fresh --seed --port 8787

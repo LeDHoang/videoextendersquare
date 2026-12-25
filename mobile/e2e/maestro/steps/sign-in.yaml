@@ -1,0 +1,16 @@
+# Signs in as the demo account ${NAME}, from the Sign in tab.
+appId: com.echomultiverse.app
+---
+- tapOn: 'Sign in'
+- tapOn: 'Sign in'
+- extendedWaitUntil:
+    visible: 'Welcome back.'
+    timeout: 15000
+- tapOn: 'Email or username'
+- inputText: ${NAME}@example.com
+- tapOn: 'Password'
+- inputText: 'demo-only-password-1'
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: 'Me'
+    timeout: 20000

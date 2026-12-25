@@ -1,0 +1,182 @@
+name: Mobile
+
+# The phone app (mobile/). Checks and the browser flows run on Linux. Both release builds then run on a simulator against
+# a server filled with demo data, and Maestro walks through them. No secret is needed. Screenshots and logs are artifacts.
+
+on:
+  push:
+    # The last one is where the app is built; it goes when that is merged.
+    branches: [main, dev, claude/eloquent-mendel-ke5244]
+    paths: &paths
+      - mobile/**
+      - server/**
+      - alembic/**
+      - ui/assets/reels.html
+      - tests/fixtures/**
+      - scripts/dev/experiment_seed_mobile_demo.py
+      - scripts/dev/experiment_mobile_demo_media.py
+      - requirements-dev-lock.txt
+      - .github/workflows/mobile.yml
+      - .github/actions/demo-server/**
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  EXPO_NO_TELEMETRY: "1"
+  EXPO_PUBLIC_API_ORIGIN: http://localhost:8787
+  MAESTRO_VERSION: "2.14.0"
+  MAESTRO_CLI_NO_ANALYTICS: "1"
+
+jobs:
+  checks:
+    name: types, lint, tests, bundle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: mobile
+      - run: npm run typecheck
+        working-directory: mobile
+      - run: npm run lint
+        working-directory: mobile
+      - run: npm test
+        working-directory: mobile
+      - name: Bundle for iOS and Android
+        run: npm run bundle
+        working-directory: mobile
+
+  web-flows:
+    name: flows in a browser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: mobile
+      - uses: ./.github/actions/demo-server
+      - name: Install Playwright
+        # Outside the app: it is not one of its dependencies.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pw" --no-audit --no-fund playwright@1.66.1
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps --only-shell chromium
+          echo "NODE_PATH=$RUNNER_TEMP/pw/node_modules" >> "$GITHUB_ENV"
+      - run: node mobile/e2e/run.cjs
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: web-flows
+          path: |
+            mobile/sim-output/e2e
+            mobile/sim-output/backend/*.log
+
+  ios:
+    name: iOS simulator
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: mobile
+      - run: npx expo prebuild --platform ios
+        working-directory: mobile
+      - name: Build
+        # Signed "to run locally", as Xcode does by default: without a signature the app has no keychain, and no session.
+        working-directory: mobile/ios
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          xcodebuild -workspace ECHO.xcworkspace -scheme ECHO -configuration Release -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO \
+            > "$RUNNER_TEMP/xcodebuild.log" 2>&1 || { grep -n 'error:' "$RUNNER_TEMP/xcodebuild.log" | sort -u | head -50; tail -30 "$RUNNER_TEMP/xcodebuild.log"; exit 1; }
+      - uses: ./.github/actions/demo-server
+      - name: Start the simulator
+        run: |
+          xcrun simctl boot 'iPhone 17'
+          xcrun simctl bootstatus 'iPhone 17' -b
+          xcrun simctl install booted mobile/ios/build/Build/Products/Release-iphonesimulator/ECHO.app
+      - name: Flows
+        run: mobile/e2e/maestro/run.sh
+      - name: Collect the log of the phone
+        if: failure()
+        run: xcrun simctl spawn booted log show --last 30m --predicate 'process == "ECHO"' --style compact > mobile/sim-output/maestro/phone.log || true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ios
+          path: |
+            mobile/sim-output/maestro
+            mobile/sim-output/backend/*.log
+            ${{ runner.temp }}/xcodebuild.log
+
+  android:
+    name: Android emulator
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: npm ci --no-audit --no-fund
+        working-directory: mobile
+      - run: npx expo prebuild --platform android
+        working-directory: mobile
+      - name: Build
+        working-directory: mobile/android
+        run: ./gradlew assembleRelease -PreactNativeArchitectures=x86_64 --no-daemon --console=plain
+      - uses: ./.github/actions/demo-server
+      - name: Let the emulator use the processor
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Flows
+        uses: ReactiveCircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_7
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            adb reverse tcp:8787 tcp:8787
+            adb install mobile/android/app/build/outputs/apk/release/app-release.apk
+            mobile/e2e/maestro/run.sh || { adb logcat -d > mobile/sim-output/maestro/phone.log; exit 1; }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: android
+          path: |
+            mobile/sim-output/maestro
+            mobile/sim-output/backend/*.log
