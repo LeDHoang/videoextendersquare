@@ -237,6 +237,17 @@ def test_a_refused_password_change_sends_nothing(app, mail):
     assert refused.status_code == 400 and mail == []
 
 
+def test_password_changes_are_limited_and_wrong_guesses_count(app, mail):
+    alice, bob = person(app, "alice"), person(app, "bob")
+    mail.clear()
+    guess = {"current_password": "not-the-password", "new_password": NEW_PASSWORD}
+    codes = [mutate(alice, "PATCH", "/api/auth/password", guess).status_code for _ in range(5)]
+    right = change_password(alice)
+    assert codes + [right.status_code] == [400] * 5 + [429]
+    assert mail == []
+    assert change_password(bob).status_code == 200  # the limit is per account
+
+
 @pytest.mark.parametrize("how", ["change", "reset"])
 def test_a_failed_email_does_not_fail_the_password_change(app, monkeypatch, how):
     ann = person(app, "ann")

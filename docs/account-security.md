@@ -31,6 +31,9 @@ change, devices), `server/routers/social.py` (sign-up, Terms notice, password ch
 Sent after a password change and after a password reset. It goes out after the change is stored, and
 a mail failure is only logged.
 
+A password change is limited to 5 tries an hour per account, and wrong passwords count. Someone who
+reaches the limit can still use a password reset link.
+
 ## Change email
 
 1. Settings asks for the new address and the current password.

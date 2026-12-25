@@ -859,6 +859,8 @@ def change_password(
     context: AuthContext = Depends(require_auth_csrf),
     db: Session = Depends(get_db),
 ):
+    # Before the password check, so wrong guesses count.
+    rate_limiter.check(db, f"password-change:{context.user.id}", 5, 60 * 60)
     if not verify_password(context.user.password_hash, req.current_password):
         error(400, "INVALID_PASSWORD", "Current password is incorrect.", "current_password")
     new_password = validate_password(req.new_password)
