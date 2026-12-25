@@ -419,7 +419,7 @@ export default function PackPage() {
                 type="button"
                 className={'sx-pk-act' + (liked ? ' sx-pk-act--on' : '')}
                 aria-pressed={liked}
-                aria-label={(liked ? 'LIKED' : 'LIKE') + ', ' + formatCompactCount(pack.likes)}
+                aria-label={'LIKE, ' + formatCompactCount(pack.likes)}
                 title={liked ? 'Liked' : 'Like'}
                 disabled={busy === 'like'}
                 onClick={toggleLike}
@@ -431,7 +431,7 @@ export default function PackPage() {
                 type="button"
                 className={'sx-pk-act' + (pack.saved_by_me ? ' sx-pk-act--on' : '')}
                 aria-pressed={!!pack.saved_by_me}
-                aria-label={(pack.saved_by_me ? 'SAVED PACK' : 'SAVE PACK') + ', ' + formatCompactCount(pack.saves)}
+                aria-label={'SAVE PACK, ' + formatCompactCount(pack.saves)}
                 title={pack.saved_by_me ? 'Saved pack' : 'Save pack'}
                 disabled={busy === 'save'}
                 onClick={toggleSave}

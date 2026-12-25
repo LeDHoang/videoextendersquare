@@ -436,13 +436,13 @@ describe('PackPage', () => {
       const like = screen.getByRole('button', { name: /^LIKE,/ });
       expect(like).toHaveAttribute('aria-pressed', 'false');
       fireEvent.click(like);
-      const liked = await screen.findByRole('button', { name: /^LIKED,/ });
+      const liked = await screen.findByRole('button', { name: /^LIKE,/, pressed: true });
       expect(mocks.api.put).toHaveBeenCalledWith('/api/packs/pack-1/like');
       expect(liked).toHaveAttribute('aria-pressed', 'true');
       expect(liked).toHaveTextContent('1.5K');
 
       fireEvent.click(liked);
-      await screen.findByRole('button', { name: /^LIKE,/ });
+      await screen.findByRole('button', { name: /^LIKE,/, pressed: false });
       expect(mocks.api.delete).toHaveBeenCalledWith('/api/packs/pack-1/like');
     });
 
@@ -461,11 +461,11 @@ describe('PackPage', () => {
       mocks.api.delete.mockResolvedValue({ saved: false, saves: 2 });
       await loaded();
       fireEvent.click(screen.getByRole('button', { name: /^SAVE PACK,/ }));
-      const saved = await screen.findByRole('button', { name: /^SAVED PACK,/ });
+      const saved = await screen.findByRole('button', { name: /^SAVE PACK,/, pressed: true });
       expect(mocks.api.put).toHaveBeenCalledWith('/api/packs/pack-1/save');
       expect(saved).toHaveTextContent('3');
       fireEvent.click(saved);
-      await screen.findByRole('button', { name: /^SAVE PACK,/ });
+      await screen.findByRole('button', { name: /^SAVE PACK,/, pressed: false });
       expect(mocks.api.delete).toHaveBeenCalledWith('/api/packs/pack-1/save');
     });
 
@@ -479,7 +479,7 @@ describe('PackPage', () => {
       fireEvent.click(like);
       expect(mocks.api.put).toHaveBeenCalledTimes(1);
       finish({ likes: 1501, liked_by_me: true });
-      await screen.findByRole('button', { name: /^LIKED,/ });
+      await screen.findByRole('button', { name: /^LIKE,/, pressed: true });
     });
 
     it.each([['LIKE'], ['SAVE PACK'], ['REPORT']])('sends signed-out visitors to log in before %s', async (label) => {
