@@ -30,7 +30,7 @@ const NEAR = { preferredForwardBufferDuration: 4, minBufferForPlayback: 1, maxBu
 const ON_SCREEN = { preferredForwardBufferDuration: 20, minBufferForPlayback: 1, maxBufferBytes: 0 };
 
 /** One video file in a player of its own. The player is released with the component. */
-export function ReelVideo({ ref, source, clock, active, play, muted, start, ...on }: MediaProps & { source: string }) {
+export function ReelVideo({ ref, source, clock, active, play, muted, start, onMoving, ...on }: MediaProps & { source: string; onMoving: () => void }) {
   // Another cookie must not start the video over.
   const headers = useMemo(() => mediaHeaders(source), [source]);
   const player = useVideoPlayer(
@@ -81,7 +81,10 @@ export function ReelVideo({ ref, source, clock, active, play, muted, start, ...o
     started.current = true;
     on.onShown();
   });
-  useEventListener(player, 'timeUpdate', ({ currentTime }) => clock.set(currentTime, player.duration));
+  useEventListener(player, 'timeUpdate', ({ currentTime }) => {
+    clock.set(currentTime, player.duration);
+    if (player.playing && currentTime > 0) onMoving();
+  });
   useEventListener(player, 'playToEnd', () => {
     clock.set(player.duration, player.duration);
     if (!on.onEnd()) player.replay();

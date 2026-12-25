@@ -1,6 +1,6 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { api } from '@/api/client';
 import { queryClient } from '@/api/query';
@@ -47,9 +47,10 @@ const mockPlayer = (uri: string) => {
   return { player, release: () => FakePlayer.alive.delete(player) };
 };
 jest.mock('expo-video', () => {
-  const { useEffect, useState } = jest.requireActual('react');
+  const { createElement, useEffect, useState } = jest.requireActual('react');
+  const { View } = jest.requireActual('react-native');
   return {
-    VideoView: () => null,
+    VideoView: () => createElement(View, { testID: 'video' }),
     useVideoPlayer: ({ uri }: { uri: string }, setup: (player: object) => void) => {
       const [{ player, release }] = useState(() => {
         const made = mockPlayer(uri);
@@ -194,6 +195,25 @@ test('a call stops the reel until the viewer plays it; a stall does not', async 
   expect(picture().props.accessibilityHint).toBe('Pauses');
   await stop('readyToPlay');
   expect(picture().props.accessibilityHint).toBe('Plays');
+});
+
+test('on Android the poster lies over the video until that moves', async () => {
+  const os = jest.replaceProperty(Platform, 'OS', 'android');
+  await render(<Page reels={[aReel('r0', { poster_url: '/media/r0.jpg' })]} />);
+  await wait();
+  const [player] = FakePlayer.alive;
+  /** What lies over the video. */
+  const over = () => {
+    const video = screen.getByTestId('video');
+    const beside = video.parent!.children;
+    return beside.length - 1 - beside.indexOf(video);
+  };
+  expect(over()).toBe(1);
+  await act(async () => player.emit('timeUpdate', { currentTime: 0 }));
+  expect(over()).toBe(1);
+  await act(async () => player.emit('timeUpdate', { currentTime: 0.2 }));
+  expect(over()).toBe(0);
+  os.restore();
 });
 
 test('the next page is asked for before the last reels', async () => {

@@ -1,5 +1,6 @@
 import { useFonts } from 'expo-font';
 import { SplashScreen, Stack, ThemeProvider as NavigationTheme, DarkTheme, DefaultTheme, type ErrorBoundaryProps } from 'expo-router';
+import { getFocusedRouteNameFromRoute } from 'expo-router/react-navigation';
 import { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
@@ -11,6 +12,10 @@ import { UploadQueue } from '@/features/upload';
 import { SessionProvider } from '@/session';
 import { ThemeProvider, fontFiles, useTheme } from '@/theme';
 import { Button, Screen, Text, ToastProvider } from '@/ui';
+
+// The dark screens name the colour of the status bar here: on the iPhone the navigator decides it, and <StatusBar> inside
+// a screen does nothing.
+const FIRST_TAB = 'reels/index';
 
 SplashScreen.preventAutoHideAsync();
 void finishClearing();
@@ -46,9 +51,10 @@ function Pages() {
   return (
     <NavigationTheme value={{ ...base, colors: { ...base.colors, background: color.bg, card: color.bg, text: color.ink, border: color.rule, primary: color.accent } }}>
       <AppGate>
-        <Stack screenOptions={{ headerShown: false }}>
-          <Stack.Screen name="(tabs)" />
-          <Stack.Screen name="look/[postId]" options={{ presentation: 'fullScreenModal' }} />
+        <Stack screenOptions={{ headerShown: false, statusBarStyle: 'auto' }}>
+          <Stack.Screen name="(tabs)" options={({ route }) => ({ statusBarStyle: (getFocusedRouteNameFromRoute(route) ?? FIRST_TAB) === FIRST_TAB ? 'light' : 'auto' })} />
+          <Stack.Screen name="reels/[postId]" options={{ statusBarStyle: 'light' }} />
+          <Stack.Screen name="look/[postId]" options={{ presentation: 'fullScreenModal', statusBarStyle: 'light' }} />
         </Stack>
         <AppNotifications />
         <UploadQueue />

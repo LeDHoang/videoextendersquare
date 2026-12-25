@@ -2,7 +2,7 @@ import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { useEffect, useEffectEvent, useImperativeHandle, useRef, useState, type Ref } from 'react';
-import { ActivityIndicator, AppState, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, AppState, Platform, StyleSheet, View } from 'react-native';
 import { GestureDetector, useExclusiveGestures, useLongPressGesture, useTapGesture } from 'react-native-gesture-handler';
 import Animated, { ZoomIn, FadeOut } from 'react-native-reanimated';
 import { useLike, useSave } from '@/api/engagement';
@@ -80,6 +80,9 @@ export function ReelPage({ reel, index, room, current, loaded, live, start, bott
   const [expanded, setExpanded] = useState(false);
   const [burst, setBurst] = useState<{ id: number; x: number; y: number } | null>(null);
   const paused = choice ?? still;
+  // Android draws a video that has not run yet as a black field, even with its first picture ready. The poster stays
+  // over it until then.
+  const [covered, setCovered] = useState(Platform.OS === 'android');
 
   // A reel that is left or unloaded begins anew.
   const state = `${current} ${loaded}`;
@@ -95,10 +98,14 @@ export function ReelPage({ reel, index, room, current, loaded, live, start, bott
     if (!loaded) {
       setPhase('loading');
       setAttempt(0);
+      setCovered(Platform.OS === 'android');
     }
   }
 
-  const seek = (seconds: number) => media.current?.seek(seconds);
+  const seek = (seconds: number) => {
+    setCovered(false);
+    media.current?.seek(seconds);
+  };
   useImperativeHandle(stage, () => ({
     time: () => clock.time,
     seek: (seconds) => {
@@ -165,6 +172,7 @@ export function ReelPage({ reel, index, room, current, loaded, live, start, bott
   const slides = isPhoto ? photos(reel) : [];
   const poster = mediaUrl(reel.poster_url);
   const pictured = poster ? { uri: poster, headers: mediaHeaders(poster) } : null;
+  const picture = pictured ? <Image source={pictured} contentFit="fill" priority={current ? 'high' : 'normal'} style={StyleSheet.absoluteFill} /> : null;
 
   // A finger that moves scrolls: to the next reel, or to the next photo. Browsers need `touchAction` for it, which works
   // but is not in the types; on the detector it gets lost with the next update. (The worklets plugin takes no spread.)
@@ -242,10 +250,11 @@ export function ReelPage({ reel, index, room, current, loaded, live, start, bott
             slides.length ? <ReelPhotos {...shared} photos={slides} dwellMs={reel.dwell_ms || 15_000} room={room} /> : null
           ) : (
             <Eye aspect={reel.aspect} crop={cropOf(reel)} room={room}>
-              {pictured ? <Image source={pictured} contentFit="fill" priority={current ? 'high' : 'normal'} style={StyleSheet.absoluteFill} /> : null}
+              {covered ? null : picture}
               {phase === 'failed' || !sources[attempt] ? null : (
-                <ReelVideo key={attempt} {...shared} source={sources[attempt]} muted={settings.muted} onWaiting={() => setPhase('waiting')} onInterrupted={() => setChoice(true)} />
+                <ReelVideo key={attempt} {...shared} source={sources[attempt]} muted={settings.muted} onWaiting={() => setPhase('waiting')} onInterrupted={() => setChoice(true)} onMoving={() => setCovered(false)} />
               )}
+              {covered ? picture : null}
             </Eye>
           )}
         </View>
