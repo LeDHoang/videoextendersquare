@@ -90,7 +90,7 @@ export async function flush(): Promise<void> {
         break;
       }
       // Refused for good: the reel is gone, say. Sending it again cannot help.
-      if (__DEV__) console.warn(`Event refused (${status}): ${body.event_type ?? 'view'}`);
+      if (__DEV__) console.warn(`Event refused (${status}): ${path}`);
     }
     discard(body.client_event_id);
   }

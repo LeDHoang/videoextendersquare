@@ -77,7 +77,9 @@ export class Watch {
     if (this.ms > 0 && !this.done) this.parkedId ??= this.end('skip', 'background', true);
   }
 
+  /** The time away is not watch time. */
   resume() {
+    this.last = Date.now();
     if (this.parkedId) discard(this.parkedId);
     this.parkedId = null;
   }

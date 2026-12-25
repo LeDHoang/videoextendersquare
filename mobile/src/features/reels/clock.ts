@@ -4,12 +4,18 @@ import { useSyncExternalStore } from 'react';
 export class Clock {
   time = 0;
   duration = 0;
+  /** Whether the reel moves right now: not paused, and not waiting for data. */
+  running = false;
   private listeners = new Set<() => void>();
 
   set(time: number, duration: number) {
     this.time = Number.isFinite(time) ? time : 0;
     this.duration = Number.isFinite(duration) ? duration : 0;
     this.listeners.forEach((listener) => listener());
+  }
+
+  run(running: boolean) {
+    this.running = running;
   }
 
   subscribe = (listener: () => void) => {
