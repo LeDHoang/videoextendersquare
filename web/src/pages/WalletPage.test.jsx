@@ -146,6 +146,15 @@ describe('WalletPage', () => {
       expect(screen.queryByText('$0.00 USD')).not.toBeInTheDocument();
     });
 
+    it('shows the daily top-up only while the offer runs', () => {
+      renderPage();
+      expect(screen.queryByTestId('daily-offer')).not.toBeInTheDocument();
+      cleanup();
+      mocks.wallet = makeWallet({ wallet: { available_credits: 500, reserved_credits: 0, daily_offer: { credits: 500, until: '2027-01-07' } } });
+      renderPage();
+      expect(screen.getByTestId('daily-offer')).toHaveTextContent('back up to 500 free credits every day until Jan 7');
+    });
+
     it('flags a negative balance', () => {
       mocks.wallet = makeWallet({ wallet: { available_credits: -12, reserved_credits: 0, lifetime_purchased: 0, lifetime_earned: 0, lifetime_spent: 12 } });
       renderPage();

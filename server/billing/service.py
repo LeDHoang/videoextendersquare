@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import secrets
 import uuid
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Any
 
 from sqlalchemy import func, inspect as sa_inspect, update
@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from core.pricing import QUOTE_TTL_SECONDS, PricingError, parameter_hash, quote_extend_plus, quote_image, quote_video
+from server.settings import env_int
 from server.social.auth import aware
 from server.social.models import (
     BillingQuote,
@@ -25,6 +26,7 @@ from server.social.models import (
     RecommendationImpression,
     RecommendationSession,
     ReelRewardClaim,
+    User,
     utcnow,
 )
 
@@ -496,8 +498,8 @@ def quote_payload(row: BillingQuote) -> dict[str, Any]:
     }
 
 
-def _check_daily_spend(db: Session, user_id: str, credits: int, cap: int, now) -> None:
-    """Credits held or spent today (UTC) plus this job must stay within ``cap``."""
+def _lock_and_sum_today(db: Session, user_id: str, now, credits) -> int:
+    """Lock the wallet row and add up ``credits`` over the jobs started today (UTC)."""
     ensure_account(db, user_id)
     # Lock the wallet row first (no-op update) so two concurrent submits
     # cannot both read the same total and pass the cap together.
@@ -507,14 +509,63 @@ def _check_daily_spend(db: Session, user_id: str, credits: int, cap: int, now) -
         .values(updated_at=CreditAccount.updated_at)
     )
     day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    spent = db.query(
-        func.coalesce(func.sum(CloudGenerationBilling.reserved_credits - CloudGenerationBilling.released_credits), 0)
+    return int(db.query(
+        func.coalesce(func.sum(credits), 0)
     ).filter(
         CloudGenerationBilling.user_id == user_id,
         CloudGenerationBilling.payment_source == "credits",
         CloudGenerationBilling.created_at >= day_start,
-    ).scalar()
-    if int(spent) + int(credits) > cap:
+    ).scalar())
+
+
+def daily_credits_offer(now) -> dict[str, Any] | None:
+    """The running daily top-up offer, or None.
+
+    ``SX_DAILY_FREE_CREDITS_UNTIL`` is the last UTC day (YYYY-MM-DD) with a top-up.
+    Without a valid date the offer stays off, so it can never run without an end.
+    """
+    credits = env_int("SX_DAILY_FREE_CREDITS", 0, minimum=0)
+    try:
+        until = date.fromisoformat(os.environ.get("SX_DAILY_FREE_CREDITS_UNTIL", "").strip())
+    except ValueError:
+        return None
+    if not credits or not flag_enabled("SX_CREDITS_ENABLED") or now.date() > until:
+        return None
+    return {"credits": credits, "until": until.isoformat()}
+
+
+def top_up_daily_credits(db: Session, user: User) -> dict[str, Any] | None:
+    """Bring the wallet back up to the offer's credits, once per UTC day. Returns the offer.
+
+    What the user spent today counts as still there. Otherwise someone who starts
+    the day with a full wallet could spend it and be topped up the same day. Held
+    credits count too: a job from last night may still be refunded.
+    Commits, so call it before any other work in the request.
+    """
+    now = utcnow()
+    offer = daily_credits_offer(now)
+    if offer is None or user.account_type != "real":
+        return None
+    key = f"daily:{user.id}:{now.date().isoformat()}"
+    if db.query(CreditLedgerEntry.id).filter(CreditLedgerEntry.idempotency_key == key).first():
+        return offer
+    spent = _lock_and_sum_today(db, user.id, now, CloudGenerationBilling.captured_credits)
+    account = ensure_account(db, user.id)
+    db.refresh(account)
+    missing = offer["credits"] - int(account.available_balance) - int(account.reserved_balance) - spent
+    # A negative balance is a reversed payment; free credits must not pay it off.
+    if missing > 0 and account.available_balance >= 0:
+        grant_credits(db, user.id, missing, source="daily", idempotency_key=key, details={"reason": "daily"})
+    db.commit()
+    return offer
+
+
+def _check_daily_spend(db: Session, user_id: str, credits: int, cap: int, now) -> None:
+    """Credits held or spent today (UTC) plus this job must stay within ``cap``."""
+    spent = _lock_and_sum_today(
+        db, user_id, now, CloudGenerationBilling.reserved_credits - CloudGenerationBilling.released_credits
+    )
+    if spent + int(credits) > cap:
         raise DailySpendCapExceeded(
             f"This job would pass your daily limit of {cap} ECHO Credits. Try again tomorrow or use My Fal Key."
         )

@@ -26,6 +26,7 @@ from server.billing.service import (
     quote_payload,
     require_billing_secrets,
     stage_fingerprint,
+    top_up_daily_credits,
 )
 from server.billing.stripe_service import catalog as pack_catalog
 from server.billing.stripe_service import create_checkout, process_webhook
@@ -199,7 +200,8 @@ def billing_price_examples(db: Session = Depends(get_db)):
 
 @router.get("/api/billing/wallet")
 def wallet(context: AuthContext = Depends(require_auth), db: Session = Depends(get_db)):
-    return get_wallet(db, context.user.id)
+    offer = top_up_daily_credits(db, context.user)
+    return {**get_wallet(db, context.user.id), "daily_offer": offer}
 
 
 @router.get("/api/billing/transactions")

@@ -64,6 +64,22 @@ export function WalletProvider({ children }) {
     api.get('/api/account/fal-key').then(setFalKey).catch(() => {});
   }, [falKeyWanted, userId]);
 
+  // The daily free credits arrive with the first wallet request of a UTC day, so
+  // a tab left open since yesterday asks again when the user comes back to it.
+  const dailyOffer = Boolean(wallet?.daily_offer);
+  useEffect(() => {
+    if (!dailyOffer) return undefined;
+    const today = () => new Date().toISOString().slice(0, 10);
+    let day = today();
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible' || today() === day) return;
+      day = today();
+      refresh({ silent: true }).catch(() => {});
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [dailyOffer, refresh]);
+
   const wantFalKey = useCallback(() => setFalKeyWanted(true), []);
 
   useEffect(() => {
