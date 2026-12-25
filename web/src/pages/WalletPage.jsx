@@ -26,6 +26,7 @@ const SOURCE_LABELS = {
   purchase: 'Credit purchase',
   generation: 'Cloud job',
   earned: 'Reel reward',
+  daily: 'Daily free credits',
   refund: 'Refund',
   dispute: 'Payment dispute',
 };
@@ -37,6 +38,7 @@ const TYPE_NOTES = {
 
 const formatCredits = (value) => (value !== null && value !== undefined && Number.isFinite(Number(value)) ? Number(value).toLocaleString() : '—');
 const formatUsd = (credits) => (credits !== null && credits !== undefined && Number.isFinite(Number(credits)) ? `$${(Number(credits) / 100).toFixed(2)}` : '—');
+const formatDay = (day) => new Date(`${day}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const signed = (value) => `${value > 0 ? '+' : ''}${value.toLocaleString()}`;
 const capitalize = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -313,6 +315,11 @@ export default function WalletPage() {
               </div>
             </>
           ) : <div className="sx-ps-hint" role="status">Loading your balance…</div>}
+          {wallet?.daily_offer ? (
+            <div className="sx-cr-hero-sub" data-testid="daily-offer">
+              Holiday offer: your balance goes back up to <b>{formatCredits(wallet.daily_offer.credits)}</b> free credits every day until {formatDay(wallet.daily_offer.until)}
+            </div>
+          ) : null}
           {rewards ? (
             <div className="sx-cr-hero-sub" data-testid="reel-reward-progress">
               {rewards.daily_cap_reached

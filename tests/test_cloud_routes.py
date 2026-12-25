@@ -374,6 +374,20 @@ def test_fal_key_api_is_encrypted_redacted_and_user_owned(app, monkeypatch):
         assert alice_client.get("/api/account/fal-key").json() == {"configured": False, "hint": ""}
 
 
+def test_wallet_request_brings_the_daily_credits(app, monkeypatch):
+    with TestClient(app) as client:
+        register(client, "daily_visitor")
+        assert client.get("/api/billing/wallet").json()["daily_offer"] is None
+        monkeypatch.setenv("SX_CREDITS_ENABLED", "1")
+        monkeypatch.setenv("SX_DAILY_FREE_CREDITS", "500")
+        monkeypatch.setenv("SX_DAILY_FREE_CREDITS_UNTIL", "2999-01-07")
+        for _ in range(2):
+            wallet = client.get("/api/billing/wallet").json()
+            assert wallet["available_credits"] == 500
+            assert wallet["daily_offer"] == {"credits": 500, "until": "2999-01-07"}
+        assert len(client.get("/api/billing/transactions").json()["transactions"]) == 1
+
+
 def test_wallet_ledger_and_checkout_are_private_to_the_account_owner(app, monkeypatch):
     monkeypatch.setenv("SX_STRIPE_ENABLED", "1")
     monkeypatch.setenv("SX_PUBLIC_BASE_URL", "https://echo.example.com")
