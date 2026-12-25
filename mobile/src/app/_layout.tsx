@@ -6,11 +6,13 @@ import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { AppGate } from '@/features/auth/AppGate';
 import { MessagesProvider } from '@/features/messages/MessagesProvider';
 import { AppNotifications } from '@/features/notifications/Notifications';
+import { finishClearing } from '@/features/settings/storage';
 import { SessionProvider } from '@/session';
 import { ThemeProvider, fontFiles, useTheme } from '@/theme';
 import { Button, Screen, Text, ToastProvider } from '@/ui';
 
 SplashScreen.preventAutoHideAsync();
+void finishClearing();
 
 export default function RootLayout() {
   return (

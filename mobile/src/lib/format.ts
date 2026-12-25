@@ -40,3 +40,10 @@ export function formatRelativeTime(iso: string | null | undefined, now = Date.no
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** A stored size: "1.5 GB", "12 MB". */
+export function formatStorage(bytes: number): string {
+  const megabytes = bytes / (1024 * 1024);
+  if (megabytes >= 1024) return `${(megabytes / 1024).toFixed(1)} GB`;
+  return bytes > 0 && megabytes < 1 ? 'under 1 MB' : `${Math.round(megabytes)} MB`;
+}

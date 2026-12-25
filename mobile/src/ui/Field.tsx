@@ -4,6 +4,9 @@ import { Icon } from '@/icons';
 import { useTheme } from '@/theme';
 import { Text } from './Text';
 
+// In a browser an input has a width of its own and an outline while it has the focus.
+const plain = { minWidth: 0, outlineWidth: 0, outlineStyle: 'solid' } as const;
+
 /** Pass a ref to move the focus to the next field. */
 type InputRef = Ref<ComponentRef<typeof TextInput>>;
 
@@ -81,7 +84,7 @@ export function Field({ label, hint, error, prefix, secret = false, counter = fa
           maxFontSizeMultiplier={maxScale}
           style={[
             // Without a line height: iOS draws the text of a one-line field low when it has one.
-            { ...look, lineHeight: multiline ? look.lineHeight : undefined, flex: 1, color: color.ink, outlineWidth: 0 },
+            { ...look, lineHeight: multiline ? look.lineHeight : undefined, flex: 1, ...plain, color: color.ink },
             { minHeight: multiline ? 104 : 46, paddingVertical: multiline ? 11 : 0, paddingLeft: prefix ? 2 : 12, paddingRight: 12 },
             { textAlignVertical: multiline ? 'top' : 'center' },
           ]}
@@ -145,7 +148,7 @@ export function SearchField({ value, onChangeText, label, style, ...input }: Sea
         placeholderTextColor={color.ink3}
         selectionColor={color.accent}
         maxFontSizeMultiplier={maxScale}
-        style={{ ...look, flex: 1, minHeight: 42, paddingVertical: 0, paddingHorizontal: 8, color: color.ink, outlineWidth: 0 }}
+        style={{ ...look, flex: 1, minHeight: 42, paddingVertical: 0, paddingHorizontal: 8, ...plain, color: color.ink }}
       />
       {value ? (
         <Pressable
