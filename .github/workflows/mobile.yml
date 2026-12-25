@@ -128,6 +128,9 @@ jobs:
           xcrun simctl install booted mobile/ios/build/Build/Products/Release-iphonesimulator/ECHO.app
       - name: Flows
         run: mobile/e2e/maestro/run.sh
+        env:
+          # Maestro waits 2 minutes for its helper on the phone. A slow runner needs more, in milliseconds.
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: "600000"
       - name: Collect the log of the phone
         if: failure()
         run: xcrun simctl spawn booted log show --last 30m --predicate 'process == "ECHO"' --style compact > mobile/sim-output/maestro/phone.log || true
