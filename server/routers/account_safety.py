@@ -36,6 +36,7 @@ from server.social.auth import (
     validate_password,
     verify_password,
 )
+from server.routers.visits import source_rows
 from server.settings import env_int
 from server.social.database import get_db
 from server.social.email import send_password_changed_email, send_password_reset_email
@@ -78,6 +79,7 @@ from server.social.models import (
     RecommendationSession,
     Report,
     StaffAction,
+    SiteVisit,
     SupportRequest,
     User,
     UserBlock,
@@ -740,6 +742,11 @@ def moderation_stats(
             .all()
         )
         windows[label] = {
+            "visitors": {
+                **_windowed(between(SiteVisit.created_at), now, delta, floor),
+                "signed_out": int(between(SiteVisit.created_at, SiteVisit.signed_in.is_(False))(start, now)),
+                "sources": source_rows(db, start),
+            },
             "reports": {
                 **_windowed(between(Report.created_at), now, delta, floor),
                 "by_reason": by_reason,
@@ -926,6 +933,7 @@ def moderation_stats_hourly(
         "start": start.isoformat(),
         "hours": HOURLY_SPAN_H,
         "series": {
+            "visitors": hourly(SiteVisit.created_at),
             "reports": hourly(Report.created_at),
             "support_requests": hourly(SupportRequest.created_at),
             "posts": hourly(Post.created_at),
@@ -1255,6 +1263,7 @@ def erase_account(db: Session, user: User) -> None:
     user.bio = ""
     user.website = ""
     user.avatar_path = None
+    user.signup_source = None
     user.account_type = "deleted"
     user.role = "user"
     user.status = "deleted"

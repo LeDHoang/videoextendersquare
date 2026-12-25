@@ -11,6 +11,7 @@ const WINDOWS = {
 
 // `up` says whether a rise is good news, bad news or neither (colours the change).
 const METRICS = [
+  { key: 'visitors', label: 'VISITORS', def: 'Browsers that opened the site, signed in or not. Each counts once per UTC day; staff and known bots are left out.', up: 'good', pick: (w) => w.visitors },
   { key: 'reports', label: 'REPORTS FILED', def: 'User reports about profiles, posts, packs, comments or messages.', up: 'bad', pick: (w) => w.reports },
   { key: 'signups', label: 'VERIFIED SIGN-UPS', def: 'New accounts that finished email verification.', up: 'good', pick: (w) => w.registrations.active },
   { key: 'unverified', label: 'UNVERIFIED SIGN-UPS', def: 'New accounts still waiting on email. A sudden jump can mean bots.', up: 'bad', pick: (w) => w.registrations.pending },
@@ -163,7 +164,8 @@ const level = (value, bad, warn) => (value >= bad ? 'bad' : value >= warn ? 'war
 // Red is the server's own alert limit (server/metrics.py alert_limits); amber is a share of it.
 function healthChecks(stats, w, ops, sentry) {
   const q = stats.queue_limits;
-  const spikes = METRICS.filter((m) => m.pick(w).spike).map((m) => m.label);
+  // More visitors is what an ad is for, not a problem: that spike shows on its own card only.
+  const spikes = METRICS.filter((m) => m.key !== 'visitors' && m.pick(w).spike).map((m) => m.label);
   const checks = [
     { key: 'spikes', label: 'ACTIVITY SPIKES', state: spikes.length ? 'bad' : 'ok', value: fmt(spikes.length), note: spikes.length ? spikes.join(', ') : 'nothing unusual', target: 'sx-ov-community' },
     { key: 'reports', label: 'REPORT QUEUE', state: level(stats.open_reports, q.open_reports, 1), value: fmt(stats.open_reports), note: (stats.open_reports ? 'waiting for review' : 'queue clear') + ' · limit ' + q.open_reports, tab: 'reports' },
@@ -347,6 +349,33 @@ function Funnel({ w, windowKey }) {
   );
 }
 
+// Visitors and sign-ups per ad tag (server/routers/visits.py source_rows).
+function VisitorSources({ visitors, windowKey }) {
+  return (
+    <Card wide title="VISITORS BY AD LINK" note={fmt(visitors.signed_out) + ' of ' + fmt(visitors.current) + ' visitors in ' + WINDOWS[windowKey].now + ' were signed out. To track an ad, end its link with ?utm_source=x&utm_campaign=name.'}>
+      {visitors.sources.length ? (
+        <div className="sx-ov-table-wrap">
+          <table className="sx-ov-table">
+            <thead>
+              <tr><th>AD LINK</th><th className="sx-ov-r">VISITORS</th><th className="sx-ov-r">SIGN-UPS</th><th className="sx-ov-r">VERIFIED</th></tr>
+            </thead>
+            <tbody>
+              {visitors.sources.map((row) => (
+                <tr key={row.source}>
+                  <td>{row.source || 'NO AD LINK'}</td>
+                  <td className="sx-ov-r">{fmt(row.visitors)}</td>
+                  <td className="sx-ov-r">{fmt(row.signups)}</td>
+                  <td className="sx-ov-r">{fmt(row.verified)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : <p className="sx-ov-note">No visitors in {WINDOWS[windowKey].now}.</p>}
+    </Card>
+  );
+}
+
 function StatusDonut({ byStatus, windowKey }) {
   const rows = REPORT_STATUSES.map((status) => ({ ...status, count: byStatus[status.key] || 0 }));
   const total = rows.reduce((sum, row) => sum + row.count, 0);
@@ -451,6 +480,7 @@ export function OverviewPanel({ stats, hourly, ops, sentry, flagged, windowKey, 
           {METRICS.map((m) => <KpiCard key={m.key} metric={m} w={w} spark={windowBuckets(hourly, windowKey, m.key)} />)}
         </div>
         <div className="sx-ov-grid-wide sx-ov-more">
+          <VisitorSources visitors={w.visitors} windowKey={windowKey} />
           {trend ? (
             <Card wide title="ACTIVITY OVER TIME" note={metric.label.toLowerCase() + (windowKey === '24h' ? ' per hour in ' : ' per day in ') + win.now + '. Dashed line: ' + win.before + '.'}
               head={<Pills options={METRICS.map((m) => ({ value: m.key, label: m.label }))} value={metricKey} onChange={setMetricKey} ariaLabel="Metric" />}>

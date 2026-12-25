@@ -183,6 +183,7 @@ user      GET    /api/rewards/reels/status
 public    GET    /api/search/suggestions
 user      POST   /api/stereo/convert
 public    POST   /api/support
+public    POST   /api/visits
 user      GET    /api/support/mine
 user      GET    /api/uploads/mine
 user      POST   /api/uploads/parts

@@ -46,6 +46,13 @@ export default function PrivacyPage() {
             a random anonymous ID stored in a cookie, not to your identity.
           </li>
           <li>
+            <strong>Visits:</strong> that a browser opened ECHO on a given day, whether it was signed in, and the
+            campaign name in the link if you came from one of our ads. We tell browsers apart with a keyed hash of
+            the day, your IP address and your browser’s user-agent. The hash changes every day, and we do not
+            store the IP address or link the visit to your account. If you sign up after opening one of our ads,
+            we keep that campaign name with your account.
+          </li>
+          <li>
             <strong>Purchases and credits:</strong> the credit pack you bought, amounts, payment status, refunds,
             and your credit balance history. Stripe collects your card details; we never receive or store them.
           </li>
@@ -78,6 +85,7 @@ export default function PrivacyPage() {
         <ul>
           <li><strong>To provide the Service</strong> (performing our contract with you): accounts, posting, feeds, messages, processing jobs, credits, and support.</li>
           <li><strong>To recommend reels</strong> (our legitimate interest in a relevant feed): we use your viewing activity, likes, and follows to choose what to show you. We do not use it for advertising.</li>
+          <li><strong>To count visits and see which of our own ads work</strong> (our legitimate interest in knowing how people find ECHO).</li>
           <li><strong>To keep ECHO safe</strong> (legitimate interest, and legal obligation where the law requires): rate limits, fraud and reward-abuse checks, moderation, and handling reports.</li>
           <li><strong>To process payments and keep financial records</strong> (contract and legal obligation).</li>
           <li><strong>To send service emails</strong> (contract), such as password reset links. We do not send marketing email.</li>
@@ -110,7 +118,7 @@ export default function PrivacyPage() {
           <li><strong>Security (CSRF) cookie:</strong> protects your actions from forged requests. It lasts as long as your session.</li>
           <li><strong>Anonymous viewer cookie:</strong> a random ID that links viewing activity when you are not signed in, so view counts and recommendations work. It lasts 1 year.</li>
           <li><strong>Device security cookie:</strong> a random ID for this browser, set when you sign up or sign in. It limits how many accounts one browser can create and makes all accounts on it share the same usage limits, to stop abuse. It lasts 1 year, and you cannot read it with scripts.</li>
-          <li><strong>Browser storage:</strong> your browser keeps your display preferences (such as grid density and view mode), message drafts, and an action you started before signing in. These stay on your device.</li>
+          <li><strong>Browser storage:</strong> your browser keeps your display preferences (such as grid density and view mode), message drafts, and an action you started before signing in. These stay on your device. If you open one of our ads, the campaign name in its link is kept until you close the tab, and is sent to us with the visit and with a sign-up.</li>
         </ul>
       </Section>
 
@@ -120,6 +128,7 @@ export default function PrivacyPage() {
           <li><strong>Signed-in sessions:</strong> up to 30 days, or until you sign out.</li>
           <li><strong>Rate-limit keys:</strong> 2 days.</li>
           <li><strong>Viewing activity and recommendation data:</strong> <V k="analyticsRetention" />.</li>
+          <li><strong>Visits:</strong> 90 days. A campaign name kept with your account goes when you delete the account.</li>
           <li><strong>Purchase and credit records:</strong> as long as tax and accounting law requires, also after account deletion.</li>
           <li><strong>Reports and moderation records:</strong> as long as needed to handle the report, appeals, and repeat abuse.</li>
           <li><strong>Backups:</strong> deleted on their normal schedule.</li>

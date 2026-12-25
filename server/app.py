@@ -129,7 +129,7 @@ async def _cleanup_loop():
     from server.billing.runtime import reap_stale_reservations, reconcile_pending_requests
     from server import file_deletions, upload_parts, upload_work
     from server.jobs import job_manager
-    from server.routers import image, messages, video
+    from server.routers import image, messages, video, visits
     from server.social.auth import prune_shared_rate_limits
     from server.social.recommendations.service import sweep_expired_sessions
 
@@ -151,6 +151,7 @@ async def _cleanup_loop():
             _backfill_media_info,
             _check_disk,
             sweep_expired_sessions,
+            visits.prune,
             file_deletions.purge_expired_posts,
             file_deletions.run_due,
         ):
@@ -518,10 +519,10 @@ def create_app() -> FastAPI:
     # errors get an ID too (security headers sit inside it).
     app.add_middleware(RequestIDMiddleware)
 
-    from server.routers import account_data, account_safety, account_security, admin, billing, config, extend_plus, health, image, map_tiles, messages, model_info, packs, reels, rewards, social, stereo_convert, support, upload_parts, uploads, video
+    from server.routers import account_data, account_safety, account_security, admin, billing, config, extend_plus, health, image, map_tiles, messages, model_info, packs, reels, rewards, social, stereo_convert, support, upload_parts, uploads, video, visits
 
     production = is_production()
-    modules = [health, config, model_info, billing, image, video, extend_plus, account_data, account_safety, account_security, admin, social, packs, messages, reels, map_tiles, rewards, uploads, upload_parts, stereo_convert, support]
+    modules = [health, config, model_info, billing, image, video, extend_plus, account_data, account_safety, account_security, admin, social, packs, messages, reels, map_tiles, rewards, uploads, upload_parts, stereo_convert, support, visits]
     for module in modules:
         app.include_router(module.router)
     # The player's vendored scripts, outside /api/ so the edge caches them.

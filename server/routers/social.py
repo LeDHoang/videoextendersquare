@@ -30,6 +30,7 @@ from server import media_store
 from server.media_store import public_url
 from server.read_limit import HEAVY_READ
 from server import media as media_service
+from server.routers.visits import clean_source
 from server.social.auth import (
     AuthContext,
     aware,
@@ -407,6 +408,8 @@ class RegisterRequest(BaseModel):
     turnstile_token: str | None = None
     # Honeypot: hidden in the SPA, so a non-empty value means a bot.
     website: str = ""
+    # The ad tag of the visit that led here (web/src/utils/visit.js).
+    source: str = ""
 
 
 class VerifyEmailRequest(BaseModel):
@@ -692,6 +695,7 @@ def register(
         terms_version=TERMS_VERSION,
         terms_accepted_at=utcnow(),
         age_confirmed_at=utcnow(),
+        signup_source=clean_source(req.source) or None,
     )
     db.add(user)
     try:

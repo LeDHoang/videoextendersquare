@@ -19,6 +19,7 @@ import {
   validateUsername,
 } from '../utils/authForm.js';
 import { replayPendingAction } from '../utils/replayPending.js';
+import { adTag } from '../utils/visit.js';
 
 const RAIL = {
   login: {
@@ -165,6 +166,7 @@ export default function AuthPage({ mode = 'login' }) {
           website: form.website,
         };
         if (turnstileToken) payload.turnstile_token = turnstileToken;
+        if (adTag()) payload.source = adTag();
         const result = await register(payload);
         // No session yet: the account is created when the emailed link is opened.
         setSent({ email: payload.email, debugToken: result?.debug_token || '' });

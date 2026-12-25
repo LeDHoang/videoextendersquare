@@ -66,6 +66,8 @@ class User(Base):
     terms_accepted_at = Column(DateTime(timezone=True), nullable=True)
     # When the person ticked "I am 13 or older"; NULL until they do. No birth date is kept.
     age_confirmed_at = Column(DateTime(timezone=True), nullable=True)
+    # The ad tag this account signed up from (server/routers/visits.py); NULL without one.
+    signup_source = Column(String(130), nullable=True)
 
 
 class AuthSession(Base):
@@ -495,6 +497,19 @@ class ViewDedup(Base):
         UniqueConstraint("post_id", "viewer_key", "window_date", name="uq_view_window"),
         Index("ix_view_dedup_created", "created_at"),
     )
+
+
+class SiteVisit(Base):
+    """One browser on one UTC day (server/routers/visits.py). Never linked to an account."""
+
+    __tablename__ = "site_visits"
+
+    id = Column(String(36), primary_key=True, default=uuid4_string)
+    visitor = Column(String(64), nullable=False, unique=True)
+    # Ad tag "utm_source/utm_campaign/utm_content"; empty without one.
+    source = Column(String(130), nullable=False, default="")
+    signed_in = Column(Boolean, nullable=False, default=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, index=True)
 
 
 class EngagementEvent(Base):
