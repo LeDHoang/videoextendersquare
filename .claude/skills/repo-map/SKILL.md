@@ -51,6 +51,8 @@ Shared: PostgreSQL (`server/social/database.py`, models `server/social/models.py
 | Account deletion, file deletion queue, retention, data export | `server/routers/account_safety.py`, `server/file_deletions.py`, `server/upload_log.py`, `server/account_export.py`, `server/routers/account_data.py` |
 | Logs, metrics, alerts | `server/observability.py`, `server/metrics.py` |
 | Frontend routes | `web/src/App.jsx`; API wrapper `web/src/api/client.js` |
+| Phone app (Expo): screens, session, flows, how to run | `mobile/README.md`, `mobile/src/features/`, `mobile/src/session/`, `mobile/e2e/`; push `server/social/push.py`; app links `server/asset_links.py`; version gate `server/routers/config.py` |
+| Word filter, blocked words | `server/word_filter.py`, `server/blocked_words.py` |
 | Deploy, prod and SIT | `deploy/`, `docs/deploy-runbook.md`, `docs/sit-runbook.md` |
 | Plans, open work | `docs/README.md`, `docs/todolist.md`, `docs/to-beta.md` |
 

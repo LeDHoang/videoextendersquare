@@ -1,6 +1,6 @@
 # ECHO Documentation Index
 
-Last updated: 2026-12-09
+Last updated: 2026-12-25
 
 ## Start here
 
@@ -16,6 +16,7 @@ Last updated: 2026-12-09
 - [Moderation runbook](moderation-runbook.md)
 - [Local staging](local-staging.md)
 - [Manual beta checks](manual-beta-checks.md)
+- [Phone app: how to release it](mobile-release.md); how to build and test it is in `mobile/README.md`
 
 ## Architecture and design
 

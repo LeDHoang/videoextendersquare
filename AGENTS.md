@@ -13,6 +13,7 @@ Single source of truth for where generated files belong. Follow this on every ta
 | Batch pipeline utilities (upscale/spatialize/playground) | `scripts/` | `batch_*.py`, `*_playground.py` |
 | Production deploy files (container entrypoint, ffmpeg wrapper, host backup cron, prod env template) | `deploy/` | `*.sh`, `env.example`; wired from `Dockerfile` / `compose.yaml` (see `docs/deploy-runbook.md`) |
 | Local staging overlay (free stand-ins for R2, the CF edge and SMTP) | `deploy/` | `compose.staging.yaml`, `Caddyfile.staging`, `env.staging.example`; the filled `.env.staging` stays gitignored (see `docs/local-staging.md`) |
+| The phone app and its tests, flows and scripts | `mobile/` | unit tests beside the code as `*.test.ts(x)`, browser flows `mobile/e2e/flows/*.spec.cjs`, phone flows `mobile/e2e/maestro/*.yaml`; output goes to the gitignored `mobile/sim-output/` (see `mobile/README.md`) |
 | One-off generated artifacts, captures, logs | `reports/` or `logs/` (both gitignored) | — |
 | Documentation you write | `docs/` | kebab-case |
 

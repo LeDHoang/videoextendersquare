@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = [ROOT / ".claude/skills/repo-map/SKILL.md", ROOT / "CLAUDE.md"]
-TOP = ("server/", "pipeline/", "core/", "web/", "ui/", "deploy/", "docs/", "scripts/", "migrations/", "tests/", ".github/", ".claude/")
+TOP = ("server/", "pipeline/", "core/", "web/", "ui/", "deploy/", "docs/", "scripts/", "migrations/", "tests/", "mobile/", ".github/", ".claude/")
 FILES = {"compose.yaml", "AGENTS.md", ".clinerules"}
 # Named as places to skip; they exist only on a developer machine.
 LOCAL_ONLY = {".claude/worktrees/"}
