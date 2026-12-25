@@ -40,6 +40,7 @@ Shared: PostgreSQL (`server/social/database.py`, models `server/social/models.py
 | App start, middleware, router list | `server/app.py` |
 | Env flags, production checks | `server/settings.py`, `server/features.py`, `server/routers/config.py` |
 | Auth, sign-up, sessions, CSRF | `server/social/auth.py`, `server/routers/social.py` |
+| Change email, signed-in devices, Terms notice, age check | `server/routers/account_security.py`, `docs/account-security.md` |
 | Posts, profiles, follows, comments | `server/routers/social.py`, `server/social/services.py` |
 | Packs | `server/routers/packs.py`, `web/src/pages/PackPage.jsx` |
 | Messages (encrypted at rest) | `server/routers/messages.py`, `server/social/message_crypto.py` |
