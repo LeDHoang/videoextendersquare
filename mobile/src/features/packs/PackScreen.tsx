@@ -9,7 +9,7 @@ import type { PackDetail, PackItem } from '@/api/types';
 import { kindLabels, many } from '@/features/explore/labels';
 import { locationKey, placeName } from '@/features/explore/locationKey';
 import { Poster } from '@/features/explore/Poster';
-import { ShareSheet } from '@/features/explore/ShareSheet';
+import { ShareSheet } from '@/features/share';
 import { PackCover } from '@/features/explore/Tile';
 import { trackPack } from '@/features/explore/trackPack';
 import { PACK_LIMITS } from '@/features/packs/packDraft';

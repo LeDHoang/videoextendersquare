@@ -5,7 +5,7 @@ import { useState, type ReactElement } from 'react';
 import { api } from '@/api/client';
 import { patchCached, useSave } from '@/api/engagement';
 import type { GridItem } from '@/features/explore/feedItems';
-import { ShareSheet } from '@/features/explore/ShareSheet';
+import { ShareSheet } from '@/features/share';
 import { PostEditSheet } from '@/features/profile/PostEditSheet';
 import { useRequireSignIn } from '@/session';
 import { ConfirmDialog, Menu, ReportSheet, errorText, useToast, type MenuItem } from '@/ui';

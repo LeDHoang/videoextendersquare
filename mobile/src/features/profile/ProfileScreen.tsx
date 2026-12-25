@@ -4,7 +4,7 @@ import { View } from 'react-native';
 
 import { useBlock } from '@/api/engagement';
 import { FULL_WIDTH } from '@/features/explore/Grid';
-import { ShareSheet } from '@/features/explore/ShareSheet';
+import { ShareSheet } from '@/features/share';
 import { ProfileView } from '@/features/profile/ProfileView';
 import { cleanName, useProfile } from '@/features/profile/useProfile';
 import { useRequireSignIn } from '@/session';
