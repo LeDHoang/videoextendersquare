@@ -94,6 +94,8 @@ export type UploadPost = {
   /** Why the server did not take the post. */
   problem: Problem | null;
   postId: string | null;
-  /** After posting: whether other people can see it. */
+  /** After posting: whether it can be seen. */
   live: 'preparing' | 'live' | 'failed' | null;
+  /** The server's picture of a live post. */
+  posterUrl: string | null;
 };

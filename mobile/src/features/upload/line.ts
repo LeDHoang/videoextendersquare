@@ -55,7 +55,7 @@ export const line = {
 const free = () => connected && AppState.currentState !== 'background';
 
 /** Resolves after `ms`, or at the next change of the network or the app. */
-function pause(ms: number | null, signal: AbortSignal): Promise<void> {
+export function pause(ms: number | null, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     const timer = ms === null ? undefined : setTimeout(done, ms);
     function end() {
@@ -77,12 +77,16 @@ function pause(ms: number | null, signal: AbortSignal): Promise<void> {
   });
 }
 
+/** Waits until the phone is online and the app is in front. True when it had to wait. */
+export async function whenFree(signal: AbortSignal): Promise<boolean> {
+  const waits = !free();
+  while (!free()) await pause(null, signal);
+  return waits;
+}
+
 /** Waits after the `cuts`-th failure in a row. True when the phone was offline or the app was away: that failure does not count. */
 export async function afterCut(cuts: number, signal: AbortSignal): Promise<boolean> {
-  if (!free()) {
-    while (!free()) await pause(null, signal);
-    return true;
-  }
+  if (await whenFree(signal)) return true;
   if (cuts >= WAIT.weakAfter) show('weak');
   await pause(Math.min(WAIT.maxMs, WAIT.firstMs * 2 ** (cuts - 1)), signal);
   return false;

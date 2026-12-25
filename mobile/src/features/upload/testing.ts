@@ -21,5 +21,5 @@ export function uploadFile(over: Partial<UploadFile> = {}): UploadFile {
 }
 
 export function uploadPost(over: Partial<UploadPost> = {}): UploadPost {
-  return { key: 'p1', files: [uploadFile()], form: emptyForm(), view: null, phase: 'editing', body: null, problem: null, postId: null, live: null, ...over };
+  return { key: 'p1', files: [uploadFile()], form: emptyForm(), view: null, phase: 'editing', body: null, problem: null, postId: null, live: null, posterUrl: null, ...over };
 }
