@@ -1245,6 +1245,7 @@ def erase_account(db: Session, user: User) -> None:
     user.bio = ""
     user.website = ""
     user.avatar_path = None
+    user.age_band = None
     user.account_type = "deleted"
     user.role = "user"
     user.status = "deleted"

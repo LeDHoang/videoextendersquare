@@ -214,6 +214,7 @@ def build(db: Session, user: User) -> dict:
             )},
             "avatar_link": email.public_url(profile["avatar_url"]) if profile["avatar_url"] else None,
             "terms_version": user.terms_version, "terms_accepted_at": _at(user.terms_accepted_at),
+            "age_band": user.age_band,
         },
         "posts": _posts(db, user.id),
         "packs": _packs(db, user.id),

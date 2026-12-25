@@ -63,6 +63,9 @@ class User(Base):
     # accounts created before acceptance was recorded, or not through /api/auth/register.
     terms_version = Column(String(32), nullable=True)
     terms_accepted_at = Column(DateTime(timezone=True), nullable=True)
+    # One of social.AGE_BANDS; NULL when sign-up did not ask. Only for rules about minors: never for
+    # recommendations, statistics or logs (the app stores forbid any other use of their age signal).
+    age_band = Column(String(8), nullable=True)
 
 
 class AuthSession(Base):
