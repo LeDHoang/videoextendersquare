@@ -6,6 +6,8 @@ appId: com.echomultiverse.app
     file: steps/sign-in.yaml
     env:
       NAME: farside
+# Not from Me: its first list is named Reels too.
+- tapOn: 'Explore'
 - tapOn: 'Reels'
 - tapOn: 'Like.*'
 - tapOn: 'Comments.*'

@@ -142,6 +142,10 @@ jobs:
 
   android:
     name: Android emulator
+    strategy:
+      fail-fast: false
+      matrix:
+        decoder: ["", "-feature -HardwareDecoder"]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -178,15 +182,15 @@ jobs:
           target: google_apis
           profile: pixel_7
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none ${{ matrix.decoder }}
           script: |
             adb reverse tcp:8787 tcp:8787
             adb install mobile/android/app/build/outputs/apk/release/app-release.apk
-            mobile/e2e/maestro/run.sh || { adb logcat -d > mobile/sim-output/maestro/phone.log; exit 1; }
+            mobile/e2e/maestro/run.sh; r=$?; adb logcat -d > mobile/sim-output/maestro/phone.log; exit $r
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: android
+          name: android${{ matrix.decoder && '-software' }}
           path: |
             mobile/sim-output/maestro
             mobile/sim-output/backend/*.log

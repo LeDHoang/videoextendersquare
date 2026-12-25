@@ -65,6 +65,8 @@ simulators give no motion, and the browser flow makes the readings up. One fault
 
 ## Known limits
 
+- Photos may have 110 megapixels as JPEG or HEIC, and 50 as PNG or WebP. The app checks the first number only, so a larger PNG is
+  refused after it was sent.
 - Look around follows the phone's gyroscope until the viewer turns that off, in the view or in Settings. On a phone without the
   sensor, dragging does the same.
 - An avatar cut from a photo above 25 megapixels is refused on Android. Making it smaller first needs `expo-image-manipulator`.

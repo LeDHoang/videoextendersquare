@@ -4,6 +4,18 @@ appId: com.echomultiverse.app
 - runFlow: steps/start.yaml
 - assertVisible: 'Like.*'
 - takeScreenshot: signed-out-reels
+# With animations off, as on the emulator, a reel waits for a tap.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          point: '50%,45%'
+      - extendedWaitUntil:
+          visible: 'Never there'
+          timeout: 4000
+          optional: true
+      - takeScreenshot: signed-out-playing
 - swipe:
     direction: UP
 - assertVisible: 'Like.*'

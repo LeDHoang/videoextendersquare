@@ -27,7 +27,7 @@ appId: com.echomultiverse.app
     commands:
       - tapOn:
           text: 'Sign out'
-          index: 1
+          rightOf: 'Cancel'
 - extendedWaitUntil:
     visible: 'Sign in'
     timeout: 20000
