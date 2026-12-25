@@ -43,13 +43,14 @@ function fingerprint(origin) {
   return hash.digest('hex');
 }
 
-/** The development build: only that one prints React's warnings. */
+/** Exports the web version of the app, unless it is up to date. */
 function build(origin) {
   const stamp = path.join(SITE, '.stamp');
   const now = fingerprint(origin);
   if (fs.existsSync(stamp) && fs.readFileSync(stamp, 'utf8') === now) return;
   console.log('Building the web version of the app');
-  run('npx', ['expo', 'export', '--platform', 'web', '--dev', '--output-dir', SITE, '--max-workers', '2'], {
+  // Not --dev: it names every route chunk after an empty file, so the ones with the same file name overwrite each other.
+  run('npx', ['expo', 'export', '--platform', 'web', '--output-dir', SITE, '--max-workers', '2'], {
     env: { ...process.env, EXPO_PUBLIC_API_ORIGIN: origin, EXPO_OFFLINE: '1', EXPO_NO_TELEMETRY: '1', CI: '1' },
   });
   fs.writeFileSync(stamp, now);
