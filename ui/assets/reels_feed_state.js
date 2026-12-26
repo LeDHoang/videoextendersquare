@@ -91,14 +91,19 @@ window.ReelsFeedState = (window.ReelsFeedState && window.ReelsFeedState.turnComm
   }
 
   // Paged /api/reels rows carry comments_count, not comments: the first page is fetched once,
-  // when the reel is viewed. A failed fetch is not retried; a comment posted meanwhile is kept.
+  // when the reel is viewed. A failed fetch marks the row (comments_failed) and is not retried
+  // until the mark is cleared; a comment posted meanwhile is kept.
   const commentLoads = new WeakMap();
   function loadComments(item, request) {
-    if (!item || item.comments !== undefined || !item.post_id) return null;
+    if (!item || item.comments !== undefined || item.comments_failed || !item.post_id) return null;
     if (!commentLoads.has(item)) {
       commentLoads.set(item, Promise.resolve()
         .then(() => request(commentsPath(item)))
-        .then((page) => addCommentPage(item, page), () => null));
+        .then((page) => addCommentPage(item, page), () => {
+          item.comments_failed = true;
+          commentLoads.delete(item);
+          return null;
+        }));
     }
     return commentLoads.get(item);
   }

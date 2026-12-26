@@ -431,7 +431,7 @@ window.WebXRVR = window.WebXRVR || (function () {
   let earthTileCenterKey = ''; // center tile of the last maintenance run
   let earthTileLastMaintain = -1;
   let earthTileAvailable = true; // false → crossfade never engages (offline/flag)
-  let earthTileLabelsAvailable = true; // false → skip requesting labels layer (e.g. 404/disabled)
+  let earthTileLabelsAvailable = true; // false → skip requesting labels layer (the host says there is none, or one failed)
   let earthTileFailures = 0;
   let earthTileBaseFade = -1;  // last opacity pushed to the base globe material
   let earthTileClock = -1;     // high-water frame time (probe scheduling)
@@ -13471,7 +13471,7 @@ window.WebXRVR = window.WebXRVR || (function () {
     earthTileLoadRatio = 1;
     earthTileFailures = 0;
     earthTileAvailable = true;
-    earthTileLabelsAvailable = true;
+    earthTileLabelsAvailable = callbacks.mapLabels !== false;
     earthAttributionText = OSM_ATTRIBUTION_TEXT_OSM_ONLY;
     earthAttributionFetched = false;
     earthTileTheme = 'light';
@@ -13913,6 +13913,7 @@ window.WebXRVR = window.WebXRVR || (function () {
     init(video, cbs) {
       videoElement = video;
       callbacks = cbs || {};
+      earthTileLabelsAvailable = callbacks.mapLabels !== false;
       lockToViewer = !isPackExperience();
       try {
         const q = (typeof location !== 'undefined' && location.search) || '';

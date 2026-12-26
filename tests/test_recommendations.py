@@ -412,6 +412,35 @@ def test_co_watch_scores_match_support_and_viewers_in_fixed_queries(app):
             assert sims[key].score == pytest.approx((1 / 2 ** 0.5) * 1 / 4)
 
 
+@BOTH_DIALECTS
+def test_first_co_watch_of_many_posts_adds_its_rows_in_one_statement(app):
+    from server.social.recommendations.events import _update_co_watch
+
+    posts = [post.id for post in seed_catalog(app, creators=4, posts_per_creator=3)]
+    with app.state.testing_session() as db:
+        for post_id in posts:
+            db.add(ActorItemAffinity(actor_key="a:one", post_id=post_id, qualified_watches=1))
+        db.flush()
+        statements = []
+        listener = lambda *args: statements.append(args[2])
+        event.listen(db.get_bind(), "before_cursor_execute", listener)
+        try:
+            _update_co_watch(db, "a:one", posts[0])
+            db.flush()
+        finally:
+            event.remove(db.get_bind(), "before_cursor_execute", listener)
+        db.commit()
+
+        # 11 new pairs and 22 new similarities: not three statements for each row.
+        assert len(statements) <= 12, statements
+        assert db.query(CoWatchPair).count() == 11
+        sims = db.query(ItemSimilarity).all()
+        assert {(row.source_post_id, row.target_post_id) for row in sims} == (
+            {(posts[0], other) for other in posts[1:]} | {(other, posts[0]) for other in posts[1:]}
+        )
+        assert all(row.support == 1 and row.score == pytest.approx(1 / 4) for row in sims)
+
+
 def test_feedback_hard_excludes_items_and_creators(app):
     posts = seed_catalog(app, creators=3, posts_per_creator=3)
     with TestClient(app) as client:

@@ -31,6 +31,17 @@ class RecommendationAttributionError(ValueError):
     pass
 
 
+def _insert_or_ignore(db: Session, model, values: dict | list[dict]):
+    """INSERT ... ON CONFLICT DO NOTHING of one row or many, for the session's database."""
+    bind = db.get_bind() if hasattr(db, "get_bind") else None
+    dialect = getattr(getattr(bind, "dialect", None), "name", "sqlite") or "sqlite"
+    if dialect == "postgresql":
+        from sqlalchemy.dialects.postgresql import insert
+    else:
+        from sqlalchemy.dialects.sqlite import insert
+    return insert(model.__table__).values(values).on_conflict_do_nothing()
+
+
 def get_or_create(db: Session, model, *filters, **create_kwargs):
     """Fetch-or-insert robust to concurrent writers.
 
@@ -47,17 +58,7 @@ def get_or_create(db: Session, model, *filters, **create_kwargs):
     row = db.query(model).filter(*filters).first()
     if row is not None:
         return row
-    table = model.__table__
-    bind = db.get_bind() if hasattr(db, "get_bind") else None
-    dialect = getattr(getattr(bind, "dialect", None), "name", "sqlite") or "sqlite"
-    if dialect == "postgresql":
-        from sqlalchemy.dialects.postgresql import insert as pg_insert
-
-        stmt = pg_insert(table).values(**create_kwargs).on_conflict_do_nothing()
-    else:
-        from sqlalchemy.dialects.sqlite import insert as lite_insert
-
-        stmt = lite_insert(table).values(**create_kwargs).on_conflict_do_nothing()
+    stmt = _insert_or_ignore(db, model, create_kwargs)
     for _ in range(3):
         db.execute(stmt)
         row = db.query(model).filter(*filters).first()
@@ -257,7 +258,8 @@ def _update_affinity_row(row, value: float, event: EngagementEvent) -> None:
 def _update_co_watch(db: Session, actor_key: str, post_id: str) -> None:
     """Refresh co-watch pairs and similarities between *post_id* and the
     actor's 20 most recent watches, with a fixed number of set-based queries
-    (one per table) instead of several per pair."""
+    (one per table, and an insert plus a second read where rows are missing)
+    instead of several per pair."""
     recent = (
         db.query(ActorItemAffinity.post_id)
         .filter(
@@ -279,10 +281,20 @@ def _update_co_watch(db: Session, actor_key: str, post_id: str) -> None:
     )
 
     now = utcnow()
-    pairs = {
-        (pair.left_post_id, pair.right_post_id): pair
-        for pair in db.query(CoWatchPair).filter(CoWatchPair.actor_key == actor_key, touches_post)
-    }
+
+    def load_pairs():
+        rows = db.query(CoWatchPair).filter(CoWatchPair.actor_key == actor_key, touches_post)
+        return {(pair.left_post_id, pair.right_post_id): pair for pair in rows}
+
+    pairs = load_pairs()
+    # Sorted, so two writers that add the same rows take them in one order.
+    missing = [
+        {"actor_key": actor_key, "left_post_id": left_id, "right_post_id": right_id}
+        for left_id, right_id in sorted(set(keys) - set(pairs))
+    ]
+    if missing:
+        db.execute(_insert_or_ignore(db, CoWatchPair, missing))
+        pairs = load_pairs()
     for left_id, right_id in keys:
         pair = pairs.get((left_id, right_id)) or get_or_create(
             db,
@@ -310,9 +322,9 @@ def _update_co_watch(db: Session, actor_key: str, post_id: str) -> None:
         .group_by(ActorItemAffinity.post_id)
         .all()
     )
-    similarities = {
-        (row.source_post_id, row.target_post_id): row
-        for row in db.query(ItemSimilarity).filter(
+
+    def load_similarities():
+        rows = db.query(ItemSimilarity).filter(
             ItemSimilarity.method == "co_watch",
             ItemSimilarity.model_version == "co-watch-v1",
             or_(
@@ -320,7 +332,17 @@ def _update_co_watch(db: Session, actor_key: str, post_id: str) -> None:
                 and_(ItemSimilarity.target_post_id == post_id, ItemSimilarity.source_post_id.in_(others)),
             ),
         )
-    }
+        return {(row.source_post_id, row.target_post_id): row for row in rows}
+
+    similarities = load_similarities()
+    wanted = {*keys, *((right_id, left_id) for left_id, right_id in keys)}
+    missing = [
+        {"source_post_id": source_id, "target_post_id": target_id, "method": "co_watch", "model_version": "co-watch-v1"}
+        for source_id, target_id in sorted(wanted - set(similarities))
+    ]
+    if missing:
+        db.execute(_insert_or_ignore(db, ItemSimilarity, missing))
+        similarities = load_similarities()
     for left_id, right_id in keys:
         support = supports.get((left_id, right_id), 0)
         cosine = support / math.sqrt(max(1, viewers.get(left_id, 0)) * max(1, viewers.get(right_id, 0)))

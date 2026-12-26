@@ -91,6 +91,11 @@ def _configured_templates() -> tuple[str, ...]:
         return ()
 
 
+def map_labels_enabled() -> bool:
+    """A labels upstream is configured. The player reads this (feed data) and asks for no labels tile without one."""
+    return bool(_upstream_template("labels"))
+
+
 def _uses_esri() -> bool:
     return "arcgisonline" in (_upstream_template("base") or "").lower()
 
@@ -390,7 +395,7 @@ def _serve_tile(layer: str, z: int, x: int, y: int, request: Request):
             status_code=404,
             detail={"code": "MAP_TILES_DISABLED", "message": "Map tiles are disabled on this server."},
         )
-    if layer == "labels" and not _upstream_template("labels"):
+    if layer == "labels" and not map_labels_enabled():
         # Labels opt-in: no labels upstream configured (default) → fast 404.
         # The client treats labels failure as non-fatal and renders base-only.
         raise HTTPException(
