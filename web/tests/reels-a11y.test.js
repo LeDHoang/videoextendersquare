@@ -143,7 +143,7 @@ test('signed-in Safari pass fixes: opaque toggled keys, no repeated name, card c
   assert.doesNotMatch(html, /\.action-btn(\.active|:hover) \{\n    background: color-mix\(in srgb, var\(--sx-accent\) 14%, transparent\);/);
   assert.match(html, /creator\.display_name\.toLowerCase\(\) !== creator\.username\.toLowerCase\(\)/);
   assert.match(html, /currentUser && currentUser\.role === 'admin'\n\s*\? "Your browser can't play this reel's format\. Choose PLAYS EVERYWHERE/);
-  assert.match(html, /: "Your browser can't play this reel's format\. Skip to the next reel\."\);/);
+  assert.match(html, /: "Your browser can't play this reel's format\. Skip to the next reel\.", '', poster\);/);
   assert.match(html, /@media \(max-width: 480px\) \{\n    \/\* The card's text stays clear of the rail[\s\S]*?\.video-error-overlay \{\n      padding-left: 72px;\n      padding-right: 72px;/);
 });
 

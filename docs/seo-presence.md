@@ -153,6 +153,10 @@ free posting are the hook. Write posts in the local language where possible.
 | 2026-12-26 | Google AI Mode | "what is echomultiverse.com": correct, from our home page. "where can I post and share my VR180 and 360 video": YouTube, DeoVR, Meta Quest TV, Facebook and Vimeo, not ECHO |
 | 2026-12-26 | DNS and redirect, Cloudflare | `www` record added (A `192.0.2.1`, proxied) with a Redirect Rule: `http*://www.echomultiverse.com/*` goes to `https://echomultiverse.com/${2}`, 301, query string kept. Checked over http and https, with a path and with `utm` tags |
 | 2026-12-26 | Other sites in Google | Reddit: posts in r/virtualreality and r/MetaQuestVR, all ours. X and Instagram: nothing with `site:`. No independent site found |
+| 2026-12-26 | Search Console, URL Inspection | Indexed: `/`, both landing pages, `/about`, `/reels` (all crawled 12-24), `/profile/echo_archive` (12-17), `/profile/neonrider` (12-18). Live tests of `/` and both profiles show real content. Indexing requested for those three; sitemap resubmitted (last read 12-24, still with 273 tags) |
+| 2026-12-26 | Search Console, Performance (28 days, data to 12-24) | 2 clicks, 53 impressions, position 11.4. United States: 0 clicks, 18 impressions, position 10.4. Top query "test22" (12 impressions). No impressions for queries containing "echo multiverse", "vr social", "vr180" or "360 video" |
+| 2026-12-26 | Search Console, Pages and Video pages | Pages unchanged: 213 indexed, 231 not (data from 12-21). Video pages (data from 12-24): 11 indexed (10 reels and `/reels`), 135 not, of which 128 "Video isn't on a watch page": 127 reels and `/explore` |
+| 2026-12-26 | Likely reason Google rejects the reels | Google's renderer does not play our video. In the three reels inspected, the file it found is the one the player falls back to after an error. Rendered with video refused, a reel showed "CAN'T PLAY THIS REEL. ... It may have been removed" over the whole player. Changed on `feat/social-links`, not released: the video shows the reel's poster under a small notice. After the release, inspect a rejected reel again and click "Validate fix" |
 
 ## 6. Next steps (from the 2026-12-23 review)
 
