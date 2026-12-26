@@ -9,21 +9,28 @@ import { useEffect, useRef, useState } from 'react';
 const DRIFT = 2.2; // degrees a second, until the visitor takes over
 const KEY_STEP = 12;
 const MAX_PITCH = 60;
+const MAX_PITCH_HALF = 20;
 
 const VERTEX = 'attribute vec2 a; varying vec2 p; void main() { p = a; gl_Position = vec4(a, 0., 1.); }';
 const FRAGMENT = `precision highp float;
-varying vec2 p; uniform sampler2D frame; uniform vec2 look; uniform vec2 reach;
+varying vec2 p; uniform sampler2D frame; uniform vec2 look; uniform vec2 reach; uniform float turns;
 void main() {
   vec3 d = normalize(vec3(p * reach, -1.));
   float c = cos(look.y), s = sin(look.y);
   d = vec3(d.x, d.y * c - d.z * s, d.y * s + d.z * c);
-  gl_FragColor = texture2D(frame, vec2((atan(d.x, -d.z) + look.x) / 6.2831853 + .5, .5 - asin(clamp(d.y, -1., 1.)) / 3.1415927));
+  gl_FragColor = texture2D(frame, vec2((atan(d.x, -d.z) + look.x) * turns / 6.2831853 + .5, .5 - asin(clamp(d.y, -1., 1.)) / 3.1415927));
 }`;
 
 const rad = (degrees) => (degrees * Math.PI) / 180;
 
+/** How far a VR180 view may turn to each side before the edge of the half dome shows. */
+export function halfTurn(fov, width, height) {
+  const across = Math.atan((Math.tan(rad(fov) / 2) * width) / height) * (180 / Math.PI);
+  return Math.max(0, 87 - across);
+}
+
 /** Returns draw(yaw, pitch, fov), or null when the browser cannot run it. */
-function makeRenderer(canvas, picture) {
+function makeRenderer(canvas, picture, half) {
   // WebGL 2: version 1 draws black when a repeating texture is not a power of two (3840 x 1920).
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: false });
   if (!gl || gl.getParameter(gl.MAX_TEXTURE_SIZE) < picture.naturalWidth) return null;
@@ -48,6 +55,7 @@ function makeRenderer(canvas, picture) {
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, picture);
   const look = gl.getUniformLocation(program, 'look');
   const reach = gl.getUniformLocation(program, 'reach');
+  gl.uniform1f(gl.getUniformLocation(program, 'turns'), half ? 2 : 1);
   return (yaw, pitch, fov) => {
     const scale = Math.min(window.devicePixelRatio || 1, 2);
     const width = Math.round(canvas.clientWidth * scale);
@@ -64,10 +72,10 @@ function makeRenderer(canvas, picture) {
   };
 }
 
-/* scene: { frame, still, alt, credit, yaw, pitch, fov } - the view must match the still. */
+/* scene: { frame, still, alt, credit, yaw, pitch, fov, half } - the view must match the still; half: a VR180 frame. */
 export default function LookWindow({ scene }) {
   const canvasRef = useRef(null);
-  const lookRef = useRef({ yaw: scene.yaw, pitch: scene.pitch, held: null, drift: true });
+  const lookRef = useRef({ yaw: scene.yaw, pitch: scene.pitch, held: null, drift: true, way: 1 });
   const [live, setLive] = useState(false);
 
   useEffect(() => {
@@ -80,8 +88,15 @@ export default function LookWindow({ scene }) {
     let draw = null;
     let seen = false;
     const tick = (now) => {
-      if (look.drift && !still && last) look.yaw += (DRIFT * Math.min(now - last, 100)) / 1000;
+      if (look.drift && !still && last) look.yaw += (look.way * DRIFT * Math.min(now - last, 100)) / 1000;
       last = now;
+      if (scene.half) {
+        const limit = halfTurn(scene.fov, canvas.clientWidth, canvas.clientHeight);
+        if (Math.abs(look.yaw) > limit) {
+          look.way = -Math.sign(look.yaw);
+          look.yaw = Math.sign(look.yaw) * limit;
+        }
+      }
       const view = [look.yaw, look.pitch, canvas.clientWidth, canvas.clientHeight].join();
       if (view !== shown) draw(look.yaw, look.pitch, scene.fov);
       shown = view;
@@ -94,7 +109,7 @@ export default function LookWindow({ scene }) {
     };
     const picture = new Image();
     picture.onload = () => {
-      draw = makeRenderer(canvas, picture);
+      draw = makeRenderer(canvas, picture, scene.half);
       if (!draw) return;
       draw(look.yaw, look.pitch, scene.fov); // an undrawn canvas is black
       setLive(true);
@@ -121,7 +136,8 @@ export default function LookWindow({ scene }) {
     const look = lookRef.current;
     look.drift = false;
     look.yaw += yaw;
-    look.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, look.pitch + pitch));
+    const steepest = scene.half ? MAX_PITCH_HALF : MAX_PITCH;
+    look.pitch = Math.max(-steepest, Math.min(steepest, look.pitch + pitch));
   };
   const onPointerDown = (event) => {
     lookRef.current.held = { x: event.clientX, y: event.clientY };

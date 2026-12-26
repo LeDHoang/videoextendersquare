@@ -52,8 +52,8 @@ export default function App() {
           <Route index element={<HomePage />} />
           <Route path="/share-vr180-360-video" element={<LandingPage page="share" />} />
           <Route path="/vr-social-media" element={<LandingPage page="social" />} />
-          <Route path="/vr180-videos" element={<WatchPage path="/vr180-videos" />} />
-          <Route path="/360-videos" element={<WatchPage path="/360-videos" />} />
+          <Route path="/vr180-videos" element={<WatchPage key="vr180" path="/vr180-videos" />} />
+          <Route path="/360-videos" element={<WatchPage key="360" path="/360-videos" />} />
           <Route path="/guides" element={<GuidesPage />} />
           <Route path="/guides/:slug" element={<GuidePage />} />
           <Route path="/image" element={<RequireAuth adminOnly><ImagePage /></RequireAuth>} />

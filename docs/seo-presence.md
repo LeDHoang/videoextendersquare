@@ -38,6 +38,9 @@ limits (95 MB video, 50 MB photo): change them together with `SX_MAX_*_UPLOAD_MB
 The watch pages and the guides keep their text in `web/src/content/` (`watch.json`, `guides.json`),
 read by both the app and the server. A new guide is one more entry in `guides.json`: the page, the
 list on `/guides` and the sitemap follow from it. The file-size and sending guides also state the 95 MB limit.
+The places to look around in on a watch page (`scenes` in `watch.json`) are still frames of public reels: each one needs
+`watch-<id>-frame.webp` (the whole frame), `-view.webp` (the first view, 12:5, same yaw, pitch and fov) and `-thumb.webp`
+in `web/public/assets/landing/`, and a line in the `LICENSE.md` there.
 
 ### Which page answers which search
 
