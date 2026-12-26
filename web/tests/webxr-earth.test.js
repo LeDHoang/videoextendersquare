@@ -4,7 +4,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 
 const threeSource = readFileSync(new URL('../../ui/assets/three.min.js', import.meta.url), 'utf8');
-const threeR186BuildSource = readFileSync(new URL('../node_modules/three/build/three.module.js', import.meta.url), 'utf8');
+const threeBuildSource = readFileSync(new URL('../node_modules/three/build/three.module.js', import.meta.url), 'utf8');
 const uiCanvasSource = readFileSync(new URL('../../ui/assets/vr_ui_canvas.js', import.meta.url), 'utf8');
 const lensSource = readFileSync(new URL('../../ui/assets/vr_lens.js', import.meta.url), 'utf8');
 const rendererSource = readFileSync(new URL('../../ui/assets/webxr_vr.js', import.meta.url), 'utf8');
@@ -2479,6 +2479,26 @@ test('fix27: the first VR entry shows the dock and guide once (localStorage flag
   assert.equal(store.echo_vr_guide_seen_v1, '1');
   const second = await enterLiveSession({ globals: { XRWebGLLayer, localStorage } });
   assert.equal(second.renderer.__test.getScreenState().controlsVisible, false, 'later entries start hidden');
+});
+
+// Since r187 three.js puts the XR camera on the left eye, not between the eyes.
+test('in VR the head position is the midpoint of the two eyes', async () => {
+  let xrFrame = null;
+  const { renderer, session } = await enterLiveSession({}, { requestAnimationFrame: (cb) => { xrFrame = cb; return 1; } });
+  const eyeView = (eye, x, z) => ({
+    eye,
+    transform: { matrix: [0, 0, -1, 0, 0, 1, 0, 0, 1, 0, 0, 0, x, 1.7, z, 1] }, // head turned 90°
+    projectionMatrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1.002, -1, 0, 0, -0.2002, 0],
+  });
+  const pose = {
+    transform: { position: { x: 0.5, y: 1.7, z: -0.2 } },
+    views: [eyeView('left', 0.5, -0.168), eyeView('right', 0.5, -0.232)],
+  };
+  xrFrame(16, { session, getViewerPose: () => pose });
+  const head = renderer.__test.getHeadPosition();
+  closeTo(head.x, 0.5);
+  closeTo(head.y, 1.7);
+  closeTo(head.z, -0.2);
 });
 
 test('locked UI takes the eye height from the first XR viewer pose, not the default camera', async () => {
@@ -5231,11 +5251,11 @@ test('North Up maps geographic focus and north tangent to the tilted view basis'
   renderer.stopPreview();
 });
 
-test('Earth shaders use valid r186 chunks and preserve rim alpha before output', () => {
-  assert.match(threeR186BuildSource, /var beginnormal_vertex =/);
-  assert.match(threeR186BuildSource, /var project_vertex =/);
-  assert.match(threeR186BuildSource, /var opaque_fragment =/);
-  assert.match(threeR186BuildSource, /var dithering_fragment =/);
+test('Earth shaders use valid three.js chunks and preserve rim alpha before output', () => {
+  assert.match(threeBuildSource, /var beginnormal_vertex =/);
+  assert.match(threeBuildSource, /var project_vertex =/);
+  assert.match(threeBuildSource, /var opaque_fragment =/);
+  assert.match(threeBuildSource, /var dithering_fragment =/);
   assert.match(rendererSource, /replace\('#include <begin_vertex>', '#include <begin_vertex>/);
   assert.match(rendererSource, /vEarthRimViewPosition = - mvPosition\.xyz/);
   assert.match(rendererSource, /diffuseColor\.a \*= earthRim;\s*#include <opaque_fragment>/);
@@ -5245,8 +5265,8 @@ test('Earth shaders use valid r186 chunks and preserve rim alpha before output',
   assert.match(rendererSource, /uEarthCapStart/);
   assert.match(rendererSource, /smoothstep\(uEarthCapStart, uEarthCapEnd, earthCapAngle\)/);
   assert.match(rendererSource, /earth-half-angle-adaptive-v5/);
-  // Per-fragment equirect lookup replaces r186's map chunk (no polar swirl).
-  assert.match(threeR186BuildSource, /var map_fragment = "#ifdef USE_MAP/);
+  // Per-fragment equirect lookup replaces three's map chunk (no polar swirl).
+  assert.match(threeBuildSource, /var map_fragment = "#ifdef USE_MAP/);
   assert.match(rendererSource, /replace\('#include <map_fragment>'/);
   assert.match(rendererSource, /textureGrad\(map, vec2\(earthU, earthV\)/);
   assert.match(rendererSource, /earthScaleDistanceKm/);
