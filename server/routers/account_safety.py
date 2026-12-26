@@ -753,7 +753,9 @@ def moderation_stats(
                 "by_status": by_status,
             },
             "registrations": {
-                "active": _windowed(between(User.created_at, User.status == "active"), now, delta, floor),
+                "active": _windowed(
+                    between(User.created_at, User.status == "active", User.account_type == "real"), now, delta, floor,
+                ),
                 "pending": _windowed(between(User.created_at, User.status == "pending"), now, delta, floor),
             },
             "messages": {
@@ -937,7 +939,7 @@ def moderation_stats_hourly(
             "reports": hourly(Report.created_at),
             "support_requests": hourly(SupportRequest.created_at),
             "posts": hourly(Post.created_at),
-            "signups": hourly(User.created_at, User.status == "active"),
+            "signups": hourly(User.created_at, User.status == "active", User.account_type == "real"),
             "unverified": hourly(User.created_at, User.status == "pending"),
             "messages": hourly(DirectMessage.created_at),
             "credits_captured": hourly(
