@@ -145,6 +145,7 @@ describe.each(PAGES)('$name explore page past its first page', (page) => {
 describe.each(PAGES)('$name explore page when the feed fails', (page) => {
   beforeEach(() => {
     vi.stubGlobal('localStorage', memoryStorage());
+    vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} });
   });
 
   afterEach(() => {

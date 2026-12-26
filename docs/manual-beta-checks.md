@@ -6,16 +6,16 @@ Placeholders: `<domain>` is the app origin and `media.<domain>` the R2 public ho
 
 ## 1. CORS and cache at the edge
 
-These checks prove the Transform Rule and bucket CORS make every cached copy CORS-safe, whatever request filled the cache first. Use a freshly published reel, so its URL has not been cached yet.
+These checks prove the Transform Rule and bucket CORS make every cached copy CORS-safe, whatever request filled the cache first. Use a freshly published reel, so its URL has not been cached yet. The commands send GET and drop the body, because a HEAD request (`curl -I`) never shows a `HIT` on `media.`.
 
 ```bash
 M=https://media.<domain>/<key>
 O=https://<domain>
 
 # A. Plain request first (what a React <video> sends: no Origin)
-curl -sI "$M" | grep -iE '^(HTTP|access-control|cf-cache-status|content-type)'
+curl -s -o /dev/null -D - "$M" | grep -iE '^(HTTP|access-control|cf-cache-status|content-type)'
 # B. Then a CORS range request (what WebXR sends)
-curl -sI -H "Origin: $O" -H "Range: bytes=0-1" "$M" \
+curl -s -o /dev/null -D - -H "Origin: $O" -H "Range: bytes=0-1" "$M" \
   | grep -iE '^(HTTP|access-control|content-range|accept-ranges|cf-cache-status)'
 ```
 
@@ -23,8 +23,8 @@ curl -sI -H "Origin: $O" -H "Range: bytes=0-1" "$M" \
 - [ ] B returns `206`, `access-control-allow-origin: https://<domain>` and `content-range: bytes 0-1/<size>`.
 - [ ] B shows `cf-cache-status: HIT`. Run B again if the first try shows `MISS`.
 - [ ] Repeat with the **order reversed** (B, then A) on another fresh reel. Both requests still carry ACAO, and the second one is a `HIT`.
-- [ ] `curl -sI https://<domain>/api/readyz` shows `cf-cache-status: DYNAMIC` or `BYPASS`, never `HIT`.
-- [ ] A map tile, `curl -sI https://<domain>/api/reels/map-tiles/<z>/<x>/<y>` (copy a real path from DevTools), reaches `HIT` on the second request.
+- [ ] `curl -s -o /dev/null -D - https://<domain>/api/readyz` shows `cf-cache-status: DYNAMIC` or `BYPASS`, never `HIT`.
+- [ ] A map tile, `curl -s -o /dev/null -D - https://<domain>/api/reels/map-tiles/<z>/<x>/<y>` (copy a real path from DevTools), reaches `HIT` on the second request.
 
 ## 2. Two-browser pass
 
