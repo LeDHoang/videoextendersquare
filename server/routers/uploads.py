@@ -875,18 +875,18 @@ def my_uploads(
     }
 
 
-# One publish at a time per person and stage: the second of two finds the first one's post.
+# One publish at a time per person and source: the second of two finds the first one's post.
 _publishing: WeakValueDictionary = WeakValueDictionary()
 
 
-def _stage_post(db: Session, user_id: str, stage_id: str) -> tuple[str, Post | None]:
-    """The id a post of this stage gets, and that post when it exists.
+def _source_post(db: Session, user_id: str, source: str) -> tuple[str, Post | None]:
+    """The id a post of this source (a stage or a job) gets, and that post when it exists.
 
-    The id follows from the person and the stage, so the primary key keeps a
-    stage from becoming two posts. A deleted or failed post does not count:
-    the stage can be posted again, under the next id.
+    The id follows from the person and the source, so the primary key keeps a
+    source from becoming two posts. A deleted or failed post does not count:
+    the source can be posted again, under the next id.
     """
-    post_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"echo-upload:{user_id}:{stage_id}"))
+    post_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"echo-upload:{user_id}:{source}"))
     while (post := db.get(Post, post_id)) and (post.deleted_at is not None or post.status == "failed"):
         post_id = str(uuid.uuid5(uuid.NAMESPACE_URL, post_id))
     return post_id, post
@@ -899,19 +899,20 @@ def publish_upload(
     context: AuthContext = Depends(require_auth_csrf),
     db: Session = Depends(get_db),
 ):
-    """Create an owned post of the chosen file. A stage makes one post: asked again
-    (an app that lost the answer), the reply is the post it already made."""
-    if not req.stage_id:
+    """Create an owned post of the chosen file. A stage or a job makes one post: asked
+    again (an app that lost the answer), the reply is the post it already made."""
+    source = req.stage_id or (req.job_id and f"job:{req.job_id}")
+    if not source:
         return _publish_once(req, request, context, db, None)
     user_id = context.user.id
     db.commit()  # Waiting holds no pooled connection.
-    with _publishing.setdefault((user_id, req.stage_id), threading.Lock()):
-        post_id, post = _stage_post(db, user_id, req.stage_id)
+    with _publishing.setdefault((user_id, source), threading.Lock()):
+        post_id, post = _source_post(db, user_id, source)
         if post is None:
             try:
                 return _publish_once(req, request, context, db, post_id)
             except IntegrityError:
-                post = _stage_post(db, user_id, req.stage_id)[1]
+                post = _source_post(db, user_id, source)[1]
                 if post is None:
                     raise
     preview_url = shared_preview_urls(post)["preview_url"] if post.media_type == "image" else None

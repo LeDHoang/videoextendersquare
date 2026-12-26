@@ -1,4 +1,4 @@
-"""A staged upload makes one post, however often its publish request is sent.
+"""A staged upload or a finished job makes one post, however often its publish request is sent.
 
 SQLite by default; set SX_TEST_POSTGRES_URL (a throwaway database whose tables
 are dropped and recreated per test) to run the same checks on PostgreSQL.
@@ -21,6 +21,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from test_media_store import register
+from server.jobs import JobStatus, job_manager
 from server.routers import image as image_router
 from server.routers import social, uploads
 from server.routers import video as video_router
@@ -170,3 +171,21 @@ def test_a_stage_id_leads_only_to_the_persons_own_post(client, tmp_path):
     client.cookies.clear()
     _user(client, "other")
     assert _publish(client, body).status_code == 403
+
+
+def test_the_same_job_again_answers_with_its_post(client, tmp_path):
+    user = _user(client, "maker")
+    result = tmp_path / "made.png"
+    Image.new("RGB", (64, 64), (1, 2, 3)).save(result)
+    job_id = job_manager.create_job("image", owner_id=user["id"])
+    record = job_manager.get_job(job_id)
+    record.status, record.result = JobStatus.COMPLETE, {"path": str(result)}
+    body = {"kind": "image", "title": "Once", "job_id": job_id}
+    try:
+        first = _publish(client, body)
+        assert first.status_code == 200, first.text
+        assert _publish(client, body).json() == first.json()
+        with client.Session() as db:
+            assert db.query(Post).count() == 1
+    finally:
+        job_manager.discard_job(job_id)
