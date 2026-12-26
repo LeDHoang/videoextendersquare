@@ -211,6 +211,7 @@ So: "Tracking" is No in Apple's form, and the app must not show the tracking pro
 | Support requests | `server/social/models.py:844` | Customer Support | Other user-generated content |
 | Views, watch time, likes, follows | `server/social/models.py:477`, `:506` | Product Interaction | App interactions |
 | Search words, for about a day | `server/routers/reels.py:2045` | Search History | In-app search history |
+| Credits held and spent on AI versions | `server/social/models.py` (`CreditAccount`, `CreditLedgerEntry`) | Purchase History | Purchase history |
 | Two random ids that stay for one year (viewer, device); push token, kept until sign-out | `server/social/auth.py:349`, `:375`, `server/social/models.py:78`, `server/social/push.py` | Device ID | Device or other IDs |
 | Coded IP address, app or browser name per session | `server/social/models.py:75`, `:76` | Other Data | Device or other IDs |
 | Age group, and when the person confirmed being 13 or older | `server/social/models.py:69`, `:71` | Other Data | Other info |
@@ -220,7 +221,8 @@ Purposes. Views, watch time, likes, follows: App Functionality and Personalizati
 App Functionality, in Google's words "Fraud prevention, security". Everything else: App Functionality.
 
 Google's other questions: encrypted in transit, Yes. People can ask for deletion, Yes, with the `/delete-account` address. Shared with others, No:
-hosting, email and error reporting work for us, and posts are public because the person publishes them.
+hosting, email and error reporting work for us, and posts are public because the person publishes them. Extend sends the chosen photo or video to fal.ai,
+which works for us too, after the person agrees in the app. Read fal.ai's terms once more before answering: if it may use the files for itself, the answer is Yes.
 
 ### Answers that depend on open work
 
@@ -229,7 +231,8 @@ hosting, email and error reporting work for us, and posts are public because the
   storage lies uncleaned in the private bucket until the server fetches it, one day at most; a kind of file the cleaner does not know is kept as it
   is (its first lines list them). The app never asks for the phone's location.
 - **Crash data, performance data.** No in version 1. Yes as soon as a crash reporter is in the app.
-- **Purchases, contacts, health, browsing history, audio recordings.** No. The motion sensor is read on the phone and nothing is sent.
+- **Purchases.** Nothing can be bought in the app, but it shows and spends credits that may have been bought on the site. Hence the line above.
+- **Contacts, health, browsing history, audio recordings.** No. The motion sensor is read on the phone and nothing is sent.
 
 ### Permissions in the build
 
@@ -300,7 +303,14 @@ without consent ([news item](https://developer.apple.com/news/?id=vvzx6cul)). Go
 
 **"A repackaged website" (4.2).** The screens are native. Only "Look around" uses a web view, and it draws one video. Say so in the review notes.
 
-**Money.** The app must not mention credits, prices or the web shop, in any country. Check the texts of notices and help pages too.
+**Money.** Extend and Extend+ show what a job costs in credits and how many the account has, and spend those (owner's decision, 27 December 2026). The app
+must not sell credits, show a price in money, or say or hint that credits are sold elsewhere, in any country. Check the texts of notices and help pages too.
+The risk that stays: Apple may still ask for in-app purchase, because credits bought on the site unlock something in the app (3.1.1, 3.1.3(b)). The way
+out without a new build is to turn credits off on the server (`SX_CREDITS_ENABLED`): the app then hides both, but so does the site.
+
+**A third party's AI (5.1.2(i)).** Extend sends the photo or video to fal.ai. The app says so beside the button and asks once per account and phone before the
+first one, with a link to the Privacy Policy. Extend+ runs our own model on a rented server, so it does not ask. Give the review account enough credits for
+one of each, and say in the review notes where they are: Upload, pick a video, "How it is made".
 
 **Outside the stores: intimate images.** The United States law on them applies to the site today, with or without an app. The form is `/support?category=intimate_image`: it works
 without an account, and staff see REMOVE BY, 48 hours after the request ([FTC guide](https://www.ftc.gov/business-guidance/resources/complying-take-it-down-act)).

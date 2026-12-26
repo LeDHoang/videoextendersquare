@@ -31,10 +31,46 @@ export type StageResult = Frame & {
   stereo_half?: false;
 };
 
+/** original: posted as it is. extend: AI fills it out to another shape. extendPlus: AI builds a 4K 180° video from a clip. */
+export type Way = 'original' | 'extend' | 'extendPlus';
+export type Shape = '1:1' | '16:9' | '9:16';
+
+/** How the AI version is to be made. */
+export type Choice = {
+  way: Way;
+  shape: Shape;
+  /** Cloud AI raises the resolution as well. */
+  sharper: boolean;
+  /** The part of a video to take, in seconds. */
+  start: number;
+  seconds: number;
+};
+
+/** The AI version of a file: a job on the server that was paid with credits. */
+export type Render = {
+  choice: Choice;
+  /** asking: the server is asked to start it. working: it runs. ready: it can be posted. */
+  phase: 'asking' | 'working' | 'ready' | 'failed';
+  /** One quote pays for one job, so asking again with it never pays twice. */
+  quoteId: string;
+  /** The server may have been asked already: the answer can be lost. */
+  asked: boolean;
+  jobId: string | null;
+  /** What it is doing, in words, and how far it is, from 0 to 1. */
+  text: string;
+  share: number | null;
+  /** The copy that every phone plays. */
+  url: string | null;
+  /** Why it failed, in words for the person. */
+  problem: string | null;
+};
+
 /** The body of POST /api/uploads/publish. */
 export type PublishBody = {
   kind: Kind;
-  stage_id: string;
+  /** The file as it is, or the job that made its AI version. */
+  stage_id?: string;
+  job_id?: string;
   extra_stage_ids?: string[];
   title: string;
   caption: string;
@@ -90,6 +126,10 @@ export type UploadPost = {
   form: Form;
   /** The person's own choice; null follows what the server found. */
   view: View | null;
+  /** Set once the person has paid for an AI version. It is posted in the place of the file. */
+  render?: Render | null;
+  /** The jobs of earlier AI versions of this post. */
+  earlierJobs?: string[];
   /** queued: the person pressed Post, and it goes out when its files are ready. */
   phase: 'editing' | 'queued' | 'publishing' | 'posted';
   /** What was sent. It stays the same until the server answers, because repeating it gives the same post. */

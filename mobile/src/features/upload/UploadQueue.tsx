@@ -81,5 +81,16 @@ export function UploadQueue() {
     if (path !== `/upload/${done.key}`) toast(`“${done.form.title.trim()}” is live.`, { label: 'See it', onPress: () => router.push(`/reels/${done.postId}`) });
   }, [posts, toast, path]);
 
+  const making = useRef<string[]>([]);
+  useEffect(() => {
+    const ended = posts.find(({ key, render }) => making.current.includes(key) && (render?.phase === 'ready' || render?.phase === 'failed'));
+    making.current = posts.filter(({ render }) => render?.phase === 'asking' || render?.phase === 'working').map((post) => post.key);
+    if (!ended) return;
+    const isMade = ended.render!.phase === 'ready';
+    haptic(isMade ? 'success' : 'error');
+    const page = `/upload/${ended.key}` as const;
+    toast(isMade ? 'Your AI version is ready.' : 'Your AI version did not work.', path === page ? undefined : { label: 'See it', onPress: () => router.push(page) });
+  }, [posts, toast, path]);
+
   return null;
 }

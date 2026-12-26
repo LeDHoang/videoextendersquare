@@ -16,9 +16,10 @@ Decisions by the owner:
 2. Content check before publishing: a word filter only. No picture check, no staff review, no automatic hiding.
 3. The legal blanks (company, address, contact emails, dates) stay blank for now.
 4. Deleted media: the purge that `main` already has (`SX_DELETED_MEDIA_PURGE_DAYS`, off when unset) covers it.
+5. Extend and Extend+ are in the app and spend credits the account already has. The app sells nothing and never says where credits are sold.
 
-Version 1 leaves out credits and payments, AI rendering, reel rewards, the Fal key, staff screens, WebXR, the Earth globe and
-camera capture. Phones only.
+Version 1 leaves out buying credits, reel rewards, the Fal key, staff screens, WebXR, the Earth globe and camera capture.
+Phones only.
 
 ## Where things are
 

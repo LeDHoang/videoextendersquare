@@ -1,7 +1,8 @@
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useRef, useState, type ComponentRef } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Pressable, ScrollView, View, type TextInput } from 'react-native';
+import type { KeyboardAwareScrollViewRef } from 'react-native-keyboard-controller';
 
 import { api, mediaUrl } from '@/api/client';
 import { Icon } from '@/icons';
@@ -9,10 +10,13 @@ import { useSession } from '@/session';
 import { useTheme } from '@/theme';
 import { Button, Chip, ConfirmDialog, EmptyState, Field, Header, IconButton, Kicker, Loading, Menu, Notice, ProgressBar, Rule, Screen, Switch, Text, haptic, useToast } from '@/ui';
 
+import { useOffer } from './credits';
+import { extendable, originalChoice, renderBlocker } from './extend';
 import { remove } from './files';
 import { CAPTION_MAX, PHOTOS_MAX, PLACE_MAX, TITLE_MAX, addTags, captionTags } from './form';
 import { tryNow } from './line';
-import { Preview } from './Preview';
+import { MakeChoice, RenderState } from './MakeChoice';
+import { Preview, shownOf } from './Preview';
 import { queue } from './queue';
 import { statusOf } from './status';
 import type { UploadFile, UploadPost } from './types';
@@ -55,6 +59,20 @@ function Editor({ post }: { post: UploadPost }) {
   const [blocker, setBlocker] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const title = useRef<ComponentRef<typeof TextInput>>(null);
+  const scroller = useRef<KeyboardAwareScrollViewRef>(null);
+  const offer = useOffer();
+  const { render } = post;
+  const [choice, setChoice] = useState(render?.choice ?? originalChoice());
+  const [at, setAt] = useState(choice.start);
+  const source = extendable(post);
+  const isMade = render?.phase === 'ready';
+  const isMaking = render?.phase === 'asking' || render?.phase === 'working';
+  // Only what can be made now counts: the choice stays when the file goes another way.
+  const wantsRender = offer !== null && source !== null && choice.way !== 'original';
+  // The price and its button were further down, and the page gets shorter: show how far it is.
+  useEffect(() => {
+    if (isMaking) scroller.current?.scrollTo({ y: 0, animated: true });
+  }, [isMaking]);
   const errorOf = (field: keyof typeof form) => (problem?.field === field ? problem.message : null);
   const toast = useToast();
   const { refused: before } = useLocalSearchParams<{ refused?: string }>();
@@ -88,9 +106,13 @@ function Editor({ post }: { post: UploadPost }) {
         ? NO_TITLE
         : files.some((file) => file.phase === 'failed' || file.phase === 'gone')
           ? 'One file did not get through. See above.'
-          : viewQuestion(post)
-            ? 'Choose how it plays first.'
-            : null);
+          : render
+            ? renderBlocker(render)
+            : viewQuestion(post)
+              ? 'Choose how it plays first.'
+              : wantsRender
+                ? 'Make the AI version first, or choose Original.'
+                : null);
     setBlocker(stop);
     if (!stop) {
       haptic('success');
@@ -104,6 +126,7 @@ function Editor({ post }: { post: UploadPost }) {
   return (
     <Screen
       scroll
+      scrollRef={scroller}
       padded
       style={{ gap: 24 }}
       header={<Header title="New post" subtitle="Saved on this phone" right={<IconButton icon="trash" label="Delete this draft" onPress={() => setDeleting(true)} />} />}
@@ -117,9 +140,31 @@ function Editor({ post }: { post: UploadPost }) {
           <Button label="Post" variant="primary" size="lg" hint={files.every((file) => file.phase === 'ready') ? undefined : 'It goes out when the files are there'} disabled={picker.picking !== null} onPress={submit} />
         </View>
       }>
-      <Files post={post} picker={picker} />
+      <Files post={post} picker={picker} at={at} />
       {problem && !problem.field ? <Notice tone="danger">{problem.message}</Notice> : null}
-      <ViewChoice post={post} />
+      {render && (isMaking || isMade) ? (
+        <RenderState post={post} render={render} />
+      ) : offer && source ? (
+        <MakeChoice
+          post={post}
+          result={source}
+          offer={offer}
+          choice={choice}
+          onChange={(next) => {
+            setBlocker(null);
+            setChoice(next);
+          }}
+          onMove={setAt}
+        />
+      ) : offer && files.length === 1 && files[0].phase !== 'ready' ? (
+        <View style={{ gap: 8 }}>
+          <Kicker>How it is made</Kicker>
+          <Text variant="small" color="ink2">
+            {`When the file is there, AI can extend it to another shape${offer.extendPlus && files[0].kind === 'video' ? ', or build a 4K 180° video from it' : ''}.`}
+          </Text>
+        </View>
+      ) : null}
+      {isMaking || isMade || wantsRender ? null : <ViewChoice post={post} />}
       <Field
         ref={title}
         label="Title"
@@ -173,7 +218,7 @@ function Editor({ post }: { post: UploadPost }) {
         open={deleting}
         onClose={() => setDeleting(false)}
         title="Delete this draft?"
-        body="The text goes, and the files stop sending. Your originals stay in your library."
+        body={isMaking ? 'The text goes, and the AI version stops. Your original stays in your library.' : 'The text goes, and the files stop sending. Your originals stay in your library.'}
         confirmLabel="Delete draft"
         cancelLabel="Keep it"
         destructive
@@ -187,18 +232,20 @@ function Editor({ post }: { post: UploadPost }) {
 }
 
 /** The picked files with how far they are, and what can be done about them. */
-function Files({ post, picker: { start, picking, refused } }: { post: UploadPost; picker: ReturnType<typeof usePick> }) {
+function Files({ post, picker: { start, picking, refused }, at }: { post: UploadPost; picker: ReturnType<typeof usePick>; at: number }) {
   const { files, key } = post;
   const [chosen, setChosen] = useState<UploadFile | null>(null);
   const [menu, setMenu] = useState(false);
   const [choosing, setChoosing] = useState(false);
   const [cover] = files;
   const isVideo = cover.kind === 'video';
-  const aspect = cover.width && cover.height ? cover.width / cover.height : 4 / 3;
+  const { render } = post;
+  const isMade = render?.phase === 'ready';
+  const aspect = isMade ? 1.1 : cover.width && cover.height ? cover.width / cover.height : 4 / 3;
   return (
     <View style={{ gap: 12 }}>
       {files.length === 1 ? (
-        <Preview file={cover} label={isVideo ? 'Your video' : 'Your photo'} style={{ width: '100%', aspectRatio: Math.max(aspect, 1.1), maxHeight: 360 }} />
+        <Preview file={shownOf(post)} at={isMade ? 0 : at} label={`${isMade ? 'The AI version of your' : 'Your'} ${isVideo ? 'video' : 'photo'}`} style={{ width: '100%', aspectRatio: Math.max(aspect, 1.1), maxHeight: 360 }} />
       ) : (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -16 }} contentContainerStyle={{ gap: 10, paddingHorizontal: 16 }}>
           {files.map((file, index) => (
@@ -215,7 +262,7 @@ function Files({ post, picker: { start, picking, refused } }: { post: UploadPost
         </ScrollView>
       )}
       <Progress post={post} onReplace={() => setChoosing(true)} />
-      {isVideo || files.length >= PHOTOS_MAX || isStuck(post) ? null : (
+      {isVideo || files.length >= PHOTOS_MAX || isStuck(post) || render ? null : (
         <Button label="Add photos" icon="plus" size="sm" style={{ alignSelf: 'flex-start' }} loading={picking !== null} onPress={() => setChoosing(true)} />
       )}
       {refused.length ? <Notice tone="danger">{refused.join('\n')}</Notice> : null}
@@ -280,7 +327,7 @@ function Progress({ post, onReplace }: { post: UploadPost; onReplace: () => void
   const line = useLine();
   const { files, key } = post;
   // The form shows its own errors, and the choice of a view its own question.
-  const { text, share } = statusOf({ ...post, problem: null, form: { ...post.form, title: 'x' } }, sent, line);
+  const { text, share } = statusOf({ ...post, problem: null, render: null, form: { ...post.form, title: 'x' } }, sent, line);
   const lost = files.filter((file) => file.phase === 'gone' || file.final);
   const failed = lost[0] ?? files.find((file) => file.phase === 'failed');
   if (failed) {
@@ -377,7 +424,7 @@ function OnItsWay({ post }: { post: UploadPost }) {
       {post.posterUrl ? (
         <Image source={mediaUrl(post.posterUrl)} contentFit="cover" accessible accessibilityLabel="The picture of your post" style={{ width: '100%', height: 200, backgroundColor: color.surface3 }} />
       ) : live === 'live' ? null : (
-        <Preview file={files[0]} label={files[0].kind === 'video' ? 'Your video' : 'Your photo'} style={{ width: '100%', height: 200 }} />
+        <Preview file={shownOf(post)} label={files[0].kind === 'video' ? 'Your video' : 'Your photo'} style={{ width: '100%', height: 200 }} />
       )}
       {share === null ? null : <ProgressBar value={share} label="Sending" />}
       {needsPerson && live !== 'failed' ? (

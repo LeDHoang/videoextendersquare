@@ -6,7 +6,7 @@ import { cut } from './errors';
 import { createQueue, publishBody, STORE, type Queue } from './queue';
 import { local, stage, uploadFile } from './testing';
 import * as transport from './transport';
-import type { LocalFile, PublishBody } from './types';
+import type { Choice, LocalFile, PublishBody } from './types';
 
 const mockGone = new Set<string>();
 const mockRemoved: string[] = [];
@@ -29,6 +29,7 @@ class Server {
   work = new Map<string, { filename: string; asked: number }>();
   stages = new Map<string, string>();
   posts: (PublishBody & { id: string; files: string[]; asked: number })[] = [];
+  jobs: { id: string; stage: string; quote: string; asked: number; status?: string; sent: unknown }[] = [];
   opened = 0;
   private ids = 0;
   private id = (prefix: string) => `${prefix}${(this.ids += 1)}`;
@@ -69,14 +70,28 @@ class Server {
   }
   mine() {
     return {
+      items: this.jobs.map(({ id, stage, asked, status }) => ({ job_id: id, role: 'square', source_stage_id: stage, status: status ?? (asked < 3 ? 'working' : 'ready'), media_url: `/api/video/jobs/${id}/download` })),
       processing: [...this.work].filter(([, { asked }]) => asked < 2).map(([stage_id, { filename }]) => ({ stage_id, filename })),
       stages: [...this.stages].map(([stage_id, filename]) => ({ stage_id, filename })),
     };
   }
+  /** Starts a job, which spends the quote. */
+  start(stage: string, quote: string, sent: unknown) {
+    if (!this.stages.has(stage)) throw new ApiError('Invalid or expired stage_id', 400);
+    if (this.jobs.some((job) => job.quote === quote)) throw new ApiError('Quote has already been used or expired', 409, 'INVALID_QUOTE');
+    const id = this.id('j');
+    this.jobs.push({ id, stage, quote, asked: 0, sent });
+    return { job_id: id };
+  }
+  job(id: string) {
+    const job = this.jobs.find((other) => other.id === id);
+    if (!job) throw new ApiError('Job not found', 404);
+    return { status: job.status ?? ((job.asked += 1) < 3 ? 'running' : 'complete'), progress: 0.4 };
+  }
   publish(body: PublishBody) {
-    let post = this.posts.find(({ stage_id }) => stage_id === body.stage_id);
+    let post = this.posts.find(({ stage_id, job_id }) => stage_id === body.stage_id && job_id === body.job_id);
     if (!post) {
-      const files = [body.stage_id, ...(body.extra_stage_ids ?? [])].map((id) => this.stages.get(id));
+      const files = body.job_id ? [body.job_id] : [body.stage_id!, ...(body.extra_stage_ids ?? [])].map((id) => this.stages.get(id));
       if (files.some((file) => !file)) throw new ApiError('Invalid or expired stage_id', 400);
       this.posts.push((post = { ...body, id: this.id('p'), files: files as string[], asked: 0 }));
     }
@@ -103,11 +118,20 @@ beforeEach(async () => {
   mockGone.clear();
   mockRemoved.length = 0;
   await AsyncStorage.clear();
-  jest.spyOn(api, 'post').mockImplementation((path, body) => request(() => (path === '/api/uploads/parts' ? server.open(body as never) : server.publish(body as never))));
+  jest.spyOn(api, 'post').mockImplementation((path, body) => 
+    request(() => {
+      if (path === '/api/uploads/parts') return server.open(body as never);
+      if (path === '/api/extend-plus/jobs') return server.start((body as { stage_id: string }).stage_id, (body as { quote_id: string }).quote_id, body);
+      if (path.endsWith('/cancel')) return (server.jobs.find(({ id }) => path.includes(id))!.status = 'cancelled');
+      return server.publish(body as never);
+    }),
+  );
   jest.spyOn(api, 'put').mockImplementation((path) => request(() => server.write(path.match(/parts\/(\w+)/)![1], Number(path.split('offset=')[1]), 0)));
-  jest.spyOn(api, 'form').mockImplementation((path, form) => request(() => server.claim(path.split('/')[2], String(form.get('upload_id')))));
+  jest.spyOn(api, 'form').mockImplementation((path, form) => 
+    request(() => (path.endsWith('/process') ? server.start(String(form.get('stage_id')), String(form.get('quote_id')), Object.fromEntries(form as never)) : server.claim(path.split('/')[2], String(form.get('upload_id'))))),
+  );
   jest.spyOn(api, 'get').mockImplementation((path) =>
-    request(() => (path === '/api/uploads/mine' ? server.mine() : path.startsWith('/api/posts/') ? server.look(path.split('/')[3]) : server.read(path.split('/').at(-1)!))),
+    request(() => (path === '/api/uploads/mine' ? server.mine() : path.includes('/jobs/') ? server.job(path.split('/').at(-1)!) : path.startsWith('/api/posts/') ? server.look(path.split('/')[3]) : server.read(path.split('/').at(-1)!))),
   );
   jest.mocked(transport.sendPiece).mockImplementation(async (path, _file, start, length) => {
     try {
@@ -454,4 +478,202 @@ it('stops sending and deletes the copy when the post is discarded', async () => 
   queue.add([video({ key: 'next' })]);
   await minutes(1);
   expect(only(queue).files[0].phase).toBe('ready');
+});
+
+describe('an AI version', () => {
+  const extend: Choice = { way: 'extend', shape: '1:1', sharper: false, start: 0, seconds: 2 };
+  /** A draft whose file the server has. */
+  async function draft(): Promise<[Queue, string]> {
+    const queue = createQueue();
+    await queue.open('me');
+    const key = queue.add([video()]);
+    await queue.setForm(key, FORM);
+    await minutes(0.5);
+    expect(only(queue).files[0].phase).toBe('ready');
+    return [queue, key];
+  }
+  const kept = (queue: Queue) => ({ phase: only(queue).render?.phase, problem: only(queue).render?.problem });
+
+  it('is made, shown and posted in the place of the file', async () => {
+    const [queue, key] = await draft();
+    await queue.make(key, extend, 'q1');
+    await minutes(1);
+    expect(server.jobs).toHaveLength(1);
+    expect(server.jobs[0].sent).toMatchObject({ payment_source: 'credits', quote_id: 'q1', target_aspect: '1:1', upscale_engine: 'none' });
+    expect(only(queue).render).toMatchObject({ phase: 'ready', url: `/api/video/jobs/${server.jobs[0].id}/download` });
+    expect(server.posts).toEqual([]);
+    await queue.post(key);
+    await minutes(1);
+    expect(server.posts).toHaveLength(1);
+    expect(server.posts[0]).toMatchObject({ job_id: server.jobs[0].id, title: 'Night train' });
+    expect(server.posts[0]).not.toHaveProperty('stage_id');
+    expect(server.posts[0]).not.toHaveProperty('projection');
+  });
+
+  it('of Extend+ takes only the part of the clip, and plays as 180°', async () => {
+    const [queue, key] = await draft();
+    await queue.make(key, { ...extend, way: 'extendPlus', start: 0.5, seconds: 1 }, 'q1');
+    await minutes(1);
+    expect(server.jobs[0].sent).toEqual({ stage_id: only(queue).files[0].stageId, quote_id: 'q1', trim_start: 0.5, trim_duration: 1 });
+    await queue.post(key);
+    await minutes(1);
+    expect(server.posts[0]).toMatchObject({ job_id: server.jobs[0].id, projection: 'equirect180' });
+  });
+
+  /** From the press on the price to the post. */
+  async function madeAndPosted(queue: Queue, key: string) {
+    await queue.make(key, extend, 'q1');
+    await minutes(2);
+    if (only(queue).render?.phase === 'ready') await queue.post(key);
+    await minutes(2);
+  }
+
+  it.each(['before the server gets it', 'after the server did its work'])('is paid once and posted once when any request is cut %s', async (when) => {
+    const [first, firstKey] = await draft();
+    const before = count;
+    await madeAndPosted(first, firstKey);
+    const total = count - before;
+    expect(total).toBeGreaterThan(5);
+    await first.open(null);
+    for (let at = 1; at <= total; at += 1) {
+      server = new Server();
+      await AsyncStorage.clear();
+      const [queue, key] = await draft();
+      count = 0;
+      trouble = (number, handle) => {
+        if (number !== at) return handle();
+        if (when.startsWith('after')) handle();
+        throw cut();
+      };
+      await madeAndPosted(queue, key);
+      expect([at, server.jobs.length, server.posts.map(({ job_id }) => job_id)]).toEqual([at, 1, [server.jobs[0].id]]);
+      trouble = (_, handle) => handle();
+      await queue.open(null);
+    }
+  });
+
+  it.each(['before the server gets a request', 'after the server did its work'])('is paid once when the app is killed %s, at any request', async (when) => {
+    for (let at = 1; at <= 5; at += 1) {
+      server = new Server();
+      await AsyncStorage.clear();
+      const [killed, key] = await draft();
+      let stored: string | null = null;
+      count = 0;
+      trouble = async (number, handle) => {
+        if (number < at) return handle();
+        if (number > at) return new Promise(() => {});
+        if (when.startsWith('after')) handle();
+        stored = await AsyncStorage.getItem(STORE + 'me');
+        return new Promise(() => {});
+      };
+      await killed.make(key, extend, 'q1');
+      await minutes(1);
+      await killed.open(null);
+      await AsyncStorage.setItem(STORE + 'me', stored!);
+      trouble = (_, handle) => handle();
+      const queue = createQueue();
+      await queue.open('me');
+      await minutes(2);
+      expect([at, server.jobs.length, only(queue).render?.phase]).toEqual([at, 1, 'ready']);
+      await queue.open(null);
+    }
+  });
+
+  it('finds the job when its answer was lost and the list was behind', async () => {
+    const [queue, key] = await draft();
+    const mine = server.mine.bind(server);
+    let looks = 0;
+    jest.spyOn(server, 'mine').mockImplementation(() => ((looks += 1) < 3 ? { ...mine(), items: [] } : mine()));
+    count = 0;
+    trouble = (number, handle) => {
+      if (number !== 1) return handle();
+      handle();
+      throw cut();
+    };
+    await queue.make(key, extend, 'q1');
+    await minutes(2);
+    expect(server.jobs).toHaveLength(1);
+    expect(only(queue).render?.phase).toBe('ready');
+  });
+
+  it.each([
+    [new ApiError('Insufficient credits', 402, 'INSUFFICIENT_CREDITS'), 'You do not have enough credits for this.'],
+    [new ApiError('Paused', 503, 'EXTEND_PLUS_PAUSED'), 'Extend+ is paused for now. No credits were spent.'],
+    [new ApiError('Service Unavailable', 503, 'JOB_ENQUEUE_FAILED'), 'ECHO could not start this. Try again in a few minutes.'],
+  ])('that the server refuses says why, and is not asked for again by itself', async (error, problem) => {
+    const [queue, key] = await draft();
+    const start = jest.spyOn(server, 'start').mockImplementation(() => {
+      throw error;
+    });
+    await queue.make(key, extend, 'q1');
+    await minutes(2);
+    expect(kept(queue)).toEqual({ phase: 'failed', problem });
+    expect(start).toHaveBeenCalledTimes(1);
+    // A failed one never goes out as if it were the original.
+    await queue.post(key);
+    await minutes(1);
+    expect(server.posts).toEqual([]);
+  });
+
+  it('that fails or gets lost can be made again as a new job', async () => {
+    const [queue, key] = await draft();
+    await queue.make(key, extend, 'q1');
+    await minutes(0.02);
+    server.jobs[0].status = 'failed';
+    await minutes(1);
+    expect(kept(queue)).toEqual({ phase: 'failed', problem: expect.stringContaining('come back to you') });
+    await queue.make(key, extend, 'q2');
+    await minutes(1);
+    expect(server.jobs).toHaveLength(2);
+    expect(only(queue).render).toMatchObject({ phase: 'ready', jobId: server.jobs[1].id });
+  });
+
+  it('leaves the draft when the person stops it', async () => {
+    const [queue, key] = await draft();
+    await queue.make(key, extend, 'q1');
+    await minutes(0.02);
+    await queue.cancelRender(key);
+    await minutes(1);
+    expect(only(queue)).toMatchObject({ phase: 'editing', render: null });
+    await queue.post(key);
+    await minutes(1);
+    expect(server.posts[0].stage_id).toBe(only(queue).files[0].stageId);
+  });
+
+  it('is stopped with the draft that is deleted', async () => {
+    const [queue, key] = await draft();
+    await queue.make(key, extend, 'q1');
+    await minutes(0.02);
+    queue.discard(key);
+    await minutes(1);
+    expect(server.jobs[0].status).toBe('cancelled');
+  });
+
+  it('is kept when the server forgets the file it was made from', async () => {
+    const [first, key] = await draft();
+    await first.make(key, extend, 'q1');
+    await minutes(1);
+    await first.open(null);
+    server.stages.clear();
+    const queue = createQueue();
+    await queue.open('me');
+    await minutes(1);
+    expect(server.opened).toBe(1);
+    await queue.post(key);
+    await minutes(1);
+    expect(server.posts[0]).toMatchObject({ job_id: server.jobs[0].id });
+  });
+
+  it('that the server no longer has is not posted, and the draft stays', async () => {
+    const [queue, key] = await draft();
+    await queue.make(key, extend, 'q1');
+    await minutes(1);
+    jest.spyOn(server, 'publish').mockImplementation(() => {
+      throw new ApiError('job_id has no completed result', 400);
+    });
+    await queue.post(key);
+    await minutes(1);
+    expect(only(queue).phase).toBe('editing');
+    expect(kept(queue)).toEqual({ phase: 'failed', problem: expect.stringContaining('no longer has the AI version') });
+  });
 });

@@ -40,6 +40,10 @@ export function statusOf(post: UploadPost, sent: Record<string, number>, line: L
   if (failed) return ask(failed.problem!);
   if (files.some((file) => file.phase === 'gone')) return ask('A file is no longer on this phone. Choose it again.');
   if (problem) return ask(problem.message);
+  const { render } = post;
+  if (render?.phase === 'failed') return ask(render.problem!);
+  if (render?.phase === 'ready') return phase === 'queued' ? say('Posting') : say('The AI version is ready. Have a look, then post it.');
+  if (render) return say(line === 'offline' ? 'No connection. The AI goes on without you.' : render.share ? `${render.text}, ${Math.round(render.share * 100)}%` : render.text);
 
   const share = shareOf(files, sent);
   if (share !== null) {

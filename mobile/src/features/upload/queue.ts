@@ -4,12 +4,13 @@ import { api, type ApiError } from '@/api/client';
 import { queryClient } from '@/api/query';
 import type { PendingPost, PostCard } from '@/api/types';
 
-import { FileGone, UNREADABLE, cut, fileProblem, isFinal, postProblem } from './errors';
+import { FileGone, UNREADABLE, cut, fileProblem, isCut, isFinal, postProblem } from './errors';
+import { failedText, jobPath, jobText, makeProblem, parametersFor, type Job } from './extend';
 import { exists, remove, current } from './files';
 import { emptyForm } from './form';
-import { pause, steady, whenFree } from './line';
+import { afterCut, pause, steady, whenFree } from './line';
 import { sendFile } from './send';
-import type { Form, LocalFile, PublishBody, Published, StageResult, UploadFile, UploadPost, View } from './types';
+import type { Choice, Form, LocalFile, PublishBody, Published, Render, StageResult, UploadFile, UploadPost, View } from './types';
 import { viewFields, viewOf, viewQuestion } from './view';
 
 // The upload queue of the whole app. It sends one file at a time and publishes a post when its files are ready and the
@@ -29,21 +30,27 @@ const RESTARTS = 3;
 /** A photo is read inside the request that hands it over, and the server may first fetch it from its storage. */
 const CLAIM_LIMIT_MS = 120_000;
 const SESSION_WAIT_MS = 5000;
-export const POLL = { firstMs: 500, everyMs: 2000, liveMs: 5000, liveLateMs: 30_000, lateAfter: 60 };
+export const POLL = { firstMs: 500, everyMs: 2000, liveMs: 5000, liveLateMs: 30_000, lateAfter: 60, jobMs: 5000 };
+/** This often in a row the server may not know a job before it counts as lost. */
+const JOB_LOST_AFTER = 3;
+/** This often the list of jobs is read for one that the server says it has started. */
+const JOB_LOOKS = 5;
 
 const SENDS: UploadFile['phase'][] = ['waiting', 'sending', 'claiming'];
+/** The work on the AI version of a post, among the work on its files and on the post itself. */
+const RENDER = ':render';
 const newKey = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const fresh = (file: LocalFile): UploadFile => ({ ...file, phase: 'waiting', uploadId: null, received: 0, stageId: null, result: null, restarts: 0, problem: null, final: false });
 
 /** The name the server sees. The key makes it the only one, so a file can be found again when an answer was lost. */
 export const remoteName = ({ key, name }: LocalFile) => `${key}-${name}`;
 
-export function publishBody({ files, form, view }: UploadPost): PublishBody {
+export function publishBody({ files, form, view, render }: UploadPost): PublishBody {
   const [cover, ...rest] = files.map((file) => file.result!);
   const { title, caption, tags, place, visibility, noComments } = form;
   return {
     kind: files[0].kind,
-    stage_id: cover.stage_id,
+    ...(render ? { job_id: render.jobId! } : { stage_id: cover.stage_id }),
     ...(rest.length ? { extra_stage_ids: rest.map((result) => result.stage_id) } : {}),
     title: title.trim(),
     caption,
@@ -51,9 +58,13 @@ export function publishBody({ files, form, view }: UploadPost): PublishBody {
     visibility,
     ...(noComments ? { comments_enabled: false } : {}),
     ...(place.trim() ? { location: { city: place.trim() } } : {}),
-    ...viewFields(cover, viewOf({ view, files })!, !rest.length),
+    // An AI version is flat, or the 180° video of Extend+.
+    ...(!render ? viewFields(cover, viewOf({ view, files })!, !rest.length) : render.choice.way === 'extendPlus' ? { projection: 'equirect180' } : {}),
   };
 }
+
+/** Whether the post can go out: all of its files are there, or the AI version that takes their place. */
+const isReady = (post: UploadPost) => (post.render ? post.render.phase === 'ready' : post.files.every((file) => file.phase === 'ready') && !viewQuestion(post));
 
 export type Queue = ReturnType<typeof createQueue>;
 
@@ -92,6 +103,7 @@ export function createQueue() {
     setPosts((posts) =>
       posts.map((post) => (post.files.some((file) => file.key === key) ? { ...post, files: post.files.map((file) => (file.key === key ? { ...file, ...change } : file)) } : post)),
     );
+  const setRender = (key: string, change: Partial<Render>) => setPosts((posts) => posts.map((post) => (post.key === key && post.render ? { ...post, render: { ...post.render, ...change } } : post)));
   const postOf = (key: string) => state.posts.find((post) => post.key === key);
   const fileOf = (key: string) => state.posts.flatMap((post) => post.files).find((file) => file.key === key);
 
@@ -110,9 +122,13 @@ export function createQueue() {
         }
         if (file.phase === 'processing' && !running.has(file.key)) void run(file.key, readStep);
       }
+      const { render } = post;
+      if (!running.has(post.key + RENDER)) {
+        if (render?.phase === 'asking') void run(post.key + RENDER, askStep);
+        if (render?.phase === 'working') void run(post.key + RENDER, workStep);
+      }
       if (running.has(post.key)) continue;
-      const ready = post.files.every((file) => file.phase === 'ready');
-      if (post.phase === 'publishing' || (post.phase === 'queued' && ready && !viewQuestion(post))) void run(post.key, publishStep);
+      if (post.phase === 'publishing' || (post.phase === 'queued' && isReady(post))) void run(post.key, publishStep);
       if (post.phase === 'posted' && post.live === 'preparing') void run(post.key, followStep);
     }
   }
@@ -137,8 +153,9 @@ export function createQueue() {
     pump();
   }
 
-  /** What a refused file or post becomes. */
+  /** What a refused file, post or AI version becomes. */
   async function failed(key: string, error: unknown) {
+    if (key.endsWith(RENDER)) return endRender(key.slice(0, -RENDER.length), makeProblem(error as ApiError));
     if (postOf(key)) return void (await setPost(key, { phase: 'editing', body: null, problem: postProblem(error) }));
     if (error instanceof FileGone) return void (await setFile(key, { phase: 'gone' }));
     const { status } = error as ApiError;
@@ -232,6 +249,112 @@ export function createQueue() {
     }
   }
 
+  /** Prices and the balance are read again: a job was started, or it ended. */
+  function readCredits() {
+    void queryClient.invalidateQueries({ predicate: ({ queryKey: [path] }) => /^\/api\/billing\/(wallet|quote)$/.test(String(path)) });
+  }
+
+  async function endRender(key: string, problem: string) {
+    await setRender(key, { phase: 'failed', problem });
+    readCredits();
+  }
+
+  type Made = { job_id: string; role: string; source_stage_id: string | null; status: string; media_url: string };
+  const made = async (signal: AbortSignal) => (await steady(() => api.get<{ items: Made[] }>('/api/uploads/mine', {}, { signal }), signal)).items;
+
+  /** Asks the server to start the job. This spends the credits of the quote. */
+  async function start({ files: [file], render }: UploadPost, signal: AbortSignal): Promise<{ job_id: string }> {
+    const { choice, quoteId } = render!;
+    const parameters = parametersFor(file.kind, file.result!, choice);
+    if (choice.way === 'extendPlus') return api.post('/api/extend-plus/jobs', { stage_id: file.stageId, quote_id: quoteId, ...parameters }, { signal });
+    const form = new FormData();
+    for (const [name, value] of Object.entries({ stage_id: file.stageId!, payment_source: 'credits', quote_id: quoteId, ...parameters })) form.append(name, String(value));
+    const limited = AbortSignal.any([signal, AbortSignal.timeout(CLAIM_LIMIT_MS)]);
+    try {
+      return await api.form(`/api/${file.kind}/process`, form, { signal: limited });
+    } catch (error) {
+      throw limited.aborted && !signal.aborted ? cut() : error;
+    }
+  }
+
+  async function askStep(renderKey: string, signal: AbortSignal) {
+    const key = renderKey.slice(0, -RENDER.length);
+    const { files, earlierJobs = [] } = postOf(key)!;
+    // The job of an answer that was lost.
+    const find = async () => (await made(signal)).find(({ job_id, role, source_stage_id }) => source_stage_id === files[0].stageId && ['square', 'ext180'].includes(role) && !earlierJobs.includes(job_id))?.job_id;
+    let jobId = postOf(key)!.render!.asked ? await find() : undefined;
+    for (let cuts = 0; !jobId; ) {
+      const askedBefore = postOf(key)!.render!.asked;
+      await setRender(key, { asked: true });
+      try {
+        jobId = (await start(postOf(key)!, signal)).job_id;
+      } catch (error) {
+        signal.throwIfAborted();
+        const { status, code } = error as ApiError;
+        if (status === 401 || code === 'CSRF_FAILED') throw error;
+        // An answer with a code comes from the server itself. It spent nothing, or an earlier request won the quote.
+        if (isCut(error) && ['NETWORK_ERROR', 'REQUEST_FAILED'].includes(code)) {
+          cuts = (await afterCut(cuts + 1, signal)) ? 0 : cuts + 1;
+          jobId = await find();
+          continue;
+        }
+        for (let looks = 0; askedBefore && !jobId && looks < JOB_LOOKS; looks += 1) {
+          if (looks) await pause(POLL.everyMs, signal);
+          jobId = await find();
+        }
+        if (jobId) break;
+        await endRender(key, makeProblem(error as ApiError));
+        // A deploy empties the server's memory of the file: it goes up again, and the person can ask once more.
+        if (status === 400) await dropLost([key], signal);
+        return;
+      }
+    }
+    await setRender(key, { phase: 'working', jobId, text: 'Starting', share: null });
+    readCredits();
+  }
+
+  async function workStep(renderKey: string, signal: AbortSignal) {
+    const key = renderKey.slice(0, -RENDER.length);
+    const { files, render } = postOf(key)!;
+    const { choice, jobId } = render!;
+    for (let missing = 0; ; ) {
+      await whenFree(signal);
+      try {
+        const job = await steady(() => api.get<Job>(jobPath(files[0].kind, choice, jobId!), {}, { signal }), signal);
+        missing = 0;
+        if (job.status === 'complete') return await renderReady(key, jobId!, signal);
+        if (job.status === 'failed') return await endRender(key, failedText(choice));
+        if (job.status === 'cancelled') {
+          await original(key);
+          return readCredits();
+        }
+        await setRender(key, { text: jobText(job, choice), share: job.progress ?? null });
+      } catch (error) {
+        if ((error as ApiError).status !== 404) throw error;
+        missing += 1;
+        if (missing >= JOB_LOST_AFTER) return await endRender(key, 'ECHO lost track of this one. Make it again.');
+      }
+      await pause(POLL.jobMs, signal);
+    }
+  }
+
+  async function renderReady(key: string, jobId: string, signal: AbortSignal) {
+    let row: Made | undefined;
+    // The list can be a moment behind the job.
+    for (let looks = 0; row?.status !== 'ready' && looks < JOB_LOOKS; looks += 1) {
+      if (looks) await pause(POLL.everyMs, signal);
+      row = (await made(signal)).find(({ job_id }) => job_id === jobId);
+    }
+    await setRender(key, { phase: 'ready', share: null, url: row?.media_url ?? null });
+    readCredits();
+  }
+
+  /** Back to the file as it is. */
+  function original(key: string) {
+    const { render, earlierJobs = [] } = postOf(key)!;
+    return setPost(key, { render: null, earlierJobs: render?.jobId ? [...earlierJobs, render.jobId] : earlierJobs });
+  }
+
   async function publishStep(key: string, signal: AbortSignal) {
     const post = postOf(key)!;
     // The server knows a post by the stage id of its first file: the same body again gives the same post, however often
@@ -243,17 +366,24 @@ export function createQueue() {
       answer = await steady(() => api.post<Published>('/api/uploads/publish', body, { signal }), signal);
     } catch (error) {
       const { status } = error as ApiError;
+      if ((status === 400 || status === 404) && post.render) {
+        await setPost(key, { phase: 'editing', body: null });
+        return endRender(key, 'ECHO no longer has the AI version. Make it again, or choose Original.');
+      }
       if ((status === 400 || status === 404) && (await dropLost([key], signal))) return void (await setPost(key, { phase: 'queued', body: null }));
       throw error;
     }
     await setLive(key, answer.processing ? 'preparing' : 'live', answer.meta, { phase: 'posted', body: null, postId: answer.post_id });
   }
 
-  /** Files that the server read but no longer holds go up again. True when there were some. */
+  /** Files that the server read but no longer holds go up again, unless an AI version takes their place. True when there were some. */
   async function dropLost(keys: string[], signal: AbortSignal): Promise<boolean> {
     const { stages } = await steady(() => api.get<{ stages: { stage_id: string }[] }>('/api/uploads/mine', {}, { signal }), signal);
     const held = new Set(stages.map((stage) => stage.stage_id));
-    const lost = keys.flatMap((key) => postOf(key)?.files ?? []).filter((file) => file.phase === 'ready' && !held.has(file.stageId!));
+    const lost = keys
+      .map(postOf)
+      .filter((post) => !['working', 'ready'].includes(post?.render?.phase ?? ''))
+      .flatMap((post) => post?.files ?? []).filter((file) => file.phase === 'ready' && !held.has(file.stageId!));
     for (const file of lost) await startOver(file.key, RESTARTS, 'ECHO lost this file. Try again.');
     return lost.length > 0;
   }
@@ -300,9 +430,14 @@ export function createQueue() {
     const post = postOf(key);
     if (!post) return;
     stop(key);
+    stop(key + RENDER);
+    // Best effort: what a cancelled job did not make costs nothing.
+    if (post.render?.phase === 'working') void cancel(post).catch(() => {});
     drop(post.files);
     void setPosts((posts) => posts.filter((other) => other.key !== key));
   }
+
+  const cancel = ({ files, render }: UploadPost) => api.post(`${jobPath(files[0].kind, render!.choice, render!.jobId!)}/cancel`);
 
   return {
     state: () => state,
@@ -352,7 +487,7 @@ export function createQueue() {
       const post = postOf(key);
       if (post?.phase !== 'editing') return false;
       drop(post.files);
-      void setPost(key, { files: files.map(fresh), view: null });
+      void setPost(key, { files: files.map(fresh), view: null, render: null });
       return true;
     },
     removeFile(key: string, fileKey: string) {
@@ -368,6 +503,17 @@ export function createQueue() {
     },
     setForm: (key: string, change: Partial<Form>) => setPost(key, { form: { ...postOf(key)!.form, ...change }, problem: null }),
     setView: (key: string, view: View | null) => setPost(key, { view }),
+    /** The person pressed the button with the price: `quoteId` pays for one job. */
+    async make(key: string, choice: Choice, quoteId: string) {
+      await original(key);
+      return setPost(key, { problem: null, render: { choice, quoteId, phase: 'asking', asked: false, jobId: null, text: 'Starting', share: null, url: null, problem: null } });
+    },
+    /** Asks the server to stop. The job's own state then says whether it did. */
+    cancelRender: (key: string) => cancel(postOf(key)!),
+    /** Drops the AI version: the file is posted as it is. */
+    original,
+    /** Looks whether the server still has the files of a draft. */
+    recheck: (key: string) => dropLost([key], new AbortController().signal).catch(() => {}),
     /** The person pressed Post. */
     post: (key: string) => setPost(key, { phase: 'queued', problem: null }),
     /** Back to the form, while it has not gone out. */

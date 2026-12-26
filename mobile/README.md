@@ -3,8 +3,8 @@
 The iPhone and Android app: Expo SDK 58, React Native, TypeScript, Expo Router. It talks to the same server as the web site.
 Store accounts, privacy forms, push and the release steps are in [docs/mobile-release.md](../docs/mobile-release.md).
 
-Version 1 leaves out credits and payments, AI rendering, reel rewards, the Fal key, staff screens, WebXR, the Earth globe and
-camera capture. Phones only.
+Version 1 leaves out buying credits, reel rewards, the Fal key, staff screens, WebXR, the Earth globe and camera capture.
+Phones only. Extend and Extend+ spend credits the account already has; the app sells none (Money, in docs/mobile-release.md).
 
 ## Layout
 
