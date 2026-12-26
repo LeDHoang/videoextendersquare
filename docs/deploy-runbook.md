@@ -307,6 +307,57 @@ Health checks:
 - `/api/health` (ffmpeg probes, cached 60 s) rebuilds in one request at a time. Other polls get the previous snapshot meanwhile.
 - The app service sets `init: true`. tini runs as PID 1 and reaps orphaned processes. Before, they stayed as `[python] <defunct>`. To check: `docker compose exec app ps -eo stat,args | grep -c defunct`. Expect `0`.
 
+### Index space after a mass delete
+
+VACUUM never makes an index file smaller, so the indexes of a swept table keep the size of its busiest moment. On production, load probes filled `recommendation_impressions` to 2.2 million rows in November 2026. On 2026-12-26 it had 1,280 rows and still 987 MB of indexes.
+
+**Automatic.** `server/social/index_bloat.py` runs in the writer's cleanup loop, every 15 minutes and first 15 minutes after a start. It rebuilds an index of `recommendation_impressions`, `recommendation_sessions`, `recommendation_requests` or `rate_limit_events` that is over 8 MB plus 500 bytes per live row, one at a time, with `REINDEX INDEX CONCURRENTLY`. Each rebuild logs `Rebuilt index <name> (was <n> MB)`. So the first run after a deploy already does most of the one-off below; the one-off also takes the indexes under 8 MB.
+
+`Cleanup step rebuild_bloated_indexes failed` with `lock timeout` means a transaction stayed open for over 30 s (a backup, a forgotten psql session). The next run removes what the failed one left and tries again. If it repeats, look for the open transaction:
+
+```sql
+SELECT pid, now() - xact_start AS age, state, left(query, 80) FROM pg_stat_activity WHERE xact_start IS NOT NULL ORDER BY xact_start;
+```
+
+**One-off, for SIT and production.** The owner approves each box separately. Run it on SIT first (as `echosit`, in `~/echo-sit`), then on production (in `/opt/echo`); the commands are the same. No downtime: reads and writes go on. Do not run it during a load probe or the nightly backup.
+
+1. Check the free disk space and the sizes. The new indexes are built beside the old ones, so the space needed is what the live rows need, not the old size: a few MB at 1,300 rows. If a load probe has just filled the tables, allow 1 GB, or wait 31 hours for the sweep. Keep at least 1 GB free either way.
+
+   ```bash
+   df -h /
+   deploy/ecompose exec -T postgres psql -U echo echo -c "SELECT relname, n_live_tup AS live_rows, pg_size_pretty(pg_table_size(relid)) AS heap, pg_size_pretty(pg_indexes_size(relid)) AS indexes FROM pg_stat_user_tables WHERE relname IN ('recommendation_impressions','recommendation_sessions','recommendation_requests','rate_limit_events') ORDER BY pg_indexes_size(relid) DESC" -c "SELECT pg_size_pretty(pg_database_size(current_database())) AS database" < /dev/null
+   ```
+
+2. Rebuild. Keep one `-c` per statement: two statements in one `-c` run as a transaction, and `REINDEX CONCURRENTLY` refuses that.
+
+   ```bash
+   deploy/ecompose exec -T postgres psql -U echo echo -v ON_ERROR_STOP=1 \
+     -c "SET lock_timeout = '60s'" \
+     -c "REINDEX TABLE CONCURRENTLY recommendation_impressions" \
+     -c "REINDEX TABLE CONCURRENTLY recommendation_sessions" \
+     -c "REINDEX TABLE CONCURRENTLY recommendation_requests" \
+     -c "REINDEX TABLE CONCURRENTLY rate_limit_events" < /dev/null
+   ```
+
+   Expect `SET` and four times `REINDEX`, in seconds. Measured on a laptop with 1,284 live rows: 0.6 s from 33 MB and 1.7 s from 182 MB of impression indexes. The VPS was not measured. The time follows the live rows and the open transactions, each of which it waits for.
+
+3. Check the result. Run the size query of step 1 again: with about 1,300 impressions, their indexes should be near 1 MB, and production's database about 1.2 GB smaller. Then this must return no rows:
+
+   ```bash
+   deploy/ecompose exec -T postgres psql -U echo echo -c "SELECT indexrelid::regclass AS invalid_index FROM pg_index WHERE NOT indisvalid" < /dev/null
+   ```
+
+**After a failure** (a lock timeout, a lost connection, a full disk). The old indexes stay in use and nothing is lost, but an invalid index ending in `_ccnew` or `_ccold` can remain. It takes space, and writes may still update it. Remove it, then go back to step 1:
+
+```bash
+deploy/ecompose exec -T postgres psql -U echo echo <<'SQL'
+SELECT format('DROP INDEX CONCURRENTLY IF EXISTS %s', indexrelid::regclass)
+FROM pg_index WHERE NOT indisvalid AND indexrelid::regclass::text ~ '_cc(new|old)\d*"?$' \gexec
+SQL
+```
+
+It prints `DROP INDEX` once per index. For the four tables above, the cleanup loop also does this within 15 minutes.
+
 ## 5. Takedowns
 
 Removing a post only hides it in the app. Its R2 objects stay until they are purged (`docs/storage-design.md`, "Deleting stored files"), and their URLs keep working for anyone who has them. **The Cloudflare edge can also keep serving a cached copy for up to 1 day.** For an urgent takedown (CSAM, legal request, doxxing):
