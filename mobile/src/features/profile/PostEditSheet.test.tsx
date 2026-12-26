@@ -45,7 +45,6 @@ test('comments off reaches the reel in the feed, which stays', async () => {
 
 test('another view sends only what changed, and shows at once in the feed that is open', async () => {
   const { save } = await open();
-  await fireEvent.press(screen.getByRole('button', { name: 'Change' }));
   await fireEvent.press(screen.getByText('360°'));
   expect(await save()).toEqual({ projection: 'equirect360' });
   expect(reel()).toMatchObject({ projection: 'equirect360', url: '/copy.mp4', display_url: '/h264.mp4' });
@@ -53,15 +52,14 @@ test('another view sends only what changed, and shows at once in the feed that i
 
 test('another layout also takes its new files, not the copy of the old one', async () => {
   const { save } = await open({ url: '/whole.mp4', stereo_crop: true, aspect: 1 });
-  await fireEvent.press(screen.getByRole('button', { name: 'Change' }));
-  await fireEvent.press(screen.getByText('3D, side by side'));
+  await fireEvent.press(screen.getByRole('radio', { name: '3D, side by side' }));
   expect(await save()).toEqual({ stereo_layout: 'sbs' });
   expect(reel()).toMatchObject({ stereo_layout: 'sbs', stereo_crop: true, aspect: 1, url: '/whole.mp4', display_url: null });
 });
 
-test('a layout that would make an eye too small is not offered', async () => {
+test('a layout that would make an eye too small cannot be picked', async () => {
   await open({ width: 100, height: 400 });
-  await fireEvent.press(screen.getByRole('button', { name: 'Change' }));
-  expect(screen.queryByText('3D, side by side')).toBeNull();
-  expect(screen.getByText('3D, top and bottom')).toBeOnTheScreen();
+  expect(screen.getByRole('radio', { name: '3D, side by side' })).toBeDisabled();
+  expect(screen.getByRole('radio', { name: '3D, top and bottom' })).toBeEnabled();
+  expect(screen.getByText('This file is too small for 3D.')).toBeOnTheScreen();
 });

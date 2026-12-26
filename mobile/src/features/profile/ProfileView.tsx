@@ -167,7 +167,7 @@ function Identity({ profile }: { profile: Profile }) {
         </Pressable>
       ) : null}
       <View style={{ flexDirection: 'row' }}>
-        <Stat label="Followers" value={profile.follower_count} onPress={() => router.push({ pathname: '/profile/[username]/followers', params: { username } })} />
+        <Stat first label="Followers" value={profile.follower_count} onPress={() => router.push({ pathname: '/profile/[username]/followers', params: { username } })} />
         <Stat label="Following" value={profile.following_count} onPress={() => router.push({ pathname: '/profile/[username]/following', params: { username } })} />
         <Stat label="Likes" value={profile.like_count} />
         <Stat label="Posts" value={profile.post_count} />
@@ -189,7 +189,7 @@ function Identity({ profile }: { profile: Profile }) {
 }
 
 /** A number of the masthead. Followers and Following lead to their list. */
-function Stat({ label, value, onPress }: { label: string; value: number; onPress?: () => void }) {
+function Stat({ label, value, first = false, onPress }: { label: string; value: number; first?: boolean; onPress?: () => void }) {
   const { color } = useTheme();
   return (
     <Pressable
@@ -198,9 +198,10 @@ function Stat({ label, value, onPress }: { label: string; value: number; onPress
       accessibilityLabel={`${formatCount(value)} ${label}`}
       disabled={!onPress}
       onPress={onPress}
-      style={({ pressed }) => ({ flex: 1, minHeight: 52, justifyContent: 'center', borderTopWidth: 2, borderBottomWidth: 1, borderColor: color.ruleStrong, backgroundColor: pressed ? color.pressed : 'transparent' })}>
+      style={({ pressed }) => ({ flex: 1, minHeight: 52, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.5 : 1 })}>
+      {first ? null : <View style={{ position: 'absolute', left: 0, height: 28, width: 1, backgroundColor: color.rule }} />}
       <Text variant="numeral">{formatCount(value)}</Text>
-      <Text variant="small" color={onPress ? 'ink' : 'ink3'} numberOfLines={1} maxFontSizeMultiplier={1.3} style={{ fontSize: 13, textDecorationLine: onPress ? 'underline' : 'none' }}>
+      <Text variant="small" color="ink3" numberOfLines={1} maxFontSizeMultiplier={1.3} style={{ fontSize: 13, lineHeight: 18 }}>
         {label}
       </Text>
     </Pressable>

@@ -27,6 +27,7 @@ import { conversationsOf } from './state/boxes';
 import { boxQuery } from './state/queries';
 import { threadRows } from './state/thread';
 import type { Conversation, Message, MessageBody } from './types';
+import { MOSTLY_SEEN, useReelPreviews } from './useReelPreviews';
 
 // This close to the newest message the list follows along.
 const AT_END = 80;
@@ -204,6 +205,7 @@ function Messages({ items, name, conversation, before }: MessagesProps) {
   const { messaging } = useMessaging();
   const isFocused = useIsFocused();
   const isForeground = useForeground();
+  const { playing, onViewableItemsChanged } = useReelPreviews(isFocused && isForeground);
   const list = useRef<FlatList<ThreadItem>>(null);
   /** The newest message at the moment of scrolling away from it; null while it is on screen. */
   const [leftAt, setLeftAt] = useState<string | null>(null);
@@ -254,6 +256,7 @@ function Messages({ items, name, conversation, before }: MessagesProps) {
           <Bubble
             item={item}
             name={name}
+            playing={playing}
             onMenu={(row) => {
               setHeld(row);
               setMenu(true);
@@ -262,6 +265,8 @@ function Messages({ items, name, conversation, before }: MessagesProps) {
             onDiscard={(key) => messaging!.outbox.remove(key)}
           />
         )}
+        onViewableItemsChanged={onViewableItemsChanged}
+        viewabilityConfig={MOSTLY_SEEN}
         initialNumToRender={16}
         // Messages that arrive while the person reads further up do not move the page.
         maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: AT_END }}

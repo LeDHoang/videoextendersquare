@@ -2,6 +2,7 @@ import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useEffectEvent, useState } from 'react';
 import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { EchoMark } from '@/icons';
 import { useSession } from '@/session';
 import { DarkIsland, useTheme } from '@/theme';
 import { Button, EmptyState, IconButton, Text } from '@/ui';
@@ -71,6 +72,7 @@ function Player({ postId, pack, start, list }: PlayerProps) {
         left={
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
             <IconButton icon="back" label="Back" variant="media" onPress={close} />
+            <EchoMark size={28} />
             {feed.pack ? (
               <Text variant="label" color="onMedia" numberOfLines={1} style={{ flexShrink: 1, paddingHorizontal: 8, paddingVertical: 4, backgroundColor: color.mediaScrim }}>
                 {feed.pack.title}

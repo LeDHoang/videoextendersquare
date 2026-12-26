@@ -1,6 +1,6 @@
 import { stage, uploadFile } from './testing';
 import type { StageResult, View } from './types';
-import { finding, isGuess, suggestedView, viewFields, viewLabel, viewOf, viewQuestion } from './view';
+import { finding, isGuess, pickedView, suggestedView, viewFields, viewLabel, viewOf, viewQuestion } from './view';
 
 // Answers of a local server to real files (upload.md, section 4).
 const pano = stage({ width: 10000, height: 2600 });
@@ -43,6 +43,14 @@ it('sends raw lens circles as fisheye, alone and in a frame that holds them', ()
 it('never suggests eyes under 64 by 64', () => {
   expect(suggestedView(stage({ width: 126, height: 63, stereo: { candidate: 'sbs', detected: true, method: null } })).stereo).toBe('mono');
   expect(isGuess(stage({ width: 126, height: 63, stereo: { candidate: 'sbs', detected: false, method: null } }))).toBe(false);
+});
+
+it('lets a suggested layout follow the shape that is picked, and leaves a chosen one alone', () => {
+  const square = stage({ width: 4096, height: 4096 });
+  expect(pickedView(square, FLAT, { projection: 'equirect360', stereo: 'mono' })).toEqual({ projection: 'equirect360', stereo: 'tb' });
+  expect(pickedView(square, { projection: 'equirect360', stereo: 'tb' }, { projection: 'flat', stereo: 'tb' })).toEqual(FLAT);
+  expect(pickedView(square, { projection: 'flat', stereo: 'sbs' }, { projection: 'equirect180', stereo: 'sbs' })).toEqual({ projection: 'equirect180', stereo: 'sbs' });
+  expect(pickedView(square, { projection: 'equirect360', stereo: 'tb' }, { projection: 'equirect360', stereo: 'mono' })).toEqual({ projection: 'equirect360', stereo: 'mono' });
 });
 
 describe('viewQuestion', () => {

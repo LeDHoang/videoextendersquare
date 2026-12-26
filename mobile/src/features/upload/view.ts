@@ -7,6 +7,8 @@ type Pair = 'sbs' | 'tb';
 const EYE_MIN = 64;
 const near = (ratio: number, want: number) => Math.abs(ratio / want - 1) <= 0.01;
 
+export const TOO_SMALL = 'This file is too small for 3D.';
+
 /** Whether an eye would be smaller than the server takes. */
 export function eyeTooSmall(stereo: Pair, width: number, height: number): boolean {
   return Math.floor(stereo === 'sbs' ? width / 2 : width) < EYE_MIN || Math.floor(stereo === 'tb' ? height / 2 : height) < EYE_MIN;
@@ -20,12 +22,23 @@ function shapeStereo({ width, height }: StageResult, projection: View['projectio
   return near(ratio, 1 / 2) || near(ratio, 9 / 32) ? 'tb' : null;
 }
 
+/** The layout the file suggests when it plays in this shape. */
+export function suggestedStereo(result: StageResult, projection: View['projection']): View['stereo'] {
+  const { candidate, detected } = result.stereo;
+  const stereo = candidate ? (detected ? candidate : null) : shapeStereo(result, projection);
+  return stereo && !eyeTooSmall(stereo, result.width, result.height) ? stereo : 'mono';
+}
+
 /** The view the server's findings lead to. */
 export function suggestedView(result: StageResult): View {
   const projection = result.fisheye360 ? 'equirect360' : result.fisheye ? 'equirect180' : result.projection.projection;
-  const { candidate, detected } = result.stereo;
-  const stereo = candidate ? (detected ? candidate : null) : shapeStereo(result, projection);
-  return { projection, stereo: stereo && !eyeTooSmall(stereo, result.width, result.height) ? stereo : 'mono' };
+  return { projection, stereo: suggestedStereo(result, projection) };
+}
+
+/** The view after a tap on another one. A layout that was only suggested follows the new shape, as on the website. */
+export function pickedView(result: StageResult, from: View, to: View): View {
+  const follows = to.projection !== from.projection && from.stereo === suggestedStereo(result, from.projection);
+  return follows ? { ...to, stereo: suggestedStereo(result, to.projection) } : to;
 }
 
 /** The frame could hold two pictures and the server cannot tell: a wrong guess shows everything double, so a person decides. */
@@ -41,7 +54,7 @@ const isPair = (result: StageResult) => result.stereo_half === false;
 /** Why this file cannot play in `view`, or null. */
 export function viewProblem(result: StageResult, view: View): string | null {
   if (view.stereo === 'mono') return isPair(result) ? 'A spatial photo holds two pictures, so it can only play in 3D.' : null;
-  return eyeTooSmall(view.stereo, result.width, result.height) ? 'This file is too small for 3D.' : null;
+  return eyeTooSmall(view.stereo, result.width, result.height) ? TOO_SMALL : null;
 }
 
 const results = (files: UploadFile[]) => files.flatMap((file) => file.result ?? []);

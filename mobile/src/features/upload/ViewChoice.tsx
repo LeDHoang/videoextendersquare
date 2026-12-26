@@ -5,7 +5,7 @@ import { Kicker, Text } from '@/ui';
 import { ViewPicker } from './ViewPicker';
 import { queue } from './queue';
 import type { UploadPost } from './types';
-import { finding, viewOf, viewProblem, viewQuestion } from './view';
+import { finding, pickedView, suggestedStereo, viewOf, viewProblem, viewQuestion } from './view';
 
 /** How the post plays: what the server found, and the person's own choice when it is wrong or not sure. */
 export function ViewChoice({ post }: { post: UploadPost }) {
@@ -21,11 +21,13 @@ export function ViewChoice({ post }: { post: UploadPost }) {
       </View>
     );
   }
+  const [cover] = known;
   return (
     <ViewPicker
       view={view}
-      onChange={(next) => queue.setView(post.key, next)}
-      allows={(stereo) => known.every((result) => !viewProblem(result, { ...view, stereo }))}
+      onChange={(next) => queue.setView(post.key, cover ? pickedView(cover, view, next) : next)}
+      problem={(stereo) => known.map((result) => viewProblem(result, { ...view, stereo })).find(Boolean) ?? null}
+      suggested={cover && suggestedStereo(cover, view.projection)}
       question={viewQuestion(post)}
       chosen={post.view !== null}
       note={known.map(finding).find(Boolean)}

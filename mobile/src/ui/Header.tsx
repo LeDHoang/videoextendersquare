@@ -2,6 +2,7 @@ import { useRouter } from 'expo-router';
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { EchoMark } from '@/icons';
 import { useTheme } from '@/theme';
 import { IconButton } from './IconButton';
 import { Rule } from './Rule';
@@ -23,6 +24,7 @@ type HeaderProps = {
   backIcon?: 'back' | 'close';
 };
 
+/** The top of a page: the way back, the ECHO mark, and what the page is. */
 export function Header({ title, subtitle, masthead = false, children, right, onBack, backIcon = 'back' }: HeaderProps) {
   const router = useRouter();
   const { top } = useSafeAreaInsets();
@@ -34,7 +36,8 @@ export function Header({ title, subtitle, masthead = false, children, right, onB
     <View style={{ paddingTop: top, backgroundColor: color.bg }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: masthead ? 58 : 52, paddingLeft: masthead ? 16 : 4, paddingRight: right ? 6 : 16 }}>
         {masthead ? null : <IconButton icon={backIcon} label={backIcon === 'back' ? 'Back' : 'Close'} onPress={goBack} />}
-        <View style={{ flex: 1, paddingHorizontal: masthead ? 0 : 6 }}>
+        <EchoMark size={masthead ? 32 : 24} />
+        <View style={{ flex: 1, paddingLeft: 10, paddingRight: masthead ? 0 : 6 }}>
           {children ?? (
             <>
               <Text variant={masthead ? 'hero' : 'heading'} numberOfLines={1} maxFontSizeMultiplier={1.3}>

@@ -12,19 +12,24 @@ import { useReduceMotion } from '@/ui';
 // No scroll event for this long: the list stands still.
 const STILL_MS = 140;
 
+/** How many clips may play at once on a page that is open. */
+export function usePreviewLimit(isOpen: boolean): number {
+  const reduceMotion = useReduceMotion();
+  const { type } = useNetworkState();
+  return !isOpen || reduceMotion ? 0 : type === NetworkStateType.CELLULAR ? 1 : 2;
+}
+
 /** Plays the clips nearest the middle of a grid that stands still, and counts the packs that were seen. */
 export function usePreviews(list: RefObject<FlashListRef<GridItem> | null>, items: GridItem[], source: string) {
   const [playing] = useState(createPlayingStore);
   const isFocused = useIsFocused();
-  const reduceMotion = useReduceMotion();
-  const { type } = useNetworkState();
   const [isActive, setActive] = useState(AppState.currentState !== 'background');
   useEffect(() => {
     const change = AppState.addEventListener('change', (state) => setActive(state === 'active'));
     return () => change.remove();
   }, []);
   const isOpen = isFocused && isActive;
-  const limit = !isOpen || reduceMotion ? 0 : type === NetworkStateType.CELLULAR ? 1 : 2;
+  const limit = usePreviewLimit(isOpen);
 
   const seen = useRef(new Set<string>());
   const settle = () => {

@@ -9631,24 +9631,25 @@ body:has(.sx-message-launcher) .sx-shell { padding-bottom: 64px; }
 .sx-pf-stats {
   grid-column: 1 / -1;
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--sx-2) var(--sx-5);
   padding-top: var(--sx-4);
-  border-top: 1px solid var(--sx-rule);
 }
 
-/* One stat reads as "12 FOLLOWERS": the number, then its label, on one line. */
+/* The number over its label, with a hairline between one stat and the next. The phone app draws the same row. */
 .sx-pf-stat {
-  display: inline-flex;
-  align-items: baseline;
-  gap: var(--sx-2);
-  padding: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sx-1);
+  min-width: 112px;
+  padding: 0 var(--sx-4);
   border: 0;
   background: none;
   color: inherit;
-  text-align: left;
   font: inherit;
+}
+
+.sx-pf-stat + .sx-pf-stat {
+  border-left: 1px solid var(--sx-rule);
 }
 
 .sx-pf-stat--link {
@@ -9667,13 +9668,8 @@ body:has(.sx-message-launcher) .sx-shell { padding-bottom: 64px; }
   color: var(--sx-ink);
 }
 
-.sx-pf-stat-value--accent {
-  color: var(--sx-accent);
-}
-
 .sx-pf-stat-label {
-  font: 500 var(--sx-t-eyebrow)/1.2 var(--sx-font-mono);
-  letter-spacing: 0.1em;
+  font: 400 0.875rem/1.3 var(--sx-font-sans);
   color: var(--sx-ink-3);
 }
 
@@ -10050,19 +10046,15 @@ body:has(.sx-message-launcher) .sx-shell { padding-bottom: 64px; }
     margin-bottom: var(--sx-3);
   }
 
-  /* Four stats on one 309px line at 375: tighter gaps and label tracking. */
+  /* Four equal stats across the page. */
   .sx-pf-stats {
-    column-gap: var(--sx-2);
-    justify-content: space-between;
     padding-top: var(--sx-3);
   }
 
   .sx-pf-stat {
-    gap: var(--sx-1);
-  }
-
-  .sx-pf-stat-label {
-    letter-spacing: 0.04em;
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 0;
   }
 }
 

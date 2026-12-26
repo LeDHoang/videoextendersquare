@@ -1,6 +1,7 @@
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
+import { EchoMark } from '@/icons';
 import { useRequireSignIn, useSession } from '@/session';
 import { DarkIsland } from '@/theme';
 import { Chip, EmptyState, haptic } from '@/ui';
@@ -47,14 +48,17 @@ export function ReelsScreen() {
     <DarkIsland>
       <Room
         left={
-          label ? (
-            <Chip label={label} selected removable onPress={() => router.replace('/reels')} />
-          ) : (
-            <View accessibilityRole="tablist" accessibilityLabel="Feed" style={{ flexDirection: 'row', gap: 20 }}>
-              <Choice label="For you" on={surface === 'for_you'} onPress={() => pick('for_you')} />
-              <Choice label="Following" on={surface === 'following'} onPress={() => pick('following')} />
-            </View>
-          )
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+            <EchoMark size={32} />
+            {label ? (
+              <Chip label={label} selected removable onPress={() => router.replace('/reels')} />
+            ) : (
+              <View accessibilityRole="tablist" accessibilityLabel="Feed" style={{ flexDirection: 'row', gap: 20 }}>
+                <Choice label="For you" on={surface === 'for_you'} onPress={() => pick('for_you')} />
+                <Choice label="Following" on={surface === 'following'} onPress={() => pick('following')} />
+              </View>
+            )}
+          </View>
         }
         right={<SoundKey />}>
         {(room) =>

@@ -116,7 +116,7 @@ const config: ExpoConfig = {
   web: { output: 'single' },
   plugins: [
     'expo-router',
-    ['expo-splash-screen', { backgroundColor: '#f2ede3', image: './assets/splash.png', imageWidth: 160, dark: { backgroundColor: '#0c0b09', image: './assets/splash.png' } }],
+    ['expo-splash-screen', { backgroundColor: '#f2ede3', image: './assets/splash.png', imageWidth: 160, dark: { backgroundColor: '#0c0b09', image: './assets/splash-dark.png' } }],
     ['expo-build-properties', { android: { usesCleartextTraffic: localServer } }],
     // The app never asks for photos, camera or microphone. The library could, and Apple refuses a build without the texts.
     [

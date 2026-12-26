@@ -119,6 +119,7 @@ function Editor({ post }: { post: UploadPost }) {
       }>
       <Files post={post} picker={picker} />
       {problem && !problem.field ? <Notice tone="danger">{problem.message}</Notice> : null}
+      <ViewChoice post={post} />
       <Field
         ref={title}
         label="Title"
@@ -168,7 +169,6 @@ function Editor({ post }: { post: UploadPost }) {
         // One list with the switch above.
         style={{ marginHorizontal: -16, marginTop: -24 }}
       />
-      <ViewChoice post={post} />
       <ConfirmDialog
         open={deleting}
         onClose={() => setDeleting(false)}

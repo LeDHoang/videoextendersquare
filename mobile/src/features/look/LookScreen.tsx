@@ -4,6 +4,7 @@ import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { setPlayerSettings, usePlayerSettings } from '@/features/reels/settings';
 import { useReel } from '@/features/reels/useReel';
+import { EchoMark } from '@/icons';
 import { DarkIsland, useTheme } from '@/theme';
 import { Button, EmptyState, ErrorState, IconButton, Loading, Text, useReduceMotion } from '@/ui';
 import { LookView } from './LookView';
@@ -110,9 +111,10 @@ function Look({ title, media, from, onClose }: LookProps) {
         />
       )}
       <View style={[styles.chrome, { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 16 }]}>
-        <View style={styles.bar}>
+        <View style={[styles.bar, styles.top]}>
           <IconButton icon="close" label="Close" variant="media" onPress={onClose} />
-          <Hint text={title} />
+          <EchoMark size={28} />
+          <Hint text={title} beside />
         </View>
         <View style={styles.middle}>
           {phase === 'loading' || phase === 'waiting' ? <Spinner key={phase} /> : null}
@@ -186,11 +188,11 @@ function Spinner() {
 }
 
 /** Words on the picture: they let every touch through to it. */
-function Hint({ text }: { text: string }) {
+function Hint({ text, beside = false }: { text: string; /** Next to a key, and as tall. */ beside?: boolean }) {
   const { color, radius } = useTheme();
   return (
-    <View style={[styles.hint, { backgroundColor: color.mediaScrim, borderRadius: radius.sm }]}>
-      <Text variant="small" color="onMedia" numberOfLines={2}>{text}</Text>
+    <View style={[styles.hint, beside && styles.beside, { backgroundColor: color.mediaScrim, borderRadius: radius.sm }]}>
+      <Text variant="small" color="onMedia" numberOfLines={beside ? 1 : 2}>{text}</Text>
     </View>
   );
 }
@@ -199,6 +201,8 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: '#000' },
   chrome: { ...StyleSheet.absoluteFill, pointerEvents: 'box-none', paddingHorizontal: 12, gap: 12 },
   bar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, pointerEvents: 'box-none' },
+  top: { justifyContent: 'flex-start' },
   middle: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16, pointerEvents: 'box-none' },
+  beside: { minHeight: 44, justifyContent: 'center' },
   hint: { flexShrink: 1, alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 8, pointerEvents: 'none' },
 });

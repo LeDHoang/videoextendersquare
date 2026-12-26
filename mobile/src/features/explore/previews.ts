@@ -1,7 +1,7 @@
 import type { TilePost } from '@/features/explore/feedItems';
 
 /** The short clip of a video, or null. Without a copy the server sends the full original here, and a grid never plays that. */
-export function clipOf(post: TilePost): string | null {
+export function clipOf(post: Pick<TilePost, 'media_type' | 'stereo_crop' | 'preview_url' | 'url'>): string | null {
   // Until the left-eye copy exists, the clip still shows both eyes.
   if (post.media_type !== 'video' || post.stereo_crop) return null;
   return post.preview_url && post.preview_url !== post.url ? post.preview_url : null;

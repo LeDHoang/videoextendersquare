@@ -1,10 +1,12 @@
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
-import { memo } from 'react';
+import { memo, useSyncExternalStore } from 'react';
 import { Pressable, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { mediaUrl } from '@/api/client';
 import type { Pack, PostCard } from '@/api/types';
+import { PreviewClip } from '@/features/explore/PreviewClip';
+import { clipOf, type PlayingStore } from '@/features/explore/previews';
 import { Icon, type IconName } from '@/icons';
 import { openLink } from '@/lib/links';
 import { useTheme } from '@/theme';
@@ -20,13 +22,15 @@ type BubbleProps = {
   item: ThreadItem;
   /** The other person, for a screen reader. */
   name: string;
+  /** The keys of the reels that play now. */
+  playing: PlayingStore;
   onMenu: (item: ThreadItem) => void;
   onRetry: (key: string) => void;
   onDiscard: (key: string) => void;
 };
 
 /** One message, with the day above it and the time and receipt below it where they belong. */
-export const Bubble = memo(function Bubble({ item, name, onMenu, onRetry, onDiscard }: BubbleProps) {
+export const Bubble = memo(function Bubble({ item, name, playing, onMenu, onRetry, onDiscard }: BubbleProps) {
   const router = useRouter();
   const { color, radius } = useTheme();
   const { message, mine, status } = item;
@@ -72,7 +76,7 @@ export const Bubble = memo(function Bubble({ item, name, onMenu, onRetry, onDisc
           },
           isCard ? { width: CARD } : null,
         ]}>
-        <Content message={message} />
+        <Content message={message} itemKey={item.key} playing={playing} />
       </Pressable>
       {status === 'failed' ? (
         <View style={{ alignItems: 'flex-end', gap: 6, paddingTop: 5 }}>
@@ -92,12 +96,14 @@ export const Bubble = memo(function Bubble({ item, name, onMenu, onRetry, onDisc
   );
 });
 
-function Content({ message }: { message: Message }) {
+type ContentProps = { message: Message; itemKey: string; playing: PlayingStore };
+
+function Content({ message, itemKey, playing }: ContentProps) {
   const { kind, content, post, pack } = message;
   if (message.deleted || message.encryption_unavailable) return <Words muted>{message.deleted ? 'Message deleted' : 'This message cannot be read.'}</Words>;
   if (kind === 'emote') return <Text allowFontScaling={false} style={{ fontSize: 46, lineHeight: 58 }}>{message.text}</Text>;
   if (kind === 'gif') return <Gif url={content.url} still={content.preview_url} />;
-  if (kind === 'reel') return post ? <ReelCard post={post} note={content.text} /> : <Gone what="This reel is no longer here." note={content.text} />;
+  if (kind === 'reel') return post ? <ReelCard post={post} note={content.text} itemKey={itemKey} playing={playing} /> : <Gone what="This reel is no longer here." note={content.text} />;
   if (kind === 'pack') return pack ? <PackCard pack={pack} note={content.text} /> : <Gone what="This Reel Pack is no longer here." note={content.text} />;
   return <Words>{message.text}</Words>;
 }
@@ -126,12 +132,15 @@ function Gif({ url, still }: { url?: string; still?: string }) {
   return <Image source={url} placeholder={still} contentFit="contain" style={{ width: 220, height: 170, borderRadius: radius.sm, backgroundColor: color.surface2 }} />;
 }
 
-function ReelCard({ post, note }: { post: PostCard; note?: string }) {
+function ReelCard({ post, note, itemKey, playing }: { post: PostCard; note?: string } & Omit<ContentProps, 'message'>) {
+  const isPlaying = useSyncExternalStore(playing.subscribe, () => playing.get().has(itemKey), () => false);
+  const clip = clipOf(post);
   const isImage = post.media_type === 'image';
   const kind = post.projection === 'equirect360' ? '360°' : post.projection === 'equirect180' ? '180°' : post.stereo_layout !== 'mono' ? '3D' : null;
   return (
     <Card icon={isImage ? 'image' : 'play'} kicker={[isImage ? 'Photo' : 'Reel', kind].filter(Boolean).join(' · ')} title={post.title || 'Untitled'} by={post.creator.username} note={note}>
       <Picture uri={post.poster_url ?? (isImage ? post.preview_url ?? post.url : null)} eyes={post.stereo_crop ? post.stereo_layout : 'mono'} style={{ flex: 1 }} />
+      {isPlaying && clip ? <PreviewClip clip={clip} /> : null}
     </Card>
   );
 }

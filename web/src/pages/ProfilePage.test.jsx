@@ -111,7 +111,7 @@ describe('ProfilePage followers dialog', () => {
 
   it('is a modal that takes focus, closes on Escape and gives focus back', async () => {
     renderPage();
-    const stat = await screen.findByRole('button', { name: /FOLLOWERS/ });
+    const stat = await screen.findByRole('button', { name: /Followers/ });
     stat.focus();
     fireEvent.click(stat);
     const dialog = screen.getByRole('dialog', { name: 'FOLLOWERS' });
@@ -142,7 +142,7 @@ describe('ProfilePage lists that fail to load', () => {
       return { items: [], next_cursor: null };
     });
     renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: /FOLLOWERS/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Followers/ }));
     const dialog = screen.getByRole('dialog', { name: 'FOLLOWERS' });
     expect(await within(dialog).findByText('COULD NOT LOAD THIS LIST')).toBeInTheDocument();
     expect(within(dialog).queryByText('NO USERS YET')).toBeNull();

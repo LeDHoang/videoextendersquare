@@ -546,19 +546,19 @@ export default function ProfilePage() {
             <div className="sx-pf-stats" role="group" aria-label="Profile statistics">
               <button type="button" className="sx-pf-stat sx-pf-stat--link" onClick={() => setDialog('followers')}>
                 <span className="sx-pf-stat-value">{formatCompactCount(profile.follower_count)}</span>
-                <span className="sx-pf-stat-label">FOLLOWERS</span>
+                <span className="sx-pf-stat-label">Followers</span>
               </button>
               <button type="button" className="sx-pf-stat sx-pf-stat--link" onClick={() => setDialog('following')}>
                 <span className="sx-pf-stat-value">{formatCompactCount(profile.following_count)}</span>
-                <span className="sx-pf-stat-label">FOLLOWING</span>
+                <span className="sx-pf-stat-label">Following</span>
               </button>
               <div className="sx-pf-stat">
-                <span className="sx-pf-stat-value sx-pf-stat-value--accent">{formatCompactCount(profile.like_count)}</span>
-                <span className="sx-pf-stat-label">LIKES</span>
+                <span className="sx-pf-stat-value">{formatCompactCount(profile.like_count)}</span>
+                <span className="sx-pf-stat-label">Likes</span>
               </div>
               <div className="sx-pf-stat">
                 <span className="sx-pf-stat-value">{formatCompactCount(profile.post_count)}</span>
-                <span className="sx-pf-stat-label">POSTS</span>
+                <span className="sx-pf-stat-label">Posts</span>
               </div>
             </div>
           </section>

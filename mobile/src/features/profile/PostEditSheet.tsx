@@ -9,14 +9,14 @@ import type { PostCard, StereoLayout } from '@/api/types';
 import { TAGS_HINT, tagsError } from '@/features/explore/fields';
 import { POST_LIMITS, formOf, postChange, type PostForm } from '@/features/profile/postForm';
 import { ViewPicker } from '@/features/upload/ViewPicker';
-import { eyeTooSmall } from '@/features/upload/view';
+import { TOO_SMALL, eyeTooSmall } from '@/features/upload/view';
 import { Button, ErrorState, Field, Loading, Notice, Sheet, Skeleton, Switch, errorText, useToast } from '@/ui';
 
 const postPath = (id: string) => `/api/posts/${encodeURIComponent(id)}`;
 
-/** Whether every picture of the post is large enough for two eyes. An unknown size is the server's to judge. */
-const allows = (post: PostCard, stereo: StereoLayout) =>
-  stereo === 'mono' || (post.images.length ? post.images : [post]).every(({ width, height }) => !width || !height || !eyeTooSmall(stereo, width, height));
+/** Why the post cannot play in this layout: a picture is too small for two eyes. An unknown size is the server's to judge. */
+const problemOf = (post: PostCard, stereo: StereoLayout) =>
+  stereo !== 'mono' && (post.images.length ? post.images : [post]).some(({ width, height }) => width && height && eyeTooSmall(stereo, width, height)) ? TOO_SMALL : null;
 
 /** What another view changes in a post, wherever it is shown. */
 function viewOf(post: PostCard, change: object) {
@@ -74,7 +74,7 @@ export function PostEditSheet({ postId, open, onClose }: { postId: string; open:
               <Field label="City" value={form.city} onChangeText={(city) => set({ city })} maxLength={POST_LIMITS.place} style={{ flex: 1 }} />
               <Field label="Country" value={form.country} onChangeText={(country) => set({ country })} maxLength={POST_LIMITS.place} style={{ flex: 1 }} />
             </View>
-            <ViewPicker view={form.view} onChange={(view) => set({ view })} allows={(stereo) => allows(post!, stereo)} />
+            <ViewPicker view={form.view} onChange={(view) => set({ view })} problem={(stereo) => problemOf(post!, stereo)} />
           </View>
           <View>
             <Switch
