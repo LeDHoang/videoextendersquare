@@ -221,7 +221,7 @@ def test_brand_name_on_home_and_about(seo_world):
 
 def test_organization_links_its_social_profiles(seo_world):
     org = next(d for d in page(seo_world, "/").json_ld if d["@type"] == "Organization")
-    assert org["sameAs"] == ["https://x.com/EchoMultiHQ"]
+    assert org["sameAs"] == ["https://x.com/EchoMultiHQ", "https://www.instagram.com/echomultiversehq/"]
 
 
 @pytest.mark.parametrize("path, canonical", [

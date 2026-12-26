@@ -45,7 +45,7 @@ _PACK_ITEMS = selectinload(ReelPack.items).joinedload(ReelPackItem.post).joinedl
 BRAND_NAME = "ECHO Multiverse"
 BRAND_ALTERNATE_NAMES = ["ECHO", "echomultiverse", "echomultiverse.com"]
 # ECHO's own social profiles. List only live ones (docs/seo-presence.md).
-BRAND_PROFILES = ["https://x.com/EchoMultiHQ"]
+BRAND_PROFILES = ["https://x.com/EchoMultiHQ", "https://www.instagram.com/echomultiversehq/"]
 PROFILE_REEL_LINKS = 20
 LIST_REEL_LINKS = 20
 # A tag or place with fewer reels opens for people but stays out of search and the sitemap: most tags
