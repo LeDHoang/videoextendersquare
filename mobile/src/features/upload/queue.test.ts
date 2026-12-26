@@ -118,7 +118,7 @@ beforeEach(async () => {
   mockGone.clear();
   mockRemoved.length = 0;
   await AsyncStorage.clear();
-  jest.spyOn(api, 'post').mockImplementation((path, body) => 
+  jest.spyOn(api, 'post').mockImplementation((path, body) =>
     request(() => {
       if (path === '/api/uploads/parts') return server.open(body as never);
       if (path === '/api/extend-plus/jobs') return server.start((body as { stage_id: string }).stage_id, (body as { quote_id: string }).quote_id, body);
@@ -127,7 +127,7 @@ beforeEach(async () => {
     }),
   );
   jest.spyOn(api, 'put').mockImplementation((path) => request(() => server.write(path.match(/parts\/(\w+)/)![1], Number(path.split('offset=')[1]), 0)));
-  jest.spyOn(api, 'form').mockImplementation((path, form) => 
+  jest.spyOn(api, 'form').mockImplementation((path, form) =>
     request(() => (path.endsWith('/process') ? server.start(String(form.get('stage_id')), String(form.get('quote_id')), Object.fromEntries(form as never)) : server.claim(path.split('/')[2], String(form.get('upload_id'))))),
   );
   jest.spyOn(api, 'get').mockImplementation((path) =>

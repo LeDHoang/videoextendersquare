@@ -106,7 +106,8 @@ home page, the two search landing pages, prices, legal pages and staff pages sta
 
 ## 6. Build, test, submit
 
-1. Everything on `main` and deployed: the app talks to production.
+1. Everything on `main` and deployed: the app talks to production. The server must be there before the app: an older one can post the same AI
+   version twice when the phone loses the connection while posting.
 2. `cd mobile && npx eas-cli build --profile production --platform all`. Expo counts the build numbers. You change only `version` in
    `mobile/app.config.ts`.
 3. First Android file: upload it by hand in Play Console, internal testing. Google does not accept the first one from a tool.
@@ -305,6 +306,8 @@ without consent ([news item](https://developer.apple.com/news/?id=vvzx6cul)). Go
 
 **Money.** Extend and Extend+ show what a job costs in credits and how many the account has, and spend those (owner's decision, 27 December 2026). The app
 must not sell credits, show a price in money, or say or hint that credits are sold elsewhere, in any country. Check the texts of notices and help pages too.
+One place still does: the Terms in the app are the site's Terms, and section 10 names the credit packs, their prices and Stripe. The owner decides whether
+the app shows a version without them.
 The risk that stays: Apple may still ask for in-app purchase, because credits bought on the site unlock something in the app (3.1.1, 3.1.3(b)). The way
 out without a new build is to turn credits off on the server (`SX_CREDITS_ENABLED`): the app then hides both, but so does the site.
 

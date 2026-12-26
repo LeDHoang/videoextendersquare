@@ -5,7 +5,7 @@ import { View } from 'react-native';
 import { EchoMark } from '@/icons';
 import { Header, Kicker, ListRow, Rule, Screen, Text } from '@/ui';
 
-// The site's About page (web/src/pages/aboutText.js) without what the app must not say: prices, and where credits are sold.
+// The site's About page (web/src/pages/aboutText.js) without credits and prices, and without the AI tools: the server can turn those off.
 const SECTIONS = [
   [
     'What you can do on ECHO',
@@ -15,7 +15,7 @@ const SECTIONS = [
     'Spatial and VR video',
     'Many reels on ECHO are 360°, VR180 or 3D: in a headset they fill your view, and 3D ones have real depth. On your phone they play as normal reels, and you can look around inside a 180° or 360° reel.',
   ],
-  ['Make your own', 'Upload a VR180, 360°, 3D or flat clip or photo and post it as it is, for free. Or let AI extend it to another shape, or build a 4K 180° video from it, with your ECHO credits.'],
+  ['Make your own', 'Upload a VR180, 360°, 3D or flat clip or photo and post it as it is, for free.'],
   ['Watch in VR', 'Open echomultiverse.com in the browser of a Meta Quest and choose VR on any reel. There is no app to install.'],
 ] as const;
 
