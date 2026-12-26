@@ -131,6 +131,7 @@ async def _cleanup_loop():
     from server.jobs import job_manager
     from server.routers import image, messages, video, visits
     from server.social.auth import prune_shared_rate_limits
+    from server.social.index_bloat import rebuild_bloated_indexes
     from server.social.recommendations.service import sweep_expired_sessions
 
     while True:
@@ -151,6 +152,7 @@ async def _cleanup_loop():
             _backfill_media_info,
             _check_disk,
             sweep_expired_sessions,
+            rebuild_bloated_indexes,
             visits.prune,
             file_deletions.purge_expired_posts,
             file_deletions.run_due,
