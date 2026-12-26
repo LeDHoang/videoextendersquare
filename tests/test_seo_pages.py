@@ -342,3 +342,43 @@ def test_vr_reel_names_its_format(seo_world, projection, stereo_layout, label):
     media = next(d for d in m.json_ld if d["@type"] == "VideoObject")
     assert media["keywords"].split(", ")[0] == label
     assert (f"{label} by Alice Ng (@alice)", "/profile/alice") in m.body
+
+
+@pytest.mark.parametrize("path, projection", [("/vr180-videos", "equirect180"), ("/360-videos", "equirect360")])
+def test_watch_pages_link_the_videos_of_their_format(seo_world, path, projection):
+    from server.seo.sitemap import STATIC_PATHS
+
+    posts = seo_world.posts
+    for post in (posts.video, posts.image, posts.private, posts.bobs):
+        _set(seo_world, post, projection=projection)
+    m = page(seo_world, path)
+    assert m.status == 200 and m.robots == "index,follow" and m.canonical == ROOT + path and path in STATIC_PATHS
+    assert len(m.title) <= 60 and len(m.description) <= 160
+    # Public videos only: no photo, private reel or suspended owner's reel.
+    assert [h for _, h in m.body if h and h.startswith("/reels/")] == [f"/reels/{posts.video.id}"]
+    other = "/360-videos" if path == "/vr180-videos" else "/vr180-videos"
+    assert not [h for _, h in page(seo_world, other).body if h and h.startswith("/reels/")]
+    assert path in {h for _, h in page(seo_world, f"/reels/{posts.video.id}").body}
+
+
+def test_guides_are_articles_listed_on_one_page(seo_world):
+    from server.seo.content import GUIDES
+    from server.seo.sitemap import STATIC_PATHS
+
+    index = page(seo_world, "/guides")
+    assert index.status == 200 and set(GUIDES) <= {h for _, h in index.body}
+    for path, guide in GUIDES.items():
+        m = page(seo_world, path)
+        assert m.status == 200 and m.canonical == ROOT + path and path in STATIC_PATHS
+        assert len(m.title) <= 60 and len(m.description) <= 160, path
+        assert m.json_ld[0]["@type"] == "Article" and m.json_ld[0]["datePublished"] == guide["published"]
+        text = " ".join(t for t, _ in m.body)
+        for section in guide["sections"]:
+            assert section["heading"] in text
+            for part in (*section.get("paragraphs", []), *section.get("steps", []), *section.get("after", [])):
+                assert part in text
+        # Links inside the site lead somewhere.
+        for _, href in m.body:
+            if href and href.startswith("/"):
+                assert page(seo_world, href).status == 200, href
+    assert page(seo_world, "/guides/nope").status == 404

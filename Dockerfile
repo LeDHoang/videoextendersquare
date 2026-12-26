@@ -90,6 +90,8 @@ COPY ui/assets/ ui/assets/
 # Read at runtime by server/routers/reels.py: player icon SVGs and the Earth
 # texture directory (web/public/assets).
 COPY web/src/components/icons/svg/ web/src/components/icons/svg/
+# Read at start by server/seo/content.py: the text of the watch pages and guides.
+COPY web/src/content/ web/src/content/
 COPY web/public/assets/ web/public/assets/
 # Stage the built React app where server/app.py expects it (server/static).
 COPY --from=web-build /src/dist server/static

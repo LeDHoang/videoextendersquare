@@ -35,6 +35,10 @@ Keep these in step with `web/public/llms.txt`, the About page (`server/seo/about
 `web/src/pages/landingText.js`). The landing copy and `llms.txt` state the production upload
 limits (95 MB video, 50 MB photo): change them together with `SX_MAX_*_UPLOAD_MB`.
 
+The watch pages and the guides keep their text in `web/src/content/` (`watch.json`, `guides.json`),
+read by both the app and the server. A new guide is one more entry in `guides.json`: the page, the
+list on `/guides` and the sitemap follow from it. The file-size and sending guides also state the 95 MB limit.
+
 ### Which page answers which search
 
 | Search | Page | Chance |
@@ -42,6 +46,9 @@ limits (95 MB video, 50 MB photo): change them together with `SX_MAX_*_UPLOAD_MB
 | echo multiverse, echomultiverse | `/` | Good: nothing on the site or in its data used the full name as its main name before |
 | share vr180 video, share 360 video, upload vr180, where to post vr180 | `/share-vr180-360-video` | Fair: YouTube and Vimeo help pages lead, few pages answer the question directly |
 | vr social media, vr video social network | `/vr-social-media`, `/` | Hard: store listings, VRChat and long articles lead. Needs links from other sites (sections 3, 4 and 6) |
+| vr180 videos, watch vr180 videos online | `/vr180-videos` | Fair: a list of real videos that play in the browser, but only about a dozen so far. More VR180 posts help most |
+| 360 videos, watch 360 videos online | `/360-videos` | Hard: YouTube leads. Also the way in to the 135 public 360° reels for search engines |
+| make 360 video smaller, 360 video looks flat or stretched, send vr video without headset | `/guides/...` | Best chance without links from other sites: narrow questions, answered with our own tests |
 | echo | none | Not realistic: a common word and many larger brands |
 
 Do not add more pages for near-identical phrases: Google treats those as doorway pages. Add a

@@ -19,6 +19,8 @@ Open https://echomultiverse.com in the Quest Browser and choose VR on any reel. 
 
 - [Share VR180 and 360° video](https://echomultiverse.com/share-vr180-360-video): which files work, size limits, and how people watch
 - [VR social media for VR180 and 360° video](https://echomultiverse.com/vr-social-media): what ECHO is for, next to VRChat, YouTube and Vimeo
+- [VR180 videos](https://echomultiverse.com/vr180-videos) and [360° videos](https://echomultiverse.com/360-videos): every public video of each format
+- [Guides](https://echomultiverse.com/guides): tested how-tos on file size, videos that look flat, and sharing without a headset
 - [About ECHO](https://echomultiverse.com/about): what ECHO is, with a short FAQ
 - [Pricing](https://echomultiverse.com/pricing): what is free and what ECHO Credits pay for
 - [Explore](https://echomultiverse.com/explore): reels, Reel Packs, tags and places

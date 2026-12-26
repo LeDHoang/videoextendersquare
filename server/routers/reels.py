@@ -1265,6 +1265,10 @@ def _engagement_score(sort: str, meta: dict) -> int:
     return views + likes * 20
 
 
+# The `media` values of the VR180 and 360° video pages (/vr180-videos, /360-videos).
+_MEDIA_PROJECTIONS = {"vr180": "equirect180", "360": "equirect360"}
+
+
 def _apply_filters(raw: list[dict], folder: str | None, search: str,
                    sort: str, media: str | None = None,
                    tag: str | None = None, location: str | None = None,
@@ -1278,6 +1282,10 @@ def _apply_filters(raw: list[dict], folder: str | None, search: str,
         videos = [v for v in videos if _is_image_item(v)]
     elif media == "stereo":
         videos = _stereo_items(videos, db)
+    elif media in _MEDIA_PROJECTIONS:
+        videos = [v for v in videos if not _is_image_item(v)]
+        projections = _post_projections(db, [v["rel_path"] for v in videos]) if db is not None else {}
+        videos = [v for v in videos if projections.get(v["rel_path"]) == _MEDIA_PROJECTIONS[media]]
     if folder and folder != "ALL FOLDERS":
         videos = [v for v in videos if v["folder"] == folder]
     if tag and _tag_slug(tag):
@@ -2316,7 +2324,8 @@ def list_reels(
     """Scan output dir and return the filtered, codec-aware reels list.
 
     media: all (default) | video | image — lets callers filter to one kind;
-    stereo keeps only 3D (SBS/TB) reels, a testing filter for now.
+    stereo keeps only 3D (SBS/TB) reels, a testing filter for now;
+    vr180 and 360 keep only the videos of that format.
 
     The list always comes in pages of ``limit`` (1-100, default 48): ``videos``
     holds one page without comments (each entry has ``comments_count``;

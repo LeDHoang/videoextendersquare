@@ -25,10 +25,13 @@ describe('Footer', () => {
     renderFooter();
     expect(screen.queryByRole('navigation')).toBeNull();
     const links = screen.getAllByRole('link');
-    expect(links).toHaveLength(12);
+    expect(links).toHaveLength(15);
     expect(links[0]).toHaveAttribute('href', '/reels');
     expect(screen.getByRole('link', { name: 'ABOUT' })).toHaveAttribute('href', '/about');
     expect(screen.getByRole('link', { name: 'SHARE VR180 & 360° VIDEO' })).toHaveAttribute('href', '/share-vr180-360-video');
+    expect(screen.getByRole('link', { name: 'VR180 VIDEOS' })).toHaveAttribute('href', '/vr180-videos');
+    expect(screen.getByRole('link', { name: '360° VIDEOS' })).toHaveAttribute('href', '/360-videos');
+    expect(screen.getByRole('link', { name: 'GUIDES' })).toHaveAttribute('href', '/guides');
     expect(screen.getByRole('link', { name: 'VR SOCIAL MEDIA' })).toHaveAttribute('href', '/vr-social-media');
     expect(screen.getByRole('link', { name: 'TERMS' })).toHaveAttribute('href', '/terms');
     expect(screen.getByRole('link', { name: 'PRIVACY' })).toHaveAttribute('href', '/privacy');

@@ -21,7 +21,7 @@ from .meta import LOGO_PATH, absolute, describe, site_root
 
 SITEMAP_PAGE_SIZE = 10_000
 KINDS = ("static", "reels", "profiles", "packs", "tags", "places")
-STATIC_PATHS = ("/", *pages.LANDING_PAGES, "/about", "/explore", "/reels", "/pricing", "/terms", "/privacy", "/rules", "/support")
+STATIC_PATHS = ("/", *pages.LANDING_PAGES, *pages.WATCH_PAGES, "/guides", *pages.GUIDES, "/about", "/explore", "/reels", "/pricing", "/terms", "/privacy", "/rules", "/support")
 
 SM_NS = "http://www.sitemaps.org/schemas/sitemap/0.9"
 VIDEO_NS = "http://www.google.com/schemas/sitemap-video/1.1"

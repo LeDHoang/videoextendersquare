@@ -25,6 +25,9 @@ const STATIC_TITLES = {
   '/about': 'About',
   '/share-vr180-360-video': 'Share VR180 and 360° video',
   '/vr-social-media': 'VR social media',
+  '/vr180-videos': 'VR180 videos',
+  '/360-videos': '360° videos',
+  '/guides': 'Guides to VR180 and 360° video',
   '/pricing': 'Pricing',
   '/verify-email': 'Verify email',
   '/confirm-email': 'Confirm new email',
@@ -47,6 +50,7 @@ export function routeTitle(pathname) {
   if (depth === 2 && parts[0] === 'profile') return `@${parts[1]}`;
   if (depth === 3 && parts[0] === 'packs' && parts[2] === 'edit') return 'Edit reel pack';
   if (depth === 2 && parts[0] === 'packs') return 'Reel pack';
+  if (depth === 2 && parts[0] === 'guides') return 'Guide';
   if (depth === 2 && parts[0] === 'messages') return 'Messages';
   if (depth === 2 && parts[0] === 'reels') return 'Reels';
   // Every route in App.jsx is named above, so anything else is the catch-all 404 page.
