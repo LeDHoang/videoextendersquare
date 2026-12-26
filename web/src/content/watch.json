@@ -13,6 +13,12 @@
       ["Where these videos come from", [
         "Some were made in VR180 from the start. Others began as a normal flat clip, and ECHO's AI tool Extend+ painted the rest of the half dome around it: look for \"now in immersive\" in the title."
       ]]
+    ],
+    "wall": "Every VR180 video on ECHO",
+    "scenes": [
+      {"id": "hug", "reel": "6cd9e530-ca63-48cd-ae1b-2cabb155bc14", "name": "A hug for Santa", "alt": "A little girl squeezes her Santa toy while a man in a Christmas jumper holds her", "yaw": -20, "pitch": -3, "fov": 58, "credit": "Clip: Mixkit. AI (ECHO Extend+) painted the room around it."},
+      {"id": "bow", "reel": "1d1a8e4b-73ee-49fa-84d5-93d19ab6c648", "name": "The red bow", "alt": "A family ties a red bow on a small Christmas tree, in a brick room at night", "yaw": -14, "pitch": -3, "fov": 60, "credit": "Clip: Mixkit. AI (ECHO Extend+) painted the room around it."},
+      {"id": "grin", "reel": "0a838596-e7cf-489d-bd8a-3dca47c3bf7d", "name": "By the tree", "alt": "A curly-haired child grins next to a tall Christmas tree", "yaw": -14, "pitch": 0, "fov": 62, "credit": "Clip: Mixkit. AI (ECHO Extend+) painted the room around it."}
     ]
   },
   "/360-videos": {
@@ -29,6 +35,23 @@
       ["2D and 3D", [
         "Most 360° videos are 2D: you can look everywhere, but both eyes see the same picture. The ones marked 3D hold one picture for each eye, so near things stand out in a headset. On a phone or laptop both kinds look the same."
       ]]
+    ],
+    "wall": "Every 360° video on ECHO",
+    "topics": [
+      ["Space", "space"],
+      ["Mountains", "mountains"],
+      ["Ocean", "ocean"],
+      ["Cities", "city"],
+      ["Architecture", "architecture"],
+      ["Nature", "nature"],
+      ["3D", "stereo3d"]
+    ],
+    "scenes": [
+      {"id": "launch", "reel": "2a5874b4-6338-4ab6-937e-87452a18e4e2", "name": "Moon launch", "alt": "Artemis II climbs on a column of fire above the Kennedy Space Center", "yaw": -28, "pitch": 16, "fov": 62, "credit": "Video: NASA"},
+      {"id": "ice", "reel": "5363e19a-7243-40d9-8a47-2276131fdd56", "name": "Greenland ice", "alt": "Between tall blocks of ice in Greenland, under a low sun", "yaw": -75, "pitch": 4, "fov": 65, "credit": "Video: NASA"},
+      {"id": "temple", "reel": "451589c5-ea9b-43a9-b3a3-046e0d235165", "name": "Bangkok temple", "alt": "Above the red roofs of a temple beside a canal in Bangkok", "yaw": -22, "pitch": -8, "fov": 65, "credit": "Video: Al Caudullo Productions", "licence": ["CC BY 3.0", "https://creativecommons.org/licenses/by/3.0/"]},
+      {"id": "reef", "reel": "85c0d4f3-3dbd-4a08-bfc0-c3209f09ff3c", "name": "Coral reef", "alt": "A diver works over a coral reef in Kaneohe Bay, Hawaii", "yaw": -165, "pitch": 3, "fov": 60, "credit": "Video: NASA"},
+      {"id": "blackhole", "reel": "b3468989-20e6-46a2-a295-abf04af084a8", "name": "Black hole", "alt": "Close to a supermassive black hole, in a computer simulation", "yaw": -30, "pitch": 8, "fov": 80, "credit": "Simulation: NASA's Goddard Space Flight Center"}
     ]
   }
 }

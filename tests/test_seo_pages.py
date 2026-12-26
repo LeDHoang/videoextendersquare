@@ -356,6 +356,7 @@ def test_watch_pages_link_the_videos_of_their_format(seo_world, path, projection
     assert len(m.title) <= 60 and len(m.description) <= 160
     # Public videos only: no photo, private reel or suspended owner's reel.
     assert [h for _, h in m.body if h and h.startswith("/reels/")] == [f"/reels/{posts.video.id}"]
+    assert any(text.startswith("Every ") and text.endswith(" video on ECHO") for text, _ in m.body)
     other = "/360-videos" if path == "/vr180-videos" else "/vr180-videos"
     assert not [h for _, h in page(seo_world, other).body if h and h.startswith("/reels/")]
     assert path in {h for _, h in page(seo_world, f"/reels/{posts.video.id}").body}

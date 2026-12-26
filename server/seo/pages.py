@@ -490,7 +490,7 @@ def _watch(db: Session, root: str, path: str) -> PageMeta:
         "hasPart": [{"@type": "CreativeWork", "url": f"{root}/reels/{post.id}", "name": reel_name(post) or "A reel"}
                     for post in posts[:LIST_REEL_LINKS]],
     }
-    body = [(page["heading"], None), (page["intro"], None), *_reel_links(posts), *_section_body(page["sections"]),
+    body = [(page["heading"], None), (page["intro"], None), (Heading(page["wall"]), None), *_reel_links(posts), *_section_body(page["sections"]),
             *(link for link in _content_links() if link[1] != path), (SHARE_HEADING, "/share-vr180-360-video"),
             ("About ECHO", "/about")]
     return PageMeta(title=page["title"], description=page["description"], canonical=root + path,

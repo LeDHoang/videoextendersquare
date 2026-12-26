@@ -1,5 +1,6 @@
 import { cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import GUIDES from '../content/guides.json';
 import { routeTitle } from './useDocumentTitle.js';
 
 describe('routeTitle', () => {
@@ -7,6 +8,10 @@ describe('routeTitle', () => {
     expect(routeTitle('/explore')).toBe('Explore');
     expect(routeTitle('/profile/ana')).toBe('@ana');
     expect(routeTitle('/reels/d5252f6b-5632')).toBe('Reels');
+  });
+
+  it('names every guide', () => {
+    for (const guide of GUIDES) expect(routeTitle(`/guides/${guide.slug}`)).toBe(guide.heading);
   });
 
   it('keeps the bare brand for the root redirect', () => {
