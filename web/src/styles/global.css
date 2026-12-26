@@ -2715,7 +2715,8 @@ button:hover .sx-sidebar-hero-logo,
   }
 
   .sx-ld-stage-view {
-    --stage-height: max(480px, 70vh);
+    /* The cap matters to search: Google renders a phone page in a window thousands of pixels tall. */
+    --stage-height: clamp(480px, 70vh, 640px);
   }
 
   .sx-ld-files,
