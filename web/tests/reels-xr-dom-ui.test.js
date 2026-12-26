@@ -16,7 +16,7 @@ function block(name) {
 
 // Runs the real share/report actions from reels.html against a fake WebXRVR.
 // `log` records the order of XR exit vs. DOM UI so tests can assert exit comes first.
-function loadActions({ presenting, packMode = false, signedIn = true, reportAnswers = [], holdExit = false }) {
+function loadActions({ presenting, packMode = false, signedIn = true, reportAnswers = [], holdExit = false, reply = async () => ({}) }) {
   const log = [];
   const engine = {
     presenting,
@@ -53,12 +53,13 @@ function loadActions({ presenting, packMode = false, signedIn = true, reportAnsw
     async persistPackProgress() { log.push('persist'); },
     recordPackEvent() {},
     requests: [],
-    requestJson(url, init) { log.push('request ' + url); context.requests.push({ url, init }); return Promise.resolve({}); },
+    requestJson(url, init) { log.push('request ' + url); context.requests.push({ url, init }); return reply(url); },
     eventId() { return 'event-1'; },
     recommendationImpressionId() { return null; },
     requestAuthentication(intent) { log.push('auth ' + intent.kind); },
     refreshAccountUI() {},
     showFlash(message) { log.push('flash ' + message); },
+    showRewardToast(message) { log.push('toast ' + message); },
     // Stands in for the vanilla <dialog> (needs a DOM); resolves { reason, details } or null.
     askReportDetails(targetType) { log.push('report-dialog'); return Promise.resolve(answers.shift() ?? null); },
   };
@@ -193,6 +194,22 @@ test('REPORT posts the reason and details chosen in the dialog, and nothing when
   const dismissed = loadActions({ presenting: false, reportAnswers: [null] });
   await dismissed.context.reportTarget('post', 'post-1');
   assert.equal(dismissed.context.requests.length, 0);
+});
+
+test('a failed report says why, and a repeated one says it is already open', async () => {
+  const outcome = async (reply) => {
+    const { context, log } = loadActions({ presenting: false, reportAnswers: [{ reason: 'spam', details: '' }], reply });
+    await context.reportTarget('post', 'post-1');
+    return log.at(-1);
+  };
+  const refuse = (status, message) => async () => { throw Object.assign(new Error(message), { status }); };
+  assert.equal(await outcome(refuse(429, 'Too many requests. Try again shortly.')), 'toast REPORT FAILED. TOO MANY REQUESTS. TRY AGAIN SHORTLY.');
+  assert.equal(await outcome(refuse(422, 'You cannot report your own content.')), 'toast REPORT FAILED. YOU CANNOT REPORT YOUR OWN CONTENT.');
+  // No answer from the server: fetch's own words ("Failed to fetch") say nothing useful.
+  assert.equal(await outcome(async () => { throw new TypeError('Failed to fetch'); }), 'toast REPORT FAILED. CHECK YOUR CONNECTION.');
+  assert.equal(await outcome(refuse(401, 'Sign in.')), 'auth report');
+  // The server answers 200 with the report that is already open.
+  assert.equal(await outcome(async () => ({ report: {}, duplicate: true })), 'flash ALREADY REPORTED');
 });
 
 test('the report <dialog> lists exactly the reasons the server accepts', () => {

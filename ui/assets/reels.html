@@ -2867,6 +2867,8 @@
     let videoData = __VIDEO_DATA_JSON__;
     const initialFeedState = __FEED_STATE_JSON__;
     const FeedState = window.ReelsFeedState;
+    // Only /player says so (reels_rewards.js reads it); in the app ReelsPlayer.jsx sets it.
+    if (initialFeedState && typeof initialFeedState.reel_rewards === 'boolean') window.ECHO_REEL_REWARDS = initialFeedState.reel_rewards;
     const PackState = window.ReelsPackState;
     let packState = PackState && PackState.initialState
       ? PackState.initialState({ ...(initialFeedState || {}), items: videoData }, initialFeedState && initialFeedState.start_index)
@@ -4103,11 +4105,20 @@
       const loading = FeedState.loadComments(item, requestJson);
       if (!loading) return;
       loading.then((loaded) => {
-        if (!loaded || videoData[idx] !== item) return;
+        if ((!loaded && !item.comments_failed) || videoData[idx] !== item) return;
         renderDrawerComments();
         renderCommentMarkers();
         updateSideLive();
       });
+    }
+
+    function retryComments(item, button) {
+      // The redraw takes the key away: a keyboard stays in the drawer.
+      if (document.activeElement === button && commentsDrawer) commentsDrawer.focus({ preventScroll: true });
+      button.disabled = true;
+      button.textContent = 'LOADING…';
+      item.comments_failed = false;
+      ensureComments(item);
     }
 
     async function loadMoreComments(button) {
@@ -6216,18 +6227,21 @@
       const answer = await askReportDetails(targetType);
       if (!answer) return;
       try {
-        await requestJson('/api/reports', {
+        const sent = await requestJson('/api/reports', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ target_type: targetType, target_id: targetId, reason: answer.reason, details: answer.details }),
         });
-        showFlash('REPORT SUBMITTED');
+        showFlash(sent && sent.duplicate ? 'ALREADY REPORTED' : 'REPORT SUBMITTED');
       } catch (error) {
         if (error.status === 401 || error.status === 403) {
           currentUser = null;
           refreshAccountUI();
           requestAuthentication({ kind: 'report', target_type: targetType, target_id: targetId });
-        } else showFlash('REPORT FAILED');
+        } else {
+          // The toast, not the flash: a sentence needs longer than its 400 ms.
+          showRewardToast(('Report failed. ' + (error.status ? error.message : 'Check your connection.')).toUpperCase(), false);
+        }
       }
     }
     // </reels-report>
@@ -6708,6 +6722,18 @@
       if (commentsDrawer) commentsDrawer.classList.toggle('comments-off', off);
       if (off) return; // the footer says so
       const hasMore = !!(reel && reel.comments_next_cursor);
+      if (reel && reel.comments === undefined && reel.comments_failed) {
+        const failed = document.createElement('div');
+        failed.className = 'comment-empty';
+        failed.textContent = 'Comments failed to load.';
+        const retry = document.createElement('button');
+        retry.type = 'button';
+        retry.className = 'comment-load-more';
+        retry.textContent = 'TRY AGAIN';
+        retry.addEventListener('click', () => retryComments(reel, retry));
+        commentsList.append(failed, retry);
+        return;
+      }
       if (!filtered.length && !hasMore) {
         const empty = document.createElement('div');
         empty.className = 'comment-empty';
@@ -8986,6 +9012,8 @@
         onToggleMute: toggleSound,
         getVisualSource: currentVisualSource,
         getCaption: currentCaption,
+        // False when the server has no labels layer for the VR map (it would answer 404 per tile).
+        mapLabels: !(initialFeedState && initialFeedState.map_labels === false),
         // 3D posts switch between their 2D rendition and stereo file.
         onEnterVR: () => {
           syncStereoSource();

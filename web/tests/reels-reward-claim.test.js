@@ -194,3 +194,22 @@ test('a reply under the cap keeps later reels claimable', async () => {
   assert.equal(claim.context.claimsDisabled(), false);
   assert.equal(claim.requests.length, 4);
 });
+
+test('the standalone page hands the server\'s rewards flag to reels_rewards.js, and off sends nothing', async () => {
+  const handover = html.match(/if \(initialFeedState && typeof initialFeedState\.reel_rewards === 'boolean'\)[^\n]*\n/);
+  assert.ok(handover, 'reels.html passes reel_rewards on');
+  const rewards = readFileSync(join(here, '..', '..', 'ui/assets/reels_rewards.js'), 'utf-8');
+  const watch = async (feedState, before) => {
+    const claim = loadClaim(() => ({}));
+    claim.context.window = { ...before };
+    claim.context.initialFeedState = feedState;
+    vm.runInContext(rewards + handover[0], claim.context);
+    await claim.play(claim.newState());
+    return claim.requests;
+  };
+  assert.deepEqual(await watch({ reel_rewards: false }), []);
+  assert.deepEqual(await watch({ reel_rewards: true }), ['/api/events', '/api/rewards/reels/claim']);
+  // Inside the app the feed does not say, so what ReelsPlayer.jsx set stands.
+  assert.deepEqual(await watch({}, { ECHO_REEL_REWARDS: false }), []);
+  assert.deepEqual(await watch({}, { ECHO_REEL_REWARDS: true }), ['/api/events', '/api/rewards/reels/claim']);
+});

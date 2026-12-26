@@ -49,3 +49,26 @@ def test_player_page_keeps_hostile_title_as_data(world, monkeypatch):
     response = world.anon.get("/api/reels/player", params={"post": post.id})
     assert response.status_code == 200
     assert_data_is_intact(response.text, post)
+
+
+def feed_state(script: str) -> dict:
+    return json.loads(DATA_LINES.search(script).group(2))
+
+
+def test_player_page_says_whether_reel_rewards_are_on(world, monkeypatch):
+    # Nothing else tells the standalone page: it does not read /api/config.
+    for flag, on in (("0", False), ("1", True)):
+        monkeypatch.setenv("SX_REEL_REWARDS_ENABLED", flag)
+        assert feed_state(world.anon.get("/api/reels/player").text)["reel_rewards"] is on
+    # In the app the page hosting the player sets it.
+    scripts = world.anon.get("/api/reels/player-inline").json()["scripts"]
+    assert "reel_rewards" not in feed_state(next(s for s in scripts if isinstance(s, str) and "let videoData" in s))
+
+
+def test_both_players_say_whether_the_map_has_a_labels_layer(world, monkeypatch):
+    for url, on in (("", False), ("https://labels.example.com/{z}/{x}/{y}.png", True)):
+        monkeypatch.setenv("SX_MAP_LABELS_URL", url)
+        assert feed_state(world.anon.get("/api/reels/player").text)["map_labels"] is on
+        scripts = world.anon.get("/api/reels/player-inline").json()["scripts"]
+        script = next(s for s in scripts if isinstance(s, str) and "let videoData" in s)
+        assert feed_state(script)["map_labels"] is on

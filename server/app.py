@@ -52,7 +52,28 @@ _SCRUBBED_HEADERS = {
 }
 
 
+# What uvicorn logs and tells each task when a stop outlasts --timeout-graceful-shutdown
+# (uvicorn/server.py, Server.shutdown): every deploy cuts the open message streams this way.
+_UVICORN_CANCEL_LOG = "Cancel %s running task(s), timeout graceful shutdown exceeded"
+_UVICORN_CANCEL_TEXT = "Task cancelled, timeout graceful shutdown exceeded"
+_uvicorn_cancelled_tasks = False
+
+
+def _is_shutdown_noise(hint) -> bool:
+    """The two messages of a stop that ran out of time. The first proves the stop, so a task
+    cancelled at any other time is still reported (the lifespan ends only after both)."""
+    global _uvicorn_cancelled_tasks
+    record = (hint or {}).get("log_record")
+    if record is not None and record.name == "uvicorn.error" and record.msg == _UVICORN_CANCEL_LOG:
+        _uvicorn_cancelled_tasks = True
+        return True
+    error = ((hint or {}).get("exc_info") or (None, None))[1]
+    return _uvicorn_cancelled_tasks and isinstance(error, asyncio.CancelledError) and str(error) == _UVICORN_CANCEL_TEXT
+
+
 def _sentry_before_send(event, hint):
+    if _is_shutdown_noise(hint):
+        return None
     request_id = current_request_id()
     if request_id:
         tags = event.get("tags")

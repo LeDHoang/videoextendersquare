@@ -4706,6 +4706,37 @@ test('map tiles sample with mipmaps + anisotropy; UI keeps linear', () => {
   renderer.stopPreview();
 });
 
+test('no labels tile is asked for when the host says the server has none', () => {
+  const gl = makeMockGl({ deleted: 0 });
+  const renderer = loadRenderer({ gl });
+  const api = renderer.__test;
+  const urls = [];
+  const earthTiles = (callbacks) => {
+    urls.length = 0;
+    renderer.init(null, callbacks);
+    renderer.startPreview(makePreviewCanvas(gl));
+    renderer.setSceneMode('earth');
+    renderer.__runScheduledFrame(16);
+    // A fresh view each time: the image cache answers for tiles already seen.
+    api.setEarthTileImageLoader((url, onLoad) => { urls.push(url); onLoad({ width: 256, height: 256 }); });
+    api.setEarthZoom(8, { lat: 21.02, lon: 105.85 + earthTiles.runs * 60 });
+    earthTiles.runs += 1;
+    renderer.__runScheduledFrame(200);
+    renderer.__runScheduledFrame(400);
+    const stats = api.earthTileStats();
+    assert.ok(stats.tracked > 0);
+    assert.equal(stats.ready, stats.tracked);
+    api.cleanup();
+    renderer.stopPreview();
+    return urls.filter((url) => url.includes('/labels/')).length;
+  };
+  earthTiles.runs = 0;
+  assert.equal(earthTiles({ mapLabels: false }), 0);
+  assert.equal(earthTiles({ mapLabels: false }), 0, 'nor on the next visit to the globe');
+  assert.ok(earthTiles({ mapLabels: true }) >= 49, 'labels still ride every fine tile');
+  assert.ok(earthTiles({}) >= 49, 'a host that does not say keeps the labels');
+});
+
 test('a failed labels layer still materializes the tile; failed base does not', () => {
   const gl = makeMockGl({ deleted: 0 });
   const renderer = loadRenderer({ gl });

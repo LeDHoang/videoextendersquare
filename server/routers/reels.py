@@ -26,8 +26,10 @@ from server.media_store import public_url
 from server.security_headers import nonce_request_html
 from server import media as SM
 from server import kill_switch, metrics, quotas
+from server.billing.service import flag_enabled
 from server.jobs import job_manager
 from server.read_limit import HEAVY_READ
+from server.routers.map_tiles import map_labels_enabled
 from server.settings import is_production
 from server.social.auth import AuthContext, ensure_anonymous_cookie, get_optional_auth, has_anonymous_cookie, rate_limiter, request_identity, require_admin_csrf, require_auth_csrf, validate_origin
 from server.social.safety import unavailable_media_paths_for_viewer
@@ -3172,6 +3174,9 @@ def reels_player(
     except (TypeError, ValueError):
         start_idx = 0
     feed_data["start_index"] = start_idx
+    feed_data["map_labels"] = map_labels_enabled()
+    # The app reads this from /api/config; the page on its own has nothing else to ask.
+    feed_data["reel_rewards"] = flag_enabled("SX_REEL_REWARDS_ENABLED")
 
     try:
         html = _player_template()
@@ -3460,6 +3465,7 @@ def reels_player_inline(
     except (TypeError, ValueError):
         start_idx = 0
     feed_data["start_index"] = start_idx
+    feed_data["map_labels"] = map_labels_enabled()
 
     try:
         tags, css, body_html = _inline_player_template()
