@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import inspect
 import io
 import json
 import logging
@@ -11,6 +13,7 @@ from fastapi import FastAPI
 from fastapi.responses import StreamingResponse
 from fastapi.testclient import TestClient
 import pytest
+import uvicorn.server
 
 from server import observability
 
@@ -201,6 +204,40 @@ def test_app_echoes_request_id_and_sentry_tags_it():
         observability._request_id.reset(token)
     assert event["tags"] == {"area": "jobs", "request_id": "trace-0004"}
     assert "tags" not in app_module._sentry_before_send({}, None)
+
+
+def _uvicorn_event(message, *args, error=None):
+    """(event, hint) as the Sentry logging integration makes them for a uvicorn.error record."""
+    record = logging.LogRecord("uvicorn.error", logging.ERROR, "server.py", 1, message, args, None)
+    hint = {"log_record": record}
+    if error is not None:
+        hint["exc_info"] = (type(error), error, None)
+    return {"logger": record.name}, hint
+
+
+def test_sentry_drops_only_what_uvicorn_cancels_at_shutdown(monkeypatch):
+    monkeypatch.setattr(app_module, "_uvicorn_cancelled_tasks", False)
+    shutdown_text = "Task cancelled, timeout graceful shutdown exceeded"
+    cancelled = _uvicorn_event("Exception in ASGI application\n", error=asyncio.CancelledError(shutdown_text))
+    plain_cancel = _uvicorn_event("Exception in ASGI application\n", error=asyncio.CancelledError())
+    crash = _uvicorn_event("Exception in ASGI application\n", error=RuntimeError("boom"))
+
+    # Running: every cancelled task is reported, whatever its text says.
+    for event, hint in (cancelled, plain_cancel, crash):
+        assert app_module._sentry_before_send(dict(event), hint) is not None
+
+    # uvicorn's stop ran out of time: its own two messages go, the rest stays.
+    event, hint = _uvicorn_event("Cancel %s running task(s), timeout graceful shutdown exceeded", 3)
+    assert app_module._sentry_before_send(event, hint) is None
+    assert app_module._sentry_before_send(*cancelled) is None
+    for event, hint in (plain_cancel, crash):
+        assert app_module._sentry_before_send(dict(event), hint) is not None
+
+
+def test_uvicorn_still_words_its_shutdown_messages_as_the_sentry_filter_expects():
+    source = inspect.getsource(uvicorn.server.Server.shutdown)
+    assert app_module._UVICORN_CANCEL_LOG in source
+    assert app_module._UVICORN_CANCEL_TEXT in source
 
 
 def _sentry_init_environment(monkeypatch, sentry_environment):

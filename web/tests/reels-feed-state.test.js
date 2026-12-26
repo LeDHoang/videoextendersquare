@@ -119,6 +119,64 @@ test('a failed comment fetch is not retried on every redraw', async () => {
   await state.loadComments(item, request);
   assert.equal(calls, 1);
   assert.equal(item.comments, undefined);
+  assert.equal(item.comments_failed, true, 'the drawer can say so');
+
+  // TRY AGAIN clears the mark, and the list is asked for once more.
+  item.comments_failed = false;
+  assert.equal(await state.loadComments(item, async () => ({ comments: [{ id: 'a' }], next_cursor: null })), item);
+  assert.equal(item.comments.length, 1);
+});
+
+// Runs the player's own ensureComments, retryComments and renderDrawerComments on a small DOM.
+test('a comments list that failed to load says so and offers another try', async () => {
+  const html = readFileSync(new URL('../../ui/assets/reels.html', import.meta.url), 'utf8');
+  const cut = (name) => {
+    const start = html.indexOf('function ' + name + '(');
+    assert.ok(start > 0, name);
+    return html.slice(start, html.indexOf('\n    }\n', start) + 6);
+  };
+  const element = () => ({
+    children: [], textContent: '', className: '', style: { setProperty() {} }, listeners: {}, focused: 0,
+    classList: { toggle() {} },
+    append(...nodes) { this.children.push(...nodes); },
+    appendChild(node) { this.children.push(node); },
+    replaceChildren() { this.children = []; },
+    addEventListener(type, run) { this.listeners[type] = run; },
+    focus() { this.focused += 1; },
+  });
+  const text = (node) => (node.textContent || '') + (node.children || []).map(text).join(' ');
+  const list = element();
+  const drawer = element();
+  const item = { post_id: 'p', comments_count: 4 };
+  let up = false;
+  let calls = 0;
+  const context = {
+    videoData: [item], idx: 0, activeTab: 'all', currentUser: null, FeedState: loadFeedState(), Set, Map, Number, String,
+    commentsList: list, commentsDrawer: drawer, drawerTitle: null, commentBadge: null, commentBtn: null, sideComms: null,
+    document: { activeElement: null, createElement: element, createTextNode: (value) => ({ textContent: value }) },
+    requestJson: async () => { calls += 1; if (!up) throw new Error('down'); return { comments: [], next_cursor: null }; },
+    renderCommentMarkers() {}, updateSideLive() {}, threadComments: (rows) => rows,
+  };
+  vm.createContext(context);
+  vm.runInContext(['getCurrentComments', 'currentCommentCount', 'ensureComments', 'retryComments', 'renderDrawerComments'].map(cut).join('\n'), context);
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+  context.renderDrawerComments();
+  await settle();
+  assert.equal(calls, 1);
+  assert.match(text(list), /Comments failed to load/);
+  assert.doesNotMatch(text(list), /No comments yet/);
+
+  up = true;
+  const retry = list.children.find((node) => node.listeners.click);
+  assert.equal(retry.textContent, 'TRY AGAIN');
+  context.document.activeElement = retry;
+  retry.listeners.click();
+  await settle();
+  assert.equal(calls, 2);
+  assert.match(text(list), /No comments yet/);
+  assert.doesNotMatch(text(list), /failed to load/);
+  assert.equal(drawer.focused, 1, 'the key that had focus is gone: a keyboard stays in the drawer');
 });
 
 const at = (second) => '2026-12-01T00:00:0' + second + '+00:00';
