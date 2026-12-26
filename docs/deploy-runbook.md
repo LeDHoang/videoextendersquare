@@ -311,7 +311,7 @@ Health checks:
 
 VACUUM never makes an index file smaller, so the indexes of a swept table keep the size of its busiest moment. On production, load probes filled `recommendation_impressions` to 2.2 million rows in November 2026. On 2026-12-26 it had 1,280 rows and still 987 MB of indexes.
 
-**Automatic.** `server/social/index_bloat.py` runs in the writer's cleanup loop, every 15 minutes and first 15 minutes after a start. It rebuilds an index of `recommendation_impressions`, `recommendation_sessions`, `recommendation_requests` or `rate_limit_events` that is over 8 MB plus 500 bytes per live row, one at a time, with `REINDEX INDEX CONCURRENTLY`. Each rebuild logs `Rebuilt index <name> (was <n> MB)`. So the first run after a deploy already does most of the one-off below; the one-off also takes the indexes under 8 MB.
+**Automatic.** `server/social/index_bloat.py` runs in the writer's cleanup loop, every 15 minutes and first 15 minutes after a start. It rebuilds an index of `recommendation_impressions`, `recommendation_sessions`, `recommendation_requests` or `rate_limit_events` that is over 8 MB plus 500 bytes per live row, one at a time, with `REINDEX INDEX CONCURRENTLY`. Each rebuild logs `Rebuilt index <name> (was <n> MB)`. So the first run after a deploy already does most of the one-off below; the one-off also takes the indexes under 8 MB. On production that leaves `rate_limit_events` (about 3 MB an index) and the smaller session and request indexes as they are.
 
 `Cleanup step rebuild_bloated_indexes failed` with `lock timeout` means a transaction stayed open for over 30 s (a backup, a forgotten psql session). The next run removes what the failed one left and tries again. If it repeats, look for the open transaction:
 
@@ -356,7 +356,7 @@ FROM pg_index WHERE NOT indisvalid AND indexrelid::regclass::text ~ '_cc(new|old
 SQL
 ```
 
-It prints `DROP INDEX` once per index. For the four tables above, the cleanup loop also does this within 15 minutes.
+It prints `DROP INDEX` once per index. The cleanup loop also drops the ones on the four tables above within 15 minutes, but not the `pg_toast` one that `REINDEX TABLE` can leave: that needs this command.
 
 ## 5. Takedowns
 
