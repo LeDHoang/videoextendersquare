@@ -195,6 +195,7 @@ user      GET    /api/users/me/email-change
 user      POST   /api/users/me/email-change
 user      DELETE /api/users/me/email-change
 user      GET    /api/users/me/export
+user      DELETE /api/users/me/personalization
 user      GET    /api/users/me/sessions
 user      DELETE /api/users/me/sessions
 user      DELETE /api/users/me/sessions/{session_id}

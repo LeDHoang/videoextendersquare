@@ -537,4 +537,46 @@ describe('ProfileSettingsPage', () => {
       await waitFor(() => expect(panel().getByRole('alert').textContent).toMatch(/try again tomorrow/i));
     });
   });
+
+  describe('Clear personalization', () => {
+    const openDialog = () => {
+      renderPage();
+      fireEvent.click(screen.getByRole('button', { name: 'Clear personalization' }));
+      return within(screen.getByRole('alertdialog', { name: 'CLEAR PERSONALIZATION?' }));
+    };
+
+    it('asks first, and says what goes and what stays', () => {
+      const dialog = openDialog();
+      expect(mocks.api.delete).not.toHaveBeenCalled();
+      const text = screen.getByRole('alertdialog').textContent;
+      expect(text).toMatch(/what For You learned/i);
+      expect(text).toMatch(/you hid can show up again/i);
+      expect(text).toMatch(/likes, saves, follows, comments and posts stay/i);
+      expect(text).toMatch(/people you follow still/i);
+      expect(text).toMatch(/can't be undone/i);
+      fireEvent.click(dialog.getByRole('button', { name: 'Keep it' }));
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      expect(mocks.api.delete).not.toHaveBeenCalled();
+    });
+
+    it('clears after the confirmation and says so', async () => {
+      mocks.api.delete.mockResolvedValue({ ok: true });
+      fireEvent.click(openDialog().getByRole('button', { name: 'Clear it' }));
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      expect(await screen.findByText('Personalization cleared.')).toBeInTheDocument();
+      expect(mocks.api.delete).toHaveBeenCalledTimes(1);
+      expect(mocks.api.delete).toHaveBeenCalledWith('/api/users/me/personalization');
+    });
+
+    it('says when the daily limit is reached, and when it failed', async () => {
+      mocks.api.delete.mockRejectedValueOnce(Object.assign(new Error('Too many requests.'), { status: 429 }));
+      fireEvent.click(openDialog().getByRole('button', { name: 'Clear it' }));
+      expect((await screen.findByRole('alert')).textContent).toMatch(/try again tomorrow/i);
+      mocks.api.delete.mockRejectedValueOnce(new Error('Bad Gateway'));
+      fireEvent.click(screen.getByRole('button', { name: 'Clear personalization' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Clear it' }));
+      await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/Bad Gateway/));
+      expect(screen.queryByText('Personalization cleared.')).toBeNull();
+    });
+  });
 });

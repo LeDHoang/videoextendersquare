@@ -50,7 +50,7 @@ Shared: PostgreSQL (`server/social/database.py`, models `server/social/models.py
 | SEO pages, sitemap | `server/seo/` |
 | Visitor counts, ad link tags | `server/routers/visits.py`, `web/src/utils/visit.js` |
 | Limits, abuse, kill switch | `server/quotas.py`, `server/storage_quota.py`, `server/trust.py`, `server/kill_switch.py` |
-| Account deletion, file deletion queue, retention, data export | `server/routers/account_safety.py`, `server/file_deletions.py`, `server/upload_log.py`, `server/account_export.py`, `server/routers/account_data.py` |
+| Account deletion, file deletion queue, retention, data export | `server/routers/account_safety.py`, `server/file_deletions.py`, `server/upload_log.py`, `server/event_retention.py`, `server/account_export.py`, `server/routers/account_data.py` |
 | Logs, metrics, alerts | `server/observability.py`, `server/metrics.py` |
 | Frontend routes | `web/src/App.jsx`; API wrapper `web/src/api/client.js` |
 | Deploy, prod and SIT | `deploy/`, `docs/deploy-runbook.md`, `docs/sit-runbook.md` |
