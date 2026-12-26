@@ -1612,8 +1612,8 @@ button:hover .sx-sidebar-hero-logo,
 }
 
 .sx-footer-inner {
-  /* brand on the left, the company line truly centred (equal side columns), nothing on the right: the
-     floating MESSAGE button lives there */
+  /* brand and social icons on the left, the company line truly centred (equal side columns), nothing on the
+     right: the floating MESSAGE button lives there */
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
@@ -1653,8 +1653,37 @@ button:hover .sx-sidebar-hero-logo,
   flex-shrink: 0;
 }
 
-.sx-footer-brand {
-  justify-self: start;
+.sx-footer-id {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--sx-3);
+}
+
+.sx-footer-socials {
+  display: flex;
+}
+
+.sx-footer-social {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  color: var(--sx-ink-3);
+}
+
+.sx-footer-social svg {
+  width: 16px;
+  height: 16px;
+}
+
+.sx-footer-social:hover {
+  color: var(--sx-ink);
+}
+
+.sx-footer-social:focus-visible {
+  outline: var(--sx-focus-ring);
+  outline-offset: var(--sx-focus-offset);
 }
 
 .sx-footer-brand:focus-visible {
@@ -2820,8 +2849,12 @@ button:hover .sx-sidebar-hero-logo,
   }
 
   .sx-footer-brand {
-    justify-self: center;
     padding: 11px 0;
+  }
+
+  .sx-footer-social {
+    width: 44px;
+    height: 44px;
   }
 
   /* inline footer links are one 18 px text line; give each a thumb-sized box on phones */

@@ -56,13 +56,15 @@ information, clear headings, and other sites that mention ECHO by its full name.
 
 ## 2. Social profiles, then `sameAs`
 
-Live (2026-12-14): X, https://x.com/EchoMultiHQ (in `BRAND_PROFILES`, `server/seo/pages.py`,
-and in `web/public/llms.txt`). Use the same handle, `EchoMultiHQ`, wherever it is free, and create:
+Live (2026-12-26): X, https://x.com/EchoMultiHQ, and Instagram,
+https://www.instagram.com/echomultiversehq/ (both in `BRAND_PROFILES`, `server/seo/pages.py`, and in
+`web/public/llms.txt`). The site footer links both, and the founder's Reddit account,
+https://www.reddit.com/user/JackHoangEcho/, which is not in `sameAs` because it is a person's profile.
+Use the same handle, `EchoMultiHQ`, wherever it is free, and create:
 
 - YouTube (VR180 uploads are indexed by Google Video; link each video back to its reel)
-- Instagram and TikTok (the audience the product is named after)
+- TikTok (the audience the product is named after)
 - Threads
-- Reddit account for the team, used openly as "ECHO team" (see section 4)
 - LinkedIn company page (Google uses it for the company knowledge panel)
 
 Use the section 1 text as the bio and `https://echomultiverse.com` as the only link.
@@ -146,6 +148,15 @@ free posting are the hook. Write posts in the local language where possible.
 | 2026-12-24 | Google, first 3 pages, signed in, US English | "echo multiverse VR": 1st. Not found: "echo multiverse" (our Instagram is on page 2), "VR social media", "share VR180 video", "share 360 video online", "where to post VR180 video". Reddit is cited in the AI Overview for three of the four topic queries |
 | 2026-12-24 | ChatGPT, Perplexity, Gemini | All three describe ECHO when asked by name (ChatGPT adds "Unverified / New website"). For "where can I share VR180 and 360° video", only Perplexity names ECHO (4th of 5); its source for ECHO is one Reddit post in r/virtualreality |
 | 2026-12-24 | Pages rendered as Google does (API calls blocked by `robots.txt` fail) | Every profile showed "PROFILE UNAVAILABLE Client Closed Request.", every page the "CAN'T REACH ECHO" banner. Fixed in `robots.txt` on `feat/landing-motion`, not released |
+| 2026-12-26 | Production `b790184c` (`robots.txt` fix and thin pages out of search) | `verify_seo.py`: 111 pages, 0 problems. Pages rendered as Google does show their content, no banner. Sitemap: tags 80, places 25, profiles 14 |
+| 2026-12-26 | Google, signed out, from Vietnam, `hl=en`, first page | Indexed: `/` (new title) and both landing pages. "echo multiverse vr": 5th. Not on the first page: "echo multiverse", "vr social media", "share vr180 360 video". With `gl=us`, `site:echomultiverse.com` showed no ECHO page, cause unknown |
+| 2026-12-26 | Google AI Mode | "what is echomultiverse.com": correct, from our home page. "where can I post and share my VR180 and 360 video": YouTube, DeoVR, Meta Quest TV, Facebook and Vimeo, not ECHO |
+| 2026-12-26 | DNS and redirect, Cloudflare | `www` record added (A `192.0.2.1`, proxied) with a Redirect Rule: `http*://www.echomultiverse.com/*` goes to `https://echomultiverse.com/${2}`, 301, query string kept. Checked over http and https, with a path and with `utm` tags |
+| 2026-12-26 | Other sites in Google | Reddit: posts in r/virtualreality and r/MetaQuestVR, all ours. X and Instagram: nothing with `site:`. No independent site found |
+| 2026-12-26 | Search Console, URL Inspection | Indexed: `/`, both landing pages, `/about`, `/reels` (all crawled 12-24), `/profile/echo_archive` (12-17), `/profile/neonrider` (12-18). Live tests of `/` and both profiles show real content. Indexing requested for those three; sitemap resubmitted (last read 12-24, still with 273 tags) |
+| 2026-12-26 | Search Console, Performance (28 days, data to 12-24) | 2 clicks, 53 impressions, position 11.4. United States: 0 clicks, 18 impressions, position 10.4. Top query "test22" (12 impressions). No impressions for queries containing "echo multiverse", "vr social", "vr180" or "360 video" |
+| 2026-12-26 | Search Console, Pages and Video pages | Pages unchanged: 213 indexed, 231 not (data from 12-21). Video pages (data from 12-24): 11 indexed (10 reels and `/reels`), 135 not, of which 128 "Video isn't on a watch page": 127 reels and `/explore` |
+| 2026-12-26 | Likely reason Google rejects the reels | Google's renderer does not play our video. In the three reels inspected, the file it found is the one the player falls back to after an error. Rendered with video refused, a reel showed "CAN'T PLAY THIS REEL. ... It may have been removed" over the whole player. Changed on `feat/social-links`, not released: the video shows the reel's poster under a small notice. After the release, inspect a rejected reel again and click "Validate fix" |
 
 ## 6. Next steps (from the 2026-12-23 review)
 
@@ -154,8 +165,8 @@ After the new home and landing pages are on production:
 1. Search Console, URL Inspection: request indexing for `/`, `/share-vr180-360-video` and
    `/vr-social-media`. Resubmit the sitemap. Do the same in Bing Webmaster Tools.
 2. Search Console settings: check that the site is included in Google's generative-AI features.
-3. Cloudflare: add a DNS record for `www` and a 301 redirect to `https://echomultiverse.com`.
-   People and directories type `www`, and today that link is dead.
+3. Done 2026-12-26: Cloudflare has a DNS record for `www` and a 301 redirect to
+   `https://echomultiverse.com`.
 4. Rename the X profile to "ECHO Multiverse" and use the short text as its bio. Then create the
    other profiles in section 2, YouTube first: VR180 creators already search there.
 5. Do the listings in section 3 and the community posts in section 4, one a week.

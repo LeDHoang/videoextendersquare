@@ -1712,6 +1712,15 @@
     pointer-events: auto;
     transition: opacity 0.2s;
   }
+  /* A small notice at the top: the video under it shows the reel's poster. */
+  .video-error-overlay.over-poster {
+    inset: 64px 12px auto;
+    margin: 0 auto;
+    max-width: 340px;
+    padding: 12px;
+    gap: 6px;
+  }
+  .video-error-overlay.over-poster > :first-child { display: none; }
 
   /* Empty state */
   .empty-feed {
@@ -4022,10 +4031,6 @@
       setTimeout(() => centerFlash.classList.remove('show'), 400);
     }
 
-    function hideError() {
-      errorOverlay.classList.remove('show');
-    }
-
     const motionPlayBtn = document.getElementById('motionPlayBtn');
     function setMotionPlay(show) {
       if (!motionPlayBtn) return;
@@ -4034,12 +4039,24 @@
       motionPlayBtn.hidden = !show;
     }
 
-    function showError(msg, title) {
+    // <reels-error-card> (extracted by web/tests/reels-error-card.test.js)
+    function hideError() {
+      errorOverlay.classList.remove('show', 'over-poster');
+      video.removeAttribute('poster');
+    }
+
+    // With *poster* (a reel whose file can't play) the video shows that picture under a small
+    // notice. Google's renderer plays no video, so it sees this state: a full card would hide
+    // the reel's video from it.
+    function showError(msg, title, poster) {
       setMotionPlay(false);
       document.getElementById('errorTitle').textContent = title || "CAN'T PLAY THIS REEL";
       if (msg) document.getElementById('errorText').textContent = msg;
+      if (poster) video.poster = poster;
+      errorOverlay.classList.toggle('over-poster', !!poster);
       errorOverlay.classList.add('show');
     }
+    // </reels-error-card>
 
     // MEDIA_ERR_SRC_NOT_SUPPORTED (code 4) covers both a missing file and a format the
     // browser can't decode. A HEAD request tells them apart: the HTTP status, or 0 when
@@ -7485,6 +7502,7 @@
       }
       // A post with copies has nothing a format filter would change.
       const hasCopies = !!(failedItem && (failedItem.display_url || failedItem.vr2k_url));
+      const poster = failedItem ? resolveItemUrl({ url: failedItem.poster_url, tunnel_url: failedItem.tunnel_url }) : '';
 
       const isProxy = video.src.includes('-preview.mp4');
       if (window.location.protocol === 'https:' && video.src.startsWith('http:')) {
@@ -7500,20 +7518,20 @@
           if (status === 404 || status === 410) {
             showError('It may have been removed. Skip to the next reel.', 'REEL NOT AVAILABLE');
           } else if (status >= 200 && status < 300 && hasCopies) {
-            showError("This reel couldn't be played on this device. Skip to the next one.");
+            showError("This reel couldn't be played on this device. Skip to the next one.", '', poster);
           } else if (status >= 200 && status < 300) {
             // Only admins have the format filter, so only they are pointed at it.
             showError(currentUser && currentUser.role === 'admin'
               ? "Your browser can't play this reel's format. Choose PLAYS EVERYWHERE in the format filter, or skip to the next reel."
-              : "Your browser can't play this reel's format. Skip to the next reel.");
+              : "Your browser can't play this reel's format. Skip to the next reel.", '', poster);
           } else {
-            showError("This reel couldn't be loaded. It may have been removed, or your browser may not support its format.");
+            showError("This reel couldn't be loaded. Check your network, or skip to the next one.", '', poster);
           }
         });
       } else if (err && err.code === 2 /* MEDIA_ERR_NETWORK */) {
-        showError('The connection dropped while loading this reel. Check your network, then reload the page.');
+        showError('The connection dropped while loading this reel. Check your network, then reload the page.', '', poster);
       } else {
-        showError("This reel couldn't be played. Skip to the next one.");
+        showError("This reel couldn't be played. Skip to the next one.", '', poster);
       }
     });
 

@@ -25,7 +25,7 @@ describe('Footer', () => {
     renderFooter();
     expect(screen.queryByRole('navigation')).toBeNull();
     const links = screen.getAllByRole('link');
-    expect(links).toHaveLength(9);
+    expect(links).toHaveLength(12);
     expect(links[0]).toHaveAttribute('href', '/reels');
     expect(screen.getByRole('link', { name: 'ABOUT' })).toHaveAttribute('href', '/about');
     expect(screen.getByRole('link', { name: 'SHARE VR180 & 360° VIDEO' })).toHaveAttribute('href', '/share-vr180-360-video');
@@ -35,5 +35,19 @@ describe('Footer', () => {
     expect(screen.getByRole('link', { name: 'RULES' })).toHaveAttribute('href', '/rules');
     expect(screen.getByRole('link', { name: 'PRICING' })).toHaveAttribute('href', '/pricing');
     expect(screen.getByRole('link', { name: 'SUPPORT' })).toHaveAttribute('href', '/support');
+  });
+
+  it('links to the X, Instagram and Reddit accounts, each in a new tab', () => {
+    renderFooter();
+    for (const [name, href] of [
+      ['ECHO on X', 'https://x.com/EchoMultiHQ'],
+      ['ECHO on Instagram', 'https://www.instagram.com/echomultiversehq/'],
+      ['ECHO on Reddit', 'https://www.reddit.com/user/JackHoangEcho/'],
+    ]) {
+      const link = screen.getByRole('link', { name });
+      expect(link).toHaveAttribute('href', href);
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    }
   });
 });
