@@ -1,7 +1,7 @@
 /**
  * ECHO WebXR VR Module for Reels — v8.10 (Pure Three.js Engine with Path A Curvature)
  *
- * Fully overhauled using Three.js (r186) scene graph, THREE.OrbitControls,
+ * Fully overhauled using Three.js (r188) scene graph, THREE.OrbitControls,
  * and decoupled 2D In-VR UI Canvas (window.VRUICanvas).
  */
 window.WebXRVR = window.WebXRVR || (function () {
@@ -152,7 +152,7 @@ window.WebXRVR = window.WebXRVR || (function () {
   // v8.17: the full xrminimal stack is the default — the v8.15 split (minimal
   // session, legacy AA-on renderer) flashed identically to pre-fix, while the
   // proven-clean xrminimal run had minimal session AND antialias/alpha off.
-  // three r186 forces alpha:true on the XR layer regardless, so antialias
+  // three (still in r188) forces alpha:true on the XR layer regardless, so antialias
   // (MSAA resolve on the XR layer) is the isolated variable. ?xrfull=1
   // restores the entire legacy stack (session + renderer).
   // v8.24: the direct VideoTexture is the default in the preview AND the XR
@@ -2946,6 +2946,14 @@ window.WebXRVR = window.WebXRVR || (function () {
           if (!scratchVec && THREE) scratchVec = new THREE.Vector3();
           if (scratchVec) {
             camera.getWorldPosition(scratchVec);
+            // three puts the XR camera on the first eye (r187): step to the
+            // midpoint, so head-centred things don't sit half an IPD left.
+            const eyes = renderer && renderer.xr ? renderer.xr.getCamera().cameras : [];
+            if (eyes.length === 2) {
+              if (!scratchVec2) scratchVec2 = new THREE.Vector3();
+              scratchVec.addScaledVector(scratchVec2.setFromMatrixPosition(eyes[1].matrixWorld), 0.5);
+              scratchVec.addScaledVector(scratchVec2.setFromMatrixPosition(eyes[0].matrixWorld), -0.5);
+            }
             out.x = scratchVec.x;
             out.y = scratchVec.y;
             out.z = scratchVec.z;

@@ -3,9 +3,9 @@
 **Document Status**: v8.10 PURE THREE.JS ACTIVE — FIRST-FRAME HOLD LANDED 2026-09-20
 **Engine Version**: `v8.10-20260920-firstframe-hold` (+ v8.9 scope + fresh visuals wait for
 HAVE_FUTURE_DATA before cutting in)
-**Current Line Count**: `ui/assets/webxr_vr.js` (~4,750 lines) + `ui/assets/vr_ui_canvas.js` (~1,100 lines) + `ui/assets/three.min.js` (797 KB IIFE, r186)
+**Current Line Count**: `ui/assets/webxr_vr.js` (~4,750 lines) + `ui/assets/vr_ui_canvas.js` (~1,100 lines) + `ui/assets/three.min.js` (817 KB IIFE, r188)
 **Primary Platform Targets**: Meta Quest 3, Meta Quest 3S (Horizon OS / Quest Browser), Desktop WebXR Parity Inspector (`/reels/immersive-preview`)
-**Core Features**: Path A Custom Curvature (`DOME`, `SQ CURVE`, `FLAT`), Three.js r186, `OrbitControls` (orbit mode) + custom drag-look (headset mode), Live Telemetry Streaming  
+**Core Features**: Path A Custom Curvature (`DOME`, `SQ CURVE`, `FLAT`), Three.js r188, `OrbitControls` (orbit mode) + custom drag-look (headset mode), Live Telemetry Streaming  
 
 ---
 
@@ -15,7 +15,7 @@ ECHO's WebXR VR mode delivers high-fidelity 1:1 square master reels inside a flo
 
 ### 1.1 Current Architecture State: v8.6 Pure Three.js (Phases 0–4 + Parity + Device + Laser Fixes Landed)
 The current system in [`ui/assets/webxr_vr.js`](file:///Users/hoangleduc/Documents/[ez]/Coding/VR%20Tiktok/videoextendersquare/ui/assets/webxr_vr.js) is a **pure Three.js engine** (the 6,278-line raw-WebGL v5.2 was fully replaced; working-tree file is ~5,050 lines):
-- **Three.js (r186) Runtime**: Bundled offline in `ui/assets/three.min.js` and loaded ahead of the VR engine.
+- **Three.js (r188) Runtime**: Bundled offline in `ui/assets/three.min.js` and loaded ahead of the VR engine.
 - **Three.js Integration**: `THREE.WebGLRenderer` (XR enabled) owns the GL context; `THREE.OrbitControls` drives ORBIT INSPECT mode; custom yaw/pitch drag-look drives HEADSET POV mode; Path A curvature switching (`DOME`, `SQ CURVE`, `FLAT`) rebuilds `PlaneGeometry`; `WebXRVR.getThree()` exposes the runtime.
 - **Decoupled UI**: 2D in-VR canvas OS (comments, controls dock) lives in `ui/assets/vr_ui_canvas.js` (`window.VRUICanvas`) and feeds `THREE.CanvasTexture`s.
 - **Raw WebGL retained only as reference**: `git show e3f7de1:ui/assets/webxr_vr.js` (v5.2, 6,278 lines; equivalently `git show HEAD^:...` while the overhaul commit `0da05fa` is HEAD — note **HEAD itself is already Three.js v8, not raw WebGL**) is the last fully-working upstream — consult its `initGL` / `XRWebGLLayer` / `uploadVisual2D` / `installPreviewListeners` when Three.js behavior is unclear (per owner decision 2026-09-19: keep v8, revisit raw WebGL for guidance when lost).
@@ -42,7 +42,7 @@ The current system in [`ui/assets/webxr_vr.js`](file:///Users/hoangleduc/Documen
 | **Shader Pipeline** | 5 custom GLSL shaders (~1,300 lines) | `THREE.MeshBasicMaterial` / `CanvasTexture` / `PointsMaterial` | Same (done) |
 | **Earth Geometry & Raycast** | Custom vertex loop + quadratic solver | CPU `raySphereHit` + textured `SphereGeometry`, standard-equirect zones (seam-compensated), 3D pins, billboards | Same (done 2026-09-19) |
 | **Desktop Preview Controls** | Custom mouse Euler drag | Custom yaw/pitch drag (headset POV) + `THREE.OrbitControls` (orbit inspect) + wheel + tap-play | Same (done 2026-09-19) |
-| **Three.js Runtime** | None | Three.js r186 (797 KB offline IIFE) | Same (done) |
+| **Three.js Runtime** | None | Three.js r188 (817 KB offline IIFE) | Same (done) |
 | **Test Pass Rate** | (v5.2-era harness retired) | 69/69 Node tests pass (43 carried + 13 v8.3 + 6 v8.4 + 1 v8.5 + 3 v8.6 + 2 v8.7 + 1 v8.8) | Target: keep green |
 
 ### 2.2 Root Causes of Current Technical Debt (Why the First Shrink Broke)
@@ -75,7 +75,7 @@ The current system in [`ui/assets/webxr_vr.js`](file:///Users/hoangleduc/Documen
 To genuinely achieve ~1,000 lines without breaking functionality:
 ```
 Target Architecture (~1,000 lines core + modular helpers)
-├── ui/assets/three.min.js          ──> Three.js r186 + OrbitControls + XRControllerModelFactory (797 KB)
+├── ui/assets/three.min.js          ──> Three.js r188 + OrbitControls + XRControllerModelFactory (817 KB)
 ├── ui/assets/vr_ui_canvas.js       ──> In-VR 2D Canvas UI generator (~1,500 lines decoupled)
 ├── ui/assets/webxr_vr.js           ──> Pure Three.js WebXR Scene & Session Manager (~900 lines)
 └── web/tests/webxr-earth.test.js   ──> Refactored test harness asserting on Three.js scene graph state
@@ -90,7 +90,7 @@ flowchart TB
     subgraph HostApp["Host Application & Asset Loading"]
         API["FastAPI /api/reels/player-inline"]
         HTML["ui/assets/reels.html"]
-        Vendor["ui/assets/three.min.js (797 KB IIFE, r186)"]
+        Vendor["ui/assets/three.min.js (817 KB IIFE, r188)"]
         VRModule["ui/assets/webxr_vr.js (v8.2, ~3,400 lines)"]
     end
 
@@ -141,8 +141,8 @@ flowchart TB
 
 ### 3.1 Zero-CDN Offline Asset Packaging
 To guarantee **zero network latency, offline execution, and airgapped reliability** across firewalled or isolated Quest headsets:
-- **Source**: `web/src/vr/three_bundle_entry.js` imports `three` (r186), `OrbitControls`, and `XRControllerModelFactory`.
-- **Bundle**: Compiled via esbuild into `ui/assets/three.min.js` (797 KB standalone IIFE).
+- **Source**: `web/src/vr/three_bundle_entry.js` imports `three` (r188), `OrbitControls`, and `XRControllerModelFactory`.
+- **Bundle**: Compiled via esbuild into `ui/assets/three.min.js` (817 KB standalone IIFE).
 - **Injection**:
   - `server/routers/reels.py` replaces `<script>__THREE_JS__</script>` with the inlined bundle across both `/api/reels/player` and `/api/reels/player-inline`.
   - Legacy Streamlit view `ui/views/reels_view.py` similarly injects `__THREE_JS__`.

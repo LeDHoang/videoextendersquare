@@ -434,7 +434,7 @@ decision, same as Snapchat (Snap blurs exact positions; heat is aggregate-only).
   earth preview canvas renderer.
 - Tests: `web/tests/webxr-earth.test.js` (node:test + vm, mocked canvas/GL — the harness
   to extend). `make test` = `pytest -q tests` + `cd web && npm test`.
-- three.js r186 vendored via esbuild: `web/src/vr/three_bundle_entry.js` →
+- three.js r188 vendored via esbuild: `web/src/vr/three_bundle_entry.js` →
   `ui/assets/three.min.js` (zero-CDN, offline-capable packaging — tiles are runtime
   *data*, handled with explicit degradation, §7.4).
 
