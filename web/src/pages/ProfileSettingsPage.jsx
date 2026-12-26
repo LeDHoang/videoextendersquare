@@ -233,6 +233,65 @@ function DevicesPanel() {
  * additionally require the CSRF token). There is no way to point it at
  * another account.
  */
+function PersonalizationPanel() {
+  const toast = useToast();
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState(null);
+
+  const clear = async () => {
+    setAsking(false);
+    setBusy(true);
+    setStatus(null);
+    try {
+      await api.delete('/api/users/me/personalization');
+      toast('Personalization cleared.');
+    } catch (requestError) {
+      setStatus({
+        text: requestError.status === 429
+          ? 'You have cleared this several times today. Try again tomorrow.'
+          : requestError.message || 'Could not clear your personalization.',
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Panel title="Personalization">
+      <div className="sx-ps-form">
+        <p className="sx-ps-hint">For You learns from what you watch, skip, like and hide. Clear it to start over.</p>
+        <button type="button" className="sx-ps-btn sx-ps-btn--block" disabled={busy} onClick={() => setAsking(true)}>
+          {busy ? 'Clearing…' : 'Clear personalization'}
+        </button>
+        <Feedback state={status} />
+      </div>
+      {asking ? (
+        <Dialog className="sx-modal-backdrop" role="alertdialog" aria-labelledby="ps-clear-title" aria-describedby="ps-clear-text" onClose={() => setAsking(false)}>
+          <section className="sx-people-dialog">
+            <div className="sx-people-dialog-head">
+              <strong id="ps-clear-title">CLEAR PERSONALIZATION?</strong>
+              <IconButton variant="plain" label="Close" data-dialog-close onClick={() => setAsking(false)}>×</IconButton>
+            </div>
+            <div className="sx-post-editor-fields">
+              <div id="ps-clear-text" className="sx-ps-form">
+                <p className="sx-ps-hint">
+                  This removes what For You learned about you: the reels you watched or skipped, the creators and topics you lean towards, and your Not interested choices. Reels and creators you hid can show up again.
+                </p>
+                <p className="sx-ps-hint">
+                  Your likes, saves, follows, comments and posts stay, and view counts do not change. People you follow still shape For You, and it learns again from what you watch next. This can't be undone.
+                </p>
+              </div>
+              <button type="button" className="sx-ps-btn sx-ps-btn--block" data-autofocus onClick={() => setAsking(false)}>Keep it</button>
+              <button type="button" className="sx-ps-btn sx-ps-btn--danger sx-ps-btn--block" onClick={clear}>Clear it</button>
+            </div>
+          </section>
+        </Dialog>
+      ) : null}
+    </Panel>
+  );
+}
+
 export default function ProfileSettingsPage() {
   const { user, loading, setUser } = useAuth();
   const toast = useToast();
@@ -660,6 +719,8 @@ export default function ProfileSettingsPage() {
               <button type="button" className="sx-ps-btn" onClick={() => navigate('/moderation')}>Open moderation queue</button>
             </Panel>
           ) : null}
+
+          <PersonalizationPanel />
 
           <Panel title="Your data">
             <div className="sx-ps-form">

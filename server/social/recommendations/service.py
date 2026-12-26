@@ -257,7 +257,16 @@ def _resolve_session(
     session_id, page_index = _decode_cursor(cursor)
     row = db.get(RecommendationSession, session_id)
     if not row:
-        raise RecommendationCursorError("Recommendation session no longer exists.")
+        # Cleared by the person (forget.py) or swept: a player still open starts over.
+        return _new_session(
+            db,
+            actor=actor,
+            surface=surface,
+            seed_post_id=seed_post_id,
+            filters=filters,
+            algorithm_version=algorithm_version,
+            restart_reason="session_gone",
+        ), 0, True
     if row.actor_key != actor.actor_key:
         raise RecommendationCursorError("Recommendation cursor belongs to another viewer.")
     if row.surface != surface or row.filter_hash != filter_hash(filters):
@@ -899,11 +908,13 @@ def rank_pool(
     return rank_candidates(context, gather_source_hits(context)), context.watched_post_ids
 
 
-# (actor key, filters key, seed) -> (created monotonic, ids). It only saves ranking
+# (actor key, filters key, seed) -> (created monotonic, ids, basis). It only saves ranking
 # again for the next first page of the same grid: later pages carry their order in
 # the cursor (_list_page in server/routers/reels.py), so the processes' copies may
-# differ.
-_grid_cache: dict[tuple[str, str, int], tuple[float, list[str]]] = {}
+# differ. The basis is one of the affinity rows the order came from, None without any:
+# once that row is gone the person cleared their personalization (forget.py), which no
+# other process hears about, and the order must not be served again.
+_grid_cache: dict[tuple[str, str, int], tuple[float, list[str], str | None]] = {}
 _grid_cache_lock = threading.Lock()
 _GRID_ANONYMOUS_KEY = "grid:anonymous"
 
@@ -914,8 +925,12 @@ def rank_grid(
     key = (actor.actor_key, filters_key, seed)
     now = time.monotonic()
     entry = _grid_cache.get(key)
-    if entry is not None and now - entry[0] < GRID_CACHE_TTL_S:
+    affinity = db.query(ActorCreatorAffinity.id)
+    if entry is not None and now - entry[0] < GRID_CACHE_TTL_S and (
+        entry[2] is None or affinity.filter(ActorCreatorAffinity.id == entry[2]).first()
+    ):
         return entry[1]
+    basis = affinity.filter(ActorCreatorAffinity.actor_key == actor.actor_key).limit(1).scalar()
     ranked, watched = rank_pool(db, actor=actor, allowed_post_ids=allowed_post_ids)
     owner_of = {candidate.item.post_id: candidate.item.owner_id for candidate in ranked}
     # Watched reels go after all unwatched ones; each part is spread on its own.
@@ -928,7 +943,7 @@ def rank_grid(
         for post_id in block_diverse(part, owner_of, GRID_BLOCK, GRID_CREATOR_FREE, GRID_CREATOR_STEP)
     ]
     with _grid_cache_lock:
-        _grid_cache[key] = (now, ids)
+        _grid_cache[key] = (now, ids, basis)
         # Anonymous keys evict only among themselves, so they cannot push out
         # signed-in entries.
         anonymous = actor.actor_key == _GRID_ANONYMOUS_KEY
