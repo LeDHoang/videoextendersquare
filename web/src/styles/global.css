@@ -2200,8 +2200,8 @@ button:hover .sx-sidebar-hero-logo,
   box-sizing: border-box;
   height: var(--stage-height);
   padding: var(--sx-6);
-  background: linear-gradient(to top, rgb(0 0 0 / 78%), rgb(0 0 0 / 52%) 34%, rgb(0 0 0 / 0%) 70%);
-  color: #fff;
+  background: linear-gradient(to top, color-mix(in srgb, var(--sx-carbon) 80%, transparent), color-mix(in srgb, var(--sx-carbon) 54%, transparent) 34%, transparent 70%);
+  color: var(--sx-on-media);
   pointer-events: none;
 }
 
@@ -2390,8 +2390,8 @@ button:hover .sx-sidebar-hero-logo,
   bottom: 8px;
   padding: 1px 7px;
   border-radius: var(--sx-radius);
-  background: rgb(0 0 0 / 72%);
-  color: #fff;
+  background: var(--sx-media-scrim);
+  color: var(--sx-on-media);
   font-size: 0.85rem;
   font-variant-numeric: tabular-nums;
 }
