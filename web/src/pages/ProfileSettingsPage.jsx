@@ -226,13 +226,6 @@ function DevicesPanel() {
   );
 }
 
-/*
- * Account settings. Owner-only by construction: the route is wrapped in
- * <RequireAuth>, this page has no :username parameter, and every request below
- * is a /me endpoint that the server resolves from the session cookie (writes
- * additionally require the CSRF token). There is no way to point it at
- * another account.
- */
 function PersonalizationPanel() {
   const toast = useToast();
   const [asking, setAsking] = useState(false);
@@ -292,6 +285,13 @@ function PersonalizationPanel() {
   );
 }
 
+/*
+ * Account settings. Owner-only by construction: the route is wrapped in
+ * <RequireAuth>, this page has no :username parameter, and every request below
+ * is a /me endpoint that the server resolves from the session cookie (writes
+ * additionally require the CSRF token). There is no way to point it at
+ * another account.
+ */
 export default function ProfileSettingsPage() {
   const { user, loading, setUser } = useAuth();
   const toast = useToast();
