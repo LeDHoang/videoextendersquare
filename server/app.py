@@ -127,7 +127,7 @@ def _check_disk() -> None:
 async def _cleanup_loop():
     """Periodically reclaim finished job records and expired staged uploads."""
     from server.billing.runtime import reap_stale_reservations, reconcile_pending_requests
-    from server import file_deletions, upload_parts, upload_work
+    from server import event_retention, file_deletions, upload_parts, upload_work
     from server.jobs import job_manager
     from server.routers import image, messages, video, visits
     from server.social.auth import prune_shared_rate_limits
@@ -152,6 +152,7 @@ async def _cleanup_loop():
             _check_disk,
             sweep_expired_sessions,
             visits.prune,
+            event_retention.purge_old_events,
             file_deletions.purge_expired_posts,
             file_deletions.run_due,
         ):
