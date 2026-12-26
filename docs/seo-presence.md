@@ -151,6 +151,7 @@ free posting are the hook. Write posts in the local language where possible.
 | 2026-12-26 | Production `b790184c` (`robots.txt` fix and thin pages out of search) | `verify_seo.py`: 111 pages, 0 problems. Pages rendered as Google does show their content, no banner. Sitemap: tags 80, places 25, profiles 14 |
 | 2026-12-26 | Google, signed out, from Vietnam, `hl=en`, first page | Indexed: `/` (new title) and both landing pages. "echo multiverse vr": 5th. Not on the first page: "echo multiverse", "vr social media", "share vr180 360 video". With `gl=us`, `site:echomultiverse.com` showed no ECHO page, cause unknown |
 | 2026-12-26 | Google AI Mode | "what is echomultiverse.com": correct, from our home page. "where can I post and share my VR180 and 360 video": YouTube, DeoVR, Meta Quest TV, Facebook and Vimeo, not ECHO |
+| 2026-12-26 | DNS and redirect, Cloudflare | `www` record added (A `192.0.2.1`, proxied) with a Redirect Rule: `http*://www.echomultiverse.com/*` goes to `https://echomultiverse.com/${2}`, 301, query string kept. Checked over http and https, with a path and with `utm` tags |
 | 2026-12-26 | Other sites in Google | Reddit: posts in r/virtualreality and r/MetaQuestVR, all ours. X and Instagram: nothing with `site:`. No independent site found |
 
 ## 6. Next steps (from the 2026-12-23 review)
@@ -160,8 +161,8 @@ After the new home and landing pages are on production:
 1. Search Console, URL Inspection: request indexing for `/`, `/share-vr180-360-video` and
    `/vr-social-media`. Resubmit the sitemap. Do the same in Bing Webmaster Tools.
 2. Search Console settings: check that the site is included in Google's generative-AI features.
-3. Cloudflare: add a DNS record for `www` and a 301 redirect to `https://echomultiverse.com`.
-   People and directories type `www`, and today that link is dead.
+3. Done 2026-12-26: Cloudflare has a DNS record for `www` and a 301 redirect to
+   `https://echomultiverse.com`.
 4. Rename the X profile to "ECHO Multiverse" and use the short text as its bio. Then create the
    other profiles in section 2, YouTube first: VR180 creators already search there.
 5. Do the listings in section 3 and the community posts in section 4, one a week.
