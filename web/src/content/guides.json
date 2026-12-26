@@ -1,0 +1,256 @@
+[
+  {
+    "slug": "make-360-video-smaller",
+    "published": "2026-12-26",
+    "title": "How to make a 360° video file smaller · ECHO",
+    "description": "We encoded one 360° clip eight ways and scored what a viewer sees. Which size and codec to pick, the settings to copy, and how to keep it 360°.",
+    "heading": "How to make a 360° video file smaller",
+    "summary": "Eight encodes of one clip, scored on what a viewer sees.",
+    "intro": "Keep the width and lower the bitrate, in H.265. In our test, a full-width file at half the size looked as good as a 3840-wide file twice as big, because a viewer only sees a small part of a 360° frame at a time.",
+    "sections": [
+      {
+        "heading": "Why width matters more here",
+        "paragraphs": [
+          "A viewer looks at about a quarter of the frame's width at any moment. In a 5760-wide video that is 1440 pixels. In a 1920-wide video it is only 480, stretched over the whole screen.",
+          "That is why a 360° video at normal video sizes looks soft, even when the file is big."
+        ],
+        "figure": "frame"
+      },
+      {
+        "heading": "What we measured",
+        "paragraphs": [
+          "We took 5 seconds of a NASA 360° clip, 5760 × 2880 and about 11 Mbps, and encoded it eight ways. Then we cut out the 90° view straight ahead, as a player would, and scored it against the same view of the original with VMAF, where 100 means no visible difference."
+        ],
+        "table": {
+          "head": [
+            "Width and codec",
+            "File size",
+            "Score"
+          ],
+          "rows": [
+            [
+              "5760, H.265, 8 Mbps target",
+              "4.3 MB",
+              "92.7"
+            ],
+            [
+              "5760, H.264, 8 Mbps target",
+              "4.6 MB",
+              "91.4"
+            ],
+            [
+              "3840, H.265, 8 Mbps target",
+              "4.3 MB",
+              "88.5"
+            ],
+            [
+              "3840, H.264, 8 Mbps target",
+              "4.7 MB",
+              "88.2"
+            ],
+            [
+              "5760, H.265, 4 Mbps target",
+              "2.1 MB",
+              "88.7"
+            ],
+            [
+              "3840, H.265, 4 Mbps target",
+              "2.1 MB",
+              "85.3"
+            ],
+            [
+              "3840, H.264, 4 Mbps target",
+              "2.2 MB",
+              "84.9"
+            ],
+            [
+              "1920, H.265, 4 Mbps target",
+              "2.1 MB",
+              "67.8"
+            ]
+          ]
+        },
+        "after": [
+          "At the same file size, the widest version won every time. This is one clip that was already compressed once, so take the order from it and not the exact scores: fast movement, water and leaves need more bitrate."
+        ]
+      },
+      {
+        "heading": "The command we used",
+        "paragraphs": [
+          "This FFmpeg command keeps the full width and the 360° tag. Without \"-strict unofficial\", FFmpeg drops the tag and the video plays flat."
+        ],
+        "code": "ffmpeg -i input.mp4 -c:v libx265 -preset medium -b:v 8M -maxrate 12M -bufsize 16M -pix_fmt yuv420p -tag:v hvc1 -strict unofficial -c:a copy output.mp4",
+        "after": [
+          "Still too big? Lower 8M, 12M and 16M together, for example to 4M, 6M and 8M, before you touch the width."
+        ],
+        "links": [
+          [
+            "Why your 360° or VR180 video looks flat",
+            "/guides/360-video-looks-flat"
+          ]
+        ]
+      },
+      {
+        "heading": "When to go down to 3840",
+        "paragraphs": [
+          "Not every phone and laptop can play a frame wider than 3840. If you send the file itself and do not know what will open it, 3840 wide is the safer choice. If you resize with FFmpeg, the 360° tag is lost and you must put it back."
+        ]
+      },
+      {
+        "heading": "How long a clip fits on ECHO",
+        "paragraphs": [
+          "An upload can be up to 95 MB. At the settings above our test clip came out at about 7 Mbps, so 95 MB holds a little under two minutes. Cutting a long clip to its best part saves more than any setting."
+        ],
+        "links": [
+          [
+            "Share a VR180 or 360° video",
+            "/share-vr180-360-video"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "slug": "360-video-looks-flat",
+    "published": "2026-12-26",
+    "title": "Why your 360° or VR180 video looks flat · ECHO",
+    "description": "A 360° or VR180 video that plays as a flat, stretched picture has usually lost a small tag. We tested which exports drop it, and how to keep it or put it back.",
+    "heading": "Why your 360° or VR180 video looks flat or stretched",
+    "summary": "One small tag goes missing. We tested which exports drop it.",
+    "intro": "Your video is probably fine. A 360° or VR180 file carries a small tag that tells the player to wrap the picture around the viewer. When an app drops that tag, the player shows the whole frame as one flat, stretched picture.",
+    "sections": [
+      {
+        "heading": "What the tag does",
+        "paragraphs": [
+          "Inside, a 360° video is a normal rectangle, like a map of the globe. In 2D it is twice as wide as it is high. Only the tag says that it is a map. It also says if the video is 3D, and where the picture for each eye is.",
+          "With the tag, a player shows the part you are looking at. Without it, you get the whole map."
+        ],
+        "figure": "frame"
+      },
+      {
+        "heading": "Which exports drop it",
+        "paragraphs": [
+          "We tagged one 5760 × 2880 clip as 360° 2D, sent it through common tools, and read the tag again afterwards. We used FFmpeg 8.1 and the video converter built into macOS."
+        ],
+        "table": {
+          "head": [
+            "What we did",
+            "360° tag after"
+          ],
+          "rows": [
+            [
+              "FFmpeg, copy to a new MP4 with no re-encoding",
+              "Lost"
+            ],
+            [
+              "FFmpeg, re-encode to MP4 at half the size or less",
+              "Lost"
+            ],
+            [
+              "FFmpeg, copy to MP4 with -strict unofficial",
+              "Kept"
+            ],
+            [
+              "FFmpeg, re-encode to MP4 at the same size with -strict unofficial",
+              "Kept"
+            ],
+            [
+              "FFmpeg, re-encode to a smaller MP4 with -strict unofficial",
+              "Lost"
+            ],
+            [
+              "FFmpeg, copy to MOV or MKV",
+              "Kept"
+            ],
+            [
+              "macOS converter, smaller HEVC MOV",
+              "Kept"
+            ]
+          ]
+        },
+        "after": [
+          "FFmpeg gave no error when it dropped the tag, so the file looks healthy until you play it. Many video tools use FFmpeg inside, so check your own app the same way."
+        ]
+      },
+      {
+        "heading": "Check your file",
+        "paragraphs": [
+          "If you have FFmpeg, this command prints the tag. No line with \"Spherical Mapping\" means that it is gone."
+        ],
+        "code": "ffprobe -v error -show_entries stream_side_data=side_data_type,projection video.mp4"
+      },
+      {
+        "heading": "Put it back",
+        "paragraphs": [
+          "For a 360° video, Google's free Spatial Media Metadata Injector writes the tag into an MP4 or MOV and saves a new file.",
+          "For VR180, or if you still have the project open, export again with your editor's VR option turned on."
+        ],
+        "links": [
+          [
+            "Spatial Media Metadata Injector on GitHub",
+            "https://github.com/google/spatial-media"
+          ]
+        ]
+      },
+      {
+        "heading": "Post it without the tag",
+        "paragraphs": [
+          "On ECHO you do not need the tag. In the upload window, pick 180° or 360° yourself, then 2D, SBS (eyes side by side) or TB (one eye above the other). Everyone who opens your link then gets the right view."
+        ],
+        "links": [
+          [
+            "Which picture looks like your file?",
+            "/share-vr180-360-video"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "slug": "send-vr-video-without-headset",
+    "published": "2026-12-26",
+    "title": "Send a VR video to someone without a headset · ECHO",
+    "description": "How to send a VR180 or 360° video so that a friend can look around in it on a phone or laptop, with no headset, no app and no account.",
+    "heading": "How to send a VR video to someone without a headset",
+    "summary": "One link that lets a friend look around on a phone.",
+    "intro": "Send a link, not the file. If you send a VR180 or 360° file in a chat, the other person usually sees one stretched picture, because most video players cannot turn the view. A link can open a player that can.",
+    "sections": [
+      {
+        "heading": "Send it in four steps",
+        "steps": [
+          "Open Upload on ECHO and add your VR180 or 360° file, up to 95 MB.",
+          "Check that the view is right: 180° or 360°, and 2D, SBS or TB.",
+          "To keep it between the two of you, turn on PRIVATE POST. Only you and people with the link can then see it, and it stays out of search engines.",
+          "Post it, copy the link, and send it in any chat or email."
+        ]
+      },
+      {
+        "heading": "What your friend sees",
+        "paragraphs": [
+          "The link opens in the phone's or laptop's own browser, with no app and no account. The video first plays flat. LOOK AROUND turns it into a view that they move with a finger or a mouse.",
+          "Tell them about that button when you send the link. The button is easy to miss."
+        ],
+        "figure": "screens"
+      },
+      {
+        "heading": "What gets lost without a headset",
+        "paragraphs": [
+          "The direction stays, the depth goes. On a flat screen a 3D video is shown through one eye, and the scene is as big as the screen and not as big as life.",
+          "If your friend can borrow a Meta Quest later, the same link works there: open it in the Quest Browser and choose Enter VR."
+        ]
+      },
+      {
+        "heading": "If the file is too big",
+        "paragraphs": [
+          "Cut the clip to its best part first. That saves more than any setting. If it is still over 95 MB, make the file smaller without losing the 360° view."
+        ],
+        "links": [
+          [
+            "How to make a 360° video file smaller",
+            "/guides/make-360-video-smaller"
+          ]
+        ]
+      }
+    ]
+  }
+]

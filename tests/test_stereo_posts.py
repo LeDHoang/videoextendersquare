@@ -536,6 +536,13 @@ def test_projection_is_stored_and_reaches_the_feed(client, tmp_path):
     with client.testing_session() as db:
         assert {post.title: post.projection for post in db.query(Post)} == {"Pano": "equirect360", "Flat": "flat"}
 
+    with client.testing_session() as db:
+        raw = media.scan_output_media("output")
+        kept = {kind: [item["rel_path"] for item in reels._apply_filters(raw, None, "", "newest", kind, db=db)]
+                for kind in ("360", "vr180")}
+        pano_path = db.query(Post.media_path).filter(Post.title == "Pano").scalar()
+    assert kept == {"360": [pano_path], "vr180": []}
+
     _build_copies()
     payload = reels._build_payload(list(media.scan_output_media("output")), "h264")
     assert {item["title"]: item["projection"] for item in payload} == {"Pano": "equirect360", "Flat": "flat"}

@@ -7,6 +7,9 @@ import { useDocumentTitle, routeTitle, leaveServerTitle } from './hooks/useDocum
 
 const HomePage = lazy(() => import('./pages/HomePage.jsx'));
 const LandingPage = lazy(() => import('./pages/LandingPage.jsx'));
+const WatchPage = lazy(() => import('./pages/WatchPage.jsx'));
+const GuidesPage = lazy(() => import('./pages/GuidePage.jsx').then((module) => ({ default: module.GuidesPage })));
+const GuidePage = lazy(() => import('./pages/GuidePage.jsx'));
 const ImagePage = lazy(() => import('./pages/ImagePage.jsx'));
 const VideoPage = lazy(() => import('./pages/VideoPage.jsx'));
 const ReelsPage = lazy(() => import('./pages/ReelsPage.jsx'));
@@ -49,6 +52,10 @@ export default function App() {
           <Route index element={<HomePage />} />
           <Route path="/share-vr180-360-video" element={<LandingPage page="share" />} />
           <Route path="/vr-social-media" element={<LandingPage page="social" />} />
+          <Route path="/vr180-videos" element={<WatchPage path="/vr180-videos" />} />
+          <Route path="/360-videos" element={<WatchPage path="/360-videos" />} />
+          <Route path="/guides" element={<GuidesPage />} />
+          <Route path="/guides/:slug" element={<GuidePage />} />
           <Route path="/image" element={<RequireAuth adminOnly><ImagePage /></RequireAuth>} />
           <Route path="/video" element={<RequireAuth adminOnly><VideoPage /></RequireAuth>} />
           <Route path="/reels" element={<ReelsPage />} />

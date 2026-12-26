@@ -2154,6 +2154,117 @@ button:hover .sx-sidebar-hero-logo,
   font-size: 0.8rem;
 }
 
+/* The watch pages: every video of one format, more as you scroll. */
+.sx-ld-watch {
+  min-height: 60vh;
+}
+
+.sx-ld-more {
+  display: flex;
+  justify-content: center;
+  margin-top: var(--sx-5);
+}
+
+.sx-ld-more .sx-btn {
+  width: auto;
+}
+
+/* Guides: the list, then what an article adds to the landing pages. */
+.sx-ld-posts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sx-ld-posts li {
+  display: grid;
+  grid-template-columns: minmax(0, 8fr) minmax(0, 5fr);
+  gap: var(--sx-3) var(--sx-6);
+  align-items: baseline;
+  padding: var(--sx-5) 0;
+  border-top: 2px solid var(--sx-ink);
+}
+
+.sx-ld-posts a {
+  color: var(--sx-ink);
+  text-decoration: none;
+}
+
+.sx-ld-posts h2 {
+  margin: 0;
+  font: 700 clamp(1.7rem, 2.9vw, 2.6rem)/1.06 var(--sx-font-display);
+  font-variation-settings: 'opsz' 72, 'SOFT' 0, 'WONK' 1;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+.sx-ld-posts a:hover h2 {
+  color: var(--sx-accent);
+}
+
+.sx-ld-posts p {
+  font-size: 1.15rem;
+  line-height: 1.5;
+}
+
+.sx-ld .sx-ld-date {
+  margin-top: var(--sx-3);
+  color: var(--sx-ink-3);
+}
+
+.sx-ld-date a,
+.sx-ld-after a {
+  color: var(--sx-ink);
+  text-decoration-color: var(--sx-accent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.22em;
+}
+
+.sx-ld-table,
+.sx-ld-code,
+.sx-ld-after {
+  grid-column: 2;
+}
+
+.sx-ld-table {
+  overflow-x: auto;
+}
+
+.sx-ld-table table {
+  width: 100%;
+  border-collapse: collapse;
+  line-height: 1.4;
+}
+
+.sx-ld-table th,
+.sx-ld-table td {
+  padding: 10px var(--sx-4) 10px 0;
+  border-bottom: 1px solid var(--sx-rule-strong);
+  font-weight: 400;
+  text-align: left;
+  vertical-align: top;
+}
+
+.sx-ld-table thead th {
+  border-bottom: 2px solid var(--sx-ink);
+  font-weight: 700;
+}
+
+.sx-ld-table td {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.sx-ld-code {
+  margin: 0;
+  padding: var(--sx-4);
+  border-radius: var(--sx-radius);
+  background: var(--sx-surface-2);
+  font: 0.95rem/1.5 var(--sx-font-mono);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 .sx-ld-faq {
   display: grid;
   gap: var(--sx-5);
@@ -2228,7 +2339,7 @@ button:hover .sx-sidebar-hero-logo,
 
 .sx-ld-guides {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--sx-5) var(--sx-6);
   margin-top: var(--sx-6);
 }
@@ -2279,9 +2390,20 @@ button:hover .sx-sidebar-hero-logo,
 @media (max-width: 899px) {
   .sx-ld-head,
   .sx-ld-row,
-  .sx-ld-opener {
+  .sx-ld-opener,
+  .sx-ld-posts li {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--sx-4);
+  }
+
+  .sx-ld-posts li {
+    gap: var(--sx-2);
+  }
+
+  .sx-ld-table,
+  .sx-ld-code,
+  .sx-ld-after {
+    grid-column: 1;
   }
 
   .sx-ld-head {
@@ -2328,7 +2450,8 @@ button:hover .sx-sidebar-hero-logo,
     grid-column: 1 / -1;
   }
 
-  .sx-ld-reels {
+  .sx-ld-reels,
+  .sx-ld-guides {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

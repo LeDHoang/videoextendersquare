@@ -1,0 +1,34 @@
+{
+  "/vr180-videos": {
+    "media": "vr180",
+    "title": "Watch VR180 videos online, free · ECHO",
+    "description": "VR180 videos you can play in your browser: drag to look around on a phone or laptop, or stand inside the scene on a Meta Quest. Free, no app or account.",
+    "heading": "VR180 videos",
+    "intro": "A VR180 video covers everything in front of you, from your far left to your far right. Play any of these in your browser, with no app and no account.",
+    "sections": [
+      ["How to watch", [
+        "On a phone or laptop, open a video, press LOOK AROUND and drag the picture. You can turn left and right until the edge of the half dome.",
+        "On a Meta Quest, open this page in the Quest Browser, pick a video and choose Enter VR. The scene then fills the space in front of you at full size."
+      ]],
+      ["Where these videos come from", [
+        "Some were made in VR180 from the start. Others began as a normal flat clip, and ECHO's AI tool Extend+ painted the rest of the half dome around it: look for \"now in immersive\" in the title."
+      ]]
+    ]
+  },
+  "/360-videos": {
+    "media": "360",
+    "title": "Watch 360° videos online, free · ECHO",
+    "description": "360° videos you can play in your browser: nature, space, cities and science. Drag to look around on a phone or laptop, or step inside on a Meta Quest.",
+    "heading": "360° videos",
+    "intro": "A 360° video records every direction at once, so you choose where to look. Stand on a beach, under a deep space antenna or inside a storm, straight from your browser.",
+    "sections": [
+      ["How to look around", [
+        "The video first plays as one wide, stretched picture. Press LOOK AROUND and it wraps around you: drag with a mouse or a finger to turn, also up and behind you.",
+        "On a Meta Quest, open this page in the Quest Browser, pick a video and choose Enter VR. Then turn your head, or your chair."
+      ]],
+      ["2D and 3D", [
+        "Most 360° videos are 2D: you can look everywhere, but both eyes see the same picture. The ones marked 3D hold one picture for each eye, so near things stand out in a headset. On a phone or laptop both kinds look the same."
+      ]]
+    ]
+  }
+}

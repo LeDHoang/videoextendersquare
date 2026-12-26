@@ -89,6 +89,9 @@ const GUIDES = [
   ['share', '/share-vr180-360-video', SHARE_HEADING, 'Which files work, and how to post one.'],
   ['social', '/vr-social-media', 'VR social media', 'What it is, and what you can do here.'],
   ['about', '/about', 'About ECHO', 'What the app does, and for whom.'],
+  ['/vr180-videos', '/vr180-videos', 'VR180 videos', 'Watch them all, in a browser or in VR.'],
+  ['/360-videos', '/360-videos', '360° videos', 'Beaches, rockets, storms and more.'],
+  ['guides', '/guides', 'Guides', 'Smaller files, and videos that look flat.'],
   ['pricing', '/pricing', 'Pricing', 'Posting is free. The AI tools cost credits.'],
   ['explore', '/explore', 'Explore reels', 'Find reels by place and by tag.'],
 ];
@@ -205,26 +208,15 @@ export function FileGuide({ captions }) {
 }
 
 function reelFormat(reel) {
-  if (reel.projection === 'equirect360') return '360°';
-  if (reel.projection === 'equirect180') return 'VR180';
-  return (reel.stereo_layout || 'mono') === 'mono' ? '' : '3D';
+  const view = { equirect360: '360°', equirect180: 'VR180' }[reel.projection] || '';
+  const depth = (reel.stereo_layout || 'mono') === 'mono' ? '' : '3D';
+  return [view, depth].filter(Boolean).join(' ');
 }
 
-/* The newest public reels. The page reads fine without them, so a failed request shows nothing. */
-export function LatestReels() {
-  const [reels, setReels] = useState([]);
-  useEffect(() => {
-    let alive = true;
-    api.get('/api/reels', { codec: 'all', limit: 24 })
-      .then((body) => {
-        if (alive) setReels((body?.videos || []).filter((reel) => reel.post_id && reel.poster_url).slice(0, REELS_SHOWN));
-      })
-      .catch(() => {});
-    return () => { alive = false; };
-  }, []);
-  if (!reels.length) return null;
+/* Reels as posters with their name and maker. */
+export function ReelCards({ reels, label }) {
   return (
-    <ul className="sx-ld-reels" aria-label="Latest reels">
+    <ul className="sx-ld-reels" aria-label={label}>
       {reels.map((reel) => (
         <li key={reel.post_id}>
           <Link to={reelPath(reel.post_id)}>
@@ -239,4 +231,19 @@ export function LatestReels() {
       ))}
     </ul>
   );
+}
+
+/* The newest public reels. The page reads fine without them, so a failed request shows nothing. */
+export function LatestReels() {
+  const [reels, setReels] = useState([]);
+  useEffect(() => {
+    let alive = true;
+    api.get('/api/reels', { codec: 'all', limit: 24 })
+      .then((body) => {
+        if (alive) setReels((body?.videos || []).filter((reel) => reel.post_id && reel.poster_url).slice(0, REELS_SHOWN));
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
+  return reels.length ? <ReelCards reels={reels} label="Latest reels" /> : null;
 }

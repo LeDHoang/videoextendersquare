@@ -21,6 +21,7 @@ from server.social.models import Post, PostTag, ReelPack, ReelPackItem, Tag, Use
 
 from .about_text import ABOUT_FAQ, ABOUT_INTRO, ABOUT_SECTIONS
 from .cache import cached_sitemap
+from .content import GUIDES, WATCH_PAGES
 from .landing_text import (
     HOME_HEADING,
     HOME_INTRO,
@@ -48,6 +49,8 @@ BRAND_ALTERNATE_NAMES = ["ECHO", "echomultiverse", "echomultiverse.com"]
 BRAND_PROFILES = ["https://x.com/EchoMultiHQ", "https://www.instagram.com/echomultiversehq/"]
 PROFILE_REEL_LINKS = 20
 LIST_REEL_LINKS = 20
+# A watch page is the way in to every reel of its format, so it links many more.
+WATCH_REEL_LINKS = 200
 # A tag or place with fewer reels opens for people but stays out of search and the sitemap: most tags
 # hold one reel, and a new site's few crawler visits should go to its fuller pages.
 MIN_LIST_REELS = 3
@@ -70,6 +73,9 @@ FIXED_PAGES = {
     "/privacy": ("Privacy Policy · ECHO", "What data ECHO collects and how it is used."),
     "/rules": ("Community rules · ECHO", "What you can post and send on ECHO."),
     "/support": ("Support · ECHO", "Get help with ECHO or appeal a moderation decision."),
+    "/guides": ("Guides to VR180 and 360° video · ECHO",
+                "Short, tested guides to VR180 and 360° video: smaller files, videos that look flat, and how to "
+                "send one to someone without a headset."),
 }
 # /reels is the feed itself, so its crawler copy says how the feed works and shows each
 # reel's creator and caption; /explore keeps the plain lists. With the same list on both,
@@ -124,6 +130,9 @@ def _post_tags(db: Session, post_id: str) -> list[str]:
 def _place(post: Post) -> tuple[str, str]:
     location = post.location if isinstance(post.location, dict) else {}
     return str(location.get("city") or "").strip(), str(location.get("country") or "").strip()
+
+
+_WATCH_PROJECTIONS = {"equirect180": "/vr180-videos", "equirect360": "/360-videos"}
 
 
 def _format_label(post: Post) -> str:
@@ -249,6 +258,9 @@ def _reel(db: Session, root: str, post_id: str) -> PageMeta:
     body += [(f"#{tag}", f"/explore/tag/{quote(tag)}") for tag in tags]
     if place:
         body.append((place, f"/explore/location/{quote(location_key(city, country))}"))
+    if is_video and post.projection in _WATCH_PROJECTIONS:
+        path = _WATCH_PROJECTIONS[post.projection]
+        body.append((f"More {WATCH_PAGES[path]['heading']}", path))
     body.append(("About ECHO", "/about"))
 
     return PageMeta(
@@ -420,7 +432,8 @@ def _home(root: str) -> PageMeta:
         json_ld=(website, _organization(root)),
         body=((HOME_HEADING, None), (HOME_INTRO, None), ("Post your video", "/signup"), ("Watch reels", "/reels"),
               *_section_body(HOME_SECTIONS), (SHARE_HEADING, "/share-vr180-360-video"),
-              (SOCIAL_HEADING, "/vr-social-media"), ("Explore reels", "/explore"), ("About ECHO", "/about")),
+              (SOCIAL_HEADING, "/vr-social-media"), *_content_links(), ("Explore reels", "/explore"),
+              ("About ECHO", "/about")),
     )
 
 
@@ -449,9 +462,77 @@ def _landing(root: str, path: str) -> PageMeta:
     for question, answer in faq:
         body += [(question, None), (answer, None)]
     body += [("Post your video", "/signup"), ("Watch reels", "/reels"), (LANDING_PAGES[other][2], other),
-             ("About ECHO", "/about")]
+             *_content_links(), ("About ECHO", "/about")]
     return PageMeta(title=title, description=description, canonical=root + path, image=absolute(root, CARD_PATH),
                     json_ld=(_faq_page(faq),), body=tuple(body))
+
+
+def _content_links() -> list[tuple[str, str]]:
+    return [*((page["heading"], path) for path, page in WATCH_PAGES.items()), ("Guides", "/guides")]
+
+
+def _watch(db: Session, root: str, path: str) -> PageMeta:
+    """A page of the videos in one format (web/src/pages/WatchPage.jsx)."""
+    page = WATCH_PAGES[path]
+    projection = next(key for key, value in _WATCH_PROJECTIONS.items() if value == path)
+    posts = (
+        public_posts_query(db)
+        .filter(Post.projection == projection, Post.media_type != "image")
+        .limit(WATCH_REEL_LINKS)
+        .all()
+    )
+    collection = {
+        "@context": SCHEMA,
+        "@type": "CollectionPage",
+        "name": page["heading"],
+        "url": root + path,
+        "description": page["description"],
+        "hasPart": [{"@type": "CreativeWork", "url": f"{root}/reels/{post.id}", "name": reel_name(post) or "A reel"}
+                    for post in posts[:LIST_REEL_LINKS]],
+    }
+    body = [(page["heading"], None), (page["intro"], None), *_reel_links(posts), *_section_body(page["sections"]),
+            *(link for link in _content_links() if link[1] != path), (SHARE_HEADING, "/share-vr180-360-video"),
+            ("About ECHO", "/about")]
+    return PageMeta(title=page["title"], description=page["description"], canonical=root + path,
+                    image=absolute(root, CARD_PATH), json_ld=(collection,), body=tuple(body))
+
+
+def _guides(root: str) -> PageMeta:
+    title, description = FIXED_PAGES["/guides"]
+    body: list[tuple[str, str | None]] = [(title.removesuffix(" · ECHO"), None), (description, None)]
+    for path, guide in GUIDES.items():
+        body += [(guide["heading"], path), (guide["summary"], None)]
+    body += [(SHARE_HEADING, "/share-vr180-360-video"), ("About ECHO", "/about")]
+    return PageMeta(title=title, description=description, canonical=f"{root}/guides",
+                    image=absolute(root, CARD_PATH), body=tuple(body))
+
+
+def _guide(root: str, path: str) -> PageMeta:
+    guide = GUIDES[path]
+    body: list[tuple[str, str | None]] = [(guide["heading"], None), (guide["intro"], None)]
+    for section in guide["sections"]:
+        body.append((Heading(section["heading"]), None))
+        texts = [*section.get("paragraphs", []), *section.get("steps", [])]
+        if "table" in section:
+            texts += [": ".join((row[0], ", ".join(row[1:]))) for row in section["table"]["rows"]]
+        texts += [*([section["code"]] if "code" in section else []), *section.get("after", [])]
+        body += [(text, None) for text in texts]
+        body += [(text, href) for text, href in section.get("links", [])]
+    body += [("Guides", "/guides"), ("About ECHO", "/about")]
+    organization = {"@type": "Organization", "name": BRAND_NAME, "url": f"{root}/"}
+    article = {
+        "@context": SCHEMA,
+        "@type": "Article",
+        "headline": guide["heading"],
+        "description": guide["description"],
+        "url": root + path,
+        "image": absolute(root, CARD_PATH),
+        "datePublished": guide["published"],
+        "author": organization,
+        "publisher": organization,
+    }
+    return PageMeta(title=guide["title"], description=guide["description"], canonical=root + path, og_type="article",
+                    image=absolute(root, CARD_PATH), json_ld=(article,), body=tuple(body))
 
 
 def _about(root: str) -> PageMeta:
@@ -462,7 +543,7 @@ def _about(root: str) -> PageMeta:
     for question, answer in ABOUT_FAQ:
         body += [(question, None), (answer, None)]
     body += [("Pricing", "/pricing"), ("Watch reels", "/reels"), ("Explore", "/explore"),
-             *((page[2], path) for path, page in LANDING_PAGES.items())]
+             *((page[2], path) for path, page in LANDING_PAGES.items()), *_content_links()]
     return PageMeta(
         title="About ECHO Multiverse",
         description=describe(ABOUT_INTRO),
@@ -638,6 +719,12 @@ def resolve(path: str, query: dict[str, str], root: str, db: Session) -> PageMet
         return _about(root)
     if clean in LANDING_PAGES:
         return _landing(root, clean)
+    if clean in WATCH_PAGES:
+        return _watch(db, root, clean)
+    if clean == "/guides":
+        return _guides(root)
+    if clean in GUIDES:
+        return _guide(root, clean)
     if clean == "/reels" and not query.get("post"):
         return _feed(db, root)
     if clean in HUB_PATHS and clean != "/reels":
