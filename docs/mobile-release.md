@@ -306,8 +306,8 @@ without consent ([news item](https://developer.apple.com/news/?id=vvzx6cul)). Go
 
 **Money.** Extend and Extend+ show what a job costs in credits and how many the account has, and spend those (owner's decision, 27 December 2026). The app
 must not sell credits, show a price in money, or say or hint that credits are sold elsewhere, in any country. Check the texts of notices and help pages too.
-One place still does: the Terms in the app are the site's Terms, and section 10 names the credit packs, their prices and Stripe. The owner decides whether
-the app shows a version without them.
+The Terms in the app are the site's Terms without the credit packs, their prices and Stripe (`LEFT_OUT` in `mobile/scripts/build-legal.cjs`). They keep the
+rules on refunds and purchases, because those are rights of the person, and the Privacy Policy still names Stripe, because it must list who gets data.
 The risk that stays: Apple may still ask for in-app purchase, because credits bought on the site unlock something in the app (3.1.1, 3.1.3(b)). The way
 out without a new build is to turn credits off on the server (`SX_CREDITS_ENABLED`): the app then hides both, but so does the site.
 
