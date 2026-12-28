@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
 
+from server.social.counts import stepped
 from server.social.models import (
     ActorCreatorAffinity,
     ActorItemAffinity,
@@ -42,7 +43,7 @@ def _insert_or_ignore(db: Session, model, values: dict | list[dict]):
     return insert(model.__table__).values(values).on_conflict_do_nothing()
 
 
-def get_or_create(db: Session, model, *filters, **create_kwargs):
+def get_or_create(db: Session, model, *filters, lock: bool = False, **create_kwargs):
     """Fetch-or-insert robust to concurrent writers.
 
     Two requests (double-click, two tabs, auto-fired view + manual like) can
@@ -54,14 +55,20 @@ def get_or_create(db: Session, model, *filters, **create_kwargs):
     Instead this issues an atomic INSERT ... ON CONFLICT DO NOTHING and then
     SELECTs the winner's row. The loser never raises; both callers converge
     on the same persisted row.
+
+    ``lock`` keeps other writers off the row until the commit, for a new value
+    that depends on the old one. It reads the row again, so flush own changes first.
     """
-    row = db.query(model).filter(*filters).first()
+    query = db.query(model).filter(*filters)
+    if lock:
+        query = query.populate_existing().with_for_update()
+    row = query.first()
     if row is not None:
         return row
     stmt = _insert_or_ignore(db, model, create_kwargs)
     for _ in range(3):
         db.execute(stmt)
-        row = db.query(model).filter(*filters).first()
+        row = query.first()
         if row is not None:
             return row
     # Winner rolled back between our INSERT and SELECT (or another anomaly):
@@ -153,36 +160,35 @@ def _is_fast_skip(event: EngagementEvent) -> bool:
     )
 
 
+# Event type -> (total column, step).
+_POST_COUNTS = {
+    "impression": ("impressions", 1),
+    "view": ("qualified_views", 1),
+    "complete": ("completions", 1),
+    "skip": ("skips", 1),
+    "like": ("likes", 1),
+    "unlike": ("likes", -1),
+    "save": ("saves", 1),
+    "unsave": ("saves", -1),
+    "share": ("shares", 1),
+    "share_sent": ("shares", 1),
+    "not_interested": ("negative_feedback", 1),
+    "hide_creator": ("negative_feedback", 1),
+}
+
+
 def _update_post_stats(db: Session, event: EngagementEvent) -> None:
     if not event.post_id:
         return
-    stats = db.get(PostRecommendationStats, event.post_id)
-    if not stats:
-        stats = PostRecommendationStats(post_id=event.post_id)
-        db.add(stats)
-    if event.event_type == "impression":
-        stats.impressions = int(stats.impressions or 0) + 1
-    elif event.event_type == "view":
-        stats.qualified_views = int(stats.qualified_views or 0) + 1
-    elif event.event_type == "complete":
-        stats.completions = int(stats.completions or 0) + 1
-    elif event.event_type == "skip":
-        stats.skips = int(stats.skips or 0) + 1
-        if _is_fast_skip(event):
-            stats.fast_skips = int(stats.fast_skips or 0) + 1
-    elif event.event_type == "like":
-        stats.likes = int(stats.likes or 0) + 1
-    elif event.event_type == "unlike":
-        stats.likes = max(0, int(stats.likes or 0) - 1)
-    elif event.event_type == "save":
-        stats.saves = int(stats.saves or 0) + 1
-    elif event.event_type == "unsave":
-        stats.saves = max(0, int(stats.saves or 0) - 1)
-    elif event.event_type in {"share", "share_sent"}:
-        stats.shares = int(stats.shares or 0) + 1
-    elif event.event_type in {"not_interested", "hide_creator"}:
-        stats.negative_feedback = int(stats.negative_feedback or 0) + 1
-    stats.total_watch_ms = int(stats.total_watch_ms or 0) + max(0, int(event.watch_ms or 0))
+    stats = get_or_create(
+        db, PostRecommendationStats, PostRecommendationStats.post_id == event.post_id, post_id=event.post_id
+    )
+    column, step = _POST_COUNTS.get(event.event_type, (None, 0))
+    if column:
+        setattr(stats, column, stepped(getattr(PostRecommendationStats, column), step))
+    if _is_fast_skip(event):
+        stats.fast_skips = stepped(PostRecommendationStats.fast_skips, 1)
+    stats.total_watch_ms = stepped(PostRecommendationStats.total_watch_ms, max(0, int(event.watch_ms or 0)))
     stats.updated_at = utcnow()
     _update_daily_stats(db, event)
 
@@ -218,7 +224,7 @@ def _update_daily_stats(db: Session, event: EngagementEvent) -> None:
         post_id=event.post_id,
         day=day,
     )
-    setattr(row, column, max(0, int(getattr(row, column) or 0) + step))
+    setattr(row, column, stepped(getattr(PostRecommendationDailyStats, column), step))
 
 
 def _identity_values(event: EngagementEvent) -> tuple[str | None, str | None, str | None]:
@@ -425,12 +431,15 @@ def update_aggregates(db: Session, event: EngagementEvent) -> None:
     post = db.get(Post, event.post_id) if event.post_id else None
     target_creator_id = post.owner_id if post else str((event.context or {}).get("target_user_id") or "") or None
     item_row = None
+    # The affinity rows are read again under a lock, so what is pending goes first.
+    db.flush()
     if post:
         item_row = get_or_create(
             db,
             ActorItemAffinity,
             ActorItemAffinity.actor_key == actor_key,
             ActorItemAffinity.post_id == post.id,
+            lock=True,
             actor_key=actor_key,
             user_id=user_id,
             anonymous_id=anonymous_id,
@@ -447,6 +456,7 @@ def update_aggregates(db: Session, event: EngagementEvent) -> None:
             ActorCreatorAffinity,
             ActorCreatorAffinity.actor_key == actor_key,
             ActorCreatorAffinity.creator_id == target_creator_id,
+            lock=True,
             actor_key=actor_key,
             user_id=user_id,
             anonymous_id=anonymous_id,
@@ -455,12 +465,14 @@ def update_aggregates(db: Session, event: EngagementEvent) -> None:
         _update_affinity_row(creator_row, value, event)
 
     if post:
-        for link in post.tags:
+        # Sorted, so two events of one viewer lock the same tags in one order.
+        for link in sorted(post.tags, key=lambda link: link.tag_id):
             tag_row = get_or_create(
                 db,
                 ActorTagAffinity,
                 ActorTagAffinity.actor_key == actor_key,
                 ActorTagAffinity.tag_id == link.tag_id,
+                lock=True,
                 actor_key=actor_key,
                 user_id=user_id,
                 anonymous_id=anonymous_id,
