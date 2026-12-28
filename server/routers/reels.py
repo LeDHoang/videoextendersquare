@@ -3271,7 +3271,7 @@ def _extract_media_blocks(css: str) -> tuple[str, list[tuple[str, str]]]:
 def _scope_css(css: str, root: str = "#sxReelsRoot") -> str:
     """Scope the player's page-level CSS to the mount root so it can be
     embedded directly in the SPA without clobbering the app's own styles."""
-    # Preserve @import statements (e.g. Google Fonts / Material Symbols).
+    # Preserve @import statements (e.g. Google Fonts).
     # URLs contain `;` (font-weight ranges) so match `url(...)` not bare `;`.
     imports = re.findall(r"@import\s+url\([^)]+\)\s*;", css)
     # Remove imports before block parsing so they don't get split on '}'
@@ -3351,7 +3351,7 @@ def _inline_player_template() -> tuple[list[str], str, str]:
 
     style_match = re.search(r"<style>(.*?)</style>", html, re.S)
     css = _scope_css(style_match.group(1)) if style_match else ""
-    # Also forward any <link rel="stylesheet"> (Google Fonts / Material Symbols) as @import for the SPA mount.
+    # Also forward any <link rel="stylesheet"> (Google Fonts) as @import for the SPA mount.
     for href in re.findall(r'<link[^>]+href="([^"]+)"[^>]*>', html):
         if ("fonts.googleapis" in href or "material" in href.lower() or "gstatic" in href) and href not in css:
             css = f'@import url("{href}");\n' + css

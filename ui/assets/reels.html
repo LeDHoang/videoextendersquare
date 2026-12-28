@@ -5,7 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <title>ECHO Reels</title>
-<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
 <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Archivo:wght@400;700&family=JetBrains+Mono:wght@400;700&family=Orbitron:wght@700;900&display=swap" rel="stylesheet"/>
 <style>
   /* ECHO tokens for the standalone player. _scope_css drops bare html/body rules, so
@@ -1205,23 +1204,6 @@
     overflow: hidden;
   }
   .reels-comments-drawer.open { transform: translateY(0); }
-  /* Material symbols — graceful fallback if font not yet loaded */
-  .material-symbols-outlined {
-    font-family: 'Material Symbols Outlined';
-    font-weight: normal;
-    font-style: normal;
-    font-size: 18px;
-    line-height: 1;
-    letter-spacing: normal;
-    text-transform: none;
-    display: inline-block;
-    white-space: nowrap;
-    word-wrap: normal;
-    direction: ltr;
-    -webkit-font-feature-settings: 'liga';
-    -webkit-font-smoothing: antialiased;
-    font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
-  }
   .drawer-header {
     display: flex;
     align-items: center;
@@ -1238,7 +1220,6 @@
     gap: 8px;
     min-width: 0;
   }
-  .drawer-header-left .material-symbols-outlined { color: var(--sx-accent); font-size: 18px; }
   .drawer-header-left svg { width: 18px; height: 18px; display: block; }
   .drawer-title {
     font-family: 'JetBrains Mono', ui-monospace, monospace;
@@ -1295,6 +1276,7 @@
     box-sizing: border-box;
   }
   .drawer-close-btn:hover { border-color: var(--sx-accent); background: var(--sx-surface-3); color: var(--sx-accent); }
+  .drawer-close-btn svg { width: 20px; height: 20px; display: block; }
   .drawer-body {
     flex: 1;
     overflow-y: auto;
@@ -1376,7 +1358,6 @@
     cursor: pointer;
     transition: all 0.15s ease;
   }
-  .comment-time-btn .material-symbols-outlined { font-size: 12px; }
   .comment-time-btn svg { width: 12px; height: 12px; display: block; }
   .sync-time-toggle svg { width: 13px; height: 13px; display: block; }
   .sync-time-icon { display: inline-flex; line-height: 1; }
@@ -1405,8 +1386,12 @@
   }
   .comment-item:hover .comment-like-btn { opacity: 1; }
   .comment-like-btn:hover { color: var(--sx-accent); }
-  .comment-like-btn .material-symbols-outlined { font-size: 14px; color: var(--sx-accent); font-variation-settings: 'FILL' 0; }
-  .comment-like-btn.active .material-symbols-outlined { font-variation-settings: 'FILL' 1; }
+  /* The shared heart, outlined in the accent; liked fills it, like the reel LIKE button. */
+  .comment-like-btn svg { width: 18px; height: 18px; display: block; flex: none; }
+  .comment-like-btn svg #edge { stroke: var(--sx-accent); }
+  /* At this size the facets and gem read as noise: the outline alone. */
+  .comment-like-btn svg > :not(#edge) { display: none; }
+  .comment-like-btn.active svg #edge { fill: var(--sx-accent); }
   .comment-actions {
     display: flex;
     align-items: center;
@@ -1530,7 +1515,6 @@
     transition: all 0.15s ease;
     white-space: nowrap;
   }
-  .sync-time-toggle .material-symbols-outlined { font-size: 12px; }
   .sync-time-toggle:not(.inactive) {
     background: var(--sx-surface-3);
     border-color: var(--sx-accent);
@@ -2761,6 +2745,7 @@
 
   <!-- Icon templates cloned by JS (quote-safe: tokens in markup, not strings). -->
   <template id="timesyncIconTpl">__ICON_TIMESYNC__</template>
+  <template id="commentLikeIconTpl">__ICON_LIKE__</template>
 
   <div class="reels-meta" id="reelsMeta">
     <div class="meta-folder" id="metaFolder" hidden></div>
@@ -2791,7 +2776,7 @@
       </div>
       <div class="drawer-header-right">
         <button type="button" class="drawer-sync-filter" id="syncFilterBtn" aria-pressed="true" title="Time-synced comments shown (tap for general only)" aria-label="Include time-synced comments">__ICON_TIMESYNC__</button>
-        <button type="button" class="drawer-close-btn" id="closeDrawerBtn" title="Close Comments (Esc)" aria-label="Close comments"><span class="material-symbols-outlined">close</span></button>
+        <button type="button" class="drawer-close-btn" id="closeDrawerBtn" title="Close Comments (Esc)" aria-label="Close comments">__ICON_MEDIA_CLOSE__</button>
       </div>
     </div>
     <div class="drawer-body" id="commentsList">
@@ -6819,12 +6804,14 @@
         like.type = 'button';
         like.className = 'comment-like-btn' + (comment.liked_by_me ? ' active' : '');
         like.title = comment.liked_by_me ? 'Unlike comment' : 'Like comment';
-        const likeIcon = document.createElement('span');
-        likeIcon.className = 'material-symbols-outlined';
-        likeIcon.textContent = 'favorite';
+        like.setAttribute('aria-label', like.title + ', ' + (comment.likes || 0) + ' likes');
+        const likeTpl = document.getElementById('commentLikeIconTpl');
+        if (likeTpl && likeTpl.content && likeTpl.content.firstElementChild) {
+          like.append(likeTpl.content.firstElementChild.cloneNode(true));
+        }
         const likeCountNode = document.createElement('span');
         likeCountNode.textContent = String(comment.likes || 0);
-        like.append(likeIcon, likeCountNode);
+        like.append(likeCountNode);
         like.addEventListener('click', () => likeComment(comment.id));
         actions.appendChild(like);
 

@@ -505,10 +505,10 @@ button.sx-explore-loc-link:hover {
    theme does not load; captions fall to Plex Mono instead of system Courier.
    That stylesheet is scoped to #sxReelsRoot and lands after this file, so the
    doubled id is what lets these win. ─── */
-#sxReelsRoot#sxReelsRoot :where(*):not(.material-symbols-outlined) {
+#sxReelsRoot#sxReelsRoot :where(*) {
   font-family: var(--sx-font-mono);
 }
-#sxReelsRoot#sxReelsRoot :where(h1, h2, h3, h4, strong, b):not(.material-symbols-outlined) {
+#sxReelsRoot#sxReelsRoot :where(h1, h2, h3, h4, strong, b) {
   font-family: var(--sx-font-sans);
 }
 
