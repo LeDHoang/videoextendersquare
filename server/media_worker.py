@@ -11,6 +11,8 @@ records them on the post and publishes a post that was waiting on them.
 from __future__ import annotations
 
 import logging
+import os
+import re
 import signal
 import subprocess
 import tempfile
@@ -83,8 +85,12 @@ def _run(cmd: list[str], timeout: float = JOB_TIMEOUT_S) -> str:
                     proc.wait()
                     return "stopped" if _stop.is_set() else "failed"
         if proc.returncode != 0:
-            err.seek(max(0, err.seek(0, 2) - 400))
-            logger.warning("ffmpeg exit %s: %s", proc.returncode, err.read().decode(errors="replace").strip())
+            start = err.seek(max(0, err.seek(0, 2) - 400))
+            tail = err.read().decode(errors="replace")
+            if start:
+                # The cut word may be the end of a presigned URL, which _scrub cannot recognise.
+                tail = re.sub(r"^\S+", "", tail)
+            logger.warning("ffmpeg exit %s: %s", proc.returncode, tail.strip())
             return "failed"
     return "ok"
 
@@ -198,8 +204,50 @@ def release_claims_at_start() -> None:
         logger.info("Released %s claims a stopped worker held", count)
 
 
+# A presigned query without the scheme and host before it, as urllib3 words its errors.
+_SIGNED = re.compile(r"X-Amz-[^\s'\"]*")
+
+
+def _scrub(value):
+    """*value* with the query string cut from every URL in it. All texts, not chosen fields:
+    ffmpeg's stderr and a failed command's argv reach messages, parameters and exceptions."""
+    from server.extend_plus.dispatcher import _redact
+
+    if isinstance(value, str):
+        return _SIGNED.sub("<redacted>", _redact(value))
+    if isinstance(value, dict):
+        return {key: _scrub(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_scrub(item) for item in value]
+    return value
+
+
+def _init_sentry() -> None:
+    """Errors and logs, as the GPU dispatcher sets them up; active only when SENTRY_DSN is set."""
+    dsn = os.environ.get("SENTRY_DSN", "").strip()
+    if not dsn:
+        return
+    import sentry_sdk
+
+    from server.extend_plus.dispatcher import _scrub_breadcrumb, _scrub_event
+
+    sentry_sdk.init(
+        dsn=dsn,
+        environment=os.environ.get("SENTRY_ENVIRONMENT", "").strip() or os.environ.get("SX_ENV", "development"),
+        release=os.environ.get("GIT_SHA") or None,
+        send_default_pii=False,
+        enable_logs=True,
+        include_local_variables=False,
+        before_send=lambda event, hint: _scrub(_scrub_event(event, hint)),
+        before_send_transaction=lambda event, hint: _scrub(_scrub_event(event, hint)),
+        before_send_log=lambda log, hint: _scrub(log),
+        before_breadcrumb=lambda crumb, hint: _scrub(_scrub_breadcrumb(crumb, hint)),
+    )
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    _init_sentry()
     signal.signal(signal.SIGTERM, request_stop)
     signal.signal(signal.SIGINT, request_stop)
     release_claims_at_start()

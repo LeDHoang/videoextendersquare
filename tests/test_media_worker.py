@@ -1,8 +1,11 @@
+import json
 import subprocess
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
+import sentry_sdk
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -344,3 +347,131 @@ def test_job_timeout_grows_with_duration():
     assert media_worker._timeout(10) == media_worker.JOB_TIMEOUT_S
     assert media_worker._timeout(3600) == 3600 * media_worker.TIMEOUT_PER_SECOND
     assert media_worker._timeout(None) == media_worker.JOB_TIMEOUT_S
+
+
+@pytest.fixture
+def sentry(monkeypatch):
+    """What the worker would send to Sentry, as (item type, payload); nothing leaves the process."""
+    sent = []
+
+    class Capture(sentry_sdk.transport.Transport):
+        def capture_envelope(self, envelope):
+            sent.extend((item.type, item.payload.json) for item in envelope.items)
+
+        def flush(self, *args, **kwargs):
+            pass
+
+    monkeypatch.setenv("SENTRY_DSN", "https://key@o1.ingest.sentry.io/1")
+    monkeypatch.setenv("SENTRY_ENVIRONMENT", "sit")
+    monkeypatch.setenv("GIT_SHA", "abc123")
+    with sentry_sdk.isolation_scope():
+        media_worker._init_sentry()
+        client = sentry_sdk.get_client()
+        client.transport = Capture(client.options)
+        yield sent
+        monkeypatch.delenv("SENTRY_DSN")
+        sentry_sdk.init()
+
+
+def _sent(sentry, kind: str) -> list:
+    sentry_sdk.flush()
+    return [payload for item_type, payload in sentry if item_type == kind]
+
+
+def _presigned() -> tuple[str, str]:
+    """(url, signature). Built at runtime: an event's source-context lines quote this file."""
+    signature = uuid.uuid4().hex * 2
+    return (f"https://acc.r2.cloudflarestorage.com/gpu/master.mp4?X-Amz-Credential=k%2Fauto&X-Amz-Expires=600"
+            f"&X-Amz-Signature={signature}"), signature
+
+
+def _run_main(monkeypatch, run_once) -> None:
+    """main() for one pass of its loop."""
+    def one_pass():
+        media_worker.request_stop()
+        return run_once()
+
+    monkeypatch.setattr(media_worker, "_init_sentry", lambda: None)  # the fixture's client stays
+    monkeypatch.setattr(media_worker.signal, "signal", lambda *args: None)
+    monkeypatch.setattr(media_worker, "run_once", one_pass)
+    try:
+        media_worker.main()
+    finally:
+        media_worker._stop.clear()
+
+
+def test_an_error_log_is_one_sentry_event(sentry):
+    assert media_worker._run(["/no/such/ffmpeg"]) == "failed"
+    (event,) = _sent(sentry, "event")
+    assert event["logger"] == "sx.media_worker"
+    assert event["logentry"]["formatted"].startswith("Could not start ffmpeg: ")
+    assert (event["environment"], event["release"]) == ("sit", "abc123")
+
+
+def test_an_unexpected_exception_is_one_sentry_event_without_secrets(env, sentry, monkeypatch):
+    url, signature = _presigned()
+    local = uuid.uuid4().hex
+
+    def run_once():
+        frame_local = local  # noqa: F841
+        try:
+            raise subprocess.CalledProcessError(1, ["ffprobe", url])
+        except subprocess.CalledProcessError as ex:
+            raise ValueError(f"Could not read video metadata from {url}: {ex}") from ex
+
+    _run_main(monkeypatch, run_once)
+    (event,) = _sent(sentry, "event")
+    assert event["logentry"]["message"] == "Media worker loop error"
+    texts = [error["value"] for error in event["exception"]["values"]]
+    assert len(texts) == 2 and all("/gpu/master.mp4?<redacted>" in text for text in texts)
+    blob = json.dumps(sentry)
+    assert signature not in blob and "k%2Fauto" not in blob
+    assert local not in blob
+
+
+def test_ffmpeg_command_and_stderr_reach_sentry_without_the_signature(sentry):
+    url, signature = _presigned()
+    assert media_worker._run(["sh", "-c", 'echo "$0: Server returned 403" >&2; exit 1', url]) == "failed"
+    # urllib3 words its errors with the path alone.
+    media_worker.logger.error("Max retries exceeded with url: %s", url.partition(".com")[2])
+
+    (event,) = _sent(sentry, "event")
+    crumbs = {crumb["category"]: crumb["message"] for crumb in event["breadcrumbs"]["values"]}
+    assert "/gpu/master.mp4?<redacted>" in crumbs["subprocess"]
+    assert crumbs["sx.media_worker"].startswith("ffmpeg exit 1: https://")
+    assert "/gpu/master.mp4?<redacted>" in crumbs["sx.media_worker"]
+    assert "/gpu/master.mp4?<redacted>" in event["logentry"]["formatted"]
+    logs = json.dumps(_sent(sentry, "log"))
+    assert "ffmpeg exit 1: https://" in logs and "Max retries exceeded" in logs
+    blob = json.dumps(sentry)
+    assert signature not in blob and "k%2Fauto" not in blob
+
+
+@pytest.mark.parametrize("kept", [30, 75, 120])  # inside the signature, its name, the query before it
+def test_a_stderr_tail_cut_inside_a_url_drops_its_rest(sentry, caplog, kept):
+    """The logged tail starts mid-URL: nothing marks the rest as a query string any more."""
+    url, signature = _presigned()
+    message = "Error opening input " + url + ": Server returned 403 ".ljust(400 - kept, "x")
+    assert media_worker._run(["sh", "-c", 'printf %s "$0" >&2; exit 1', message]) == "failed"
+    logs = json.dumps(_sent(sentry, "log"))
+    assert "Server returned 403" in logs
+    assert signature[-8:] not in logs and signature[-8:] not in caplog.text
+
+
+def test_no_sentry_without_a_dsn(monkeypatch):
+    monkeypatch.setenv("SENTRY_DSN", " ")
+    monkeypatch.setattr(sentry_sdk, "init", lambda *args, **kwargs: pytest.fail("Sentry was set up"))
+    media_worker._init_sentry()
+
+
+def test_main_sets_up_sentry_before_its_first_query(monkeypatch):
+    calls = []
+    monkeypatch.setattr(media_worker, "_init_sentry", lambda: calls.append("sentry"))
+    monkeypatch.setattr(media_worker, "release_claims_at_start", lambda: calls.append("query"))
+    monkeypatch.setattr(media_worker.signal, "signal", lambda *args: None)
+    media_worker.request_stop()
+    try:
+        media_worker.main()
+    finally:
+        media_worker._stop.clear()
+    assert calls == ["sentry", "query"]
