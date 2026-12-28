@@ -25,7 +25,8 @@
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
-        credentials: 'omit',
+        // SIT's Cloudflare Access turns a request without its cookie away. The server reads no cookie here.
+        credentials: 'same-origin',
         keepalive: true,
       }).catch(function () {});
     } catch (e) { /* a failed report must not become a second error */ }

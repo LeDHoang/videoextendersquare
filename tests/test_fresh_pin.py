@@ -66,6 +66,7 @@ def test_reads_anonymous_writes_and_failed_writes_set_no_pin(client):
 @pytest.mark.parametrize("method, path", [
     ("POST", "/api/events"),
     ("POST", "/api/visits"),
+    ("POST", "/api/client-errors"),
     ("POST", "/api/posts/p1/view"),
     ("PUT", "/api/posts/p1/like"),
     ("DELETE", "/api/posts/p1/save"),
@@ -84,7 +85,7 @@ def test_the_writes_made_while_scrolling_set_no_pin(client, method, path):
 def _write_routes() -> set[tuple[str, str]]:
     from server import app as _app_module  # noqa: F401 - imports every router
 
-    routers = [m.router for name, m in sys.modules.items() if name.startswith("server.routers.") and hasattr(m, "router")]
+    routers = [m.router for name, m in sys.modules.items() if name.startswith(("server.routers.", "server.client_errors")) and hasattr(m, "router")]
     return {
         (method, route.path)
         for router in routers
