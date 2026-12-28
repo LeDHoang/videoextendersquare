@@ -201,39 +201,60 @@ describe('ExploreTile video loading', () => {
 
   const sources = (container) => [...container.querySelectorAll('video')].map((el) => el.getAttribute('src'));
 
-  it('looks 300px ahead, not 800px', () => {
-    renderTiles(1);
-    expect(near(0)).toBeDefined();
-    expect(observers.some((o) => o.options.rootMargin === '800px')).toBe(false);
+  it('loads the picture of a tile only within 300px of the screen', () => {
+    const { container } = renderTiles(2, (i) => ({ poster_url: '/media/' + i + '.jpg' }));
+    fire(near(0));
+    fire(near(1), false);
+    expect([...container.querySelectorAll('img')].map((el) => el.getAttribute('src'))).toEqual(['/media/0.jpg', null]);
   });
 
-  it('loads at most four nearby previews at once', () => {
-    const { container } = renderTiles(6);
-    for (let i = 0; i < 6; i += 1) fire(near(i));
-    expect(sources(container).filter(Boolean)).toHaveLength(4);
+  it('leaves the other pictures to the browser once the first ones had their time', () => {
+    vi.useFakeTimers();
+    try {
+      const { container } = renderTiles(1, () => ({ poster_url: '/media/0.jpg' }));
+      const picture = container.querySelector('img');
+      expect(picture.getAttribute('src')).toBeNull();
+      act(() => { vi.advanceTimersByTime(2000); });
+      expect(picture.getAttribute('src')).toBe('/media/0.jpg');
+      expect(picture.getAttribute('loading')).toBe('lazy');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
-  it('frees a slot when a preview has loaded', () => {
-    const { container } = renderTiles(6);
-    for (let i = 0; i < 6; i += 1) fire(near(i));
+  it('loads no preview for a tile that is off screen', () => {
+    const { container } = renderTiles(2);
+    fire(visible(0));
+    fire(near(1));
+    fire(visible(1), false);
     act(() => { fireEvent.loadedData(container.querySelectorAll('video')[0]); });
-    expect(sources(container).filter(Boolean)).toHaveLength(5);
+    expect(sources(container)).toEqual(['/media/0-explore.mp4', null]);
   });
 
-  it('lets a tile that scrolls into view jump the queue', () => {
-    const { container } = renderTiles(6);
-    for (let i = 0; i < 6; i += 1) fire(near(i));
-    expect(sources(container)[5]).toBeNull();
-    fire(visible(5));
+  it('loads the previews on screen one after the other, from the top', () => {
+    const { container } = renderTiles(3);
+    for (let i = 0; i < 3; i += 1) fire(visible(i));
+    expect(sources(container)).toEqual(['/media/0-explore.mp4', null, null]);
+    act(() => { fireEvent.loadedMetadata(container.querySelectorAll('video')[0]); });
+    expect(sources(container)[1]).toBeNull();
     act(() => { fireEvent.loadedData(container.querySelectorAll('video')[0]); });
-    expect(sources(container)[5]).toBe('/media/5-explore.mp4');
-    expect(sources(container)[4]).toBeNull();
+    expect(sources(container)).toEqual(['/media/0-explore.mp4', '/media/1-explore.mp4', null]);
+  });
+
+  it('gives the turn of a tile that leaves the screen to the next one', () => {
+    const { container } = renderTiles(3);
+    for (let i = 0; i < 3; i += 1) fire(visible(i));
+    fire(visible(1), false);
+    fire(visible(0), false);
+    expect(sources(container)).toEqual(['/media/0-explore.mp4', null, '/media/2-explore.mp4']);
+    fire(visible(1));
+    act(() => { fireEvent.loadedData(container.querySelectorAll('video')[2]); });
+    expect(sources(container)[1]).toBe('/media/1-explore.mp4');
   });
 
   it('shows only the poster under reduced motion', () => {
     vi.stubGlobal('matchMedia', (query) => ({ matches: query.includes('reduce'), addEventListener() {}, removeEventListener() {} }));
     const { container } = renderTiles(1, () => ({ poster_url: '/media/0.jpg' }));
-    fire(near(0));
     fire(visible(0));
     expect(sources(container)).toEqual([null]);
   });

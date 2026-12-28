@@ -33,45 +33,30 @@ function joinChip(parts) {
   ));
 }
 
-// Browsers throttle parallel media loads, so a screenful of tiles asking at once delays the ones in view.
-// Nearby tiles queue here; a tile that scrolls into view jumps to the front.
-const MAX_CONCURRENT_LOADS = 4;
-const LOAD_SLOT_TIMEOUT_MS = 8000;
+// Previews are up to 6 MB, so on a phone line several at once delay them all, and the pictures too.
+// The tiles on screen load theirs one after the other; the next one starts when the last can show a frame.
+const LOAD_TURN_TIMEOUT_MS = 8000;
+const FIRST_PICTURES_MS = 2000;
 const waitingLoads = [];
-let runningLoads = 0;
+let runningLoad = null;
 
 function pumpLoads() {
-  while (runningLoads < MAX_CONCURRENT_LOADS && waitingLoads.length) {
-    const job = waitingLoads.shift();
-    job.started = true;
-    runningLoads += 1;
-    job.timer = setTimeout(job.release, LOAD_SLOT_TIMEOUT_MS);
-    job.start();
-  }
+  if (runningLoad || !waitingLoads.length) return;
+  runningLoad = waitingLoads.shift();
+  runningLoad.started = true;
+  runningLoad.timer = setTimeout(runningLoad.release, LOAD_TURN_TIMEOUT_MS);
+  runningLoad.start();
 }
 
-function queueVideoLoad(start, urgent) {
-  const job = { start, started: false, done: false, timer: null };
-  const dequeue = () => {
-    const index = waitingLoads.indexOf(job);
-    if (index >= 0) waitingLoads.splice(index, 1);
-  };
+function queueVideoLoad(start) {
+  const job = { start, started: false, timer: null };
   job.release = () => {
-    if (job.done) return;
-    job.done = true;
     clearTimeout(job.timer);
-    if (job.started) runningLoads -= 1;
-    else dequeue();
+    if (runningLoad === job) runningLoad = null;
+    else if (waitingLoads.includes(job)) waitingLoads.splice(waitingLoads.indexOf(job), 1);
     pumpLoads();
   };
-  job.prioritize = () => {
-    if (job.started || job.done) return;
-    dequeue();
-    waitingLoads.unshift(job);
-    pumpLoads();
-  };
-  if (urgent) waitingLoads.unshift(job);
-  else waitingLoads.push(job);
+  waitingLoads.push(job);
   pumpLoads();
   return job;
 }
@@ -84,6 +69,7 @@ export default function ExploreTile({ video, onOpen, contextTag = '', onEdit, on
   const isImage = video.media_type === 'image';
   const wrapRef = useRef(null);
   const videoRef = useRef(null);
+  const [near, setNear] = useState(false);
   const [src, setSrc] = useState(null);
   const [preload, setPreload] = useState('metadata');
   const [failed, setFailed] = useState(false);
@@ -103,60 +89,65 @@ export default function ExploreTile({ video, onOpen, contextTag = '', onEdit, on
     });
   };
 
+  // loading="lazy" alone looks so far ahead that the pictures of the whole page delay those on screen,
+  // so for the first moments only pictures close to the screen load. After that a swipe finds them ready.
+  useEffect(() => {
+    const nearIO = new IntersectionObserver(
+      (entries) => {
+        if (!entries[0]?.isIntersecting) return;
+        setNear(true);
+        nearIO.disconnect();
+      },
+      { rootMargin: '300px', threshold: 0 },
+    );
+    nearIO.observe(wrapRef.current);
+    const timer = setTimeout(() => setNear(true), FIRST_PICTURES_MS);
+    return () => {
+      nearIO.disconnect();
+      clearTimeout(timer);
+    };
+  }, []);
+
   useEffect(() => {
     if (isImage) return undefined;
     const el = wrapRef.current;
     const vid = videoRef.current;
     if (!el || !vid) return undefined;
-    let nearArmed = false;
     // Under reduced motion a tile with a poster shows only that; one without loads metadata for its first frame.
     const still = prefersReducedMotion();
     const wantsLoad = !still || !video.poster_url;
 
-    const requestSource = (urgent) => {
-      if (!wantsLoad) return;
-      if (loadJobRef.current) {
-        if (urgent) loadJobRef.current.prioritize();
-        return;
-      }
-      loadJobRef.current = queueVideoLoad(() => setSrc((current) => current || video.preview_url || video.url), urgent);
+    const requestSource = () => {
+      if (!wantsLoad || loadJobRef.current) return;
+      loadJobRef.current = queueVideoLoad(() => setSrc((current) => current || video.preview_url || video.url));
     };
-
-    const nearIO = new IntersectionObserver(
-      (entries) => {
-        if (entries[0]?.isIntersecting && !nearArmed) {
-          nearArmed = true;
-          requestSource(false);
-          nearIO.disconnect();
-        }
-      },
-      { rootMargin: '300px', threshold: 0 },
-    );
 
     const visIO = new IntersectionObserver(
       (entries) => {
         const visible = entries[0]?.isIntersecting;
         visibleRef.current = !!visible;
-        if (visible && !still) {
-          requestSource(true);
-          setPreload('auto');
-          tryPlay();
-        } else if (visible) {
-          requestSource(true);
-        } else if (!vid.paused) {
-          vid.pause();
+        if (visible) {
+          requestSource();
+          if (!still) {
+            setPreload('auto');
+            tryPlay();
+          }
+          return;
         }
+        // Off screen: the next tile's turn. One that has not started asks again when it comes back.
+        const job = loadJobRef.current;
+        job?.release();
+        if (!job?.started) loadJobRef.current = null;
+        if (!vid.paused) vid.pause();
       },
       { rootMargin: '0px', threshold: 0.25 },
     );
 
-    nearIO.observe(el);
     visIO.observe(el);
     return () => {
       visibleRef.current = false;
       if (loadJobRef.current) loadJobRef.current.release();
       loadJobRef.current = null;
-      nearIO.disconnect();
       visIO.disconnect();
       if (!vid.paused) vid.pause();
     };
@@ -195,7 +186,7 @@ export default function ExploreTile({ video, onOpen, contextTag = '', onEdit, on
     >
       {isImage ? (
         <img
-          src={video.poster_url || video.preview_url || video.url}
+          src={near ? video.poster_url || video.preview_url || video.url : undefined}
           className={withCrop('sx-explore-image')}
           alt=""
           loading="lazy"
@@ -207,7 +198,7 @@ export default function ExploreTile({ video, onOpen, contextTag = '', onEdit, on
         <>
           {video.poster_url ? (
             <img
-              src={video.poster_url}
+              src={near ? video.poster_url : undefined}
               className={withCrop('sx-explore-poster')}
               alt=""
               loading="lazy"
@@ -236,7 +227,6 @@ export default function ExploreTile({ video, onOpen, contextTag = '', onEdit, on
                 loadJobRef.current?.release();
               }}
               onCanPlay={tryPlay}
-              onLoadedMetadata={() => loadJobRef.current?.release()}
               onError={() => {
                 loadJobRef.current?.release();
                 if (src !== video.url) setSrc(video.url);
