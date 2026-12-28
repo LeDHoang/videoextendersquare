@@ -1,5 +1,6 @@
-"""Likes, saves, comments, followers, views and posts are counted next to their rows. People acting at the
-same moment must all be counted, and one action sent twice must count once.
+"""Likes, saves, comments, followers, views and posts are counted next to their rows, and watch events in
+the counts the ranking reads. People acting at the same moment must all be counted, and one action sent
+twice must count once.
 
 The first tests give two sessions the same old count, which any database shows. The races need PostgreSQL,
 because SQLite runs one writer at a time:
@@ -21,15 +22,19 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from server.routers import packs, social
-from server.social import staff
+from server.social import services, staff
 from server.social.auth import AuthContext
 from server.social.database import Base
 from server.social.models import (
+    ActorCreatorAffinity,
     Comment,
     CommentLike,
+    EngagementEvent,
     Follow,
     Post,
     PostLike,
+    PostRecommendationDailyStats,
+    PostRecommendationStats,
     PostSave,
     ReelPack,
     ReelPackItem,
@@ -304,3 +309,67 @@ def test_a_double_delete_counts_once(Session, ids):
         with Session() as db:
             assert db.get(Post, ids.post).comment_count == 1
             assert db.get(User, ids.owner).post_count == 1
+
+
+def watch(db, post_id, user_id, event_type="impression", **fields):
+    """A watch event of a request that read the ranking counts of the post earlier."""
+    _read(db, PostRecommendationStats, post_id)
+
+    def act():
+        event = services.record_event(db, event_type=event_type, post_id=post_id, user_id=user_id, **fields)
+        db.commit()
+        return event is not None
+    return act
+
+
+def _watch_counts(Session, post_id, event_type="impression", column="impressions") -> tuple[int, int, int]:
+    """The rows, and the two counts the ranking reads."""
+    with Session() as db:
+        rows = db.query(EngagementEvent).filter_by(post_id=post_id, event_type=event_type).count()
+        days = db.query(PostRecommendationDailyStats).filter_by(post_id=post_id)
+        return rows, getattr(db.get(PostRecommendationStats, post_id), column), sum(getattr(day, column) for day in days)
+
+
+def _watching(ids, user_id, *args, **fields):
+    return lambda db: watch(db, ids.post, user_id, *args, **fields)
+
+
+def test_an_old_ranking_count_loses_no_event(Session, ids):
+    _one_after_the_other(Session, _watching(ids, ids.people[0]))
+    _one_after_the_other(Session, *(_watching(ids, person) for person in ids.people[1:4]))
+    assert _watch_counts(Session, ids.post) == (4, 4, 4)
+    _one_after_the_other(Session, *(_watching(ids, person, "view", watch_ms=2000) for person in ids.people[:3]))
+    assert _watch_counts(Session, ids.post, "view", "qualified_views") == (3, 3, 3)
+    with Session() as db:
+        assert db.get(PostRecommendationStats, ids.post).total_watch_ms == 6000
+
+
+@postgres_only
+def test_people_watching_at_the_same_moment_are_all_counted(Session, ids):
+    # The first round also races for the first row of the post, the second one only for its counts.
+    for total in (PEOPLE, 2 * PEOPLE):
+        assert all(_race(Session, *(_watching(ids, person) for person in ids.people)))
+        assert _watch_counts(Session, ids.post) == (total, total, total)
+
+
+@postgres_only
+def test_a_watch_event_sent_twice_at_once_counts_once(Session, ids):
+    for sent in range(1, ROUNDS + 1):
+        event_id = f"event-{sent}"
+        person = ids.people[sent % PEOPLE]  # one person's events of a post count only a few times a day
+        accepted = _race(Session, *[_watching(ids, person, client_event_id=event_id)] * 3)
+        assert sorted(accepted) == [False, False, True]
+        assert _watch_counts(Session, ids.post) == (sent, sent, sent)
+
+
+@postgres_only
+def test_one_viewer_watching_several_reels_of_a_creator_at_once(Session, ids):
+    with Session() as db:
+        posts = [Post(owner_id=ids.owner, media_path=f"uploads/{n}.mp4", media_type="video", status="published", location={}) for n in range(PEOPLE)]
+        db.add_all(posts)
+        db.commit()
+        post_ids = [post.id for post in posts]
+    viewer = ids.people[0]
+    _race(Session, *(lambda db, post_id=post_id: watch(db, post_id, viewer, "view", watch_ms=2000) for post_id in post_ids))
+    with Session() as db:
+        assert db.query(ActorCreatorAffinity).filter_by(user_id=viewer, creator_id=ids.owner).one().positive_count == PEOPLE

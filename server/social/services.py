@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from sqlalchemy import and_, event, func, inspect, or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Bundle, Session, joinedload, selectinload
 
 from server import metrics
@@ -1391,8 +1392,13 @@ def record_event(
         schema_version=2,
         context=dict(context or {}),
     )
-    db.add(row)
-    db.flush()
+    try:
+        with db.begin_nested():
+            db.add(row)
+    except IntegrityError:
+        if client_event_id and db.query(EngagementEvent.id).filter_by(client_event_id=row.client_event_id).first():
+            return None  # the same event, sent twice at once
+        raise
     from .recommendations.events import update_aggregates
 
     update_aggregates(db, row)
