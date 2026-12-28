@@ -378,6 +378,13 @@ def test_guides_are_articles_listed_on_one_page(seo_world):
             assert section["heading"] in text
             for part in (*section.get("paragraphs", []), *section.get("steps", []), *section.get("after", [])):
                 assert part in text
+        # Questions on the page are in its text and in its FAQPage data; an answer page's own question leads.
+        questions = [(guide["heading"], guide["intro"])] if guide.get("kind") == "answer" else []
+        questions += [tuple(pair) for pair in guide.get("faq", [])]
+        for question, answer in questions:
+            assert question in text and answer in text
+        faq_ld = [item for item in m.json_ld if item["@type"] == "FAQPage"]
+        assert [(q["name"], q["acceptedAnswer"]["text"]) for d in faq_ld for q in d["mainEntity"]] == questions
         # Links inside the site lead somewhere.
         for _, href in m.body:
             if href and href.startswith("/"):

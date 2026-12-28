@@ -74,8 +74,8 @@ FIXED_PAGES = {
     "/rules": ("Community rules · ECHO", "What you can post and send on ECHO."),
     "/support": ("Support · ECHO", "Get help with ECHO or appeal a moderation decision."),
     "/guides": ("Guides to VR180 and 360° video · ECHO",
-                "Short, tested guides to VR180 and 360° video: smaller files, videos that look flat, and how to "
-                "send one to someone without a headset."),
+                "Guides, answers and articles on VR180 and 360° video: smaller files, videos that look flat, watching "
+                "on a phone or a Quest, and turning flat video into VR."),
 }
 # /reels is the feed itself, so its crawler copy says how the feed works and shows each
 # reel's creator and caption; /explore keeps the plain lists. With the same list on both,
@@ -518,6 +518,11 @@ def _guide(root: str, path: str) -> PageMeta:
         texts += [*([section["code"]] if "code" in section else []), *section.get("after", [])]
         body += [(text, None) for text in texts]
         body += [(text, href) for text, href in section.get("links", [])]
+    faq = [tuple(pair) for pair in guide.get("faq", [])]
+    if faq:
+        body.append((Heading("Questions"), None))
+        for question, answer in faq:
+            body += [(question, None), (answer, None)]
     body += [("Guides", "/guides"), ("About ECHO", "/about")]
     organization = {"@type": "Organization", "name": BRAND_NAME, "url": f"{root}/"}
     article = {
@@ -531,8 +536,12 @@ def _guide(root: str, path: str) -> PageMeta:
         "author": organization,
         "publisher": organization,
     }
+    # An answer page's own question and its first answer are the page's heading and intro.
+    questions = [(guide["heading"], guide["intro"])] if guide.get("kind") == "answer" else []
+    questions += faq
+    json_ld = (article, _faq_page(questions)) if questions else (article,)
     return PageMeta(title=guide["title"], description=guide["description"], canonical=root + path, og_type="article",
-                    image=absolute(root, CARD_PATH), json_ld=(article,), body=tuple(body))
+                    image=absolute(root, CARD_PATH), json_ld=json_ld, body=tuple(body))
 
 
 def _about(root: str) -> PageMeta:

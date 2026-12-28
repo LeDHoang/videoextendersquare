@@ -1,5 +1,5 @@
 import { Link, useParams } from 'react-router-dom';
-import { FrameToView, LandingEnd, LandingHead, LandingRow, OneLink } from '../components/landing/LandingKit.jsx';
+import { FrameToView, LandingEnd, LandingFaq, LandingHead, LandingRow, OneLink } from '../components/landing/LandingKit.jsx';
 import GUIDES from '../content/guides.json';
 import NotFoundPage from './NotFoundPage.jsx';
 
@@ -65,6 +65,7 @@ export default function GuidePage() {
           {section.figure ? FIGURES[section.figure] : null}
         </LandingRow>
       ))}
+      {guide.faq ? <LandingFaq faq={guide.faq} /> : null}
       <LandingEnd page="guides" />
     </article>
   );
