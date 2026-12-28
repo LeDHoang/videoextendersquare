@@ -19,4 +19,12 @@ describe('ErrorBoundary', () => {
     expect(screen.getByRole('button', { name: 'RELOAD PAGE' })).toBeInTheDocument();
     expect(screen.queryByText(/toUpperCase/)).not.toBeInTheDocument();
   });
+
+  it('reports the error it caught, which never reaches window.onerror', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    window.__echoReportError = vi.fn();
+    render(<ErrorBoundary><Boom /></ErrorBoundary>);
+    expect(window.__echoReportError).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: 'status.toUpperCase is not a function' }));
+    delete window.__echoReportError;
+  });
 });

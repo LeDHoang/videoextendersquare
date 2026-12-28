@@ -10,6 +10,7 @@ Once the box has a Doppler token (`docs/deploy-runbook.md` section 7), run `depl
 |---|---|---|
 | Sentry uptime monitor "ECHO production readyz" | `/api/readyz` not 200 (app down, or DB unreachable: 503) | `docs/deploy-runbook.md` §Alerts |
 | Sentry | New or spiking server errors, tagged with `GIT_SHA` and the request ID | `SENTRY_DSN` |
+| Sentry (browser project) | Crashes in the web app and the VR player, desktop and headset | `SENTRY_BROWSER_DSN`; reading a stack: §Browser crash stacks |
 | Sentry (`ALERT …` from `sx.alerts`) | Watchdog thresholds, at most once per alert per 15 min: 5xx rate ≥ 5% or p95 ≥ 2 s over 5 min, job queue full, DB pool exhausted, ≥ 3 processing failures in 5 min, report or sign-up spike (hour vs previous hour). Each alert key is its own Sentry issue (fingerprint `sx-alert`, key), and the rule "Server watchdog: ALERT / Low disk space" emails on every production event, at most once per issue per 30 min | `server/metrics.py`, `SX_ALERT_*` in `RUNNING.md` |
 | Sentry (`ALERT account_…` from `sx.alerts`) | One account or identity over a limit, once per account per cooldown: credits reserved in the last hour, accounts signed in from one IP or one device in 24 h, credits spent by an account younger than 24 h. Also several people reporting one target (24 h) or one account (7 days), and a burst of posts, comments and messages from a new account. An admin scales these limits with Moderation ▸ Overview ▸ Alert sensitivity. The same rows show on Moderation ▸ Overview ▸ Flagged accounts | `_per_account_alerts` in `server/metrics.py`, `GET /api/moderation/stats/accounts` |
 | Sentry (`Low disk space …`) | Free space on the data or output volume below `SX_DISK_MIN_FREE_GB` (checked every 15 min) | `_check_disk` in `server/app.py` |
@@ -70,6 +71,24 @@ For a slow or failing request, the event's trace in Sentry shows its spans (DB q
 
 ```bash
 docker compose logs app | grep '<request-id>'
+```
+
+### Browser crash stacks
+
+- `/player-assets/*.js` is not minified: the function and line are the source's.
+- `/player-assets/reels.html` is the player's last inline script. Add the line of its
+  bare `<script>` tag in `ui/assets/reels.html`, minus 1 (2872 on 2026-12-28).
+  On the standalone page the file reads `/api`: subtract 39 instead, the lines the
+  server adds to `<head>`.
+- `/assets/*.js` is minified. A build is the same with and without source maps, so check
+  out the event's release and build it again; the file name must match the one in Sentry:
+
+```bash
+cd web && npm ci && npx vite build --outDir /tmp/echo-map --sourcemap hidden
+```
+
+```bash
+node -e 'const [f,l,c]=process.argv.slice(1);const e=new (require("module").SourceMap)(JSON.parse(require("fs").readFileSync(f))).findEntry(l-1,c-1);console.log(e.originalSource,e.originalLine+1)' /tmp/echo-map/assets/<file>.js.map <line> <column>
 ```
 
 ## Rollback

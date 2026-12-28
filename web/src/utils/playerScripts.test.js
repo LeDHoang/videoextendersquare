@@ -13,7 +13,7 @@ function fakeDom() {
     appendChild(script) {
       if (script.tag === 'link') preloaded.push(script.href);
       else if (script.src) pending.push(script);
-      else ran.push(script.textContent);
+      else ran.push(script.textContent.split('\n')[0]);
     },
   };
   const load = (ok = true) => {
@@ -28,6 +28,14 @@ function fakeDom() {
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('runScripts', () => {
+  it('names an inline script, or its errors carry no address (server/client_errors.py drops those)', () => {
+    const appended = [];
+    runScripts({ appendChild: (script) => appended.push(script) }, ['init'], () => false);
+    return tick().then(() => {
+      expect(appended[0].textContent).toBe(`init\n//# sourceURL=${window.location.origin}/player-assets/reels.html`);
+    });
+  });
+
   it('runs inline and src scripts in order, waiting for each src to load', async () => {
     const { doc, mount, ran, pending, load } = fakeDom();
     const done = runScripts(mount, ['a', { src: '/three.js' }, { src: '/vr.js' }, 'init'], () => false, doc);

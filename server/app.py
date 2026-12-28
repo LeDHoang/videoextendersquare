@@ -546,10 +546,11 @@ def create_app() -> FastAPI:
     # errors get an ID too (security headers sit inside it).
     app.add_middleware(RequestIDMiddleware)
 
+    from server import client_errors
     from server.routers import account_data, account_safety, account_security, admin, billing, config, extend_plus, health, image, map_tiles, messages, model_info, packs, reels, rewards, social, stereo_convert, support, upload_parts, uploads, video, visits
 
     production = is_production()
-    modules = [health, config, model_info, billing, image, video, extend_plus, account_data, account_safety, account_security, admin, social, packs, messages, reels, map_tiles, rewards, uploads, upload_parts, stereo_convert, support, visits]
+    modules = [health, config, model_info, billing, image, video, extend_plus, account_data, account_safety, account_security, admin, social, packs, messages, reels, map_tiles, rewards, uploads, upload_parts, stereo_convert, support, visits, client_errors]
     for module in modules:
         app.include_router(module.router)
     # The player's vendored scripts, outside /api/ so the edge caches them.

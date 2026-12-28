@@ -23,7 +23,8 @@ export function runScripts(mount, scripts, cancelled, doc = document, lazyAfter 
         if (cancelled()) return undefined;
         const script = doc.createElement('script');
         if (typeof entry === 'string') {
-          script.textContent = entry;
+          // Without a name, the stack of an error in it reads "<anonymous>" and says nothing.
+          script.textContent = `${entry}\n//# sourceURL=${window.location.origin}/player-assets/reels.html`;
           mount.appendChild(script);
           return undefined;
         }

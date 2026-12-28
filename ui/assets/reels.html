@@ -9201,6 +9201,7 @@
           }
         } catch (err) {
           console.error('[WebXRVR] enterVR error:', err);
+          if (window.__echoReportError) window.__echoReportError(err);
           showFlash('VR ERROR: ' + (err.message || 'SESSION FAILED'));
         }
       }
