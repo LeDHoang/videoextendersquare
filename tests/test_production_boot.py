@@ -149,6 +149,15 @@ def test_sentry_skips_health_checks(monkeypatch):
     assert app_module._sentry_traces_sampler({"asgi_scope": {"path": "/api/reels/feed"}}) == 0.2
 
 
+def test_sentry_skips_the_message_stream(monkeypatch):
+    """One stream polls for up to 30 minutes in one trace: over Sentry's 1 MiB limit (413)."""
+    from server.routers.messages import message_events, router
+
+    monkeypatch.delenv("SENTRY_TRACES_SAMPLE_RATE", raising=False)
+    path = next(route.path for route in router.routes if route.endpoint is message_events)
+    assert app_module._sentry_traces_sampler({"asgi_scope": {"path": path}}) == 0
+
+
 def test_dev_media_is_cacheable_and_keeps_range_support(monkeypatch, tmp_path):
     """Dev /media sends the same Cache-Control as R2 uploads, so the reels
     preloader's bytes are reused by the next load; Range still answers 206."""
