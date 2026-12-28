@@ -157,7 +157,14 @@ Complete each item once per environment. Tick it in your own copy of this list.
 - [ ] **Browser crashes in Sentry.** The code is off until this is done:
   1. In Sentry, create a project of its own (platform: Browser JavaScript), so its issues and alert rules stay apart from the server's. The free plan's error quota is shared, which is why the server passes on at most 100 reports a day.
   2. In that project, turn on the inbound filters for browser extensions and web crawlers, and add an alert rule for new issues.
-  3. Set `SENTRY_BROWSER_DSN` to its DSN on SIT, deploy, and check that a page's source starts with the reporter script. Then do the same on production.
+  3. Set `SENTRY_BROWSER_DSN` to its DSN on SIT and deploy. Then cause a real crash: open the site, paste this in the browser console, and wait for the issue `crash probe` in the browser project:
+
+     ```js
+     document.head.append(Object.assign(document.createElement('script'), { textContent: `throw new Error('crash probe')\n//# sourceURL=${location.origin}/assets/probe.js` }));
+     ```
+
+     In the network panel, `POST /api/client-errors` must answer 204. The reporter hides a refused report, so the script in the page's source proves nothing: a 302 is Cloudflare Access, a 404 means the DSN is not set.
+  4. Do the same on production.
 - [x] **Backups.** Set `BACKUP_SENTRY_CRON_URL` for `deploy/backup.sh`, which creates a Sentry cron monitor on the first run. A healthchecks.io check (`BACKUP_PING_URL`) also works. **Done 2026-11-01:** the Sentry `echo-backup` check-in is ok.
 
 ### Secret escrow

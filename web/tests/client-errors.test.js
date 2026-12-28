@@ -24,12 +24,12 @@ function page() {
 
 const failure = (message = 'boom') => Object.assign(new TypeError(message), { stack: 'TypeError: ' + message + '\n at f' });
 
-test('an uncaught error is posted without cookies or the query string', () => {
+test('an uncaught error is posted without the query string, and with the cookies that Cloudflare Access on SIT needs', () => {
   const { listeners, posts } = page();
   listeners.error({ error: failure(), message: 'Uncaught TypeError: boom', filename: 'https://x/a.js', lineno: 3, colno: 4 });
   assert.equal(posts.length, 1);
   assert.equal(posts[0].url, '/api/client-errors');
-  assert.equal(posts[0].options.credentials, 'omit');
+  assert.equal(posts[0].options.credentials, 'same-origin');
   assert.equal(posts[0].options.keepalive, true);
   assert.deepEqual(posts[0].body, {
     type: 'TypeError', message: 'boom', stack: 'TypeError: boom\n at f', page: '/reels',
