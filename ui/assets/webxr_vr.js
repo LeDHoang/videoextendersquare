@@ -12863,6 +12863,8 @@ window.WebXRVR = window.WebXRVR || (function () {
     try {
       console.error('[WebXRVR] enterVR failed (' + reason + '):', detail || '');
     } catch (e) {}
+    // Set by ui/assets/client_errors.js while browser error reports are on.
+    if (detail && detail.message && window.__echoReportError) window.__echoReportError(detail);
     if (callbacks && typeof callbacks.onVRError === 'function') {
       try {
         callbacks.onVRError(reason, detail ? String((detail && detail.message) || detail) : '');

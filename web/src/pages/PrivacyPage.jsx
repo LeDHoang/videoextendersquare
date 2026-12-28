@@ -66,6 +66,10 @@ export default function PrivacyPage() {
             enforce rate limits and to stop reward abuse.
           </li>
           <li>
+            <strong>Crash reports:</strong> technical details when something in the web app or the VR player stops
+            working (see Sentry in section 4). They are not linked to your account.
+          </li>
+          <li>
             <strong>Reports:</strong> what you report and why, and moderator decisions.
           </li>
         </ul>
@@ -105,7 +109,7 @@ export default function PrivacyPage() {
           <li><strong>Our email provider:</strong> your email address and the content of service emails.</li>
           <li><strong>Cloudflare:</strong> Cloudflare Tunnel carries all traffic between your browser and our server, Cloudflare’s CDN caches and delivers media, and Cloudflare R2 stores published photos and videos. Cloudflare therefore receives your IP address and the requests you make.</li>
           <li><strong>OVHcloud:</strong> hosts the server that runs ECHO, including our database and the files you upload.</li>
-          <li><strong>Sentry:</strong> receives error reports, server logs and performance data (how long requests take) from our server. These include technical details of requests, such as the page path and your account ID, but not your IP address, cookies, search terms or message content. Sentry is not used in the web app or the VR player.</li>
+          <li><strong>Sentry:</strong> receives error reports, server logs and performance data (how long requests take) from our server. These include technical details of requests, such as the page path and your account ID, but not your IP address, cookies, search terms or message content. When something in the web app or the VR player crashes, your browser sends our server a report, and we pass it to Sentry: the error, the place in our code, the section of the site you were in, and your browser and device type, but not your account ID, IP address, cookies, search terms or message content.</li>
           <li><strong>Authorities:</strong> when the law requires it, or to protect people from serious harm, for example reports of child sexual abuse material.</li>
           <li><strong>A buyer or successor</strong> if ECHO is sold or merged. We will tell you before your data is covered by a different policy.</li>
         </ul>

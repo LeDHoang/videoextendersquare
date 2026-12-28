@@ -146,6 +146,7 @@ function loadRenderer(options = {}) {
     cancelAnimationFrame() {},
     devicePixelRatio: 1,
   };
+  if (options.reportError) window.__echoReportError = options.reportError;
   window.top = window;
   window.parent = window;
   window.self = window;
@@ -1914,10 +1915,11 @@ test('enterVR without WebXR reports webxr-unavailable', async () => {
   assert.deepEqual(errors, ['webxr-unavailable']);
 });
 
-test('enterVR maps session rejection to a reason code', async () => {
+test('enterVR maps session rejection to a reason code and reports the error', async () => {
   const gl = makeMockGl({ deleted: 0 });
   const errors = [];
-  const renderer = loadRenderer({ gl });
+  const reported = [];
+  const renderer = loadRenderer({ gl, reportError: (error) => reported.push(error.message) });
   renderer.init(null, { onVRError: (reason) => errors.push(reason) });
   const xr = {
     async requestSession() { throw new Error('no headset'); },
@@ -1925,6 +1927,7 @@ test('enterVR maps session rejection to a reason code', async () => {
   const session = await renderer.enterVR({ xr });
   assert.equal(session, null);
   assert.deepEqual(errors, ['session-rejected']);
+  assert.deepEqual(reported, ['no headset']);
   assert.equal(renderer.isPresenting(), false);
 });
 

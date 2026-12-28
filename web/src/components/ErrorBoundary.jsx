@@ -12,6 +12,11 @@ export default class ErrorBoundary extends Component {
     return { error };
   }
 
+  // A caught error never reaches window.onerror. Absent while browser error reports are off (server/client_errors.py).
+  componentDidCatch(error) {
+    window.__echoReportError?.(error);
+  }
+
   componentDidUpdate(prevProps) {
     if (this.state.error && prevProps.resetKey !== this.props.resetKey) {
       this.setState({ error: null });

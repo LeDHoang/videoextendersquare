@@ -160,7 +160,9 @@ def nonce_html(html: str, nonce: str | None) -> str:
 
 
 def nonce_request_html(request: Request, html: str) -> str:
-    return nonce_html(html, request_nonce(request))
+    from server.client_errors import add_reporter
+
+    return nonce_html(add_reporter(html), request_nonce(request))
 
 
 class SecurityHeadersMiddleware:
