@@ -2924,10 +2924,13 @@ def generate_explore_previews(
                 posters[rel] = poster_url
             if err:
                 failed.append({"path": rel, "error": err})
+    # Only images are built or fetched above. A video's files on this disk are
+    # the media worker's: probing them is slow, dropping them can break its encode.
+    images = [rel for rel in rels if Path(rel).suffix.lstrip(".").lower() in SM.IMAGE_EXTS]
     # Readers serve recorded files only (posts.media_files).
-    rerecord_media_files(db, [*generated, *posters])
+    rerecord_media_files(db, [rel for rel in images if rel in posters])
     db.commit()
-    _drop_local_copies(rels)
+    _drop_local_copies(images)
     return {"generated": generated, "posters": posters, "failed": failed}
 
 
