@@ -148,5 +148,5 @@ Measured on 2026-11-16 in a browser session of a normal account (`test22`, role 
 
 - A restore from a backup (the runbook is `docs/backup-restore-runbook.md`), and the R2 lifecycle rule on the backup bucket.
 - Cloudflare dashboard settings (WAF, rate-limit rules) and the R2 bucket policy beyond listing.
-- Load and coordinated abuse; the operator has a load baseline and will rerun it after the next deploy.
+- Load and coordinated abuse; the operator has a load baseline and will rerun it after the next deploy. (Done later, on 2026-12-28: `docs/perf-probes/2026-12-28/README.md`.)
 - Stripe flows (off on production).
