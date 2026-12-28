@@ -74,3 +74,16 @@ def test_vr_tile_tap_plays_through_the_recommender():
     assert "onShellPlayFeed: playVrShellFeed" in html
     assert "scope_ids" in html
     assert "replaceFeedForVr(" in html
+
+
+def test_player_uses_its_own_icons_and_no_icon_font():
+    root = reels.ASSETS_DIR.parent.parent
+    web_src = [p for p in (root / "web" / "src").rglob("*") if p.suffix in {".css", ".js", ".jsx", ".html", ".svg"}]
+    for path in [reels.ASSETS_DIR / "reels.html", root / "web" / "index.html", *web_src]:
+        # Matches the font URL (Material+Symbols), the family name and the class.
+        assert not re.search(r"material[^a-z]{0,3}symbols", path.read_text(encoding="utf-8"), re.I), path
+
+    html = reels._inject_icons((reels.ASSETS_DIR / "reels.html").read_text(encoding="utf-8"))
+    assert re.search(r'id="closeDrawerBtn"[^>]*><svg\b', html)
+    assert re.search(r'<template id="commentLikeIconTpl"><svg\b', html)
+    assert "getElementById('commentLikeIconTpl')" in html
