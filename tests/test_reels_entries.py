@@ -13,6 +13,7 @@ from server import media, media_store
 from server.routers import reels
 from server.routers import video as video_router
 from server.social.models import Post
+from test_media_store import FakeS3
 from test_mvhevc import FIXTURE, needs_mvhevc
 from test_stereo_posts import _build_copies, _clear_stages, _publish, _register, client, needs_ffmpeg  # noqa: F401
 
@@ -93,6 +94,60 @@ def test_explore_preview_route_never_encodes_video(tmp_path, monkeypatch):
     monkeypatch.setattr(media, "make_explore_poster", encode)
     for layout in ("mono", "sbs"):
         assert reels._gen_explore_assets("uploads/clip.mp4", layout) == ("uploads/clip.mp4", None, None, "pending")
+
+
+def _ask_for_tiles(client, monkeypatch, name: str, ext: str, siblings: tuple[str, ...]):
+    """A grid visit for one recorded post whose files are on this disk and in R2.
+
+    Returns (response body, the files, the ffprobe commands run, the R2 keys checked)."""
+    monkeypatch.setenv("SX_MEDIA_BASE_URL", "https://media.example.com")
+    monkeypatch.setenv("R2_PUBLIC_BUCKET", "public-media")
+    client.app.include_router(reels.router)
+    user = _register(client, name)
+    rel = f"uploads/{name}{ext}"
+    files = [Path("output") / rel, *(Path("output") / f"uploads/{name}{suffix}" for suffix in siblings)]
+    s3, probes, heads = FakeS3(), [], []
+    for path in files:
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(b"media")
+        s3.objects[media_store.rel_path(path)] = {"body": b"media"}
+    with client.testing_session() as db:
+        db.add(Post(
+            owner_id=user["id"], media_path=rel, media_type="image" if ext == ".png" else "video",
+            media_files={media_store.rel_path(path): {"bytes": 5} for path in files},
+        ))
+        db.commit()
+    head_object = s3.head_object
+    monkeypatch.setattr(s3, "head_object", lambda **kw: heads.append(kw["Key"]) or head_object(**kw))
+    monkeypatch.setattr(
+        media.subprocess, "run",
+        lambda cmd, **kw: probes.append(cmd) or subprocess.CompletedProcess(cmd, 1, stdout="", stderr=""),
+    )
+    media_store.set_client(s3)
+    try:
+        response = client.post(
+            "/api/reels/explore-preview", json=[rel], headers={"x-csrf-token": client.cookies.get("echo_csrf")}
+        )
+    finally:
+        media_store.set_client(None)
+    assert response.status_code == 200, response.text
+    return response.json(), files, probes, heads
+
+
+def test_grid_visit_leaves_a_waiting_videos_files_to_the_worker(client, monkeypatch):
+    # The worker shares this disk: its original must not be probed (slow) or
+    # dropped (the encode reads it) because someone opened the grid.
+    body, files, probes, heads = _ask_for_tiles(client, monkeypatch, "waiting", ".mp4", ("-poster.jpg",))
+    assert body["posters"] == {"uploads/waiting.mp4": "https://media.example.com/uploads/waiting-poster.jpg"}
+    assert body["failed"] == [{"path": "uploads/waiting.mp4", "error": "pending"}]
+    assert (probes, heads) == ([], [])
+    assert all(path.is_file() for path in files)
+
+
+def test_grid_visit_still_drops_an_images_local_copies(client, monkeypatch):
+    body, files, _probes, _heads = _ask_for_tiles(client, monkeypatch, "still", ".png", ("-poster.jpg",))
+    assert body["posters"] == {"uploads/still.png": "https://media.example.com/uploads/still-poster.jpg"}
+    assert not any(path.exists() for path in files)
 
 
 @needs_ffmpeg
