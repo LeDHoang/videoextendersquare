@@ -140,6 +140,18 @@ def test_pending_registrations_are_counted_apart(app):
     assert registrations["active"]["current"] == 1
 
 
+def test_demo_accounts_are_not_signups(app):
+    add_user(app, "the_mod", role="moderator")
+    demo = add_user(app, "seeded_clips")
+    with app.state.testing_session() as db:
+        db.get(User, demo).account_type = "demo"
+        db.commit()
+    moderator = sign_in(app, "the_mod")
+    windows = moderator.get("/api/moderation/stats").json()["windows"]
+    assert windows["24h"]["registrations"]["active"]["current"] == 1
+    assert sum(moderator.get("/api/moderation/stats/hourly").json()["series"]["signups"]) == 1
+
+
 def test_top_senders_rank_by_volume(app):
     add_user(app, "the_mod", role="moderator")
     loud = add_user(app, "loud")
