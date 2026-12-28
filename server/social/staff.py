@@ -12,6 +12,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from server.social import notice_texts
+from server.social.counts import stepped
 from server.social.notices import notify
 from server.social.models import (
     AuthSession,
@@ -125,7 +126,7 @@ def remove_target(db: Session, target_type: str, target_id: str) -> bool:
     """
     now = utcnow()
     model, _owner_field = CONTENT_MODELS[target_type]
-    row = db.get(model, target_id)
+    row = db.get(model, target_id, with_for_update=True, populate_existing=True)
     if not row or row.deleted_at is not None:
         return False
     row.deleted_at = now
@@ -136,13 +137,13 @@ def remove_target(db: Session, target_type: str, target_id: str) -> bool:
         row.status = "deleted"
         owner = db.get(User, row.owner_id)
         if owner and counted:
-            owner.post_count = max(0, int(owner.post_count or 0) - 1)
+            owner.post_count = stepped(User.post_count, -1)
     elif target_type == "pack":
         row.status = "deleted"
     elif target_type == "comment":
         post = db.get(Post, row.post_id)
         if post:
-            post.comment_count = max(0, int(post.comment_count or 0) - 1)
+            post.comment_count = stepped(Post.comment_count, -1)
     elif target_type == "message":
         conversation = db.get(Conversation, row.conversation_id)
         if conversation:
@@ -207,7 +208,7 @@ def restore_target(db: Session, target_type: str, target_id: str) -> list:
     if target_type not in ("post", "pack", "comment"):
         fail(422, "INVALID_CONTENT_TYPE", "Only posts, Reel Packs and comments can be restored.")
     model, owner_field = CONTENT_MODELS[target_type]
-    row = db.get(model, target_id)
+    row = db.get(model, target_id, with_for_update=True, populate_existing=True)
     if not row:
         fail(404, "CONTENT_NOT_FOUND", "Content not found.")
     if row.deleted_at is None:
@@ -229,7 +230,7 @@ def restore_target(db: Session, target_type: str, target_id: str) -> list:
         if not all(rel in (row.media_files or {}) for rel in originals if rel):
             fail(409, "MEDIA_MISSING", "The post's media files are no longer stored.")
         row.status = "published"
-        owner.post_count = int(owner.post_count or 0) + 1
+        owner.post_count = stepped(User.post_count, 1)
     elif target_type == "pack":
         # Removal does not keep the previous status; a restored pack comes back
         # as a draft so its owner decides when it is public again.
@@ -237,7 +238,7 @@ def restore_target(db: Session, target_type: str, target_id: str) -> list:
     else:
         post = db.get(Post, row.post_id)
         if post:
-            post.comment_count = int(post.comment_count or 0) + 1
+            post.comment_count = stepped(Post.comment_count, 1)
     row.deleted_at = None
     return media_files
 

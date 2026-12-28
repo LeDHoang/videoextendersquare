@@ -33,8 +33,9 @@ def test_prod_deploy_needs_the_commit_to_have_passed_ci_on_dev():
     assert 'scripts/check_promotion.py "$GITHUB_SHA"' in text
 
 
-def test_settlement_races_run_on_postgres():
-    step = next(s for s in WORKFLOW["jobs"]["postgres"]["steps"] if "tests/test_settlement_race.py" in str(s.get("run")))
+@pytest.mark.parametrize("path", ["tests/test_settlement_race.py", "tests/test_count_races.py"])
+def test_races_run_on_postgres(path):
+    step = next(s for s in WORKFLOW["jobs"]["postgres"]["steps"] if path in str(s.get("run")))
     assert step["env"]["SX_TEST_POSTGRES_URL"].startswith("postgresql")  # unset, the tests skip and prove nothing
 
 

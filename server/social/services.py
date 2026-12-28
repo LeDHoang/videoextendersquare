@@ -21,6 +21,7 @@ from sqlalchemy.orm import Bundle, Session, joinedload, selectinload
 from server import metrics
 from server.media_store import public_url
 from .auth import avatar_url, public_user
+from .counts import stepped
 from .models import (
     Comment,
     CommentLike,
@@ -999,7 +1000,7 @@ def create_or_update_post(
             created_at=created,
         )
         db.add(post)
-        owner.post_count = max(0, int(owner.post_count or 0) + 1)
+        owner.post_count = stepped(User.post_count, 1)
     post.owner_id = owner.id
     post.media_type = media_type if media_type in {"image", "video"} else "video"
     post.title = str(title or "")[:100]
