@@ -78,6 +78,8 @@ docker compose logs app | grep '<request-id>'
 - `/player-assets/*.js` is not minified: the function and line are the source's.
 - `/player-assets/reels.html` is the player's last inline script. Add the line of its
   bare `<script>` tag in `ui/assets/reels.html`, minus 1 (2872 on 2026-12-28).
+  On the standalone page the file reads `/api`: subtract 39 instead, the lines the
+  server adds to `<head>`.
 - `/assets/*.js` is minified. A build is the same with and without source maps, so check
   out the event's release and build it again; the file name must match the one in Sentry:
 

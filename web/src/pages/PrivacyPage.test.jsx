@@ -52,7 +52,7 @@ describe('PrivacyPage', () => {
   it('says that the web app and the VR player send error reports, and what stays out of them', () => {
     renderPrivacy();
     expect(screen.queryByText(/not used in the web app/)).not.toBeInTheDocument();
-    expect(screen.getByText(/web app or the VR player/)).toHaveTextContent(/not your account ID, IP address, cookies, search terms or message content/);
+    expect(screen.getByText(/web app or the VR player crashes/)).toHaveTextContent(/not your account ID, IP address, cookies, search terms or message content/);
   });
 
   it('keeps the statement that VR pose data never leaves the device', () => {
