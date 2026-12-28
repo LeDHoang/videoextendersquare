@@ -252,11 +252,15 @@ def main() -> None:
     signal.signal(signal.SIGINT, request_stop)
     release_claims_at_start()
     logger.info("Media worker started")
+    failing = False
     while not _stop.is_set():
         try:
             worked = run_once()
+            failing = False
         except Exception:
-            logger.exception("Media worker loop error")
+            # One error per outage: a retry every IDLE_SLEEP_S would use up Sentry's shared quota.
+            logger.log(logging.WARNING if failing else logging.ERROR, "Media worker loop error", exc_info=True)
+            failing = True
             worked = None
         if worked is None:
             _stop.wait(IDLE_SLEEP_S)

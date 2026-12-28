@@ -385,10 +385,11 @@ def _presigned() -> tuple[str, str]:
             f"&X-Amz-Signature={signature}"), signature
 
 
-def _run_main(monkeypatch, run_once) -> None:
-    """main() for one pass of its loop."""
+def _run_main(monkeypatch, run_once, once: bool = True) -> None:
+    """main() for one pass of its loop, or until *run_once* itself asks to stop (once=False)."""
     def one_pass():
-        media_worker.request_stop()
+        if once:
+            media_worker.request_stop()
         return run_once()
 
     monkeypatch.setattr(media_worker, "_init_sentry", lambda: None)  # the fixture's client stays
@@ -427,6 +428,44 @@ def test_an_unexpected_exception_is_one_sentry_event_without_secrets(env, sentry
     blob = json.dumps(sentry)
     assert signature not in blob and "k%2Fauto" not in blob
     assert local not in blob
+
+
+def test_an_outage_is_one_sentry_event_until_the_worker_recovers(env, sentry, monkeypatch):
+    # The loop retries every few seconds: an event per try would use up the shared error quota.
+    passes = iter(["down", "down", "down", "up", "down"])
+
+    def run_once():
+        state = next(passes, None)
+        if state is None:
+            media_worker.request_stop()
+        elif state == "down":
+            raise RuntimeError("the database is down")
+
+    monkeypatch.setattr(media_worker, "IDLE_SLEEP_S", 0)
+    _run_main(monkeypatch, run_once, once=False)
+    assert [event["logentry"]["message"] for event in _sent(sentry, "event")] == ["Media worker loop error"] * 2
+
+
+def test_a_post_that_fails_for_good_is_one_sentry_event(env, sentry, monkeypatch):
+    # ffmpeg's own failures are warnings: without this a dead post opens no issue.
+    monkeypatch.setattr(media_worker, "copies_command", lambda source, parts: ["false"])
+    for _ in range(copy_queue.MAX_ATTEMPTS - 1):
+        media_worker.run_once(NOW)
+    assert _sent(sentry, "event") == []
+    media_worker.run_once(NOW)
+    (event,) = _sent(sentry, "event")
+    assert event["logentry"]["formatted"] == "Gave up on the copies of post p1 after 3 attempts"
+
+
+def test_a_post_whose_worker_kept_dying_is_one_sentry_event(env, sentry):
+    # Killed mid-job (out of memory), the worker never released the last attempt.
+    Session, _ = env
+    with Session() as db:
+        db.get(Post, "p1").copies_attempts = copy_queue.MAX_ATTEMPTS
+        db.commit()
+    assert media_worker.run_once(NOW) is None
+    (event,) = _sent(sentry, "event")
+    assert event["logentry"]["formatted"] == "Gave up on the copies of post p1 after 3 attempts"
 
 
 def test_ffmpeg_command_and_stderr_reach_sentry_without_the_signature(sentry):

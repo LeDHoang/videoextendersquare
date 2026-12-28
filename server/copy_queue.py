@@ -7,6 +7,7 @@ counts an attempt; after MAX_ATTEMPTS the post fails. Callers commit.
 """
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timedelta
 
 from sqlalchemy import case, or_
@@ -14,6 +15,8 @@ from sqlalchemy.orm import Session
 
 from server.social.counts import stepped
 from server.social.models import Post, User
+
+logger = logging.getLogger("sx.media_worker")
 
 MAX_ATTEMPTS = 3
 LEASE_S = 7200
@@ -67,6 +70,8 @@ def fail(db: Session, post: Post) -> None:
     post.copies_claimed_at = None
     if post.status == "processing":
         post.status = "failed"
+    # An error, so Sentry opens an issue: the attempts themselves may only have logged warnings.
+    logger.error("Gave up on the copies of post %s after %s attempts", post.id, post.copies_attempts)
 
 
 def release_stale_claims(db: Session) -> int:
