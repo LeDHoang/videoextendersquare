@@ -2,9 +2,10 @@
   {
     "slug": "step-inside-a-moment-with-ai",
     "published": "2026-12-28",
+    "kind": "article",
     "title": "Step inside a moment: AI that turns video into VR · ECHO",
     "description": "Why we built ECHO: most moments are filmed flat on a phone. How Extend+ uses AI to build a 4K 180° scene around a clip, and what is real and what is painted.",
-    "heading": "Step inside a moment: how ECHO turns a flat video into a 180° VR scene",
+    "heading": "Step inside a moment: flat video to 180° VR",
     "summary": "Why we built ECHO, and how AI builds a 180° scene around a phone clip.",
     "intro": "Most of the moments people care about are filmed flat, on a phone, in a frame about as wide as a window. ECHO's Extend+ takes a short flat clip and uses AI to build a 180° scene around it, so that on a Meta Quest you stand in the middle of the moment instead of looking at it through that window.",
     "sections": [
@@ -93,9 +94,10 @@
   {
     "slug": "vr-video-on-every-screen",
     "published": "2026-12-28",
+    "kind": "article",
     "title": "One VR video, every screen: phone, laptop, Quest · ECHO",
     "description": "Why VR180 and 360° videos are hard to share, and what ECHO does so that one link plays on a phone, a laptop and a Meta Quest without an app.",
-    "heading": "One VR video, every screen: how ECHO plays VR180 and 360° on phones, laptops and a Meta Quest",
+    "heading": "One VR video, every screen: phone, laptop, Quest",
     "summary": "What happens between your upload and a friend's screen.",
     "intro": "A VR180 or 360° video only works if the player knows what it is looking at. Send the file itself, and most people see two pictures side by side or one stretched panorama. ECHO reads the file, makes a copy for each kind of screen, and gives you one link that opens the right one.",
     "sections": [
@@ -115,16 +117,11 @@
         ]
       },
       {
-        "heading": "On a phone",
+        "heading": "On a phone or laptop",
         "paragraphs": [
-          "The link opens in the phone's own browser, with no app and no account. A 180° or 360° reel starts flat. LOOK AROUND, or a long touch on the video, wraps it around you, and you move the view with a finger. When you do, the player moves to a sharper copy of the video."
-        ]
-      },
-      {
-        "heading": "On a laptop",
-        "paragraphs": [
-          "The same link works in a desktop browser. Press LOOK AROUND, or press and drag the video with the mouse, to look around inside it."
-        ]
+          "The link opens in the browser, with no app and no account. A 180° or 360° reel starts flat. LOOK AROUND wraps it around you, and you move the view with a finger or the mouse. On a phone, a long touch on the video does the same; on a laptop, pressing and dragging the video does. When you look around, the player moves to a sharper copy of the video."
+        ],
+        "figure": "screens"
       },
       {
         "heading": "On a Meta Quest",
@@ -199,7 +196,7 @@
         ],
         "links": [
           [
-            "Step inside a moment: how ECHO turns a flat video into a 180° VR scene",
+            "Step inside a moment: flat video to 180° VR",
             "/guides/step-inside-a-moment-with-ai"
           ]
         ]
@@ -229,7 +226,8 @@
           "The video starts flat. Press LOOK AROUND, or hold a finger on the video for a moment.",
           "Drag with your finger to look up, down and around.",
           "Press LOOK AROUND again to go back to the flat view."
-        ]
+        ],
+        "figure": "screens"
       },
       {
         "heading": "Why a VR file looks wrong in your phone's player",

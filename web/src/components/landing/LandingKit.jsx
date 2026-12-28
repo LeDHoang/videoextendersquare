@@ -91,7 +91,7 @@ const GUIDES = [
   ['about', '/about', 'About ECHO', 'What the app does, and for whom.'],
   ['/vr180-videos', '/vr180-videos', 'VR180 videos', 'Watch them all, in a browser or in VR.'],
   ['/360-videos', '/360-videos', '360° videos', 'Beaches, rockets, storms and more.'],
-  ['guides', '/guides', 'Guides', 'Smaller files, and videos that look flat.'],
+  ['guides', '/guides', 'Guides', 'How-tos, short answers and articles.'],
   ['pricing', '/pricing', 'Pricing', 'Posting is free. The AI tools cost credits.'],
   ['explore', '/explore', 'Explore reels', 'Find reels by place and by tag.'],
 ];

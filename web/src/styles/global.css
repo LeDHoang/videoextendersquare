@@ -2450,6 +2450,14 @@ button:hover .sx-sidebar-hero-logo,
   line-height: 1.5;
 }
 
+.sx-ld-posts .sx-ld-kind {
+  margin-bottom: var(--sx-1);
+  color: var(--sx-ink-3);
+  font: 700 var(--sx-t-eyebrow)/1.4 var(--sx-font-mono);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
 .sx-ld .sx-ld-date {
   margin-top: var(--sx-3);
   color: var(--sx-ink-3);
