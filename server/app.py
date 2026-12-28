@@ -102,7 +102,10 @@ def _sentry_before_breadcrumb(crumb, hint):
     return crumb
 
 
-_UNTRACED_PATHS = {"/api/healthz", "/api/readyz"}
+# The message stream polls once a second for up to 30 minutes, all in one trace. That is over
+# Sentry's 1 MiB limit (413), and it takes the SDK's own loss report with it, which Sentry then
+# counts as a lost error. Errors in these routes are still reported.
+_UNTRACED_PATHS = {"/api/healthz", "/api/readyz", "/api/messages/events"}
 
 
 def _sentry_traces_sampler(context) -> float:
