@@ -58,6 +58,7 @@ from server.social.auth import (
     validate_username,
     verify_password,
 )
+from server.social.counts import delete_once, insert_once, stepped
 from server.social.database import get_db
 from server.social.geometry import GeometryError, check_geometry, normalize_geometry
 from server.social.notices import unread_count as unread_notices
@@ -76,6 +77,7 @@ from server.social.models import (
     Post,
     PostLike,
     PostSave,
+    ReelPack,
     ReelPackView,
     User,
     UserBlock,
@@ -1178,10 +1180,9 @@ def follow_user(
         Follow.follower_id == context.user.id,
         Follow.followee_id == target.id,
     ).first()
-    if not existing:
-        db.add(Follow(follower_id=context.user.id, followee_id=target.id))
-        context.user.following_count = max(0, int(context.user.following_count or 0) + 1)
-        target.follower_count = max(0, int(target.follower_count or 0) + 1)
+    if not existing and insert_once(db, Follow(follower_id=context.user.id, followee_id=target.id)):
+        context.user.following_count = stepped(User.following_count, 1)
+        target.follower_count = stepped(User.follower_count, 1)
         recommendation_impression_id = request.headers.get("x-recommendation-impression-id")
         event_post_id = None
         if recommendation_impression_id:
@@ -1218,10 +1219,9 @@ def unfollow_user(
         Follow.follower_id == context.user.id,
         Follow.followee_id == target.id,
     ).first()
-    if row:
-        db.delete(row)
-        context.user.following_count = max(0, int(context.user.following_count or 0) - 1)
-        target.follower_count = max(0, int(target.follower_count or 0) - 1)
+    if row and delete_once(db, row):
+        context.user.following_count = stepped(User.following_count, -1)
+        target.follower_count = stepped(User.follower_count, -1)
         recommendation_impression_id = request.headers.get("x-recommendation-impression-id")
         record_event(
             db,
@@ -1392,15 +1392,18 @@ def delete_post(
     context: AuthContext = Depends(require_auth_csrf),
     db: Session = Depends(get_db),
 ):
-    pending = owner_pending_post(db, post_id, context.user.id)
-    post = pending or get_target_post(db, post_id)
+    post = owner_pending_post(db, post_id, context.user.id) or get_target_post(db, post_id)
     if post.owner_id != context.user.id:
         error(403, "FORBIDDEN", "Only the post owner can delete this post.")
+    # Locked and read again: a second delete, or the media worker publishing it, may have come first.
+    post = db.get(Post, post.id, with_for_update=True, populate_existing=True)
+    if post.deleted_at is not None:
+        error(404, "POST_NOT_FOUND", "Post not found.")
+    if post.status == "published":
+        # An unpublished post was never in the count.
+        context.user.post_count = stepped(User.post_count, -1)
     post.status = "deleted"
     post.deleted_at = utcnow()
-    if pending is None:
-        # An unpublished post was never in the count.
-        context.user.post_count = max(0, int(context.user.post_count or 0) - 1)
     record_event(db, event_type="delete_post", post_id=post.id, user_id=context.user.id, source="profile")
     db.commit()
     return {"ok": True}
@@ -1414,9 +1417,8 @@ def set_post_like(
     recommendation_impression_id: str | None = None,
 ) -> dict:
     row = db.query(PostLike).filter(PostLike.user_id == user_id, PostLike.post_id == post.id).first()
-    if enabled and not row:
-        db.add(PostLike(user_id=user_id, post_id=post.id))
-        post.like_count = max(post.legacy_like_count, int(post.like_count or 0) + 1)
+    if enabled and not row and insert_once(db, PostLike(user_id=user_id, post_id=post.id)):
+        post.like_count = stepped(Post.like_count, 1, Post.legacy_like_count)
         record_event(
             db,
             event_type="like",
@@ -1425,9 +1427,8 @@ def set_post_like(
             source="reels",
             recommendation_impression_id=recommendation_impression_id,
         )
-    elif not enabled and row:
-        db.delete(row)
-        post.like_count = max(post.legacy_like_count, int(post.like_count or 0) - 1)
+    elif not enabled and row and delete_once(db, row):
+        post.like_count = stepped(Post.like_count, -1, Post.legacy_like_count)
         record_event(
             db,
             event_type="unlike",
@@ -1471,9 +1472,8 @@ def set_post_save(
     recommendation_impression_id: str | None = None,
 ) -> dict:
     row = db.query(PostSave).filter(PostSave.user_id == user_id, PostSave.post_id == post.id).first()
-    if enabled and not row:
-        db.add(PostSave(user_id=user_id, post_id=post.id))
-        post.save_count = max(0, int(post.save_count or 0) + 1)
+    if enabled and not row and insert_once(db, PostSave(user_id=user_id, post_id=post.id)):
+        post.save_count = stepped(Post.save_count, 1)
         record_event(
             db,
             event_type="save",
@@ -1482,9 +1482,8 @@ def set_post_save(
             source="reels",
             recommendation_impression_id=recommendation_impression_id,
         )
-    elif not enabled and row:
-        db.delete(row)
-        post.save_count = max(0, int(post.save_count or 0) - 1)
+    elif not enabled and row and delete_once(db, row):
+        post.save_count = stepped(Post.save_count, -1)
         record_event(
             db,
             event_type="unsave",
@@ -1606,7 +1605,7 @@ def create_post_comment(
         timestamp_ms=timestamp_ms,
     )
     db.add(comment)
-    post.comment_count = max(0, int(post.comment_count or 0) + 1)
+    post.comment_count = stepped(Post.comment_count, 1)
     record_event(
         db,
         event_type="comment",
@@ -1634,10 +1633,14 @@ def delete_social_comment(
     post = db.get(Post, comment.post_id)
     if not can_delete_comment(context.user.id, comment.author_id, post.owner_id if post else None):
         error(403, "FORBIDDEN", "Only the comment's author or the post's creator can delete this comment.")
+    # Locked and read again: a second delete may have come first.
+    comment = db.get(Comment, comment.id, with_for_update=True, populate_existing=True)
+    if comment.deleted_at is not None:
+        error(404, "COMMENT_NOT_FOUND", "Comment not found.")
     comment.deleted_at = utcnow()
     comment.deleted_by_id = context.user.id
     if post:
-        post.comment_count = max(0, int(post.comment_count or 0) - 1)
+        post.comment_count = stepped(Post.comment_count, -1)
     record_event(db, event_type="delete_comment", post_id=comment.post_id, user_id=context.user.id, source="reels")
     db.commit()
     return {"ok": True}
@@ -1645,13 +1648,11 @@ def delete_social_comment(
 
 def set_comment_like(db: Session, comment: Comment, user_id: str, enabled: bool) -> dict:
     row = db.query(CommentLike).filter(CommentLike.user_id == user_id, CommentLike.comment_id == comment.id).first()
-    if enabled and not row:
-        db.add(CommentLike(user_id=user_id, comment_id=comment.id))
-        comment.like_count = max(comment.legacy_like_count, int(comment.like_count or 0) + 1)
+    if enabled and not row and insert_once(db, CommentLike(user_id=user_id, comment_id=comment.id)):
+        comment.like_count = stepped(Comment.like_count, 1, Comment.legacy_like_count)
         record_event(db, event_type="comment_like", post_id=comment.post_id, user_id=user_id, source="reels", context={"comment_id": comment.id})
-    elif not enabled and row:
-        db.delete(row)
-        comment.like_count = max(comment.legacy_like_count, int(comment.like_count or 0) - 1)
+    elif not enabled and row and delete_once(db, row):
+        comment.like_count = stepped(Comment.like_count, -1, Comment.legacy_like_count)
         record_event(db, event_type="comment_unlike", post_id=comment.post_id, user_id=user_id, source="reels", context={"comment_id": comment.id})
     db.commit()
     return {"id": comment.id, "likes": comment.like_count, "liked": enabled}
@@ -1739,9 +1740,8 @@ def record_view(
             ViewDedup.viewer_key == key,
             ViewDedup.window_date == today,
         ).first()
-        if not existing:
-            db.add(ViewDedup(post_id=post.id, viewer_key=key, window_date=today))
-            post.view_count = max(post.legacy_view_count, int(post.view_count or 0) + 1)
+        if not existing and insert_once(db, ViewDedup(post_id=post.id, viewer_key=key, window_date=today)):
+            post.view_count = stepped(Post.view_count, 1, Post.legacy_view_count)
             counted = True
     record_event(
         db,
@@ -1820,7 +1820,7 @@ def create_event(
         ).first()
         if not recent:
             db.add(ReelPackView(pack_id=pack.id, viewer_key=key))
-            pack.view_count = max(0, int(pack.view_count or 0)) + 1
+            pack.view_count = stepped(ReelPack.view_count, 1)
     row = record_event(
         db,
         event_type=event_type,
