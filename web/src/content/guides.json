@@ -1,5 +1,485 @@
 [
   {
+    "slug": "relive-memories-in-vr",
+    "published": "2026-12-28",
+    "kind": "article",
+    "title": "How to relive a memory in VR from a phone video · ECHO",
+    "description": "Most memories are filmed flat on a phone. How AI builds a 180° scene around a short clip so you can stand inside it in VR, and what it can't bring back.",
+    "heading": "Relive a memory in VR from a normal phone video",
+    "summary": "How AI builds a 180° scene around a phone clip, and why we built ECHO for it.",
+    "intro": "Most of the moments people want to relive were filmed flat, on a phone, in a frame about as wide as a window. To stand inside one in VR, something has to fill in the rest of the view. AI can now do that: it paints a 180° scene around a short clip, so that in a headset you stand in the middle of the moment instead of looking at it through that window. ECHO's Extend+ is built to do exactly this.",
+    "sections": [
+      {
+        "heading": "Why a phone video isn't VR yet",
+        "paragraphs": [
+          "A VR video covers far more than a phone sees. VR180 covers the half of the world in front of you, and 360° covers everything around you. A phone records a narrow frame from the middle of that, so in a headset it floats in front of you like a screen, with nothing around it.",
+          "Cameras that record the whole view are still rare, and phones are everywhere. So most of the moments worth reliving were never filmed in VR."
+        ]
+      },
+      {
+        "heading": "How AI fills in the rest of the view",
+        "paragraphs": [
+          "You give Extend+ a flat video clip of 1 to 15 seconds. It gives back a 180° video, 3840 by 3840 pixels, with your clip in the middle of the view. AI paints the rest of the half-sphere around it: the space above, below and to both sides that the phone never saw.",
+          "In a headset your clip sits in front of you, as it did on the phone's screen, and the painted surroundings fill the rest of your view. Turn your head and the scene goes on."
+        ]
+      },
+      {
+        "heading": "What is real and what is painted",
+        "paragraphs": [
+          "The middle of the view is your footage. Everything around it is the AI's guess at what was there, based on what is in the frame. It can carry on a beach, a street or a room, but it cannot know who stood just out of shot or what the sign behind you said. Treat the edges as a setting for the moment, not a record of it.",
+          "The result is 180° in 2D. It surrounds you, but it has no 3D depth, because the AI makes one view for both eyes."
+        ]
+      },
+      {
+        "heading": "Make one from your own video",
+        "steps": [
+          "Open Upload on ECHO and add a flat video. Extend+ takes normal clips, not files that are already 180°, 360° or 3D.",
+          "Choose Extend+ 4K 180° and pick up to 15 seconds of the clip.",
+          "Check the price in ECHO Credits, then choose Make 4K 180°.",
+          "Wait while it works. A clip takes about 8 to 12 minutes once it starts, and you can leave the page in the meantime.",
+          "Post the result as a 180° reel, or download the 4K file."
+        ],
+        "after": [
+          "If a clip cannot be finished, ECHO gives back the credits it held for it."
+        ]
+      },
+      {
+        "heading": "Relive it in a headset, on a phone or on a laptop",
+        "paragraphs": [
+          "On a Meta Quest, open the reel in the Quest Browser and choose Enter VR. The headset plays the full 4K file. On a phone or laptop the reel plays flat, and LOOK AROUND lets you drag the view around the scene."
+        ],
+        "links": [
+          [
+            "How do I watch VR videos in the Meta Quest browser?",
+            "/guides/watch-vr-video-quest-browser"
+          ],
+          [
+            "Can you watch VR videos without a headset?",
+            "/guides/watch-vr-video-without-headset"
+          ]
+        ]
+      },
+      {
+        "heading": "Why we built ECHO",
+        "paragraphs": [
+          "ECHO Multiverse is a social media site for VR180, 360° and 3D video, built around two ideas. A memory should be something you can step back into, not only something you look at. And a VR video should be as easy to share as any other video: one link that opens on whatever screen the other person has.",
+          "Extend+ is the first idea. Free posting, and links that play on a phone, a laptop or a headset, are the second."
+        ],
+        "links": [
+          [
+            "Share a 360° or VR180 video that plays on any screen",
+            "/guides/share-360-vr180-video-any-device"
+          ]
+        ]
+      },
+      {
+        "heading": "Other AI tools on ECHO",
+        "paragraphs": [
+          "Extend, shown as Fill with AI on the Upload page, works on photos and videos. It paints a frame out to a new shape, square, 16:9 or 9:16, so a tall phone video can become a wide one, and it can make the result sharper. Like Extend+, it is paid with ECHO Credits. Posting, watching and sharing stay free."
+        ],
+        "links": [
+          [
+            "Pricing",
+            "/pricing"
+          ]
+        ]
+      }
+    ],
+    "faq": [
+      [
+        "Can I turn an old phone video into VR?",
+        "Yes, if it is a normal flat video. Pick up to 15 seconds of it. MP4 and MOV files work, up to 95 MB."
+      ],
+      [
+        "Is the result 3D?",
+        "No. Extend+ makes a 2D 180° video. It surrounds you in a headset, but it has no depth."
+      ],
+      [
+        "Is Extend+ free?",
+        "No. Extend+ is paid with ECHO Credits, and the Upload page shows the price before you start. Posting, watching and sharing reels on ECHO are free."
+      ],
+      [
+        "Can I use a photo?",
+        "Extend+ takes video only. Extend can paint a photo out to a new shape."
+      ]
+    ]
+  },
+  {
+    "slug": "share-360-vr180-video-any-device",
+    "published": "2026-12-28",
+    "kind": "article",
+    "title": "How to share a 360° or VR180 video with anyone · ECHO",
+    "description": "Why 360° and VR180 videos look stretched or doubled when you send them, and how to share one link that plays on a phone, a laptop and a Meta Quest.",
+    "heading": "Share a 360° or VR180 video that plays on any screen",
+    "summary": "Why the file looks wrong in a chat, and one link that works everywhere.",
+    "intro": "Send a 360° or VR180 file in a chat, and most people see one stretched panorama or two pictures side by side. A VR video only works if the player knows what it is looking at. The fix is to share a link to a player that does. ECHO gives you that link: it reads the file, makes a copy for each kind of screen, and opens the right one.",
+    "sections": [
+      {
+        "heading": "Why a 360° video looks stretched when you send it",
+        "paragraphs": [
+          "A VR video is a normal video file with an unusual picture inside it. A 360° video is one wide, stretched frame that the player has to wrap around the viewer. A 3D VR180 video holds two square pictures, one for each eye, side by side. The players in chat apps and photo galleries show those frames as they are.",
+          "The files are also big, because the picture has to cover far more than one screen. And the people you send them to have different screens: most have only a phone, and a few have a headset."
+        ]
+      },
+      {
+        "heading": "What ECHO does with your file",
+        "paragraphs": [
+          "When you upload, ECHO looks for the 180°, 360° and 3D information that cameras and editors write into the file, and sets the view from it. If that information was lost, you set the view yourself before you post: FLAT, 180° or 360°, and 2D, side by side (SBS) or top and bottom (TB).",
+          "Some files need more than a label. YouTube's cubemap layout is converted to the usual equirectangular one, and raw fisheye circles straight from a VR180 or 360° camera are converted too.",
+          "ECHO then makes copies of the video for different screens: one for headsets, at up to 2048 by 2048 pixels per eye, and a flat one for phones and laptops that shows one eye of a 3D video. You post one file, and each viewer gets the copy their screen can play."
+        ]
+      },
+      {
+        "heading": "On a phone or laptop",
+        "paragraphs": [
+          "The link opens in the browser, with no app and no account. A 180° or 360° reel starts flat. LOOK AROUND wraps it around you, and you move the view with a finger or the mouse. On a phone, a long touch on the video does the same; on a laptop, pressing and dragging the video does. When you look around, the player moves to a sharper copy of the video."
+        ],
+        "figure": "screens"
+      },
+      {
+        "heading": "On a Meta Quest",
+        "paragraphs": [
+          "Open the link in the Quest Browser and choose Enter VR. The reel fills your view: a 360° video all around you, a VR180 video across the half in front of you, and a 3D video with real depth. There is nothing to install. In VR you can also find reels by place on an Earth map."
+        ]
+      },
+      {
+        "heading": "Keep it private, or share several at once",
+        "paragraphs": [
+          "Every public reel has its own page and link. Send it in any chat or email, or inside ECHO's own messages. To keep a video between you and a few people, post it as private: only people with the link can see it, and it stays out of search engines. To share several videos at once, put them in a Reel Pack and send the pack's link."
+        ]
+      },
+      {
+        "heading": "What a flat screen cannot show",
+        "paragraphs": [
+          "A phone or laptop keeps the direction but not the depth. A 3D video is shown through one eye, and the scene is only as big as the screen. A headset is still the way to stand inside it, and the same link takes you there."
+        ],
+        "links": [
+          [
+            "How to send a VR video to someone without a headset",
+            "/guides/send-vr-video-without-headset"
+          ],
+          [
+            "Share VR180 and 360° video",
+            "/share-vr180-360-video"
+          ]
+        ]
+      }
+    ],
+    "faq": [
+      [
+        "Why does my 360° video look stretched on my phone?",
+        "Your phone's player shows the raw frame. A 360° video is one wide picture meant to be wrapped around you, and most video players do not wrap it."
+      ],
+      [
+        "Do I need an account to watch?",
+        "No. Anyone with the link can watch in a browser. You need a free account to post, follow, like and comment."
+      ],
+      [
+        "Do I need an app to watch on a Meta Quest?",
+        "No. ECHO runs in the Quest Browser."
+      ],
+      [
+        "Which files can I upload?",
+        "Video up to 95 MB in MP4, MOV, WebM, MKV, AVI, WMV or Insta360 INSV, and photos up to 50 MB in JPG, PNG, WebP, HEIC or Insta360 INSP."
+      ]
+    ]
+  },
+  {
+    "slug": "turn-normal-video-into-vr-ai",
+    "published": "2026-12-28",
+    "kind": "answer",
+    "title": "Can AI turn a normal video into VR? · ECHO",
+    "description": "Yes, within limits. AI can paint a 180° scene around a flat clip so you can look around it in a headset. What you get, what it can't do, and how to try it.",
+    "heading": "Can AI turn a normal video into a VR video?",
+    "summary": "Yes, within limits. What you get, and what you don't.",
+    "intro": "Yes, within limits. AI can take a flat clip and paint a 180° scene around it, which you can look around in a VR headset. Your footage stays in the middle, the surroundings are the AI's guess, and the result is 2D, not 3D. On ECHO, Extend+ does this for clips of up to 15 seconds and gives back a 4K 180° video.",
+    "sections": [
+      {
+        "heading": "What you get",
+        "paragraphs": [
+          "From Extend+, a 180° video of 3840 by 3840 pixels, with your clip in front of you and an AI-made scene filling the rest of your view. You can post it on ECHO as a 180° reel, or download the file."
+        ]
+      },
+      {
+        "heading": "What it cannot do",
+        "paragraphs": [
+          "The AI does not know what was outside the frame, so the surroundings are a likely guess, not what was really there. It makes one view for both eyes, so the result has no 3D depth. Videos that are already 180°, 360° or 3D cannot be used."
+        ]
+      },
+      {
+        "heading": "Turning a video into VR is not the same as making it 3D",
+        "paragraphs": [
+          "Some tools convert a 2D video into 3D by estimating depth and making a picture for each eye. That adds depth, but the frame stays as narrow as the original. Widening the view to 180° is a different job, and it is the one Extend+ does."
+        ]
+      },
+      {
+        "heading": "How to try it",
+        "paragraphs": [
+          "Open Upload on ECHO, add a flat clip, choose Extend+ 4K 180° and pick up to 15 seconds. The price in ECHO Credits shows before you start, and a clip takes about 8 to 12 minutes once it starts."
+        ],
+        "links": [
+          [
+            "Relive a memory in VR from a normal phone video",
+            "/guides/relive-memories-in-vr"
+          ]
+        ]
+      }
+    ],
+    "faq": [
+      [
+        "Can I turn an iPhone video into VR?",
+        "Yes, if it is a normal flat video. Pick up to 15 seconds of it. The upload limit is 95 MB."
+      ],
+      [
+        "How much does it cost on ECHO?",
+        "Extend+ is paid with ECHO Credits. The Upload page shows the price of each clip before you start, and the Pricing page explains ECHO Credits."
+      ]
+    ]
+  },
+  {
+    "slug": "watch-vr-video-without-headset",
+    "published": "2026-12-28",
+    "kind": "answer",
+    "title": "Can you watch VR videos without a headset? · ECHO",
+    "description": "Yes. A VR180 or 360° video plays on a phone or laptop, and you drag to look around. How to do it in the browser, and what you lose without a headset.",
+    "heading": "Can you watch VR videos without a headset?",
+    "summary": "Yes, on a phone or laptop. You drag to look around.",
+    "intro": "Yes. A VR180 or 360° video plays on a phone or laptop, and you look around by dragging the view with a finger or the mouse. You lose the depth and the sense of size that a headset gives, but you see the whole scene. On ECHO every 180° and 360° reel works this way in the browser, with no app and no account.",
+    "sections": [
+      {
+        "heading": "On a phone or laptop",
+        "steps": [
+          "Open the video's link. It opens in the phone's or laptop's own browser.",
+          "The video starts flat. Press LOOK AROUND, or hold a finger on the video for a moment.",
+          "Drag with your finger, or with the mouse, to look up, down and around.",
+          "Press LOOK AROUND again to go back to the flat view."
+        ],
+        "figure": "screens"
+      },
+      {
+        "heading": "Why a VR file looks wrong in your phone's player",
+        "paragraphs": [
+          "If someone sends you the VR file itself, your phone's video player shows the raw frame: one stretched panorama, or two pictures side by side. The player does not know that it should wrap the picture around you. A link to a player that does, like an ECHO reel, solves that."
+        ]
+      },
+      {
+        "heading": "What you miss without a headset",
+        "paragraphs": [
+          "The direction stays, and the depth goes. A 3D video is shown through one eye, and the scene is only as big as your screen. On a Meta Quest the same link opens in the Quest Browser, where Enter VR puts you inside it."
+        ],
+        "links": [
+          [
+            "How do I watch VR videos in the Meta Quest browser?",
+            "/guides/watch-vr-video-quest-browser"
+          ],
+          [
+            "How to send a VR video to someone without a headset",
+            "/guides/send-vr-video-without-headset"
+          ]
+        ]
+      }
+    ],
+    "faq": [
+      [
+        "How do I watch a 360° video on my phone?",
+        "Open its link in the phone's browser and drag the view with your finger. On ECHO, press LOOK AROUND first."
+      ],
+      [
+        "Can I look around by turning my phone?",
+        "Not on ECHO. You move the view by dragging with your finger."
+      ],
+      [
+        "Do I need an account to watch?",
+        "No. Anyone with the link can watch in a browser. You need a free account to post, follow, like and comment."
+      ]
+    ]
+  },
+  {
+    "slug": "watch-vr-video-quest-browser",
+    "published": "2026-12-28",
+    "kind": "answer",
+    "title": "How to watch VR videos in the Meta Quest browser · ECHO",
+    "description": "Open a page whose player offers VR mode and choose Enter VR. Why some VR videos play flat in the Quest Browser, and how to watch VR180 and 360° with no app.",
+    "heading": "How do I watch VR videos in the Meta Quest browser?",
+    "summary": "Use a player with Enter VR. Why some play flat.",
+    "intro": "Open the video's page in the Quest Browser and choose the player's VR or Enter VR button. A VR video only fills your view when the page's player offers that mode; otherwise it plays flat in a window. Every reel on ECHO has Enter VR, so VR180, 360° and 3D reels play from the browser with nothing to install and no account.",
+    "sections": [
+      {
+        "heading": "Step by step",
+        "steps": [
+          "Put on the headset and open the Quest Browser.",
+          "Go to echomultiverse.com, or open a reel link someone sent you.",
+          "Choose Enter VR on the reel.",
+          "Look around. A VR180 reel fills the half of the world in front of you, and a 360° reel the whole sphere around you."
+        ]
+      },
+      {
+        "heading": "If the video plays flat",
+        "paragraphs": [
+          "In the Quest Browser, the page decides whether a video can fill your view. If its player has no VR button, you only get the flat page. Look for a button named VR or Enter VR on the player. If there is none, that site does not offer VR in the browser."
+        ]
+      },
+      {
+        "heading": "Why it works without an app",
+        "paragraphs": [
+          "The Quest Browser supports WebXR, a web standard that lets a page draw straight to the headset. ECHO's player uses it, so a reel's page can put you inside the video the way an app would."
+        ]
+      },
+      {
+        "heading": "What you can do in VR on ECHO",
+        "paragraphs": [
+          "Watch reels one after another, and find reels by place on an Earth map. Headsets get their own copy of each video, at up to 2048 by 2048 pixels per eye, and a video made with Extend+ plays at its full 4K."
+        ],
+        "links": [
+          [
+            "Watch VR180 videos",
+            "/vr180-videos"
+          ],
+          [
+            "Can AI turn a normal video into a VR video?",
+            "/guides/turn-normal-video-into-vr-ai"
+          ]
+        ]
+      }
+    ],
+    "faq": [
+      [
+        "Do I need an app to watch VR videos on a Quest?",
+        "Not on a site whose player offers VR mode in the browser, like ECHO."
+      ],
+      [
+        "Do I need an account?",
+        "Not to watch on ECHO. You need a free account to post, follow, like and comment."
+      ],
+      [
+        "Is ECHO Multiverse the same as Echo VR?",
+        "No. Echo VR, also known as Echo Arena, was a VR sports game that closed in 2023. ECHO Multiverse is a separate site for sharing VR video, at echomultiverse.com."
+      ]
+    ]
+  },
+  {
+    "slug": "vr180-vs-360-video",
+    "published": "2026-12-28",
+    "kind": "answer",
+    "title": "VR180 vs 360° video: which is better? · ECHO",
+    "description": "VR180 covers the half of the world in front of you, usually in 3D. 360° covers everything around you, usually in 2D. Which to film, and how to tell them apart.",
+    "heading": "VR180 vs 360° video: which should you use?",
+    "summary": "Half the world in 3D, or all of it in 2D.",
+    "intro": "VR180 covers the half of the world in front of you, usually in 3D, with a picture for each eye. 360° video covers everything around you, and is usually 2D. Neither is better in general: VR180 suits scenes where one direction matters, and 360° suits places you want to look all around. In 3D, VR180 also looks sharper at the same frame size, because each eye's picture covers half as much of the world.",
+    "sections": [
+      {
+        "heading": "Which is better for what you film",
+        "paragraphs": [
+          "VR180 suits a performance or a person talking to the camera. The person filming can stand behind the camera, out of the shot, and 3D gives the scene depth. 360° suits places, where the point is to look all the way around."
+        ]
+      },
+      {
+        "heading": "How to tell which file you have",
+        "paragraphs": [
+          "Open the file in a normal video player and look at the frame.",
+          "360° video, 2D: one wide, stretched picture, twice as wide as it is tall.",
+          "360° video, 3D: two wide pictures, one above the other (top and bottom).",
+          "VR180 video, 3D: two square pictures next to each other (side by side)."
+        ]
+      },
+      {
+        "heading": "Sharing either one",
+        "paragraphs": [
+          "ECHO takes both, and 3D video that is neither. It reads the format from the file, and if the file lost that information, you choose 180° or 360°, then 2D, SBS or TB, before you post. Either kind opens from one link on a phone, a laptop or a Meta Quest."
+        ],
+        "links": [
+          [
+            "Share VR180 and 360° video",
+            "/share-vr180-360-video"
+          ],
+          [
+            "Watch VR180 videos",
+            "/vr180-videos"
+          ],
+          [
+            "Watch 360° videos",
+            "/360-videos"
+          ]
+        ]
+      }
+    ],
+    "faq": [
+      [
+        "What is VR180?",
+        "A video that covers the half of the world in front of you, usually with a picture for each eye. In a headset you can look around inside it."
+      ],
+      [
+        "Is VR180 always 3D?",
+        "Usually, but not always. ECHO plays 2D VR180 too, and a video made with Extend+ is 2D VR180."
+      ]
+    ]
+  },
+  {
+    "slug": "watch-iphone-spatial-video-on-quest",
+    "published": "2026-12-28",
+    "kind": "answer",
+    "title": "How to watch iPhone spatial video on a Meta Quest · ECHO",
+    "description": "Post the clip somewhere that keeps both eyes, then open it in the Quest Browser and choose Enter VR. On ECHO it plays in 3D with no app. Limits and tips.",
+    "heading": "How do I watch iPhone spatial video on a Meta Quest?",
+    "summary": "Post it, open the link in the Quest Browser, choose Enter VR.",
+    "intro": "Put the clip somewhere that keeps both eyes, then open it on the headset. An iPhone spatial video holds two views, one for each eye, packed into one file that most players read as a normal flat video. ECHO reads both views: post the clip, open its link in the Quest Browser and choose Enter VR, and it plays in 3D in front of you, with no app to install.",
+    "sections": [
+      {
+        "heading": "What spatial video is",
+        "paragraphs": [
+          "iPhone 15 Pro and later, and Apple Vision Pro, can record spatial video: a 3D video with a slightly different picture for each eye, stored in a format called MV-HEVC.",
+          "It is not 180° or 360°. It is a normal frame with depth, so in a headset it looks like a 3D screen in front of you, not a scene all around you."
+        ]
+      },
+      {
+        "heading": "Step by step",
+        "steps": [
+          "Upload the spatial video file on ECHO, from the iPhone's browser or from a computer.",
+          "ECHO spots that it is spatial video and suggests side by side (SBS) 3D. Keep that choice.",
+          "Post it. Choose private if only people with the link should see it.",
+          "On the Quest, open the reel's link in the Quest Browser and choose Enter VR."
+        ]
+      },
+      {
+        "heading": "Limits",
+        "paragraphs": [
+          "The upload limit is 95 MB. A clip longer than about 40 seconds at 1080p is posted flat, and so is one uploaded while another spatial video is still being converted. If yours posts flat, trim it, or upload it again a little later.",
+          "If it still posts flat, the file may have lost its second view on the way, for example when it was converted to a more compatible format before sending. Try the original file."
+        ]
+      },
+      {
+        "heading": "On a phone or laptop",
+        "paragraphs": [
+          "The same reel plays on a phone or laptop through one eye, so it looks like a normal video there. The 3D only shows in a headset."
+        ],
+        "links": [
+          [
+            "How do I watch VR videos in the Meta Quest browser?",
+            "/guides/watch-vr-video-quest-browser"
+          ],
+          [
+            "VR180 vs 360° video: which should you use?",
+            "/guides/vr180-vs-360-video"
+          ]
+        ]
+      }
+    ],
+    "faq": [
+      [
+        "Is spatial video the same as VR180?",
+        "No. VR180 covers the half of the world in front of you. Spatial video is a normal frame with depth, shown as a 3D screen."
+      ],
+      [
+        "Do I need an app on the Quest?",
+        "No. ECHO plays it in the Quest Browser."
+      ],
+      [
+        "Can I post it flat instead?",
+        "Yes. Choose 2D when you upload, and ECHO posts it as a normal video."
+      ]
+    ]
+  },
+  {
     "slug": "make-360-video-smaller",
     "published": "2026-12-26",
     "title": "How to make a 360° video file smaller · ECHO",

@@ -32,6 +32,10 @@ describe('guides', () => {
       for (const row of section.table?.rows || []) for (const text of row) expect(screen.getAllByText(text).length).toBeGreaterThan(0);
       for (const [text, href] of section.links || []) expect(screen.getByRole('link', { name: text })).toHaveAttribute('href', href);
     }
+    for (const [question, answer] of guide.faq || []) {
+      expect(screen.getByText(question)).toBeInTheDocument();
+      expect(screen.getByText(answer)).toBeInTheDocument();
+    }
   });
 
   it('an unknown guide is the not-found page', () => {
