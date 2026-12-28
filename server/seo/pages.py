@@ -573,6 +573,7 @@ PRICING_TASKS = {
 def _pricing(db: Session, root: str) -> PageMeta:
     # The same sources as /api/billing/catalog and /api/billing/price-examples, so no figure is typed here.
     from server.billing.price_examples import REFERENCE, price_examples
+    from server.billing.service import flag_enabled
     from server.billing.stripe_service import catalog as pack_catalog
     from server.extend_plus import config as extend_plus_config
 
@@ -582,6 +583,8 @@ def _pricing(db: Session, root: str) -> PageMeta:
         (Heading("Free"), None), *((line, None) for line in PRICING_FREE),
         (Heading("Credit packs"), None),
     ]
+    if not (flag_enabled("SX_CREDITS_ENABLED") and flag_enabled("SX_STRIPE_ENABLED")):
+        body.append(("Buying credits opens soon. These are the packs it will start with.", None))
     for pack in pack_catalog():
         cents = pack["amount_cents"]
         price = f"${cents / 100:.2f}" if cents % 100 else f"${cents // 100}"

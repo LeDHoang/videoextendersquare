@@ -398,3 +398,11 @@ def test_pricing_page_states_prices_as_text(seo_world):
     assert "1 credit = $0.01" in text
     for row in price_examples():
         assert f"{row['credits']:,} credits (${row['usd']})" in text
+
+
+@pytest.mark.parametrize("credits, stripe, soon", [("1", "0", True), ("0", "1", True), ("1", "1", False)])
+def test_pricing_page_says_when_credits_are_not_on_sale(seo_world, monkeypatch, credits, stripe, soon):
+    monkeypatch.setenv("SX_CREDITS_ENABLED", credits)
+    monkeypatch.setenv("SX_STRIPE_ENABLED", stripe)
+    text = " ".join(str(item) for item, _ in page(seo_world, "/pricing").body)
+    assert ("Buying credits opens soon." in text) is soon
