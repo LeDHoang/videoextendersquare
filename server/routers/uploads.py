@@ -31,8 +31,10 @@ from server import fisheye, insta360, kill_switch, media_store, metrics, mvhevc,
 from server.extend_plus import jobs as extend_plus_jobs
 from server.jobs import JobStatus, job_manager, job_retention_seconds
 from server.social.auth import AuthContext, aware, require_auth, require_auth_csrf, stage_owner_matches
+from server.social.counts import stepped
 from server.social.database import get_db
 from server.social.geometry import GeometryError, check_geometry, normalize_geometry
+from server.social.models import User
 from server.social.services import (
     MAX_POST_IMAGES, create_or_update_post, pending_post_card, post_card, stereo_half_for,
 )
@@ -1082,7 +1084,7 @@ def _publish_upload(
                 # Hidden until the media worker has made its copies and poster:
                 # every reader shows published posts only.
                 post.status = "processing"
-                context.user.post_count = max(0, int(context.user.post_count or 0) - 1)
+                context.user.post_count = stepped(User.post_count, -1)
         db.commit()
         db.refresh(post)
     except Exception as ex:

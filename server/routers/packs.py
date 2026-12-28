@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 
 from server.features import reel_pack_features
 from server.social.auth import AuthContext, get_optional_auth, normalize_username, public_user, rate_limiter, require_auth, require_auth_csrf
+from server.social.counts import delete_once, insert_once, stepped
 from server.social.database import get_db
 from server.social.models import (
     Follow,
@@ -958,15 +959,9 @@ def like_pack(
         ReelPackLike.user_id == context.user.id,
         ReelPackLike.pack_id == pack.id,
     ).first()
-    if not existing:
-        db.add(ReelPackLike(user_id=context.user.id, pack_id=pack.id))
-        try:
-            db.flush()
-            pack.like_count = max(0, int(pack.like_count or 0)) + 1
-            db.commit()
-        except IntegrityError:
-            # Double-tap raced with another request; the like already exists.
-            db.rollback()
+    if not existing and insert_once(db, ReelPackLike(user_id=context.user.id, pack_id=pack.id)):
+        pack.like_count = stepped(ReelPack.like_count, 1)
+        db.commit()
     return pack_like_card(db, pack.id, context.user.id)
 
 
@@ -981,9 +976,8 @@ def unlike_pack(
         ReelPackLike.user_id == context.user.id,
         ReelPackLike.pack_id == pack.id,
     ).first()
-    if existing:
-        db.delete(existing)
-        pack.like_count = max(0, int(pack.like_count or 0) - 1)
+    if existing and delete_once(db, existing):
+        pack.like_count = stepped(ReelPack.like_count, -1)
         db.commit()
     return pack_like_card(db, pack.id, context.user.id)
 

@@ -12,7 +12,8 @@ from datetime import datetime, timedelta
 from sqlalchemy import case, or_
 from sqlalchemy.orm import Session
 
-from server.social.models import Post
+from server.social.counts import stepped
+from server.social.models import Post, User
 
 MAX_ATTEMPTS = 3
 LEASE_S = 7200
@@ -51,7 +52,7 @@ def finish(db: Session, post: Post) -> None:
     if post.status == "processing":
         post.status = "published"
         # Publish left the hidden post out of its owner's count.
-        post.owner.post_count = max(0, int(post.owner.post_count or 0) + 1)
+        post.owner.post_count = stepped(User.post_count, 1)
 
 
 def release(db: Session, post: Post) -> None:
