@@ -390,3 +390,26 @@ def test_guides_are_articles_listed_on_one_page(seo_world):
             if href and href.startswith("/"):
                 assert page(seo_world, href).status == 200, href
     assert page(seo_world, "/guides/nope").status == 404
+
+
+def test_pricing_page_states_prices_as_text(seo_world):
+    # AI crawlers do not run JavaScript, and the React page loads every price from the billing API.
+    from server.billing.price_examples import price_examples
+    from server.billing.stripe_service import catalog
+
+    m = page(seo_world, "/pricing")
+    assert m.status == 200 and m.robots == "index,follow" and m.canonical == ROOT + "/pricing"
+    text = " ".join(str(item) for item, _ in m.body)
+    for pack in catalog():
+        assert f"{pack['credits']:,} ECHO Credits for $" in text
+    assert "1 credit = $0.01" in text
+    for row in price_examples():
+        assert f"{row['credits']:,} credits (${row['usd']})" in text
+
+
+@pytest.mark.parametrize("credits, stripe, soon", [("1", "0", True), ("0", "1", True), ("1", "1", False)])
+def test_pricing_page_says_when_credits_are_not_on_sale(seo_world, monkeypatch, credits, stripe, soon):
+    monkeypatch.setenv("SX_CREDITS_ENABLED", credits)
+    monkeypatch.setenv("SX_STRIPE_ENABLED", stripe)
+    text = " ".join(str(item) for item, _ in page(seo_world, "/pricing").body)
+    assert ("Buying credits opens soon." in text) is soon

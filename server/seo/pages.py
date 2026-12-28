@@ -563,6 +563,60 @@ def _about(root: str) -> PageMeta:
     )
 
 
+# /pricing in words for crawlers that do not run JavaScript (most AI assistants): the React page
+# loads its packs and job prices from the billing API, so its server copy had no price at all.
+PRICING_FREE = (
+    "Watching reels, Explore and Reel Packs, on a phone, a laptop or a headset.",
+    "Posting, sharing, likes, comments and messages.",
+    "Processing that runs on ECHO's own server when you upload.",
+)
+PRICING_TASKS = {
+    "video_extend": "Widen a video",
+    "video_upscale": "Upscale a video",
+    "video_extend_plus": "Make a 180° VR video",
+    "image_extend": "Widen a photo",
+    "image_upscale": "Upscale a photo",
+}
+
+
+def _pricing(db: Session, root: str) -> PageMeta:
+    # The same sources as /api/billing/catalog and /api/billing/price-examples, so no figure is typed here.
+    from server.billing.price_examples import REFERENCE, price_examples
+    from server.billing.service import flag_enabled
+    from server.billing.stripe_service import catalog as pack_catalog
+    from server.extend_plus import config as extend_plus_config
+
+    title, description = FIXED_PAGES["/pricing"]
+    body: list[tuple[str, str | None]] = [
+        ("Pricing", None), ("Free to watch. Pay only when you transform a clip with cloud AI.", None),
+        (Heading("Free"), None), *((line, None) for line in PRICING_FREE),
+        (Heading("Credit packs"), None),
+    ]
+    if not (flag_enabled("SX_CREDITS_ENABLED") and flag_enabled("SX_STRIPE_ENABLED")):
+        body.append(("Buying credits opens soon. These are the packs it will start with.", None))
+    for pack in pack_catalog():
+        cents = pack["amount_cents"]
+        price = f"${cents / 100:.2f}" if cents % 100 else f"${cents // 100}"
+        body.append((f"{pack['credits']:,} ECHO Credits for {price}, a one-time purchase.", None))
+    body.append(("1 credit = $0.01 of cloud work. Credits never expire, are non-transferable and have no cash value.", None))
+    extend_plus = extend_plus_config.enabled() and extend_plus_config.access(db) == "all"
+    examples = price_examples(extend_plus=extend_plus)
+    if examples:
+        clip, photo = REFERENCE["video"], REFERENCE["image"]
+        body += [(Heading("What a job costs"), None),
+                 (f"Example prices for a {clip['seconds']} s vertical video ({clip['width']}×{clip['height']}) "
+                  f"and a vertical photo ({photo['width']}×{photo['height']}). You see the exact price before "
+                  "every job.", None)]
+        for task, label in PRICING_TASKS.items():
+            for row in (row for row in examples if row["task"] == task):
+                option = row["option"][:-1] + "K" if row["option"].lower().endswith("k") else row["option"]
+                option = f", {option}" if option else ""
+                body.append((f"{label} with {row['label']}{option}: {row['credits']:,} credits (${row['usd']}).", None))
+    body += [("Terms", "/terms"), ("About ECHO", "/about")]
+    return PageMeta(title=title, description=description, canonical=f"{root}/pricing", image=absolute(root, CARD_PATH),
+                    body=tuple(body))
+
+
 def _fixed(root: str, path: str) -> PageMeta:
     title, description = FIXED_PAGES[path]
     return PageMeta(title=title, description=description, canonical=root + path, image=absolute(root, CARD_PATH),
@@ -738,6 +792,8 @@ def resolve(path: str, query: dict[str, str], root: str, db: Session) -> PageMet
         return _feed(db, root)
     if clean in HUB_PATHS and clean != "/reels":
         return _hub(db, root, clean)
+    if clean == "/pricing":
+        return _pricing(db, root)
     if clean in FIXED_PAGES and clean not in HUB_PATHS:
         return _fixed(root, clean)
     if clean in NOINDEX_PATHS:
