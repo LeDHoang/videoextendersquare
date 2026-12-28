@@ -167,8 +167,8 @@ A video or image post can get a spatial version next to its 2D file, made in the
 - **Not supported:**
   - half-SBS and half-TB;
   - inverted layouts (right-left, bottom-top);
-  - Apple MV-HEVC spatial video;
   - 180°/360° projections.
+- **Apple MV-HEVC spatial video is supported since 2026-12-03** (`server/mvhevc.py`, `c9960fa7`): an upload is staged with a full-width SBS copy and proposed as SBS. This plan (2026-10-16) first listed it as not supported.
 - **Stereo publish restrictions:**
   - It must use the as-is path (`stage_id`) or a MAKE 3D job (`job_id`) in that job's layout (`sbs`). Extended (`job_id`) outputs are always mono.
   - Every slide in a stereo slideshow must share the same layout geometry.

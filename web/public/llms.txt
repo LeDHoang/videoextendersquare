@@ -24,6 +24,7 @@ Open https://echomultiverse.com in the Quest Browser and choose VR on any reel. 
 - [Can AI turn a normal video into a VR video?](https://echomultiverse.com/guides/turn-normal-video-into-vr-ai): what AI can and can't add around a flat clip, and how Extend+ does it
 - [Can you watch VR videos without a headset?](https://echomultiverse.com/guides/watch-vr-video-without-headset): VR180 and 360° on a phone or laptop
 - [How do I watch VR videos in the Meta Quest browser?](https://echomultiverse.com/guides/watch-vr-video-quest-browser): why some play flat, and how to watch with no app
+- [How do I watch iPhone spatial video on a Meta Quest?](https://echomultiverse.com/guides/watch-iphone-spatial-video-on-quest): post it, open it in the Quest Browser, plays in 3D
 - [VR180 vs 360° video: which should you use?](https://echomultiverse.com/guides/vr180-vs-360-video)
 - [Relive a memory in VR from a normal phone video](https://echomultiverse.com/guides/relive-memories-in-vr): how AI builds a 180° scene around a phone clip, and why ECHO exists
 - [Share a 360° or VR180 video that plays on any screen](https://echomultiverse.com/guides/share-360-vr180-video-any-device): why the file looks stretched in a chat, and one link for phone, laptop and Quest

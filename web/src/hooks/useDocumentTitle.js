@@ -34,6 +34,7 @@ const STATIC_TITLES = {
   '/guides/watch-vr-video-without-headset': 'Can you watch VR videos without a headset?',
   '/guides/watch-vr-video-quest-browser': 'How do I watch VR videos in the Meta Quest browser?',
   '/guides/vr180-vs-360-video': 'VR180 vs 360° video: which should you use?',
+  '/guides/watch-iphone-spatial-video-on-quest': 'How do I watch iPhone spatial video on a Meta Quest?',
   '/guides/make-360-video-smaller': 'How to make a 360° video file smaller',
   '/guides/360-video-looks-flat': 'Why your 360° or VR180 video looks flat or stretched',
   '/guides/send-vr-video-without-headset': 'How to send a VR video to someone without a headset',

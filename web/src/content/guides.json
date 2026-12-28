@@ -415,6 +415,71 @@
     ]
   },
   {
+    "slug": "watch-iphone-spatial-video-on-quest",
+    "published": "2026-12-28",
+    "kind": "answer",
+    "title": "How to watch iPhone spatial video on a Meta Quest · ECHO",
+    "description": "Post the clip somewhere that keeps both eyes, then open it in the Quest Browser and choose Enter VR. On ECHO it plays in 3D with no app. Limits and tips.",
+    "heading": "How do I watch iPhone spatial video on a Meta Quest?",
+    "summary": "Post it, open the link in the Quest Browser, choose Enter VR.",
+    "intro": "Put the clip somewhere that keeps both eyes, then open it on the headset. An iPhone spatial video holds two views, one for each eye, packed into one file that most players read as a normal flat video. ECHO reads both views: post the clip, open its link in the Quest Browser and choose Enter VR, and it plays in 3D in front of you, with no app to install.",
+    "sections": [
+      {
+        "heading": "What spatial video is",
+        "paragraphs": [
+          "iPhone 15 Pro and later, and Apple Vision Pro, can record spatial video: a 3D video with a slightly different picture for each eye, stored in a format called MV-HEVC.",
+          "It is not 180° or 360°. It is a normal frame with depth, so in a headset it looks like a 3D screen in front of you, not a scene all around you."
+        ]
+      },
+      {
+        "heading": "Step by step",
+        "steps": [
+          "Upload the spatial video file on ECHO, from the iPhone's browser or from a computer.",
+          "ECHO spots that it is spatial video and suggests side by side (SBS) 3D. Keep that choice.",
+          "Post it. Choose private if only people with the link should see it.",
+          "On the Quest, open the reel's link in the Quest Browser and choose Enter VR."
+        ]
+      },
+      {
+        "heading": "Limits",
+        "paragraphs": [
+          "The upload limit is 95 MB. A clip longer than about 40 seconds at 1080p is posted flat, and so is one uploaded while another spatial video is still being converted. If yours posts flat, trim it, or upload it again a little later.",
+          "If it still posts flat, the file may have lost its second view on the way, for example when it was converted to a more compatible format before sending. Try the original file."
+        ]
+      },
+      {
+        "heading": "On a phone or laptop",
+        "paragraphs": [
+          "The same reel plays on a phone or laptop through one eye, so it looks like a normal video there. The 3D only shows in a headset."
+        ],
+        "links": [
+          [
+            "How do I watch VR videos in the Meta Quest browser?",
+            "/guides/watch-vr-video-quest-browser"
+          ],
+          [
+            "VR180 vs 360° video: which should you use?",
+            "/guides/vr180-vs-360-video"
+          ]
+        ]
+      }
+    ],
+    "faq": [
+      [
+        "Is spatial video the same as VR180?",
+        "No. VR180 covers the half of the world in front of you. Spatial video is a normal frame with depth, shown as a 3D screen."
+      ],
+      [
+        "Do I need an app on the Quest?",
+        "No. ECHO plays it in the Quest Browser."
+      ],
+      [
+        "Can I post it flat instead?",
+        "Yes. Choose 2D when you upload, and ECHO posts it as a normal video."
+      ]
+    ]
+  },
+  {
     "slug": "make-360-video-smaller",
     "published": "2026-12-26",
     "title": "How to make a 360° video file smaller · ECHO",
