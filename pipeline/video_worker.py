@@ -611,9 +611,8 @@ def _process_video_impl(
                     outpaint_model, duration=duration, resolution=ltx25_resolution,
                 )
             elif "luma" in model_lower or "reframe" in model_lower:
-                # Ray 3.2 reframe: prompt is required, resolution sets the
-                # per-second rate, and duration is left to default to the
-                # source length (the source length was checked before upload).
+                # A custom reframe endpoint (personal Fal key), sent the
+                # arguments Luma's reframe models take.
                 luma_resolution = kwargs.get("luma_resolution", "1080p")
                 arguments = {
                     "video_url": video_url,

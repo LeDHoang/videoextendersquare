@@ -24,12 +24,6 @@ export function offeredValue(value, options) {
   return options.includes(value) ? value : options[0];
 }
 
-// The highest resolution tier a catalog model prices (its rates run low to high).
-export function topTier(catalog, model, fallback) {
-  const tiers = Object.keys(catalog.find((entry) => entry.model === model)?.resolution_rates || {});
-  return tiers.length ? tiers[tiers.length - 1] : fallback;
-}
-
 // Per-second reframe models with their own settings panel.
 export const H3_REFRAME = 'minimax/h3-max/reframe-video';
 export const LTX25_REFRAME = 'lightricks/ltx-2.5/reframe';

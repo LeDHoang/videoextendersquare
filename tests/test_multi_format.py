@@ -37,7 +37,7 @@ from server.social.database import Base, get_db
 
 PASSWORD = "correct-horse-battery-99"
 LTX23 = "fal-ai/ltx-2.3-quality/outpaint"
-LUMA = "luma/agent/ray/v3.2/reframe"
+CUSTOM_REFRAME = "someone/custom-reframe"
 H3 = "minimax/h3-max/reframe-video"
 LTX25 = "lightricks/ltx-2.5/reframe"
 SEEDVR = "fal-ai/seedvr/upscale/video"
@@ -84,7 +84,7 @@ def test_ltx23_canvas_table_is_short_side_at_the_resolution():
         assert tall == wide[::-1]
 
 
-@pytest.mark.parametrize("model", [H3, LTX25, LUMA])
+@pytest.mark.parametrize("model", [H3, LTX25])
 def test_reframe_quotes_name_the_target(model):
     quote = quote_video(width=1080, height=1920, duration=5, params={"outpaint_model": model, "target_aspect": "16:9"})
     assert quote["stages"][0]["details"]["aspect_ratio"] == "16:9"
@@ -221,13 +221,13 @@ def _sent_arguments(tmp_path, monkeypatch, model, **kwargs):
     return arguments
 
 
-@pytest.mark.parametrize("model", [LTX23, LUMA, H3, LTX25, "someone/custom-outpaint"])
+@pytest.mark.parametrize("model", [LTX23, CUSTOM_REFRAME, H3, LTX25, "someone/custom-outpaint"])
 @pytest.mark.parametrize("target", ["16:9", "1:1"])
 def test_worker_asks_the_model_for_the_target(tmp_path, monkeypatch, model, target):
     assert _sent_arguments(tmp_path, monkeypatch, model, target_aspect=target)["aspect_ratio"] == target
 
 
-@pytest.mark.parametrize("model", [LTX23, LUMA, H3, LTX25])
+@pytest.mark.parametrize("model", [LTX23, CUSTOM_REFRAME, H3, LTX25])
 def test_legacy_worker_call_stays_square(tmp_path, monkeypatch, model):
     assert _sent_arguments(tmp_path, monkeypatch, model)["aspect_ratio"] == "1:1"
 

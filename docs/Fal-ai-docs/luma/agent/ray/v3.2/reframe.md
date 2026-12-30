@@ -1,5 +1,7 @@
 # Luma Ray 3.2 Reframe
 
+> Removed by fal on 2026-12-28 (404) and dropped from the catalog on 2026-12-30.
+
 > Summary of the fal.ai model page and API schema, checked 2026-10-20. Replaces
 > `fal-ai/luma-dream-machine/ray-2-flash/reframe` (deprecated by fal on 2026-10-25).
 

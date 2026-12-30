@@ -173,11 +173,11 @@ def sessions(monkeypatch):
 
 PARAMS = {
     "prompt": "", "upscale_only": False, "upscale_engine": "fal", "sharpening": 0.0,
-    "outpaint_model": "luma/agent/ray/v3.2/reframe",
+    "outpaint_model": "minimax/h3-max/reframe-video",
     "upscale_model": "fal-ai/bytedance-upscaler/upscale/video",
     "ltx_resolution": "720p", "ltx_audio": True, "ltx_guidance": 1.0,
     "ltx_prompt_expansion": False, "ltx_negative_prompt": "", "ltx_loras": [],
-    "luma_resolution": "540p", "seedvr_factor": 2.0, "seedvr_target": "1080p",
+    "minimax_resolution": "480p", "seedvr_factor": 2.0, "seedvr_target": "1080p",
     "bytedance_target_res": "4k", "bytedance_target_fps": "30fps",
     "bytedance_tier": "fast", "bytedance_preset": "general",
     "bytedance_fidelity": "medium", "trim_enabled": False,

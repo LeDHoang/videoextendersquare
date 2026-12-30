@@ -74,7 +74,7 @@ def _ceil_seconds(duration: float) -> Decimal:
     return _decimal(max(0.0, duration)).to_integral_value(rounding=ROUND_CEILING)
 
 
-# Per-second reframe models other than Ray 3.2, and the param holding each one's resolution.
+# Per-second reframe models, and the param holding each one's resolution.
 REFRAME_RESOLUTION_PARAMS = {
     "minimax/h3-max/reframe-video": "minimax_resolution",
     "lightricks/ltx-2.5/reframe": "ltx25_resolution",
@@ -97,7 +97,7 @@ def _effective_duration(duration: float, params: dict[str, Any]) -> Decimal:
 
 
 def check_outpaint_source_seconds(entry: dict | None, seconds: float) -> None:
-    """Refuse a source longer than the outpaint model accepts (Ray 3.2: 10 s)."""
+    """Refuse a source longer than the outpaint model accepts (MiniMax: 300 s)."""
     limit = (entry or {}).get("max_source_seconds")
     if limit is not None and seconds > float(limit):
         raise PricingError(
@@ -236,7 +236,6 @@ def quote_video(
                 )
             )
         elif model_lower in REFRAME_RESOLUTION_PARAMS:
-            # Exact ids first: both contain "reframe" and would hit the Luma branch.
             check_outpaint_source_seconds(outpaint_entry, float(effective))
             credit_limit = outpaint_entry.get("credit_max_seconds")
             # Past the credit limit fal's billed window overlap is unknown, so a
@@ -263,25 +262,6 @@ def quote_video(
                     resolution=resolution,
                     aspect_ratio=target,
                     **({"approximate": True} if over_limit else {}),
-                )
-            )
-        elif "luma" in model_lower or "reframe" in model_lower:
-            check_outpaint_source_seconds(outpaint_entry, float(effective))
-            resolution = str(params.get("luma_resolution") or outpaint_entry.get("default_resolution", "720p"))
-            rates = outpaint_entry.get("resolution_rates", {})
-            if resolution not in rates:
-                raise PricingError(f"Unsupported Luma resolution: {resolution}")
-            billed_seconds = _ceil_seconds(float(effective))
-            cost = _decimal(rates[resolution]) * billed_seconds
-            stages.append(
-                _stage(
-                    "outpaint",
-                    outpaint_entry,
-                    cost,
-                    duration_seconds=float(effective),
-                    billed_seconds=int(billed_seconds),
-                    resolution=resolution,
-                    aspect_ratio=target,
                 )
             )
         else:

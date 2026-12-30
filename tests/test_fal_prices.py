@@ -5,7 +5,11 @@ fal's pricing API is never called: fetch_prices is replaced with canned rows.
 
 from __future__ import annotations
 
+import io
+import json
 import time
+import urllib.error
+import urllib.parse
 from decimal import Decimal
 
 from argon2 import PasswordHasher
@@ -32,7 +36,7 @@ from server.social.database import Base, get_db
 from server.social.models import AppSetting
 
 LTX = "fal-ai/ltx-2.3-quality/outpaint"
-RAY = "luma/agent/ray/v3.2/reframe"
+H3 = "minimax/h3-max/reframe-video"
 BYTEDANCE = "fal-ai/bytedance-upscaler/upscale/video"
 SEEDVR = "fal-ai/seedvr/upscale/video"
 
@@ -77,10 +81,10 @@ def serve(monkeypatch, rows):
     monkeypatch.setattr(fal_prices, "fetch_prices", lambda key, ids: rows)
 
 
-def ray_cost(resolution="540p"):
+def h3_cost(resolution="480p"):
     quote = quote_video(
         width=1080, height=1920, duration=6.2,
-        params={"outpaint_model": RAY, "luma_resolution": resolution},
+        params={"outpaint_model": H3, "minimax_resolution": resolution},
     )
     return Decimal(quote["stages"][0]["provider_cost_usd"])
 
@@ -96,19 +100,19 @@ def test_unchanged_prices_are_stored_without_an_alert(db, alerts, monkeypatch):
     assert alerts == []
     records = stored(db)
     assert {record["status"] for record in records.values()} == {"ok"}
-    assert ray_cost() == Decimal("0.42")
+    assert h3_cost() == Decimal("0.35")
 
 
 def test_a_price_change_reprices_quotes_and_alerts_once(db, alerts, monkeypatch):
-    serve(monkeypatch, fal_rows(**{RAY: {"unit_price": 0.045}}))
-    assert fal_prices.sync(db) == [RAY]
-    assert alerts == [[RAY, "price", "0.045", "seconds"]]
-    # Tiers keep their ratio to the base: 540p was 2x, 1080p 12x.
-    assert ray_cost("540p") == Decimal("0.63")
-    assert ray_cost("1080p") == Decimal("3.78")
-    ray = next(entry for entry in models.VIDEO_OUTPAINT if entry["model"] == RAY)
-    assert ray["resolution_rates"] == {"540p": "0.09", "720p": "0.18", "1080p": "0.54"}
-    assert ray["pricing_verified_at"] == stored(db)[RAY]["synced_at"][:10]
+    serve(monkeypatch, fal_rows(**{H3: {"unit_price": 0.075}}))
+    assert fal_prices.sync(db) == [H3]
+    assert alerts == [[H3, "price", "0.075", "units"]]
+    # Tiers keep their ratio to the base: 768p was 1.6x, 1080p 3.2x.
+    assert h3_cost("480p") == Decimal("0.525")
+    assert h3_cost("1080p") == Decimal("1.68")
+    h3 = next(entry for entry in models.VIDEO_OUTPAINT if entry["model"] == H3)
+    assert h3["resolution_rates"] == {"480p": "0.075", "768p": "0.12", "1080p": "0.24"}
+    assert h3["pricing_verified_at"] == stored(db)[H3]["synced_at"][:10]
 
     # The same price again is not a new change.
     assert fal_prices.sync(db) == []
@@ -130,12 +134,12 @@ def test_the_lora_job_estimate_uses_the_lora_price(db, alerts, monkeypatch):
 
 
 def test_stored_prices_apply_at_startup(db, alerts, monkeypatch):
-    serve(monkeypatch, fal_rows(**{RAY: {"unit_price": 0.045}}))
+    serve(monkeypatch, fal_rows(**{H3: {"unit_price": 0.075}}))
     fal_prices.sync(db)
     models.apply_synced_prices({})
-    assert ray_cost() == Decimal("0.42")
+    assert h3_cost() == Decimal("0.35")
     fal_prices.load(db)
-    assert ray_cost() == Decimal("0.63")
+    assert h3_cost() == Decimal("0.525")
 
 
 def test_a_tiered_upscaler_scales_every_tier(db, alerts, monkeypatch):
@@ -157,26 +161,26 @@ def test_a_tiered_upscaler_scales_every_tier(db, alerts, monkeypatch):
     ],
 )
 def test_a_price_the_catalog_cannot_trust_turns_credits_off(db, alerts, monkeypatch, patch, status):
-    serve(monkeypatch, fal_rows(**{RAY: patch}))
-    assert fal_prices.sync(db) == [RAY]
-    assert stored(db)[RAY]["status"] == status
-    assert alerts[0][:2] == [RAY, status]
-    ray = next(entry for entry in models.VIDEO_OUTPAINT if entry["model"] == RAY)
-    assert ray["credit_enabled"] is False
+    serve(monkeypatch, fal_rows(**{H3: patch}))
+    assert fal_prices.sync(db) == [H3]
+    assert stored(db)[H3]["status"] == status
+    assert alerts[0][:2] == [H3, status]
+    h3 = next(entry for entry in models.VIDEO_OUTPAINT if entry["model"] == H3)
+    assert h3["credit_enabled"] is False
     with pytest.raises(PricingError):
-        ray_cost()
+        h3_cost()
     # Every other model keeps its price and stays on.
     ltx = next(entry for entry in models.VIDEO_OUTPAINT if entry["model"] == LTX)
     assert ltx.get("credit_enabled", True) is not False
 
     # A later clean sync turns it back on, with an alert for that change too.
     serve(monkeypatch, fal_rows())
-    assert fal_prices.sync(db) == [RAY]
-    assert ray_cost() == Decimal("0.42")
+    assert fal_prices.sync(db) == [H3]
+    assert h3_cost() == Decimal("0.35")
 
 
 def test_an_unreachable_api_keeps_the_last_prices(db, alerts, monkeypatch):
-    serve(monkeypatch, fal_rows(**{RAY: {"unit_price": 0.045}}))
+    serve(monkeypatch, fal_rows(**{H3: {"unit_price": 0.075}}))
     fal_prices.sync(db)
 
     def down(key, ids):
@@ -185,8 +189,57 @@ def test_an_unreachable_api_keeps_the_last_prices(db, alerts, monkeypatch):
     monkeypatch.setattr(fal_prices, "fetch_prices", down)
     assert fal_prices.sync(db) == []
     assert alerts[-1] == ["sync-failed"]
-    assert stored(db)[RAY]["unit_price"] == "0.045"
-    assert ray_cost() == Decimal("0.63")
+    assert stored(db)[H3]["unit_price"] == "0.075"
+    assert h3_cost() == Decimal("0.525")
+
+
+def serve_http(monkeypatch, rows, status=404):
+    """fal's pricing API over HTTP: any id without a row fails the whole request. Returns the calls."""
+    calls: list[list[str]] = []
+
+    def urlopen(request, timeout):
+        ids = urllib.parse.parse_qs(urllib.parse.urlsplit(request.full_url).query)["endpoint_id"]
+        calls.append(ids)
+        if not set(ids) <= rows.keys():
+            raise urllib.error.HTTPError(request.full_url, status, "error", None, None)
+        return io.BytesIO(json.dumps({"prices": [rows[model_id] for model_id in ids]}).encode())
+
+    monkeypatch.setenv("FAL_KEY", "test-only-fal-key")
+    monkeypatch.setattr(fal_prices.urllib.request, "urlopen", urlopen)
+    return calls
+
+
+@pytest.mark.parametrize("removed", [entry["model"] for entry in models.synced_entries()])
+def test_a_model_fal_removed_only_turns_itself_off(db, alerts, monkeypatch, removed):
+    changed = SEEDVR if removed != SEEDVR else BYTEDANCE
+    calls = serve_http(monkeypatch, fal_rows(**{removed: None, changed: {"unit_price": 0.5}}))
+    assert set(fal_prices.sync(db)) == {removed, changed}
+    records = stored(db)
+    assert records[removed]["status"] == "missing"
+    assert records[changed]["unit_price"] == "0.5"
+    assert {record["status"] for model_id, record in records.items() if model_id != removed} == {"ok"}
+    # fal limits quick calls to about ten.
+    assert len(calls) <= 9
+    # The next hour's sync finds the same and stays quiet.
+    assert len(alerts) == 2
+    assert fal_prices.sync(db) == []
+    assert len(alerts) == 2
+
+
+@pytest.mark.parametrize("status", [429, 500])
+def test_only_a_404_counts_as_removed(db, alerts, monkeypatch, status):
+    calls = serve_http(monkeypatch, fal_rows(**{SEEDVR: None}), status)
+    assert fal_prices.sync(db) == []
+    assert alerts == [["sync-failed"]]
+    assert len(calls) == 1
+    assert db.get(AppSetting, fal_prices.SETTING_KEY) is None
+
+
+def test_a_404_for_every_model_keeps_the_last_prices(db, alerts, monkeypatch):
+    serve_http(monkeypatch, {})
+    assert fal_prices.sync(db) == []
+    assert alerts == [["sync-failed"]]
+    assert db.get(AppSetting, fal_prices.SETTING_KEY) is None
 
 
 def test_no_platform_key_means_no_sync(db, alerts, monkeypatch):
@@ -198,7 +251,7 @@ def test_no_platform_key_means_no_sync(db, alerts, monkeypatch):
 
 def test_only_credit_priced_models_are_synced():
     synced = {entry["model"] for entry in models.synced_entries()}
-    assert {LTX, RAY, BYTEDANCE, SEEDVR} <= synced
+    assert {LTX, H3, BYTEDANCE, SEEDVR} <= synced
     assert "fal-ai/ccsr" not in synced
 
 

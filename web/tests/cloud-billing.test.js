@@ -35,7 +35,7 @@ test('video parameters preserve quote-sensitive trim and model options', () => {
     upscaleOnly: false,
     falPicked: false,
     sharpening: 0.25,
-    outpaintModel: 'luma/agent/ray/v3.2/reframe',
+    outpaintModel: 'minimax/h3-max/reframe-video',
     upscaleModel: 'fal-ai/bytedance-upscaler/upscale/video',
     trimEnabled: true,
     trimStart: 2,
@@ -84,7 +84,7 @@ test('missing optionals never serialize as undefined or NaN', () => {
   const parameters = videoBillingParameters({
     upscaleOnly: true,
     falPicked: false,
-    outpaintModel: 'luma/agent/ray/v3.2/reframe',
+    outpaintModel: 'minimax/h3-max/reframe-video',
     upscaleModel: 'fal-ai/bytedance-upscaler/upscale/video',
   });
   const form = appendProcessingParameters(new FormData(), { ...parameters, extra: undefined, nil: null });

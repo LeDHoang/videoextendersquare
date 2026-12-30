@@ -5,6 +5,7 @@ fal is never called: fetch_schema is replaced with small hand-made OpenAPI docum
 
 from __future__ import annotations
 
+import urllib.error
 from decimal import Decimal
 
 import pytest
@@ -30,10 +31,6 @@ FIELDS = {
     LTX + "/lora": {
         "output_resolution": {"enum": ["480p", "720p", "1080p"]},
         "num_frames": {"type": "integer", "minimum": 9, "maximum": 481},
-    },
-    "luma/agent/ray/v3.2/reframe": {
-        "resolution": {"enum": ["540p", "720p", "1080p"]},
-        "aspect_ratio": {"enum": ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"]},
     },
     BYTEDANCE: {
         "target_resolution": {"enum": ["1080p", "2k", "4k", "6k", "8k"]},
@@ -206,6 +203,48 @@ def test_a_failed_fetch_keeps_the_last_schemas(db, alerts, monkeypatch):
     db.expire_all()
     assert db.get(AppSetting, fal_schemas.SETTING_KEY).value == stored
     assert list(entry(LTX)["resolutions"]) == ["480p", "1080p"]
+
+
+def gone(monkeypatch, *removed, status=404):
+    """fal answers with an error for the removed models and as before for the others."""
+    fetch = fal_schemas.fetch_schema
+
+    def fetch_or_fail(model_id):
+        if model_id in removed:
+            raise urllib.error.HTTPError("https://fal.ai", status, "error", None, None)
+        return fetch(model_id)
+
+    monkeypatch.setattr(fal_schemas, "fetch_schema", fetch_or_fail)
+
+
+def test_a_model_fal_removed_alerts_once_and_the_others_still_sync(db, alerts, monkeypatch):
+    serve(monkeypatch)
+    fal_schemas.sync(db)
+    serve(monkeypatch, **{LTX: {"output_resolution": {"enum": ["480p", "1080p"]}}})
+    gone(monkeypatch, SEEDVR)
+    assert set(fal_schemas.sync(db)) == {SEEDVR, LTX}
+    assert [SEEDVR, "missing"] in alerts
+    assert list(entry(LTX)["resolutions"]) == ["480p", "1080p"]
+    # The next hour's sync finds the same and stays quiet.
+    count = len(alerts)
+    assert fal_schemas.sync(db) == []
+    assert len(alerts) == count
+    # Back on fal: a silent baseline again.
+    serve(monkeypatch, **{LTX: {"output_resolution": {"enum": ["480p", "1080p"]}}})
+    assert fal_schemas.sync(db) == []
+    assert len(alerts) == count
+
+
+@pytest.mark.parametrize(("removed", "status"), [([SEEDVR], 500), ([e["model"] for e in models.synced_entries()], 404)])
+def test_an_outage_is_not_a_removed_model(db, alerts, monkeypatch, removed, status):
+    serve(monkeypatch)
+    fal_schemas.sync(db)
+    before = db.get(AppSetting, fal_schemas.SETTING_KEY).value
+    gone(monkeypatch, *removed, status=status)
+    assert fal_schemas.sync(db) == []
+    assert alerts == [["sync-failed"]]
+    db.expire_all()
+    assert db.get(AppSetting, fal_schemas.SETTING_KEY).value == before
 
 
 def test_stored_schemas_apply_at_startup(db, alerts, monkeypatch):

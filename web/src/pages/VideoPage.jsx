@@ -14,7 +14,7 @@ import { useCreditQuotes } from '../hooks/useCreditQuotes.js';
 import { useAuth } from '../hooks/AuthContext.jsx';
 import { useWallet } from '../hooks/WalletContext.jsx';
 import { appendProcessingParameters, stagedItemNeedsCloud, videoBillingParameters } from '../utils/cloudBilling.js';
-import { H3_REFRAME, LTX25_ANCHORS, LTX25_REFRAME, offeredValue, rateTiers, topTier, videoOptions } from '../utils/modelOptions.js';
+import { H3_REFRAME, LTX25_ANCHORS, LTX25_REFRAME, offeredValue, rateTiers, videoOptions } from '../utils/modelOptions.js';
 import { billingErrorMessage } from '../utils/billingErrors.js';
 import { assertUploadSize } from '../utils/uploadLimits.js';
 
@@ -23,7 +23,6 @@ const ENGINES = ['NO UPSCALE', 'FAL AI'];
 const CREDIT_OUTPAINT_MODELS = new Set([
   'fal-ai/ltx-2.3-quality/outpaint',
   'fal-ai/ltx-2.3-quality/outpaint/lora',
-  'luma/agent/ray/v3.2/reframe',
   H3_REFRAME,
   LTX25_REFRAME,
 ]);
@@ -141,8 +140,6 @@ export default function VideoPage() {
     ltxPromptExpansion,
     ltxNegativePrompt,
     ltxLoras: loraList,
-    // No Ray 3.2 resolution selector either: default to 1080p ($0.36/s).
-    lumaResolution: topTier(outpaintCatalog, 'luma/agent/ray/v3.2/reframe', '1080p'),
     minimaxResolution: minimaxRes,
     minimaxSeed,
     ltx25Resolution: ltx25Res,

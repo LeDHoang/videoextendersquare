@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { offeredValue, topTier, videoOptions } from './modelOptions.js';
+import { offeredValue, videoOptions } from './modelOptions.js';
 
 describe('videoOptions', () => {
   it('offers every option while the catalog has not loaded', () => {
@@ -32,13 +32,5 @@ describe('offeredValue', () => {
   it('keeps an offered pick and falls back to the first option once it is withdrawn', () => {
     expect(offeredValue('2k', ['4k', '2k'])).toBe('2k');
     expect(offeredValue('2k', ['4k', '1080p'])).toBe('4k');
-  });
-});
-
-describe('topTier', () => {
-  it('picks the highest priced tier, or the fallback', () => {
-    const catalog = [{ model: 'wan', resolution_rates: { '480p': '0.04', '580p': '0.06' } }];
-    expect(topTier(catalog, 'wan', '720p')).toBe('580p');
-    expect(topTier(catalog, 'luma', '1080p')).toBe('1080p');
   });
 });

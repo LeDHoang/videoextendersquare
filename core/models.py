@@ -27,9 +27,9 @@ from decimal import Decimal
 # 2026-10-20: Ray-2 Flash reframe replaced by Ray 3.2 reframe (per-resolution rates).
 # 2026-11-20: Bytedance 6k and 8k targets added at fal's listed rates.
 # 2026-11-20: MiniMax H3 Max and LTX 2.5 reframe added at fal's listed rates.
+# 2026-12-30: Ray 3.2 reframe dropped; fal removed it on 2026-12-28.
 PRICING_VERSION = "2026-11-20"
 PRICING_VERIFIED_AT = "2026-09-13"
-RAY_3_2_PRICING_VERIFIED_AT = "2026-10-20"
 NEW_REFRAME_PRICING_VERIFIED_AT = "2026-11-20"
 # fal raised the LoRA endpoint from 0.0024075 (found by the live price sync work).
 LTX_LORA_PRICING_VERIFIED_AT = "2026-11-20"
@@ -89,36 +89,6 @@ VIDEO_OUTPAINT = [
             "aspect_ratio": ["aspect_ratios"],
         },
         "fal_frames": "num_frames",
-    },
-    {
-        # Replaces fal-ai/luma-dream-machine/ray-2-flash/reframe, which fal
-        # deprecates on 2026-10-25. Billed per started source second at the
-        # requested output resolution; the source must be 10 s or less.
-        "label": "Luma Ray 3.2 Reframe",
-        "model": "luma/agent/ray/v3.2/reframe",
-        "fal_unit": "seconds",
-        "fal_base_usd": "0.03",
-        "pricing_kind": "per_second",
-        "price": 0.36,
-        "unit_price_usd": "0.36",
-        "resolution_rates": {"540p": "0.06", "720p": "0.12", "1080p": "0.36"},
-        "default_resolution": "1080p",
-        "credit_enabled": True,
-        "pricing_version": PRICING_VERSION,
-        "pricing_verified_at": RAY_3_2_PRICING_VERIFIED_AT,
-        "pricing_source": "https://fal.ai/models/luma/agent/ray/v3.2/reframe",
-        "rounding_rule": "ceil source duration to whole seconds",
-        "constraints": {
-            "aspect_ratios": ["3:4", "4:3", "1:1", "9:16", "16:9", "21:9"],
-            "resolutions": ["540p", "720p", "1080p"],
-            "max_source_seconds": 10,
-        },
-        "aspect_ratios": ["3:4", "4:3", "1:1", "9:16", "16:9", "21:9"],
-        "max_source_seconds": 10,
-        "fal_fields": {
-            "resolution": ["resolution_rates", "constraints.resolutions"],
-            "aspect_ratio": ["aspect_ratios", "constraints.aspect_ratios"],
-        },
     },
     {
         # Billed per second generated. fal splits longer sources into
