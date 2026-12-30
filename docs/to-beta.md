@@ -204,7 +204,7 @@ The review also found that fal is retiring the Ray-2 reframe endpoint on 2026-10
 | Backup cron alerts | healthchecks.io Hobbyist | $0 for 20 checks |
 | Secret escrow | Bitwarden Free | $0 |
 | Restore drill | Local Docker host, or an OVHcloud VPS-1 for one month | $0, or ≈ $5. OVHcloud VPSs are billed monthly, not hourly. |
-| AI jobs | fal.ai | Metered. Ray 3.2 reframe costs $0.06/$0.12/$0.36 per started source second at 540p/720p/1080p. |
+| AI jobs | fal.ai | Metered, per job; prices are in `core/models.py`. |
 | Payments (gated off) | Stripe | No monthly fee. 2.9% + 30¢ per US card, +1.5% for international cards, +1% for currency conversion. |
 
 - One-time: ≈ $15–25 (domain, fal test jobs, restore drill).
@@ -306,6 +306,7 @@ The review also found that fal is retiring the Ray-2 reframe endpoint on 2026-10
   - Price: $0.06/s at 540p, $0.12/s at 720p, $0.36/s at 1080p, billed per started source second.
   - Its API docs require a **source of 10 s or less** and produce 5 s/10 s output.
   - **Migrated 2026-10-20:** catalog entry (`core/models.py`, 720p default), request builder (`pipeline/video_worker.py`, sends `prompt`/`aspect_ratio`/`resolution`), quote path (`core/pricing.py`, `luma_resolution`) and web UI now use `luma/agent/ray/v3.2/reframe`. Sources over 10 s are refused by the quote, by `/api/video/process` (400 `SOURCE_TOO_LONG`, BYOK included) and by the worker before upload. No resolution selector in the UI yet; it pins 720p.
+  - **Removed 2026-12-30:** fal took Ray 3.2 reframe down on 2026-12-28 (404), which also stopped the hourly price and schema syncs. The model left the catalog, and a model fal removes now only turns itself off.
 - **Why not self-host everything:** 8+ models in the catalog means 8+ weight pipelines, CUDA matrices and license reviews. That is ≈ a $150k/yr MLOps hire to save $1–2k/mo. Frontier outpaints (Luma Ray 3.2 reframe, LTX-2) have no open-weight equivalent at all.
 - **Hybrid trigger (adopted):** self-host when fal spend crosses **~$500/mo** or **~20–50 upscale jobs/day**.
   - Move the open-weight, high-volume upscalers (Real-ESRGAN class) onto one L40S (~$15–26/day; re-quote, see repricing note below).

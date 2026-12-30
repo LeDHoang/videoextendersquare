@@ -11,7 +11,9 @@ core.models.apply_fal_schemas():
 - any other change to fal's options (a new resolution, a new tier, a field
   added or removed) only alerts, since a new option has no price here yet.
 
-The first sync stores the snapshot without alerting. When fal cannot be
+The first sync stores the snapshot without alerting. A model fal removed (404)
+loses its snapshot and alerts once; server/fal_prices.py turns its credits off.
+When fal cannot be
 reached, the last stored snapshot stays in force and prices are not touched.
 """
 
@@ -20,6 +22,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -130,10 +133,17 @@ def sync(db: Session) -> list[str]:
     """Fetch, store and apply fal's input schemas; returns the model ids that changed."""
     entries = models.synced_entries()
     try:
-        snapshots = {
-            entry["model"]: input_snapshot(fetch_schema(entry["model"]))
-            for entry in entries
-        }
+        snapshots = {}
+        for entry in entries:
+            try:
+                document = fetch_schema(entry["model"])
+            except urllib.error.HTTPError as exc:
+                if exc.code != 404:
+                    raise
+                continue
+            snapshots[entry["model"]] = input_snapshot(document)
+        if not snapshots:
+            raise RuntimeError("fal has none of the models")
     except Exception as exc:
         # The last stored schemas stay in force. One Sentry issue for all such failures.
         _alert(["sync-failed"], f"Could not read fal input schemas; keeping the last ones: {exc}")
@@ -142,7 +152,12 @@ def sync(db: Session) -> list[str]:
     changed = []
     for entry in entries:
         model_id = entry["model"]
-        old, new = previous.get(model_id), snapshots[model_id]
+        old, new = previous.get(model_id), snapshots.get(model_id)
+        if new is None:
+            if old is not None:
+                changed.append(model_id)
+                _alert([model_id, "missing"], f"{model_id} no longer has an input schema on fal; it was probably removed.")
+            continue
         if old is not None and old != new:
             changed.append(model_id)
             _alert(

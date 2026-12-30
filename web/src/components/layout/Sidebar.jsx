@@ -375,7 +375,7 @@ export default function Sidebar({ health, config, setModels, isOpen, onClose }) 
         </summary>
         <div className="sx-expander-body" style={{ marginTop: 12 }}>
           <div className="sx-monospace-sm" style={{ marginBottom: 8 }}>
-            Optional fal.ai id per slot — blank = stock. E.g. luma/agent/ray/v3.2/reframe
+            Optional fal.ai id per slot — blank = stock. E.g. minimax/h3-max/reframe-video
           </div>
           {MODEL_FIELDS.map(({ key, label }) => {
             const current = modelDraft[key] ?? modelDefaults[key] ?? '';

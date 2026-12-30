@@ -73,7 +73,7 @@ def test_reserve_capture_release_and_idempotency(sessions):
             "upscale_only": False,
             "upscale_engine": "fal",
             "sharpening": 0.0,
-            "outpaint_model": "luma/agent/ray/v3.2/reframe",
+            "outpaint_model": "minimax/h3-max/reframe-video",
             "upscale_model": "fal-ai/bytedance-upscaler/upscale/video",
             "ltx_resolution": "720p",
             "ltx_audio": True,
@@ -81,7 +81,7 @@ def test_reserve_capture_release_and_idempotency(sessions):
             "ltx_prompt_expansion": False,
             "ltx_negative_prompt": "",
             "ltx_loras": [],
-            "luma_resolution": "540p",
+            "minimax_resolution": "480p",
             "seedvr_factor": 2.0,
             "seedvr_target": "1080p",
             "bytedance_target_res": "4k",
@@ -99,22 +99,22 @@ def test_reserve_capture_release_and_idempotency(sessions):
             db, user_id=user.id, kind="video", stage_id="stage", width=1920, height=1080,
             duration=5, params=params,
         )
-        assert quote.credits == 61
+        assert quote.credits == 54
         create_billing_job(
             db, user_id=user.id, job_id="job1", kind="video", payment_source="credits",
             stage_id="stage", params=params, quote_id=quote.id,
         )
-        assert get_wallet(db, user.id)["available_credits"] == 39
-        assert get_wallet(db, user.id)["reserved_credits"] == 61
+        assert get_wallet(db, user.id)["available_credits"] == 46
+        assert get_wallet(db, user.id)["reserved_credits"] == 54
 
         mark_stage_submitted(db, "job1", "outpaint", "fal-request-1")
         capture_stage(db, "job1", "outpaint")
         capture_stage(db, "job1", "outpaint")
         finalize_job_failure(db, "job1")
         wallet = get_wallet(db, user.id)
-        assert wallet["available_credits"] == 59
+        assert wallet["available_credits"] == 66
         assert wallet["reserved_credits"] == 0
-        assert wallet["lifetime_spent"] == 41
+        assert wallet["lifetime_spent"] == 34
 
 
 def test_quote_reuse_and_tamper_are_rejected(sessions):
@@ -199,11 +199,11 @@ def test_concurrent_failure_paths_release_exactly_once(sessions):
         db.commit()
         params = {
             "prompt": "", "upscale_only": False, "upscale_engine": "fal", "sharpening": 0.0,
-            "outpaint_model": "luma/agent/ray/v3.2/reframe",
+            "outpaint_model": "minimax/h3-max/reframe-video",
             "upscale_model": "fal-ai/bytedance-upscaler/upscale/video",
             "ltx_resolution": "720p", "ltx_audio": True, "ltx_guidance": 1.0,
             "ltx_prompt_expansion": False, "ltx_negative_prompt": "", "ltx_loras": [],
-            "luma_resolution": "540p", "seedvr_factor": 2.0, "seedvr_target": "1080p",
+            "minimax_resolution": "480p", "seedvr_factor": 2.0, "seedvr_target": "1080p",
             "bytedance_target_res": "4k", "bytedance_target_fps": "30fps",
             "bytedance_tier": "fast", "bytedance_preset": "general",
             "bytedance_fidelity": "medium", "trim_enabled": False,
@@ -243,11 +243,11 @@ def test_repeated_success_finalizes_capture_exactly_once(sessions):
         db.commit()
         params = {
             "prompt": "", "upscale_only": True, "upscale_engine": "fal", "sharpening": 0.0,
-            "outpaint_model": "luma/agent/ray/v3.2/reframe",
+            "outpaint_model": "minimax/h3-max/reframe-video",
             "upscale_model": "fal-ai/bytedance-upscaler/upscale/video",
             "ltx_resolution": "720p", "ltx_audio": True, "ltx_guidance": 1.0,
             "ltx_prompt_expansion": False, "ltx_negative_prompt": "", "ltx_loras": [],
-            "luma_resolution": "540p", "seedvr_factor": 2.0, "seedvr_target": "1080p",
+            "minimax_resolution": "480p", "seedvr_factor": 2.0, "seedvr_target": "1080p",
             "bytedance_target_res": "1080p", "bytedance_target_fps": "30fps",
             "bytedance_tier": "fast", "bytedance_preset": "general",
             "bytedance_fidelity": "medium", "trim_enabled": False,
@@ -290,11 +290,11 @@ def test_success_after_stage_release_defers_to_reconciliation(sessions):
         db.commit()
         params = {
             "prompt": "", "upscale_only": False, "upscale_engine": "fal", "sharpening": 0.0,
-            "outpaint_model": "luma/agent/ray/v3.2/reframe",
+            "outpaint_model": "minimax/h3-max/reframe-video",
             "upscale_model": "fal-ai/bytedance-upscaler/upscale/video",
             "ltx_resolution": "720p", "ltx_audio": True, "ltx_guidance": 1.0,
             "ltx_prompt_expansion": False, "ltx_negative_prompt": "", "ltx_loras": [],
-            "luma_resolution": "540p", "seedvr_factor": 2.0, "seedvr_target": "1080p",
+            "minimax_resolution": "480p", "seedvr_factor": 2.0, "seedvr_target": "1080p",
             "bytedance_target_res": "4k", "bytedance_target_fps": "30fps",
             "bytedance_tier": "fast", "bytedance_preset": "general",
             "bytedance_fidelity": "medium", "trim_enabled": False,
@@ -322,11 +322,11 @@ def test_mark_stage_submitted_keeps_first_request_id(sessions):
         db.commit()
         params = {
             "prompt": "", "upscale_only": True, "upscale_engine": "fal", "sharpening": 0.0,
-            "outpaint_model": "luma/agent/ray/v3.2/reframe",
+            "outpaint_model": "minimax/h3-max/reframe-video",
             "upscale_model": "fal-ai/bytedance-upscaler/upscale/video",
             "ltx_resolution": "720p", "ltx_audio": True, "ltx_guidance": 1.0,
             "ltx_prompt_expansion": False, "ltx_negative_prompt": "", "ltx_loras": [],
-            "luma_resolution": "540p", "seedvr_factor": 2.0, "seedvr_target": "1080p",
+            "minimax_resolution": "480p", "seedvr_factor": 2.0, "seedvr_target": "1080p",
             "bytedance_target_res": "1080p", "bytedance_target_fps": "30fps",
             "bytedance_tier": "fast", "bytedance_preset": "general",
             "bytedance_fidelity": "medium", "trim_enabled": False,
@@ -355,11 +355,11 @@ def test_insufficient_balance_restores_quote_for_retry(sessions):
         db.commit()
         params = {
             "prompt": "", "upscale_only": False, "upscale_engine": "fal", "sharpening": 0.0,
-            "outpaint_model": "luma/agent/ray/v3.2/reframe",
+            "outpaint_model": "minimax/h3-max/reframe-video",
             "upscale_model": "fal-ai/bytedance-upscaler/upscale/video",
             "ltx_resolution": "720p", "ltx_audio": True, "ltx_guidance": 1.0,
             "ltx_prompt_expansion": False, "ltx_negative_prompt": "", "ltx_loras": [],
-            "luma_resolution": "540p", "seedvr_factor": 2.0, "seedvr_target": "1080p",
+            "minimax_resolution": "480p", "seedvr_factor": 2.0, "seedvr_target": "1080p",
             "bytedance_target_res": "4k", "bytedance_target_fps": "30fps",
             "bytedance_tier": "fast", "bytedance_preset": "general",
             "bytedance_fidelity": "medium", "trim_enabled": False,
@@ -370,7 +370,7 @@ def test_insufficient_balance_restores_quote_for_retry(sessions):
             db, user_id=user.id, kind="video", stage_id="rq-stage",
             width=1920, height=1080, duration=5, params=params,
         )
-        assert quote.credits == 61
+        assert quote.credits == 54
         with pytest.raises(InsufficientCredits):
             create_billing_job(
                 db, user_id=user.id, job_id="rq-job", kind="video", payment_source="credits",
@@ -388,7 +388,7 @@ def test_insufficient_balance_restores_quote_for_retry(sessions):
             db, user_id=user.id, job_id="rq-job", kind="video", payment_source="credits",
             stage_id="rq-stage", params=params, quote_id=quote.id,
         )
-        assert get_wallet(db, user.id)["reserved_credits"] == 61
+        assert get_wallet(db, user.id)["reserved_credits"] == 54
 
 
 def test_swapped_upload_between_quote_and_submit_is_rejected(sessions, tmp_path):
@@ -767,11 +767,11 @@ def test_timeout_keeps_submitted_stage_reserved_until_reconciled(sessions):
         db.commit()
         params = {
             "prompt": "", "upscale_only": False, "upscale_engine": "fal", "sharpening": 0.0,
-            "outpaint_model": "luma/agent/ray/v3.2/reframe",
+            "outpaint_model": "minimax/h3-max/reframe-video",
             "upscale_model": "fal-ai/bytedance-upscaler/upscale/video",
             "ltx_resolution": "720p", "ltx_audio": True, "ltx_guidance": 1.0,
             "ltx_prompt_expansion": False, "ltx_negative_prompt": "", "ltx_loras": [],
-            "luma_resolution": "540p", "seedvr_factor": 2.0, "seedvr_target": "1080p",
+            "minimax_resolution": "480p", "seedvr_factor": 2.0, "seedvr_target": "1080p",
             "bytedance_target_res": "4k", "bytedance_target_fps": "30fps",
             "bytedance_tier": "fast", "bytedance_preset": "general",
             "bytedance_fidelity": "medium", "trim_enabled": False,
@@ -814,11 +814,11 @@ def test_reaper_releases_stale_never_submitted_reservations(sessions, monkeypatc
         db.commit()
         params = {
             "prompt": "", "upscale_only": True, "upscale_engine": "fal", "sharpening": 0.0,
-            "outpaint_model": "luma/agent/ray/v3.2/reframe",
+            "outpaint_model": "minimax/h3-max/reframe-video",
             "upscale_model": "fal-ai/bytedance-upscaler/upscale/video",
             "ltx_resolution": "720p", "ltx_audio": True, "ltx_guidance": 1.0,
             "ltx_prompt_expansion": False, "ltx_negative_prompt": "", "ltx_loras": [],
-            "luma_resolution": "540p", "seedvr_factor": 2.0, "seedvr_target": "1080p",
+            "minimax_resolution": "480p", "seedvr_factor": 2.0, "seedvr_target": "1080p",
             "bytedance_target_res": "1080p", "bytedance_target_fps": "30fps",
             "bytedance_tier": "fast", "bytedance_preset": "general",
             "bytedance_fidelity": "medium", "trim_enabled": False,
@@ -858,11 +858,11 @@ def test_reaper_only_releases_submitted_stages_without_request_id(sessions, monk
         db.commit()
         params = {
             "prompt": "", "upscale_only": False, "upscale_engine": "fal", "sharpening": 0.0,
-            "outpaint_model": "luma/agent/ray/v3.2/reframe",
+            "outpaint_model": "minimax/h3-max/reframe-video",
             "upscale_model": "fal-ai/bytedance-upscaler/upscale/video",
             "ltx_resolution": "720p", "ltx_audio": True, "ltx_guidance": 1.0,
             "ltx_prompt_expansion": False, "ltx_negative_prompt": "", "ltx_loras": [],
-            "luma_resolution": "540p", "seedvr_factor": 2.0, "seedvr_target": "1080p",
+            "minimax_resolution": "480p", "seedvr_factor": 2.0, "seedvr_target": "1080p",
             "bytedance_target_res": "4k", "bytedance_target_fps": "30fps",
             "bytedance_tier": "fast", "bytedance_preset": "general",
             "bytedance_fidelity": "medium", "trim_enabled": False,

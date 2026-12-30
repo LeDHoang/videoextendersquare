@@ -542,7 +542,7 @@ def start_video_process(
     }, model_defaults(db))
 
     if cloud_required and extend:
-        # Ray 3.2 reframe rejects sources over 10 s; refuse before the
+        # A reframe model rejects sources over its limit; refuse before the
         # reservation or any fal call (BYOK jobs never pass a quote).
         try:
             validate_outpaint_source(_duration, params)

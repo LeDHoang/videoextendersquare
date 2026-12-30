@@ -58,9 +58,9 @@ def test_example_credits_match_the_quote_a_job_would_get():
 
 
 def test_a_model_with_credits_turned_off_is_left_out(monkeypatch):
-    target = next(e for e in models.VIDEO_OUTPAINT if e["model"] == "luma/agent/ray/v3.2/reframe")
+    target = next(e for e in models.VIDEO_OUTPAINT if e["model"] == "minimax/h3-max/reframe-video")
     monkeypatch.setitem(target, "credit_enabled", False)
-    assert "luma/agent/ray/v3.2/reframe" not in {e["model"] for e in price_examples()}
+    assert "minimax/h3-max/reframe-video" not in {e["model"] for e in price_examples()}
 
 
 @pytest.fixture

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { extendPlusBillingParameters, imageBillingParameters, matchesTarget, stagedItemNeedsCloud, videoBillingParameters } from '../../utils/cloudBilling.js';
 import { nearestAspect } from '../../utils/aspect.js';
-import { H3_REFRAME, LTX25_REFRAME, offeredValue, rateTiers, topTier, videoOptions } from '../../utils/modelOptions.js';
+import { H3_REFRAME, LTX25_REFRAME, offeredValue, rateTiers, videoOptions } from '../../utils/modelOptions.js';
 
 // Extender settings for the Upload Studio, one hook per media kind. Each kind
 // keeps its own settings for the whole visit (like the standalone /image and
@@ -34,7 +34,6 @@ export const MAX_LORAS = 3;
 const CREDIT_VIDEO_OUTPAINT_MODELS = new Set([
   'fal-ai/ltx-2.3-quality/outpaint',
   'fal-ai/ltx-2.3-quality/outpaint/lora',
-  'luma/agent/ray/v3.2/reframe',
   H3_REFRAME,
   LTX25_REFRAME,
 ]);
@@ -250,8 +249,6 @@ export function useVideoExtendConfig(models) {
     ltxPromptExpansion,
     ltxNegativePrompt,
     ltxLoras: loraList,
-    // No Ray 3.2 resolution selector either: default to 1080p ($0.36/s).
-    lumaResolution: topTier(outpaintCatalog, 'luma/agent/ray/v3.2/reframe', '1080p'),
     minimaxResolution: minimaxRes,
     minimaxSeed,
     ltx25Resolution: ltx25Res,
@@ -273,7 +270,7 @@ export function useVideoExtendConfig(models) {
   const shapeParametersFor = (meta) => ({ ...parameters, target_aspect: upscaleOnly ? nearestOf(meta) : target.shapeFor(meta) });
   // The longest part of a clip a job may take, or null when it takes all of it.
   // Cloud jobs bill per second, so a long clip is cut to the outpaint model's
-  // limit (Ray 3.2: 10 s, MiniMax credits: 10 s), else to 15 s.
+  // limit (MiniMax credits: 10 s), else to 15 s.
   const trimMaxFor = (meta) => {
     if (extendPlus) return TRIM_MAX_SECONDS;
     const base = shapeParametersFor(meta);

@@ -1,8 +1,7 @@
-"""Ray 3.2 reframe accepts a source of 10 s or less.
+"""A reframe model refuses a source over its limit (MiniMax H3: 300 s).
 
-The quote path refuses longer selections (tests/test_pricing.py); these tests
-cover the /api/video/process gate, which BYOK jobs reach without a quote, and
-the worker's own check before any fal upload.
+These tests cover the /api/video/process gate, which BYOK jobs reach without a
+quote, and the worker's own check before any fal upload.
 """
 
 from __future__ import annotations
@@ -23,7 +22,7 @@ from server.social import auth
 from server.social.database import Base, get_db
 
 PASSWORD = "correct-horse-battery-99"
-RAY = "luma/agent/ray/v3.2/reframe"
+H3 = "minimax/h3-max/reframe-video"
 
 
 @pytest.fixture
@@ -33,7 +32,7 @@ def app(tmp_path, monkeypatch):
         auth, "PASSWORD_HASHER", PasswordHasher(time_cost=1, memory_cost=1024, parallelism=1)
     )
     engine = create_engine(
-        "sqlite:///" + str(tmp_path / "ray-limit.db"),
+        "sqlite:///" + str(tmp_path / "source-limit.db"),
         connect_args={"check_same_thread": False},
     )
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
@@ -72,7 +71,7 @@ def _stage(tmp_path, user, stage_id):
 
 
 def _submit(client, stage_id, **form):
-    data = {"stage_id": stage_id, "outpaint_model": RAY, "payment_source": "byok", **form}
+    data = {"stage_id": stage_id, "outpaint_model": H3, "payment_source": "byok", **form}
     return client.post(
         "/api/video/process",
         data=data,
@@ -84,21 +83,21 @@ def _no_billing(*_args, **_kwargs):
     raise AssertionError("billing must not start for a source over the limit")
 
 
-def test_process_refuses_ray_source_over_ten_seconds(app, tmp_path, monkeypatch):
-    monkeypatch.setattr(video_router, "get_video_dimensions_and_duration", lambda *_a, **_k: (1080, 1920, 12.0))
+def test_process_refuses_a_source_over_the_limit(app, tmp_path, monkeypatch):
+    monkeypatch.setattr(video_router, "get_video_dimensions_and_duration", lambda *_a, **_k: (1080, 1920, 301.0))
     monkeypatch.setattr(video_router, "create_billing_job", _no_billing)
     monkeypatch.setattr(video_router, "require_billing_secrets", lambda: None)
     with TestClient(app) as client:
-        user = _register(client, "ray_limit_user")
-        _stage(tmp_path, user, "ray-long")
+        user = _register(client, "over_limit_user")
+        _stage(tmp_path, user, "limit-long")
         try:
-            response = _submit(client, "ray-long")
+            response = _submit(client, "limit-long")
             assert response.status_code == 400, response.text
             detail = response.json()["detail"]
             assert detail["code"] == "SOURCE_TOO_LONG"
-            assert "10 s or less" in detail["message"]
+            assert "300 s or less" in detail["message"]
         finally:
-            video_router.STAGED_UPLOADS.pop("ray-long", None)
+            video_router.STAGED_UPLOADS.pop("limit-long", None)
 
 
 def test_process_gate_uses_trimmed_segment_and_skips_square(app, tmp_path, monkeypatch):
@@ -108,28 +107,28 @@ def test_process_gate_uses_trimmed_segment_and_skips_square(app, tmp_path, monke
         reached.append(True)
         raise video_router.BillingError("stop here")
 
-    monkeypatch.setattr(video_router, "get_video_dimensions_and_duration", lambda *_a, **_k: (1080, 1920, 30.0))
+    monkeypatch.setattr(video_router, "get_video_dimensions_and_duration", lambda *_a, **_k: (1080, 1920, 400.0))
     monkeypatch.setattr(video_router, "create_billing_job", _billing_reached)
     monkeypatch.setattr(video_router, "resolve_fal_key", lambda *_a, **_k: "key")
     monkeypatch.setattr(video_router, "require_billing_secrets", lambda: None)
     with TestClient(app) as client:
-        user = _register(client, "ray_trim_user")
-        _stage(tmp_path, user, "ray-trim")
+        user = _register(client, "limit_trim_user")
+        _stage(tmp_path, user, "limit-trim")
         try:
-            response = _submit(client, "ray-trim", trim_enabled="true", trim_start="4", trim_duration="9")
+            response = _submit(client, "limit-trim", trim_enabled="true", trim_start="4", trim_duration="9")
             # Past the length gate: the stubbed billing step answered.
             assert response.status_code == 409, response.text
             assert reached == [True]
-            bad = _submit(client, "ray-trim", luma_resolution="4k")
+            bad = _submit(client, "limit-trim", luma_resolution="4k")
             assert bad.status_code == 400
             assert bad.json()["detail"] == "Invalid luma_resolution"
         finally:
-            video_router.STAGED_UPLOADS.pop("ray-trim", None)
+            video_router.STAGED_UPLOADS.pop("limit-trim", None)
 
 
-def test_worker_refuses_long_ray_source_before_upload(tmp_path, monkeypatch):
+def test_worker_refuses_a_long_source_before_upload(tmp_path, monkeypatch):
     uploads = []
-    monkeypatch.setattr(video_worker, "get_video_dimensions_and_duration", lambda *_a, **_k: (1080, 1920, 10.5))
+    monkeypatch.setattr(video_worker, "get_video_dimensions_and_duration", lambda *_a, **_k: (1080, 1920, 300.5))
 
     class _FakeFal:
         def __init__(self, *_a, **_k):
@@ -141,8 +140,8 @@ def test_worker_refuses_long_ray_source_before_upload(tmp_path, monkeypatch):
     monkeypatch.setattr(video_worker.fal_client, "SyncClient", _FakeFal)
     source = tmp_path / "long.mp4"
     source.write_bytes(b"x")
-    with pytest.raises(ValueError, match="10 s or less"):
-        video_worker.process_video(str(source), "", fal_key="key", outpaint_model=RAY)
+    with pytest.raises(ValueError, match="300 s or less"):
+        video_worker.process_video(str(source), "", fal_key="key", outpaint_model=H3)
     assert uploads == []
 
 

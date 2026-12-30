@@ -19,7 +19,7 @@ Generatively extend canvas borders to 1:1 square (2048×2048) with instant paddi
 ![Image Processing Interface](docs/images/image_extender.png)
 
 ### 2. Video Extender & Live Cost Breakdown
-Full outpaint + upscale pipeline featuring Bytedance Video Upscaler, LTX 2.3, Luma Ray 3.2, local hardware HEVC master encoding, and live pre-render billing estimator.
+Full outpaint + upscale pipeline featuring Bytedance Video Upscaler, LTX 2.3, MiniMax H3 Max, LTX 2.5, local hardware HEVC master encoding, and live pre-render billing estimator.
 ![Video Processing Interface](docs/images/video_extender.png)
 
 ### 3. WebXR 4K Reels Player (Desktop Viewport with Dynamic Glow)
@@ -67,7 +67,7 @@ Diagnostic desktop tool replicating the exact Three.js 3D WebXR coordinate space
 
 ### 🎨 Generative 1:1 Square Outpainting & 4K Encoding
 - **Dual Pipeline Modes**:
-  - **OUTPAINT + UPSCALE**: Generatively extends portrait/landscape videos to 1:1 square via supported `fal.ai` models (LTX 2.3, Luma Ray 3.2 Reframe, or Wan VACE) before upscaling.
+  - **OUTPAINT + UPSCALE**: Generatively extends portrait/landscape videos to 1:1 square via supported `fal.ai` models (LTX 2.3, MiniMax H3 Max Reframe or LTX 2.5 Reframe) before upscaling.
   - **UPSCALE ONLY**: Runs through supported Fal upscalers when FAL AI is selected; NO UPSCALE only reshapes the frame locally.
 - **Bytedance Video Upscaler Integration**:
   - Model ID: `fal-ai/bytedance-upscaler/upscale/video`
@@ -253,7 +253,7 @@ videoextendersquare/
 ├── tests/                  # Backend integration tests (incl. test_reel_packs.py)
 ├── pipeline/               # Core media transformation workers
 │   ├── image_worker.py     # Flux outpainting & FAL upscaling
-│   ├── video_worker.py     # Video outpainting (LTX/Luma/Wan) & HEVC encoding
+│   ├── video_worker.py     # Video outpainting (LTX/MiniMax) & HEVC encoding
 │   └── utils.py            # Geometric padding math & FFmpeg probing
 ├── ui/assets/              # WebGL & WebXR shaders (webxr_vr.js, reels.html)
 └── docs/images/            # High-resolution documentation screenshots

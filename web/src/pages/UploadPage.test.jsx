@@ -85,7 +85,6 @@ const MODELS = {
   video_outpaint_catalog: [
     { label: 'LTX 2.3 Quality', model: 'fal-ai/ltx-2.3-quality/outpaint', is_custom: false, credit_enabled: true },
     { label: 'LTX 2.3 Quality + LoRA', model: 'fal-ai/ltx-2.3-quality/outpaint/lora', is_custom: false, credit_enabled: true },
-    { label: 'Luma Ray 3.2 Reframe', model: 'luma/agent/ray/v3.2/reframe', is_custom: false, credit_enabled: true, max_source_seconds: 10 },
     { label: 'MiniMax H3 Max Reframe', model: 'minimax/h3-max/reframe-video', is_custom: false, credit_enabled: true, credit_max_seconds: 10, resolution_rates: { '480p': '0.05', '768p': '0.08', '1080p': '0.16' } },
     { label: 'LTX 2.5 Reframe', model: 'lightricks/ltx-2.5/reframe', is_custom: false, credit_enabled: true, resolution_rates: { '720p': '0.10', '1080p': '0.20' } },
   ],
@@ -265,8 +264,8 @@ describe('UploadPage — video extender parity', () => {
     expect(await screen.findByText('MAX 15s')).toBeInTheDocument();
     expect(range()).toHaveAttribute('aria-valuetext', '00:00.00 to 00:15.00');
     expect(screen.getByRole('checkbox', { name: 'SOUND' })).toBeChecked();
-    // Ray 3.2 takes 10s at most.
-    fireEvent.click(radio('Outpaint Model', /Luma Ray 3\.2/));
+    // MiniMax takes 10s at most on credits.
+    fireEvent.click(radio('Outpaint Model', /MiniMax H3 Max/));
     expect(screen.getByText('MAX 10s')).toBeInTheDocument();
     expect(range()).toHaveAttribute('aria-valuetext', '00:00.00 to 00:10.00');
     // Original with no upscale makes the whole clip.

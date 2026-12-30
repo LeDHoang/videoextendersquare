@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
@@ -43,7 +44,23 @@ def _alert(fingerprint: list[str], message: str) -> None:
 
 
 def fetch_prices(key: str, endpoint_ids: list[str]) -> dict[str, dict]:
-    """fal's price rows keyed by endpoint id; ids fal does not know are absent."""
+    """fal's price rows keyed by endpoint id; ids fal does not know are absent.
+
+    One removed id makes fal answer 404 for the whole request. Halving the list
+    finds it in fewer calls than asking per model; fal limits quick calls.
+    """
+    try:
+        return _fetch_rows(key, endpoint_ids)
+    except urllib.error.HTTPError as exc:
+        if exc.code != 404:
+            raise
+    if len(endpoint_ids) == 1:
+        return {}
+    middle = len(endpoint_ids) // 2
+    return {**fetch_prices(key, endpoint_ids[:middle]), **fetch_prices(key, endpoint_ids[middle:])}
+
+
+def _fetch_rows(key: str, endpoint_ids: list[str]) -> dict[str, dict]:
     rows: dict[str, dict] = {}
     cursor = None
     while True:
@@ -146,6 +163,8 @@ def sync(db: Session) -> list[str]:
     entries = models.synced_entries()
     try:
         fetched = fetch_prices(key, [entry["model"] for entry in entries])
+        if not fetched:
+            raise RuntimeError("fal lists none of the models")
     except Exception as exc:
         # The last stored prices stay in force. One Sentry issue for all such failures.
         _alert(["sync-failed"], f"Could not read fal prices; keeping the last ones: {exc}")
