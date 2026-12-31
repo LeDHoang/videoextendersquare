@@ -1,4 +1,5 @@
 // Fetch wrapper shared by development (Vite proxy) and production.
+import { serverMessage } from '../i18n/serverErrors.js';
 
 export class ApiError extends Error {
   constructor(message, status, code, detail, retryAfter = null) {
@@ -56,7 +57,8 @@ async function handle(res) {
     const retryAfter =
       parseRetryAfter(res.headers?.get?.('Retry-After')) ??
       (detail && typeof detail === 'object' ? parseRetryAfter(detail.retry_after) : null);
-    throw new ApiError(message, res.status, code, detail, retryAfter);
+    // The server words its errors in English; known ones show in the viewer's language.
+    throw new ApiError(serverMessage(message), res.status, code, detail, retryAfter);
   }
   return body;
 }
