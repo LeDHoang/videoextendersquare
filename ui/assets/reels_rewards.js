@@ -1,6 +1,23 @@
 (function (root) {
   'use strict';
 
+  // An English label in the viewer's language (window.ECHO_I18N from web/src/i18n); its key is
+  // 'vrc.' + its words, as in vr_ui_canvas.js. {name} takes vars.name. No app: the English.
+  function lbl(text, vars) {
+    if (typeof text !== 'string' || !text) return text;
+    const key = 'vrc.' + text.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+    const api = typeof window !== 'undefined' && window.ECHO_I18N && typeof window.ECHO_I18N.t === 'function' ? window.ECHO_I18N : null;
+    let out = text;
+    if (api) {
+      try {
+        const got = api.t(key, text, vars);
+        if (typeof got === 'string' && got) out = got;
+      } catch (e) { /* keep the English */ }
+    }
+    if (vars) out = out.replace(/\{(\w+)\}/g, (whole, name) => (vars[name] === undefined ? whole : String(vars[name])));
+    return out;
+  }
+
   function thresholdMs(mediaType, durationMs) {
     // The app sets ECHO_REEL_REWARDS from /api/config (features.reel_rewards). While rewards are
     // off no watch earns one, so the player sends no claim (it would answer 503 REWARDS_DISABLED).
@@ -14,15 +31,15 @@
   function progressMessage(result) {
     const payload = result || {};
     if (payload.credit_awarded) {
-      const today = Number(payload.credits_earned_today || 0) + '/5 TODAY';
+      const earned = Number(payload.credits_earned_today || 0);
       const amount = Math.max(1, Number(payload.credits_awarded_amount || 1));
-      if (payload.jackpot) return 'JACKPOT! +' + amount + ' ECHO CREDITS · ' + today;
-      return '+1 ECHO CREDIT · ' + Number(payload.credits_earned_today || 0) + '/5 EARNED TODAY';
+      if (payload.jackpot) return lbl('JACKPOT! +{amount} ECHO CREDITS · {n}/5 TODAY', { amount, n: earned });
+      return lbl('+1 ECHO CREDIT · {n}/5 EARNED TODAY', { n: earned });
     }
-    if (payload.daily_cap_reached) return 'DAILY REEL CREDIT CAP REACHED';
+    if (payload.daily_cap_reached) return lbl('DAILY REEL CREDIT CAP REACHED');
     const progress = Math.max(0, Number(payload.progress || 0));
     const target = Math.max(1, Number(payload.target || 10));
-    return progress + '/' + target + ' ELIGIBLE REELS · ' + Math.max(0, target - progress) + ' TO NEXT CREDIT';
+    return lbl('{progress}/{target} ELIGIBLE REELS · {left} TO NEXT CREDIT', { progress, target, left: Math.max(0, target - progress) });
   }
 
   const api = { thresholdMs, progressMessage };

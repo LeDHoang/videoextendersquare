@@ -729,3 +729,37 @@ test('the nav bar has the dock\'s corner radius at the same physical size', () =
   // Without VRUICanvas the fallback mirrors the dock's 800 px fitted width.
   assert.equal(loadCanvas().navRadiusPx(), 8 * 1536 / 800);
 });
+
+test('nav bar ends in a language tile that moves to the next language', () => {
+  const window = {
+    ECHO_I18N: {
+      lang: 'vi',
+      languages: [{ code: 'en', short: 'EN' }, { code: 'vi', short: 'VI' }, { code: 'ja', short: '日本語' }],
+      t: (key, fallback) => ({ 'vr.nav.explore': 'KHÁM PHÁ', 'vr.language': 'NGÔN NGỮ' }[key] || fallback),
+    },
+  };
+  vm.runInNewContext(source, { window });
+  const sc = window.VRShellCanvas;
+  const lang = sc.langSwitchRect();
+  const theme = sc.themeSwitchRect();
+  assert.ok(lang.x >= theme.x + theme.w, 'language tile sits right of the day / night switch');
+  assert.ok(lang.x + lang.w <= sc.NAV_W);
+  assert.equal(lang.w, theme.w);
+  assert.deepEqual({ ...sc.resolveNavHit(lang.x + lang.w / 2, lang.y + lang.h / 2) }, { action: 'lang', arg: 'ja' });
+  window.ECHO_I18N.lang = 'ja';
+  assert.deepEqual({ ...sc.resolveNavHit(lang.x + lang.w / 2, lang.y + lang.h / 2) }, { action: 'lang', arg: 'en' });
+  window.ECHO_I18N.lang = 'vi';
+  const { ctx, texts } = recordingCtx();
+  sc.renderNavBar(ctx, { open: false, tab: '', unread: 0 }, '');
+  assert.ok(texts.includes('KHÁM PHÁ'), 'nav labels follow the language');
+  assert.ok(texts.includes('VI') && texts.includes('NGÔN NGỮ'), 'the tile shows the language');
+});
+
+test('wrapLines breaks Chinese, Japanese and Korean text that has no spaces', () => {
+  const sc = loadCanvas();
+  const { ctx } = recordingCtx();
+  const lines = sc.wrapLines(ctx, '東京の夜景を空から眺める旅の記録です', 80, 3);
+  assert.ok(lines.length > 1, 'a line with no spaces still wraps');
+  for (const line of lines.slice(0, -1)) assert.ok(ctx.measureText(line).width <= 80, line);
+  assert.deepEqual([...sc.wrapLines(ctx, 'one two three', 1000, 2)], ['one two three']);
+});

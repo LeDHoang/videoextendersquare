@@ -502,7 +502,7 @@ test('a data-theme change repaints each canvas once', () => {
   const base = { ...rec.counts };
   assert.equal(observers.length, 1);
   assert.equal(observers[0].target, renderer.__document.documentElement);
-  assert.deepEqual([...observers[0].options.attributeFilter], ['data-theme']);
+  assert.deepEqual([...observers[0].options.attributeFilter], ['data-theme', 'lang']);
 
   observers[0].target.setAttribute('data-theme', 'dark');
   observers[0].callback([]);

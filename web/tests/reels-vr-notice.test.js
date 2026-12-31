@@ -109,7 +109,7 @@ test('VR button gates enterVR on the notice and the copy says pose stays on-devi
   assert.ok(start, 'startImmersiveSession present');
   assert.match(start[1], /^\s*try \{\s*const session = await WebXRVR\.enterVR\(\);/);
 
-  const text = html.match(/<p class="reels-vr-notice-text" id="vrNoticeText">([^<]*)<\/p>/);
+  const text = html.match(/<p class="reels-vr-notice-text" id="vrNoticeText"[^>]*>([^<]*)<\/p>/);
   assert.ok(text, 'notice text present');
   assert.match(text[1], /head and hand position/);
   assert.match(text[1], /on your device only/);

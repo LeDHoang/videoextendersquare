@@ -11,6 +11,45 @@
 })(typeof window !== 'undefined' ? window : this, function () {
   'use strict';
 
+  // ECHO's own words in the viewer's language. The React app publishes window.ECHO_I18N
+  // (web/src/i18n); without it (a bare VM, a test) the English is drawn. A label's key is
+  // 'vrc.' + its English words (PLAY -> vrc.play, ZOOM OUT -> vrc.zoom_out).
+  function tr(key, fallback, vars) {
+    const api = typeof window !== 'undefined' && window.ECHO_I18N && typeof window.ECHO_I18N.t === 'function' ? window.ECHO_I18N : null;
+    let text = fallback;
+    if (api) {
+      try {
+        const got = api.t(key, fallback, vars);
+        if (typeof got === 'string' && got) text = got;
+      } catch (e) { /* keep the English */ }
+    }
+    if (vars && typeof text === 'string') text = text.replace(/\{(\w+)\}/g, (whole, name) => (vars[name] === undefined ? whole : String(vars[name])));
+    return text;
+  }
+  function labelKey(text) {
+    return 'vrc.' + String(text).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+  }
+  function lbl(text) {
+    return typeof text === 'string' && text ? tr(labelKey(text), text) : text;
+  }
+  // Draws text no wider than maxW: the font shrinks (to 9px at least), then comes back.
+  function fillFit(ctx, text, x, y, maxW) {
+    const font = ctx.font;
+    const width = () => {
+      const m = typeof ctx.measureText === 'function' ? ctx.measureText(text) : null;
+      return m && typeof m.width === 'number' ? m.width : 0;
+    };
+    if (maxW > 0) {
+      let size = Number((/(\d+(?:\.\d+)?)px/.exec(font) || [])[1]) || 0;
+      while (size > 9 && width() > maxW) {
+        size -= 1;
+        ctx.font = font.replace(/\d+(?:\.\d+)?px/, size + 'px');
+      }
+    }
+    ctx.fillText(text, x, y);
+    ctx.font = font;
+  }
+
   const CONTROLS_W = 1024;
   const CONTROLS_H = 384;
   const GUIDE_W = 440;
@@ -184,12 +223,12 @@
     const t = Date.parse(iso);
     if (!isFinite(t)) return '';
     const seconds = Math.max(0, (Date.now() - t) / 1000);
-    if (seconds < 60) return 'JUST NOW';
-    if (seconds < 3600) return Math.floor(seconds / 60) + 'M AGO';
-    if (seconds < 86400) return Math.floor(seconds / 3600) + 'H AGO';
-    if (seconds < 86400 * 30) return Math.floor(seconds / 86400) + 'D AGO';
-    if (seconds < 86400 * 365) return Math.floor(seconds / (86400 * 30)) + 'MO AGO';
-    return Math.floor(seconds / (86400 * 365)) + 'Y AGO';
+    if (seconds < 60) return tr('rp.justNow', 'JUST NOW');
+    if (seconds < 3600) return tr('rp.minAgo', '{n}M AGO', { n: Math.floor(seconds / 60) });
+    if (seconds < 86400) return tr('rp.hourAgo', '{n}H AGO', { n: Math.floor(seconds / 3600) });
+    if (seconds < 86400 * 30) return tr('rp.dayAgo', '{n}D AGO', { n: Math.floor(seconds / 86400) });
+    if (seconds < 86400 * 365) return tr('rp.monthAgo', '{n}MO AGO', { n: Math.floor(seconds / (86400 * 30)) });
+    return tr('rp.yearAgo', '{n}Y AGO', { n: Math.floor(seconds / (86400 * 365)) });
   }
 
   function getInitials(name) {
@@ -685,10 +724,10 @@
     ctx.font = `600 11px ${TOKENS.font.mono}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText('EARTH ATLAS', 36, 24);
+    ctx.fillText(lbl('EARTH ATLAS'), 36, 24);
     ctx.fillStyle = T.ink;
     ctx.font = `12px ${TOKENS.font.mono}`;
-    ctx.fillText(String(earth.location || 'WORLD').toUpperCase().slice(0, 40), 144, 24);
+    ctx.fillText(String(earth.location || lbl('WORLD')).toUpperCase().slice(0, 40), 144, 24);
 
     // Exit (the way back to reels is the nav bar's REELS tab)
     ctx.lineWidth = 1;
@@ -731,8 +770,9 @@
       ctx.fillStyle = T.ink3;
       ctx.font = `600 10px ${TOKENS.font.mono}`;
       ctx.textAlign = 'left';
-      ctx.fillText(cell.k, kx, my);
-      const vx = kx + ctx.measureText(cell.k).width + 8;
+      const cellKey = lbl(cell.k);
+      ctx.fillText(cellKey, kx, my);
+      const vx = kx + ctx.measureText(cellKey).width + 8;
       const room = cx + cell.w - 12 - vx;
       if (cell.zoom) {
         // Zoom meter (scrubber-style track, vermilion fill) + percent.
@@ -786,8 +826,9 @@
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       // A long label (RESET ROTATION) starts clear of the icon.
-      const tw = ctx.measureText(btn.label).width;
-      ctx.fillText(btn.label, Math.max(btn.x + btn.w / 2, btn.x + 40 + tw / 2), btn.y + btn.h / 2);
+      const btnLabel = lbl(btn.label);
+      const tw = Math.min(ctx.measureText(btnLabel).width, btn.w - 48);
+      fillFit(ctx, btnLabel, Math.max(btn.x + btn.w / 2, btn.x + 40 + tw / 2), btn.y + btn.h / 2, btn.w - 48);
     }
   }
 
@@ -795,7 +836,7 @@
   function dockItemTitle(item) {
     if (!item) return '';
     const path = String(item.path || item.rel_path || '');
-    return String(item.title || item.filename || path.split('/').pop() || 'UNTITLED REEL');
+    return String(item.title || item.filename || path.split('/').pop() || lbl('UNTITLED REEL'));
   }
 
   function renderControlsCanvas(ctx, options = {}) {
@@ -885,7 +926,7 @@
     ctx.fillText('ECHO', 58, 24);
 
     let dispName = packMode && packContext
-      ? (packContext.title || 'UNTITLED PACK')
+      ? (packContext.title || lbl('UNTITLED PACK'))
       : dockItemTitle(item);
     if (dispName.length > 21) dispName = dispName.slice(0, 20) + '…';
     ctx.fillStyle = T.ink2;
@@ -926,7 +967,7 @@
       ctx.fillStyle = (screenHover || screenPicker) ? T.ink : T.ink2;
       ctx.font = `600 12.1px ${TOKENS.font.mono}`;
       ctx.textAlign = 'center';
-      ctx.fillText(screenBtn.label, screenBtn.x + screenBtn.w / 2, 24);
+      fillFit(ctx, lbl(screenBtn.label), screenBtn.x + screenBtn.w / 2, 24, screenBtn.w - 6);
       ctx.textAlign = 'left';
     }
 
@@ -970,7 +1011,7 @@
       drawIcon(ctx, 'more', earthButton.x + 16, 24, 16, queueActive ? T.ink : T.ink2);
       ctx.fillStyle = queueActive ? T.ink : T.ink2;
       ctx.font = `600 12.1px ${TOKENS.font.mono}`;
-      ctx.fillText('QUEUE', earthButton.x + 16 + (earthButton.w - 16) / 2, 24);
+      fillFit(ctx, lbl('QUEUE'), earthButton.x + 16 + (earthButton.w - 16) / 2, 24, earthButton.w - 22);
     }
 
     // Spatial toggle: accent while a spatial version plays, muted ink when
@@ -990,7 +1031,7 @@
       ctx.fillStyle = spatialLit ? T.onAccent : (!spatial.available ? T.inkMuted : (spatialHover ? T.ink : T.ink2));
       ctx.font = `600 12.1px ${TOKENS.font.mono}`;
       ctx.textAlign = 'center';
-      ctx.fillText(spatial.on ? '3D ON' : '3D OFF', spatialBtn.x + spatialBtn.w / 2, 24);
+      fillFit(ctx, lbl(spatial.on ? '3D ON' : '3D OFF'), spatialBtn.x + spatialBtn.w / 2, 24, spatialBtn.w - 6);
     }
 
     // Exit button
@@ -1043,7 +1084,7 @@
         ctx.font = `600 13px ${TOKENS.font.mono}`;
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.fillText(label, btn.x + 46, cy);
+        fillFit(ctx, lbl(label), btn.x + 46, cy, btn.w - 52);
         continue;
       }
 
@@ -1086,13 +1127,13 @@
         ctx.font = `600 12px ${TOKENS.font.mono}`;
         ctx.fillStyle = ink;
         ctx.textAlign = 'left';
-        ctx.fillText(btn.label, btn.x + btn.w / 2 - 16, cy);
+        fillFit(ctx, lbl(btn.label), btn.x + btn.w / 2 - 16, cy, btn.w / 2 + 8);
         continue;
       }
       drawIcon(ctx, ACTION_ICON[btn.action], btn.x + btn.w / 2, btn.y + 18, 22, ink);
       ctx.fillStyle = ink;
       ctx.textAlign = 'center';
-      ctx.fillText(btn.label, btn.x + btn.w / 2, btn.y + 38);
+      fillFit(ctx, lbl(btn.label), btn.x + btn.w / 2, btn.y + 38, btn.w - 6);
     }
 
     // Screen picker over the transport: projection row, stereo row, and a
@@ -1110,7 +1151,7 @@
         ctx.font = `600 13px ${TOKENS.font.mono}`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(PROJECTION_CHIP_LABELS[SCREEN_PICK_PROJECTION[btn.action]] || btn.label, btn.x + btn.w / 2, btn.y + btn.h / 2);
+        ctx.fillText(PROJECTION_CHIP_LABELS[SCREEN_PICK_PROJECTION[btn.action]] || lbl(btn.label), btn.x + btn.w / 2, btn.y + btn.h / 2);
       }
     }
 
@@ -1157,7 +1198,7 @@
       ctx.font = `600 14px ${TOKENS.font.mono}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      let label = String(notificationText);
+      let label = String(lbl(String(notificationText)));
       while (label.length > 1 && ctx.measureText(label).width > stripW - 24) label = label.slice(0, -2) + '…';
       ctx.fillText(label, stripX + stripW / 2, stripY + stripH / 2 + 1);
     }
@@ -1334,7 +1375,7 @@
       ctx.fillStyle = TOKENS.hex.ink;
       ctx.font = cpFont('600', 11, TOKENS.font.mono);
       ctx.textAlign = 'left';
-      ctx.fillText(following ? 'FOLLOWING' : 'FOLLOW', b.x + 38, b.y + b.h / 2 + 1);
+      fillFit(ctx, lbl(following ? 'FOLLOWING' : 'FOLLOW'), b.x + 38, b.y + b.h / 2 + 1, b.w - 44);
     }
 
     // Title + caption
@@ -1370,7 +1411,7 @@
       if (place) chips.push({ kind: 'place', text: place });
       const stereo = item.stereo_layout;
       if (Number(item.width) > 0 && Number(item.height) > 0 && (stereo === 'sbs' || stereo === 'tb')) {
-        chips.push({ kind: 'spec', key: '3D', text: stereo === 'sbs' ? 'SIDE-BY-SIDE' : 'TOP-BOTTOM' });
+        chips.push({ kind: 'spec', key: '3D', text: lbl(stereo === 'sbs' ? 'SIDE-BY-SIDE' : 'TOP-BOTTOM') });
       }
       const sphere = PROJECTION_CHIP_LABELS[item.projection];
       if (sphere) chips.push({ kind: 'spec', key: 'VR', text: sphere });
@@ -1481,9 +1522,9 @@
     ctx.fillStyle = accent;
     drawGlyph(ctx, 'chat', 24, headY, 12, accent);
     ctx.font = cpFont('600', 11, TOKENS.font.mono);
-    ctx.fillText('COMMENTS', 40, headY);
+    ctx.fillText(lbl('COMMENTS'), 40, headY);
     ctx.fillStyle = TOKENS.hex.accentHi;
-    const titleW = ctx.measureText('COMMENTS').width;
+    const titleW = ctx.measureText(lbl('COMMENTS')).width;
     ctx.fillText('(' + commentCount + ')', 40 + titleW + 10, headY);
 
     // Time-sync toggle: lit while synced comments are included (default).
@@ -1525,7 +1566,7 @@
       ctx.font = cpFont('600', 10, TOKENS.font.mono);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('NO COMMENTS YET', CPANEL_W / 2, cpListTop() + 40);
+      ctx.fillText(lbl('NO COMMENTS YET'), CPANEL_W / 2, cpListTop() + 40);
     } else {
       filtered.forEach((c, i) => {
         const y = cpListTop() + i * (CP_ITEM_H + CP_ITEM_GAP) - cPanelScrollY;
@@ -1591,7 +1632,7 @@
         ctx.font = cpFont('600', 10, TOKENS.font.mono);
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('REPLY', rb.x + rb.w / 2, rb.y + rb.h / 2 + 1);
+        fillFit(ctx, lbl('REPLY'), rb.x + rb.w / 2, rb.y + rb.h / 2 + 1, rb.w - 6);
 
         // Like: heart + count
         const liked = !!c.liked_by_me;
@@ -1634,7 +1675,7 @@
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     // fix28: signed out, the button leads to sign-in instead.
-    ctx.fillText(commentsOff ? 'COMMENTS ARE OFF' : user ? '+ ADD COMMENT' : 'SIGN IN TO COMMENT', CPANEL_W / 2, footerY + 77);
+    fillFit(ctx, lbl(commentsOff ? 'COMMENTS ARE OFF' : user ? '+ ADD COMMENT' : 'SIGN IN TO COMMENT'), CPANEL_W / 2, footerY + 77, CPANEL_W - 48);
     ctx.restore();
     // Hairline border over the clipped fills
     ctx.strokeStyle = TOKENS.hex.ruleStrong;
@@ -1677,7 +1718,7 @@
       ctx.fillRect(0, 0, OVERLAY_W, OVERLAY_H);
       ctx.fillStyle = T.onMedia;
       ctx.font = `700 34px ${TOKENS.font.sans}`;
-      ctx.fillText('This reel couldn\'t load', cx, cy - 56);
+      ctx.fillText(lbl('This reel couldn\'t load'), cx, cy - 56);
       for (const b of LOAD_BTNS) {
         const hover = hoverId === b.id;
         const primary = b.id === 'load:skip';
@@ -1689,7 +1730,7 @@
         ctx.stroke();
         ctx.fillStyle = primary ? T.onAccent : T.ink;
         ctx.font = `600 28px ${TOKENS.font.mono}`;
-        ctx.fillText(b.label, b.x + b.w / 2, b.y + b.h / 2 + 1);
+        fillFit(ctx, lbl(b.label), b.x + b.w / 2, b.y + b.h / 2 + 1, b.w - 12);
       }
       ctx.restore();
       return LOAD_BTNS.map((b) => ({ id: b.id, x: b.x, y: b.y, w: b.w, h: b.h }));
@@ -1710,7 +1751,7 @@
     ctx.stroke();
     ctx.fillStyle = T.onMedia;
     ctx.font = `600 28px ${TOKENS.font.sans}`;
-    ctx.fillText('Loading…', cx, cy + 50);
+    ctx.fillText(lbl('Loading…'), cx, cy + 50);
     ctx.restore();
     return [];
   }
@@ -2099,7 +2140,7 @@
     ctx.textAlign = 'left';
     ctx.fillStyle = TOKENS.hex.ink;
     ctx.font = `600 15px ${TOKENS.font.mono}`;
-    ctx.fillText('CONTROLLER GUIDE', 38, 28);
+    ctx.fillText(lbl('CONTROLLER GUIDE'), 38, 28);
     ctx.textAlign = 'right';
     ctx.fillStyle = TOKENS.hex.ink3;
     ctx.font = `600 12px ${TOKENS.font.mono}`;
@@ -2177,17 +2218,17 @@
       ctx.textBaseline = 'middle';
       ctx.fillStyle = TOKENS.hex.ink;
       ctx.font = `600 14px ${TOKENS.font.mono}`;
-      ctx.fillText(card.title, tableX + 14, lineY(0));
+      fillFit(ctx, lbl(card.title), tableX + 14, lineY(0), keyW - 18);
       if (card.tag) {
         ctx.fillStyle = TOKENS.hex.ink3;
         ctx.font = `600 11px ${TOKENS.font.mono}`;
-        ctx.fillText(card.tag, tableX + 14, lineY(1));
+        ctx.fillText(lbl(card.tag), tableX + 14, lineY(1));
       }
 
       ctx.fillStyle = TOKENS.hex.ink;
       ctx.font = `16px ${TOKENS.font.sans}`;
       card.desc.split('|').forEach((line, li) => {
-        ctx.fillText(line, tableX + keyW + 12, lineY(li));
+        fillFit(ctx, lbl(line), tableX + keyW + 12, lineY(li), tableW - keyW - 18);
       });
       y += h;
     });
@@ -2200,7 +2241,7 @@
     ctx.font = `600 13px ${TOKENS.font.mono}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('Press B or ✕ to dismiss', GUIDE_W / 2, (tableY + tableH + GUIDE_H) / 2);
+    ctx.fillText(lbl('Press B or ✕ to dismiss'), GUIDE_W / 2, (tableY + tableH + GUIDE_H) / 2);
     ctx.restore();
     ctx.strokeStyle = TOKENS.hex.ruleStrong;
     ctx.lineWidth = 1.5;
@@ -2266,7 +2307,7 @@
     ctx.textBaseline = 'middle';
     // Tier chip
     ctx.font = `600 12px ${TOKENS.font.mono}`;
-    const chipText = tier.name;
+    const chipText = lbl(tier.name);
     const chipW = Math.ceil((ctx.measureText ? ctx.measureText(chipText).width : chipText.length * 7.5)) + 34;
     roundRectPath(ctx, 18, 14, chipW, 26, TOKENS.radiusPx);
     ctx.fillStyle = surface2;
@@ -2280,7 +2321,7 @@
     ctx.textAlign = 'left';
     ctx.fillText(chipText, 44, 28);
     // Title (the zoom share is carried by the gauge, not repeated in text)
-    const titleText = o.zoomed ? String(o.title).replace(/\s·\s\d+%$/, '') : String(o.title);
+    const titleText = lbl(o.zoomed ? String(o.title).replace(/\s·\s\d+%$/, '') : String(o.title));
     const titleX = 18 + chipW + 14;
     const titleMax = 540 - titleX;
     let fs = 25;
@@ -2311,7 +2352,7 @@
     ctx.textAlign = 'left';
     ctx.fillStyle = o.offline ? TOKENS.hex.accentHi : ink2;
     ctx.font = `600 15px ${TOKENS.font.mono}`;
-    ctx.fillText(o.detail, 20, 61);
+    ctx.fillText(lbl(o.detail), 20, 61);
     // Divider
     ctx.fillStyle = rule;
     ctx.fillRect(20, 76, 600, 1);
@@ -2320,13 +2361,13 @@
       ctx.fillStyle = ink3;
       ctx.font = `600 10px ${TOKENS.font.mono}`;
       ctx.textAlign = 'left';
-      ctx.fillText('SCALE', 20, 94);
+      ctx.fillText(lbl('SCALE'), 20, 94);
       drawEarthScaleBar(ctx, o.scaleBar);
     } else if (o.hint) {
       ctx.fillStyle = ink3;
       ctx.font = `600 11px ${TOKENS.font.mono}`;
       ctx.textAlign = 'left';
-      ctx.fillText(o.hint, 20, 94);
+      ctx.fillText(lbl(o.hint), 20, 94);
     }
     // Action row: trigger hint (zoomed). RESET ROTATION is on the Earth dock.
     ctx.fillStyle = rule;
@@ -2335,7 +2376,7 @@
       ctx.fillStyle = o.featured ? accent : ink2;
       ctx.font = `600 11px ${TOKENS.font.mono}`;
       ctx.textAlign = 'left';
-      ctx.fillText(o.hint, 20, 127);
+      ctx.fillText(lbl(o.hint), 20, 127);
     }
     // Realm ladder: four segments, filled through the current realm
     const segW = 36, segGap = 6, ladderX = 620 - (segW * 4 + segGap * 3);
@@ -2424,7 +2465,7 @@
       ctx.font = `600 15px ${TOKENS.font.mono}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(label, x + w / 2, y + h / 2);
+      ctx.fillText(lbl(label), x + w / 2, y + h / 2);
     }
   }
 
@@ -2503,11 +2544,11 @@
     ctx.font = `600 14px ${TOKENS.font.mono}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText('LIVE', 58, 41);
+    ctx.fillText(lbl('LIVE'), 58, 41);
     ctx.fillStyle = T.ink3;
     ctx.font = `600 13px ${TOKENS.font.mono}`;
     ctx.textAlign = 'right';
-    ctx.fillText('TRENDING · 7 DAYS', W - 30, 41);
+    ctx.fillText(lbl('TRENDING · 7 DAYS'), W - 30, 41);
 
     // Location name + heat meter
     ctx.fillStyle = T.ink;
@@ -2516,7 +2557,7 @@
     ctx.fillText(truncatePreviewText(location.name || location.slug, 22), 28, 84);
     ctx.fillStyle = T.ink2;
     ctx.font = `600 14px ${TOKENS.font.mono}`;
-    ctx.fillText(Math.round(heat * 100) + '% HEAT  ·  ' + (Number(location.active_reel_count) || 0) + ' ACTIVE', 28, 118);
+    ctx.fillText(tr('vrc.heat_active', '{heat}% HEAT  ·  {count} ACTIVE', { heat: Math.round(heat * 100), count: Number(location.active_reel_count) || 0 }), 28, 118);
     roundRectPath(ctx, 300, 113, 184, 8, TOKENS.radiusPx);
     ctx.fillStyle = T.surface3;
     ctx.fill();
@@ -2585,7 +2626,7 @@
       ctx.fillStyle = T.onMedia;
       ctx.font = `700 22px ${TOKENS.font.sans}`;
       ctx.textAlign = 'left';
-      ctx.fillText(truncatePreviewText(cur.title || cur.filename || 'Untitled reel', 30), hx + 20, hy + hh - 32);
+      ctx.fillText(truncatePreviewText(cur.title || cur.filename || lbl('Untitled reel'), 30), hx + 20, hy + hh - 32);
       roundRectPath(ctx, hx + hw - 78, hy + 28, 62, 28, TOKENS.radiusPx);
       ctx.fillStyle = TOKENS.rgba.mediaScrim;
       ctx.fill();
@@ -2610,7 +2651,7 @@
       ctx.fillStyle = live ? T.onAccent : T.inkMuted;
       ctx.font = `600 14px ${TOKENS.font.mono}`;
       ctx.textAlign = 'center';
-      ctx.fillText(b.label, b.x + b.w / 2, b.y + 21);
+      fillFit(ctx, lbl(b.label), b.x + b.w / 2, b.y + 21, b.w - 12);
     }
   }
 
@@ -2708,19 +2749,70 @@
     }),
   });
 
-  // The active set. Painters read TOKENS.hex.* etc.; setTheme reassigns it.
+  // Faces for scripts the paper faces lack, as web/src/styles/i18n.css sets them for
+  // the 2D page: Vietnamese swaps the sans (Instrument Sans has no tone marks); Chinese,
+  // Japanese and Korean put their face after the Latin one, so Latin letters keep theirs.
+  const LANG_FACES = Object.freeze({
+    vi: { sans: "'Be Vietnam Pro'" },
+    ja: { cjk: "'Noto Sans JP'" },
+    ko: { cjk: "'Noto Sans KR'" },
+    'zh-Hans': { cjk: "'Noto Sans SC'" },
+    'zh-Hant': { cjk: "'Noto Sans TC'" },
+  });
+  function afterFirst(stack, face) {
+    const at = stack.indexOf(',');
+    return at < 0 ? stack + ', ' + face : stack.slice(0, at) + ', ' + face + stack.slice(at);
+  }
+  const LANG_SETS = {};
+  // The token set for a mode in a language: the set itself when the language needs no
+  // other face, else a frozen copy with the face added to each stack.
+  function langSet(mode, lang) {
+    const base = TOKEN_SETS[mode];
+    const faces = LANG_FACES[lang];
+    if (!faces) return base;
+    const key = mode + ':' + lang;
+    if (!LANG_SETS[key]) {
+      const f = base.font;
+      const font = faces.sans
+        ? Object.freeze({ display: f.display, sans: faces.sans + ', ' + f.sans, mono: f.mono, brand: f.brand })
+        : Object.freeze({
+          display: afterFirst(f.display, faces.cjk),
+          sans: afterFirst(f.sans, faces.cjk),
+          mono: afterFirst(f.mono, faces.cjk),
+          brand: afterFirst(f.brand, faces.cjk),
+        });
+      LANG_SETS[key] = Object.freeze(Object.assign({}, base, { font }));
+    }
+    return LANG_SETS[key];
+  }
+
+  // The active set. Painters read TOKENS.hex.* etc.; setTheme and setLanguage reassign it.
+  let MODE = 'light';
+  let LANG = 'en';
   let TOKENS = TOKEN_SETS.light;
 
   // 'dark' selects dark, anything else light. Returns true when the active set changed.
   function setTheme(mode) {
-    const next = mode === 'dark' ? TOKEN_SETS.dark : TOKEN_SETS.light;
-    if (next === TOKENS) return false;
-    TOKENS = next;
+    const next = mode === 'dark' ? 'dark' : 'light';
+    if (next === MODE) return false;
+    MODE = next;
+    TOKENS = langSet(MODE, LANG);
     return true;
   }
 
   function getTheme() {
-    return TOKENS === TOKEN_SETS.dark ? 'dark' : 'light';
+    return MODE;
+  }
+
+  // A language code as <html lang> has it. Returns true when the fonts changed.
+  function setLanguage(lang) {
+    const next = typeof lang === 'string' && lang ? lang : 'en';
+    if (next === LANG) return false;
+    LANG = next;
+    const set = langSet(MODE, LANG);
+    if (set === TOKENS) return false;
+    TOKENS = set;
+    return true;
   }
 
   // The three paper faces the panels draw with.
@@ -2810,6 +2902,7 @@
     },
     setTheme,
     getTheme,
+    setLanguage,
     waitForFonts,
   };
 });

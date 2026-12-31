@@ -23,6 +23,23 @@
 })(typeof window !== 'undefined' ? window : this, function () {
   'use strict';
 
+  // An English label in the viewer's language (window.ECHO_I18N from web/src/i18n); its key is
+  // 'vrc.' + its words, as in vr_ui_canvas.js. {name} takes vars.name. No app: the English.
+  function lbl(text, vars) {
+    if (typeof text !== 'string' || !text) return text;
+    const key = 'vrc.' + text.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+    const api = typeof window !== 'undefined' && window.ECHO_I18N && typeof window.ECHO_I18N.t === 'function' ? window.ECHO_I18N : null;
+    let out = text;
+    if (api) {
+      try {
+        const got = api.t(key, text, vars);
+        if (typeof got === 'string' && got) out = got;
+      } catch (e) { /* keep the English */ }
+    }
+    if (vars) out = out.replace(/\{(\w+)\}/g, (whole, name) => (vars[name] === undefined ? whole : String(vars[name])));
+    return out;
+  }
+
   const SIZE = 1024;
   // The queue shows QUEUE_ROWS rows and scrolls the rest; its card covers
   // QUEUE_CARD_SCALE of the screen's short side.
@@ -211,12 +228,12 @@
       const pack = (state && state.pack) || {};
       const items = (state && state.items) || [];
       const idx = (state && state.idx) || 0;
-      const creatorLabel = (state && state.creatorLabel) || 'ECHO CREATOR';
+      const creatorLabel = (state && state.creatorLabel) || lbl('ECHO CREATOR');
       const button = (...args) => drawPackCanvasButton(ctx, regions, ...args);
       const pad = (n) => String(n).padStart(2, '0');
       const unavailable = mode === 'unavailable';
       const accent = unavailable ? '#ffb224' : '#ff3b1f';
-      const label = mode === 'queue' ? 'QUEUE' : mode === 'complete' ? 'PACK COMPLETE' : unavailable ? 'PACK ITEM ' + (idx + 1) + ' OF ' + items.length : 'REEL PACK';
+      const label = mode === 'queue' ? lbl('QUEUE') : mode === 'complete' ? lbl('PACK COMPLETE') : unavailable ? lbl('PACK ITEM {n} OF {count}', { n: idx + 1, count: items.length }) : lbl('REEL PACK');
       const chip = mode === 'complete' ? items.length + '/' + items.length : unavailable ? (idx + 1) + '/' + items.length : '';
       const frameIcons = {
         label: mode === 'complete' ? icons.complete : unavailable ? icons.alert : icons.reels,
@@ -230,7 +247,7 @@
       if (mode === 'queue') {
         ctx.fillStyle = tok('ink', '#f2f3f5');
         ctx.font = '400 44px "Archivo Black", "Archivo", sans-serif';
-        ctx.fillText(String(pack.title || 'Untitled Pack').toUpperCase().slice(0, 30), 92, 164);
+        ctx.fillText(String(pack.title || lbl('Untitled Pack')).toUpperCase().slice(0, 30), 92, 164);
         drawStats(ctx, 92, 196, creatorLabel, items.length);
         // Save / share / close sit top-right as icon buttons, like the 2D queue head.
         button('', 740, 70, 56, 56, !!pack.saved_by_me, 'save', null, icons.save);
@@ -266,7 +283,7 @@
           ctx.textAlign = 'left';
           ctx.fillStyle = available ? tok('ink', '#f2f3f5') : tok('ink-muted', '#6b727a');
           ctx.font = '700 30px "Archivo", sans-serif';
-          const name = available ? (item.title || item.filename || 'Untitled reel') : 'Reel unavailable';
+          const name = available ? (item.title || item.filename || lbl('Untitled reel')) : lbl('Reel unavailable');
           ctx.fillText(fitText(ctx, String(name), rowW - 186), rowX + 96, y + rowH / 2);
           const box = 48, boxX = rowX + rowW - 64, boxY = y + 15;
           const warn = tok('warn', '#ffb224');
@@ -313,13 +330,13 @@
         if (canPublishQueue) {
           const queuePlayable = items.filter((entry) => entry && entry.available !== false && entry.media_type !== 'static').length;
           if (queuePlayable >= 3) {
-            button('PUBLISH COLLECTION', 312, 868, 400, 64, false, 'publish-pack', null, icons.upload);
+            button(lbl('PUBLISH COLLECTION'), 312, 868, 400, 64, false, 'publish-pack', null, icons.upload);
           } else {
             ctx.fillStyle = tok('ink-muted', '#6b727a');
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
             ctx.font = '800 19px "JetBrains Mono", monospace';
-            ctx.fillText('PUBLISH AT 3+ AVAILABLE (' + queuePlayable + '/3)', 512, 900);
+            ctx.fillText(lbl('PUBLISH AT 3+ AVAILABLE ({n}/3)', { n: queuePlayable }), 512, 900);
           }
         } else if (scrollable) {
           ctx.fillStyle = tok('ink-3', '#8a919a');
@@ -333,15 +350,15 @@
       } else {
         ctx.fillStyle = tok('ink', '#f2f3f5');
         ctx.font = '400 64px "Archivo Black", "Archivo", sans-serif';
-        const title = unavailable ? 'REEL UNAVAILABLE' : String(pack.title || 'Untitled Pack').toUpperCase();
+        const title = unavailable ? lbl('REEL UNAVAILABLE') : String(pack.title || lbl('Untitled Pack')).toUpperCase();
         wrapText(ctx, title, 92, 250, 840, 72, 2);
         ctx.fillStyle = tok('ink-2', '#a4abb3');
         ctx.font = '400 26px "Archivo", sans-serif';
         const description = mode === 'complete'
-          ? 'You reached the end of this reel pack.'
+          ? lbl('You reached the end of this reel pack.')
           : unavailable
-            ? 'This item was removed or is inaccessible. It will be skipped.'
-            : (pack.description || ('An ordered collection by ' + creatorLabel + '.'));
+            ? lbl('This item was removed or is inaccessible. It will be skipped.')
+            : (pack.description || lbl('An ordered collection by {name}.', { name: creatorLabel }));
         wrapText(ctx, description, 92, 420, 840, 38, 3);
         if (mode === 'complete') {
           ctx.strokeStyle = '#2f353c';
@@ -350,27 +367,27 @@
           ctx.beginPath(); ctx.moveTo(92, 590); ctx.lineTo(932, 590); ctx.stroke();
           ctx.setLineDash([]);
           drawStats(ctx, 92, 636, creatorLabel, items.length);
-          button('REPLAY PACK', 92, 720, 656, 76, true, 'replay', null, icons.replay);
+          button(lbl('REPLAY PACK'), 92, 720, 656, 76, true, 'replay', null, icons.replay);
           button('', 764, 720, 76, 76, false, 'return', null, icons.back);
           button('', 856, 720, 76, 76, false, 'explore', null, icons.compass);
         } else if (unavailable) {
           ctx.fillStyle = tok('ink-3', '#8a919a');
           ctx.textAlign = 'left';
           ctx.font = '700 18px "JetBrains Mono", monospace';
-          ctx.fillText('SKIPPING WITHOUT EXPOSING PROTECTED MEDIA.', 92, 636);
-          button('SKIP ITEM', 337, 720, 350, 76, true, 'skip', null, icons.skip);
+          ctx.fillText(lbl('SKIPPING WITHOUT EXPOSING PROTECTED MEDIA.'), 92, 636);
+          button(lbl('SKIP ITEM'), 337, 720, 350, 76, true, 'skip', null, icons.skip);
         }
         const canPublishHere = !!(pack.viewer_state && pack.viewer_state.can_edit) && pack.status === 'draft' && mode === 'complete';
         if (canPublishHere) {
           const playable = items.filter((entry) => entry && entry.available !== false && entry.media_type !== 'static').length;
           if (playable >= 3) {
-            button('PUBLISH COLLECTION', 312, 822, 400, 64, false, 'publish-pack', null, icons.upload);
+            button(lbl('PUBLISH COLLECTION'), 312, 822, 400, 64, false, 'publish-pack', null, icons.upload);
           } else {
             ctx.fillStyle = tok('ink-muted', '#6b727a');
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
             ctx.font = '800 19px "JetBrains Mono", monospace';
-            ctx.fillText('PUBLISH AT 3+ AVAILABLE (' + playable + '/3)', 512, 854);
+            ctx.fillText(lbl('PUBLISH AT 3+ AVAILABLE ({n}/3)', { n: playable }), 512, 854);
           }
         }
       }

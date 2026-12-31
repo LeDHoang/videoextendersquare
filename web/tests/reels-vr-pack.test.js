@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import test from 'node:test';
 import vm from 'node:vm';
+import { englishT } from './player-i18n.js';
 
 // Bug 8 (Quest check 2026-12-14): a pack opened in the VR shell played as a
 // plain feed. The shell now opens it in pack mode, without a page reload.
@@ -71,6 +72,7 @@ function player(page, state) {
     showFlash: log('showFlash'),
     ...state,
   };
+  sandbox.__t = englishT;
   vm.runInNewContext(block('vr-shell-pack'), sandbox);
   return { sandbox, calls, named: (name) => calls.filter((c) => c[0] === name) };
 }

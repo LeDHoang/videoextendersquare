@@ -537,6 +537,7 @@ window.WebXRVR = window.WebXRVR || (function () {
   let fontGateStarted = false;
   // Follows <html data-theme> while the renderer runs.
   let themeObserver = null;
+  let langFontsListening = false;
   // ?dockfreeze=1 painted flag (reset per session in cleanup).
   let dockFreezePainted = false;
   // VR comment keyboard (DOM overlay) state
@@ -800,6 +801,48 @@ window.WebXRVR = window.WebXRVR || (function () {
     } catch (e) {
       return 'light';
     }
+  }
+
+  // <html lang> is the language switch, shared with the 2D page (web/src/i18n).
+  function readPageLang() {
+    try {
+      const el = typeof document !== 'undefined' ? document.documentElement : null;
+      const lang = el && typeof el.getAttribute === 'function' ? el.getAttribute('lang') : '';
+      return lang || 'en';
+    } catch (e) {
+      return 'en';
+    }
+  }
+
+  // Fonts for the language's script, then one repaint of every panel.
+  function applyVRLang(lang) {
+    const ui = getUICanvas();
+    if (ui && typeof ui.setLanguage === 'function') ui.setLanguage(lang);
+    markCanvasesDirty();
+  }
+
+  // A DOM text in the viewer's language (window.ECHO_I18N); the English without the app.
+  function vrText(key, fallback, vars) {
+    let text = fallback;
+    try {
+      const api = typeof window !== 'undefined' ? window.ECHO_I18N : null;
+      if (api && typeof api.t === 'function') text = api.t(key, fallback, vars) || fallback;
+    } catch (e) { /* keep the English */ }
+    if (vars) text = String(text).replace(/\{(\w+)\}/g, (whole, name) => (vars[name] === undefined ? whole : String(vars[name])));
+    return text;
+  }
+
+  // The nav bar's language tile: the 2D page's switch does the saving, so both stay
+  // one choice; the lang observer then repaints here.
+  function setVRLang(code) {
+    try {
+      const api = typeof window !== 'undefined' ? window.ECHO_I18N : null;
+      if (api && typeof api.setLanguage === 'function') { api.setLanguage(code); return; }
+      if (typeof localStorage !== 'undefined') localStorage.setItem('sx.lang', code);
+      const el = typeof document !== 'undefined' ? document.documentElement : null;
+      if (el && typeof el.setAttribute === 'function') el.setAttribute('lang', code);
+    } catch (e) { /* storage unavailable: the choice lasts for this visit */ }
+    applyVRLang(code);
   }
 
   // Every canvas paints once more on its next update (no per-frame cost).
@@ -7197,11 +7240,23 @@ window.WebXRVR = window.WebXRVR || (function () {
 
     // The page's mode first, so nothing below paints or clears in the wrong one.
     applyVRTheme(readPageTheme());
+    applyVRLang(readPageLang());
+    // A Chinese, Japanese or Korean face arrives after the first paint: paint again then.
+    if (!langFontsListening && typeof document !== 'undefined' && document.fonts &&
+        typeof document.fonts.addEventListener === 'function') {
+      langFontsListening = true;
+      try { document.fonts.addEventListener('loadingdone', () => markCanvasesDirty()); } catch (e) {}
+    }
     if (!themeObserver && typeof MutationObserver === 'function' &&
         typeof document !== 'undefined' && document.documentElement) {
       try {
-        themeObserver = new MutationObserver(() => applyVRTheme(readPageTheme()));
-        themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+        // One observer for both page switches: data-theme (day / night) and lang.
+        themeObserver = new MutationObserver((records) => {
+          const names = Array.isArray(records) ? records.map((r) => r && r.attributeName).filter(Boolean) : [];
+          if (!names.length || names.includes('data-theme')) applyVRTheme(readPageTheme());
+          if (names.includes('lang')) applyVRLang(readPageLang());
+        });
+        themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'lang'] });
       } catch (e) { themeObserver = null; }
     }
     if (!fontGateStarted) {
@@ -9011,6 +9066,7 @@ window.WebXRVR = window.WebXRVR || (function () {
       gridMaxScroll: (route) => getShellCanvas().gridMaxScroll(route),
       earthAvailable: () => !isPackExperience(),
       setTheme: setVRTheme,
+      setLang: setVRLang,
       // REELS from the open shell just returns to the feed; from the dock it
       // is the main feed, so it also leaves a location feed.
       setScene(mode, wasOpen) {
@@ -13821,7 +13877,7 @@ window.WebXRVR = window.WebXRVR || (function () {
       domOverlayInput.type = 'text';
       domOverlayInput.autocomplete = 'off';
       domOverlayInput.setAttribute('enterkeyhint', 'send');
-      domOverlayInput.placeholder = 'Type a VR comment…';
+      domOverlayInput.placeholder = vrText('vrc.type_a_vr_comment', 'Type a VR comment…');
       domOverlayInput.style.cssText = 'position:absolute;left:50%;bottom:24px;transform:translateX(-50%);width:460px;max-width:80vw;padding:14px 16px;font-family:' + uiFont('sans', 'system-ui,sans-serif') + ';font-size:16px;border-radius:0;outline:none;pointer-events:auto;display:none;box-shadow:0 8px 32px rgba(0,0,0,0.9);';
       styleDomInput();
       domOverlayInput.addEventListener('keydown', onCommentInputKeydown);
@@ -13865,8 +13921,8 @@ window.WebXRVR = window.WebXRVR || (function () {
       ? { id: replyTo.id, author_name: replyName, prefill: replyTo.parent_id && replyName ? '@' + replyName : '' }
       : null;
     domOverlayInput.placeholder = pendingReplyTo
-      ? (replyName ? 'Reply to @' + replyName + '…' : 'Type a reply…')
-      : 'Type a VR comment…';
+      ? (replyName ? vrText('vrc.reply_to_name', 'Reply to {name}…', { name: '@' + replyName }) : vrText('vrc.type_a_reply', 'Type a reply…'))
+      : vrText('vrc.type_a_vr_comment', 'Type a VR comment…');
     domOverlayInput.value = pendingReplyTo && pendingReplyTo.prefill ? pendingReplyTo.prefill + ' ' : '';
     domOverlayInput.style.display = 'block';
     vrKeyboardOpen = true;

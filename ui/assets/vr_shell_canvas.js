@@ -37,6 +37,56 @@
     return (ui && ui.TOKENS) || FALLBACK;
   }
 
+  // ECHO's own labels in the viewer's language. The React app publishes
+  // window.ECHO_I18N (web/src/i18n); without it (a bare VM, a test) the English
+  // fallback is drawn, so every label still reads.
+  function i18n() {
+    return typeof window !== 'undefined' && window.ECHO_I18N && typeof window.ECHO_I18N.t === 'function' ? window.ECHO_I18N : null;
+  }
+  function tr(key, fallback) {
+    const api = i18n();
+    if (!api) return fallback;
+    try {
+      const text = api.t(key, fallback);
+      return typeof text === 'string' && text ? text : fallback;
+    } catch (e) {
+      return fallback;
+    }
+  }
+  // An English label in the viewer's language; its key is 'vrc.' + its words, shared
+  // with vr_ui_canvas.js (PLAY -> vrc.play). {name} in the text takes vars.name.
+  function lbl(text, vars) {
+    if (typeof text !== 'string' || !text) return text;
+    const key = 'vrc.' + text.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+    const api = i18n();
+    let out = text;
+    if (api) {
+      try {
+        const got = api.t(key, text, vars);
+        if (typeof got === 'string' && got) out = got;
+      } catch (e) { /* keep the English */ }
+    }
+    if (vars) out = out.replace(/\{(\w+)\}/g, (whole, name) => (vars[name] === undefined ? whole : String(vars[name])));
+    return out;
+  }
+  function currentLang() {
+    const api = i18n();
+    return api && api.lang ? api.lang : 'en';
+  }
+  // The nav bar's language tile cycles through these; each shows its short name.
+  function languageList() {
+    const api = i18n();
+    return api && Array.isArray(api.languages) && api.languages.length ? api.languages : [{ code: 'en', short: 'EN' }];
+  }
+
+  // Chinese, Japanese and Korean characters (and full-width forms) take a whole em
+  // and need no space to break a line; Latin letters take about 0.6 em in Plex Mono.
+  const WIDE_CHAR = /[\u1100-\u11ff\u2e80-\ua4cf\uac00-\ud7af\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]/;
+  // Text to wrap, cut into breakable pieces: a word, a run of spaces, or one wide character.
+  function breakPieces(text) {
+    return String(text || '').match(/[\u1100-\u11ff\u2e80-\ua4cf\uac00-\ud7af\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]|\s+|[^\s\u1100-\u11ff\u2e80-\ua4cf\uac00-\ud7af\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]+/g) || [];
+  }
+
   // Nav bar tabs, left to right, after the ECHO mark. 'reels' and 'earth'
   // close the shell into that scene, the rest open sections. icon: a
   // VRUICanvas dock icon.
@@ -51,11 +101,32 @@
   const NAV_PAD = 16;
   const NAV_GAP = 12;
   const NAV_BRAND_W = 216;
-  // The dock is the nav tiles plus a day / night switch of the same size at the right end.
-  const DOCK_W = (NAV_W - NAV_PAD - NAV_BRAND_W - NAV_GAP * NAV_ITEMS.length) / (NAV_ITEMS.length + 1);
+  // The dock is the nav tiles plus a day / night switch and a language switch of the
+  // same size at the right end, so the language switch sits top right as in 2D.
+  const DOCK_W = (NAV_W - NAV_PAD - NAV_BRAND_W - NAV_GAP * (NAV_ITEMS.length + 1)) / (NAV_ITEMS.length + 2);
   function themeSwitchRect() {
     const n = NAV_ITEMS.length;
     return { x: NAV_BRAND_W + n * (DOCK_W + NAV_GAP), y: NAV_PAD, w: DOCK_W, h: NAV_H - NAV_PAD * 2 };
+  }
+  function langSwitchRect() {
+    const n = NAV_ITEMS.length + 1;
+    return { x: NAV_BRAND_W + n * (DOCK_W + NAV_GAP), y: NAV_PAD, w: DOCK_W, h: NAV_H - NAV_PAD * 2 };
+  }
+  // The language after the current one, wrapping round.
+  function nextLanguage() {
+    const list = languageList();
+    const at = list.findIndex((lang) => lang.code === currentLang());
+    return list[(at + 1) % list.length].code;
+  }
+  // The font size, from size down to min, at which text fits maxW.
+  function fitSize(ctx, text, weight, size, min, family, maxW) {
+    let px = size;
+    ctx.font = weight + ' ' + px + 'px ' + family;
+    while (px > min && ctx.measureText(text).width > maxW) {
+      px -= 2;
+      ctx.font = weight + ' ' + px + 'px ' + family;
+    }
+    return px;
   }
   function navRects() {
     return NAV_ITEMS.map((item, i) => ({
@@ -70,8 +141,8 @@
   // SCAN QR, left of the close tile, on browsers that can open a camera.
   const QR_BTN = { x: CLOSE_BTN.x - 120 - 20, y: 20, w: 120, h: 80 };
   const HANDOFF_BTNS = [
-    { action: 'handoff-confirm', label: 'EXIT VR & OPEN', x: MAIN_W / 2 - 520, y: 760, w: 500, h: 120 },
-    { action: 'handoff-cancel', label: 'STAY IN VR', x: MAIN_W / 2 + 20, y: 760, w: 500, h: 120 },
+    { action: 'handoff-confirm', label: 'EXIT VR & OPEN', key: 'vr.exitAndOpen', x: MAIN_W / 2 - 520, y: 760, w: 500, h: 120 },
+    { action: 'handoff-cancel', label: 'STAY IN VR', key: 'vr.stayInVr', x: MAIN_W / 2 + 20, y: 760, w: 500, h: 120 },
   ];
 
   // Explore-style sections: a tool row (search bar or chips) above a scrolling tile grid.
@@ -95,7 +166,7 @@
   const LIST_ROWS = 6;
   const LIST_GAP = 12;
   const LIST_ROW_H = (CARD_H * 2 + GRID_GAP - LIST_GAP * (LIST_ROWS - 1)) / LIST_ROWS;
-  const BOX_TABS = [{ arg: 'inbox', label: 'INBOX' }, { arg: 'requests', label: 'REQUESTS' }];
+  const BOX_TABS = [{ arg: 'inbox', label: 'INBOX', key: 'vr.inbox' }, { arg: 'requests', label: 'REQUESTS', key: 'vr.requests' }];
   const BOX_TAB_W = 400;
 
   function listRowRect(slot) {
@@ -272,20 +343,30 @@
   const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
   function joinedLabel(iso) {
     const d = iso ? new Date(iso) : null;
-    return d && !isNaN(d.getTime()) ? 'JOINED ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear() : '';
+    if (!d || isNaN(d.getTime())) return '';
+    // English keeps JOINED MAR 2024; other languages take Intl's month and year.
+    const date = currentLang() === 'en' ? MONTHS[d.getMonth()] + ' ' + d.getFullYear()
+      : d.toLocaleDateString(currentLang(), { month: 'short', year: 'numeric' }).toUpperCase();
+    return tr('profile.joined', 'JOINED {date}').replace('{date}', date);
   }
 
   // Tile overlays use mono caps; its 0.6em advance gives pill widths from
   // character counts, so one rect serves both drawing and hit testing.
   const PILL_H = 48;
   const PILL_FONT = 24;
+  function charW(ch, size) {
+    return WIDE_CHAR.test(ch) ? size : size * 0.6;
+  }
   function monoW(text, size) {
-    return Array.from(text).length * size * 0.6;
+    return Array.from(text).reduce((sum, ch) => sum + charW(ch, size), 0);
   }
   function clipChars(text, maxW, size) {
     const chars = Array.from(text);
-    const n = Math.floor(maxW / (size * 0.6));
-    return chars.length <= n ? text : chars.slice(0, Math.max(1, n - 1)).join('') + '…';
+    if (monoW(text, size) <= maxW) return text;
+    let w = size * 0.6;
+    let n = 0;
+    while (n < chars.length && w + charW(chars[n], size) <= maxW) { w += charW(chars[n], size); n++; }
+    return chars.slice(0, Math.max(1, n)).join('') + '…';
   }
 
   // URL key of a reel's place, as the 2D explore tile builds it.
@@ -302,7 +383,7 @@
   // Text parts are strings; the image mark is { image: n }.
   function kindParts(item) {
     const parts = [];
-    if (item.visibility === 'private') parts.push('PRIVATE');
+    if (item.visibility === 'private') parts.push(lbl('PRIVATE'));
     if (item.media_type === 'image') parts.push({ image: (item.images || []).length || 1 });
     if (item.stereo_layout === 'sbs' || item.stereo_layout === 'tb') parts.push('3D');
     return parts;
@@ -413,17 +494,17 @@
     const k = (n) => fmtCount(n);
     if (route.section === 'profile') {
       const f = profileLayout(route).follow;
-      return f ? [Object.assign({ action: 'follow', label: det.is_following ? 'FOLLOWING' : 'FOLLOW', primary: !det.is_following }, f)] : [];
+      return f ? [Object.assign({ action: 'follow', label: det.is_following ? tr('vr.following', 'FOLLOWING') : tr('vr.follow', 'FOLLOW'), primary: !det.is_following }, f)] : [];
     }
     let btns = [];
     if (route.section === 'thread' && det.can_accept) {
       const busy = !!(route.pending && route.pending.decide);
       btns = [
-        { action: 'accept', label: 'ACCEPT', primary: true, disabled: busy },
-        { action: 'decline', label: 'DECLINE', disabled: busy || !det.can_decline },
+        { action: 'accept', label: lbl('ACCEPT'), primary: true, disabled: busy },
+        { action: 'decline', label: lbl('DECLINE'), disabled: busy || !det.can_decline },
       ];
     } else if (route.section === 'wallet') {
-      btns = [{ action: 'buy', label: 'BUY CREDITS', primary: true }];
+      btns = [{ action: 'buy', label: lbl('BUY CREDITS'), primary: true }];
     } else if (route.section === 'pack') {
       btns = [
         { action: 'play', arg: 0, label: '▶ PLAY ALL', primary: true, disabled: !(route.items || []).length },
@@ -511,7 +592,8 @@
       ctx.fillRect(r.x + r.w / 2 - 28, r.y + r.h - 10, 56, 4);
     }
     ctx.fillStyle = o.primary ? T.onAccent : (o.quiet && !lit ? T.ink2 : T.ink);
-    ctx.font = (o.weight || 600) + ' ' + (o.size || 32) + 'px ' + (o.font || t.font.mono);
+    // A longer translation shrinks to fit the button rather than run past its edges.
+    fitSize(ctx, label, o.weight || 600, o.size || 32, 18, o.font || t.font.mono, r.w - 24);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(label, r.x + r.w / 2, r.y + r.h / 2 + 2);
@@ -548,7 +630,7 @@
   // Loading/empty/error line: accent square marker and mono caps, as in the comments panel.
   function drawStatus(ctx, text, y) {
     const t = tokens();
-    const label = String(text).toUpperCase();
+    const label = String(lbl(String(text))).toUpperCase();
     ctx.font = '600 40px ' + t.font.mono;
     const x = MAIN_W / 2 - (ctx.measureText(label).width + 40) / 2;
     ctx.fillStyle = t.hex.accent;
@@ -674,9 +756,10 @@
       }
       if (ui && ui.drawIcon) ui.drawIcon(ctx, r.icon, iconX, r.y + 44, 44, ink, T.accent, lit ? T.surfaceHover : T.surface2);
       ctx.fillStyle = ink;
-      ctx.font = '600 26px ' + t.font.mono;
+      const label = tr('vr.nav.' + r.id, r.label);
+      fitSize(ctx, label, '600', 26, 16, t.font.mono, r.w - 12);
       ctx.textAlign = 'center';
-      ctx.fillText(r.label, r.x + r.w / 2, r.y + r.h - 22);
+      ctx.fillText(label, r.x + r.w / 2, r.y + r.h - 22);
       if (active) {
         ctx.fillStyle = T.accent;
         ctx.fillRect(r.x + r.w / 2 - 24, r.y + r.h - 6, 48, 4);
@@ -684,6 +767,31 @@
       if (r.id === 'messages' && s.unread > 0) drawBadge(ctx, r.x + r.w - 30, r.y + 30, s.unread);
     });
     drawThemeSwitch(ctx, hover, themeT);
+    drawLangSwitch(ctx, hover);
+  }
+
+  // Language tile: the language's short name large, LANGUAGE (in that language) below.
+  // A press moves to the next language; the 2D page follows through <html lang>.
+  function drawLangSwitch(ctx, hover) {
+    const t = tokens();
+    const T = t.hex;
+    const r = langSwitchRect();
+    const lit = !!(hover && hover.indexOf('lang:') === 0);
+    shape(ctx, r);
+    ctx.fillStyle = lit ? T.surfaceHover : T.surface2;
+    ctx.fill();
+    ctx.strokeStyle = lit ? T.ink : T.rule;
+    ctx.lineWidth = lit ? 4 : 2;
+    ctx.stroke();
+    const info = languageList().find((lang) => lang.code === currentLang()) || { short: 'EN' };
+    ctx.fillStyle = lit ? T.ink : T.ink2;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    fitSize(ctx, info.short || 'EN', '600', 40, 20, t.font.mono, r.w - 16);
+    ctx.fillText(info.short || 'EN', r.x + r.w / 2, r.y + 46);
+    const label = tr('vr.language', 'LANGUAGE');
+    fitSize(ctx, label, '600', 26, 16, t.font.mono, r.w - 12);
+    ctx.fillText(label, r.x + r.w / 2, r.y + r.h - 22);
   }
 
   // Horizon switch, laid out like a dock tile: a red sun over a paper-white
@@ -756,10 +864,10 @@
     // One label at a time: DAY fades out over the first half, NIGHT fades in over the second.
     if (p < 0.5) {
       ctx.globalAlpha = 1 - p * 2;
-      ctx.fillText('DAY', cx, r.y + r.h - 22);
+      ctx.fillText(tr('vr.day', 'DAY'), cx, r.y + r.h - 22);
     } else if (p > 0.5) {
       ctx.globalAlpha = p * 2 - 1;
-      ctx.fillText('NIGHT', cx, r.y + r.h - 22);
+      ctx.fillText(tr('vr.night', 'NIGHT'), cx, r.y + r.h - 22);
     }
     ctx.globalAlpha = 1;
   }
@@ -786,7 +894,7 @@
     if (r.jackpot === 'mega') { fill = T.danger; stroke = T.danger; ink = T.onAccent; }
     else if (r.jackpot) { fill = T.spot; stroke = T.onSpot; ink = T.onSpot; }
     tile(ctx, { x: 3, y: 3, w: REWARD_W - 6, h: REWARD_H - 6 }, 12, fill, stroke, 4);
-    const label = r.jackpot ? 'JACKPOT! +' + amount + ' ECHO CREDITS' : '+' + amount + ' ECHO CREDIT' + (amount > 1 ? 'S' : '');
+    const label = r.jackpot ? lbl('JACKPOT! +{n} ECHO CREDITS', { n: amount }) : (amount > 1 ? lbl('+{n} ECHO CREDITS', { n: amount }) : lbl('+{n} ECHO CREDIT', { n: amount }));
     ctx.font = '700 44px ' + t.font.mono;
     const w = 64 + ctx.measureText(label).width;
     const left = (REWARD_W - w) / 2;
@@ -813,6 +921,7 @@
   }
 
   function resolveNavHit(x, y) {
+    if (inRect(langSwitchRect(), x, y)) return { action: 'lang', arg: nextLanguage() };
     if (inRect(themeSwitchRect(), x, y)) {
       const ui = uiKit();
       const mode = ui && ui.getTheme ? ui.getTheme() : 'light';
@@ -976,11 +1085,11 @@
     const scan = (state.route && state.route.scan) || {};
     const b = SCAN_BOX;
     renderScanBox(ctx, state);
-    const status = scan.status === 'error' ? (SCAN_ERRORS[scan.error] || SCAN_ERRORS.failed)
-      : scan.status === 'checking' ? 'OPENING…'
-        : scan.status === 'starting' ? 'STARTING THE CAMERA…'
-          : 'LOOKING FOR AN ECHO QR';
-    const note = scan.status === 'error' ? 'PRESS THE QR BUTTON TO TRY AGAIN' : scan.note;
+    const status = scan.status === 'error' ? lbl(SCAN_ERRORS[scan.error] || SCAN_ERRORS.failed)
+      : scan.status === 'checking' ? lbl('OPENING…')
+        : scan.status === 'starting' ? lbl('STARTING THE CAMERA…')
+          : lbl('LOOKING FOR AN ECHO QR');
+    const note = scan.status === 'error' ? lbl('PRESS THE QR BUTTON TO TRY AGAIN') : lbl(scan.note);
     // Under the aim square's bottom brackets; a note sits just above them.
     const y = b.y + b.h - 42;
     scanChip(ctx, status, y, T.accent);
@@ -999,11 +1108,11 @@
     ctx.fillRect(c.x + 24, c.y, c.w - 48, 6);
     tile(ctx, { x: MAIN_W / 2 - 60, y: 260, w: 120, h: 120 }, 16, T.surface2, T.accent, 2);
     icon(ctx, 'exit', MAIN_W / 2, 320, 68, T.ink, T.surface2);
-    centerText(ctx, handoff.title || 'FINISH ON 2D', 460, '64px ' + t.font.display, T.ink);
+    centerText(ctx, lbl(handoff.title || 'FINISH ON 2D'), 460, '64px ' + t.font.display, T.ink);
     ctx.font = '40px ' + t.font.sans;
-    centerText(ctx, truncate(ctx, handoff.message || 'This page needs the 2D site.', c.w - 120), 540, ctx.font, T.ink2);
+    centerText(ctx, truncate(ctx, lbl(handoff.message || 'This page needs the 2D site.'), c.w - 120), 540, ctx.font, T.ink2);
     if (handoff.path) pathPill(ctx, MAIN_W / 2, 636, handoff.path);
-    HANDOFF_BTNS.forEach((b) => drawButton(ctx, b, b.label, {
+    HANDOFF_BTNS.forEach((b) => drawButton(ctx, b, tr(b.key, b.label), {
       primary: b.action === 'handoff-confirm', hover: hover === b.action, size: 36,
     }));
   }
@@ -1029,7 +1138,7 @@
     const f = field || {};
     const r = searchBarRect(route);
     const text = f.focused ? f.text : barText(route);
-    drawField(ctx, r, text, 'Search reels, tags, places', !!f.focused, hover === 'search-focus', 100);
+    drawField(ctx, r, text, lbl('Search reels, tags, places'), !!f.focused, hover === 'search-focus', 100);
     const cx = r.x + 50;
     const cy = r.y + r.h / 2;
     ctx.strokeStyle = f.focused ? T.accent : T.ink2;
@@ -1041,7 +1150,7 @@
     ctx.moveTo(cx + 7, cy + 7);
     ctx.lineTo(cx + 19, cy + 19);
     ctx.stroke();
-    const caption = RELATED_CAPTIONS[route.section];
+    const caption = lbl(RELATED_CAPTIONS[route.section]);
     if (caption && placeChips(route).length) {
       const first = placeChipRect(route, 0);
       ctx.font = '600 22px ' + tokens().font.mono;
@@ -1115,14 +1224,14 @@
       ctx.textAlign = 'left';
       ctx.font = '600 26px ' + t.font.mono;
       ctx.fillStyle = T.inkMuted;
-      ctx.fillText(SUGGEST_EMPTY, S.box.x + 32, S.box.y + S.box.h / 2);
+      ctx.fillText(lbl(SUGGEST_EMPTY), S.box.x + 32, S.box.y + S.box.h / 2);
       return;
     }
     S.labels.forEach((l) => {
       ctx.textAlign = 'left';
       ctx.font = '600 26px ' + t.font.mono;
       ctx.fillStyle = T.inkMuted;
-      ctx.fillText(l.label, S.box.x + 32, l.y + SUGGEST_LABEL / 2);
+      ctx.fillText(lbl(l.label), S.box.x + 32, l.y + SUGGEST_LABEL / 2);
     });
     S.rows.forEach((r, k) => {
       const lit = hover === 'suggest:' + k;
@@ -1195,7 +1304,7 @@
         ctx.fillRect(x - 28, cy - 30, 2, 60);
       }
       ctx.fillStyle = t.hex.ink3;
-      ctx.fillText(stats[i][1], x, cy + 24);
+      ctx.fillText(lbl(stats[i][1]), x, cy + 24);
       ctx.font = '600 38px ' + t.font.mono;
       ctx.fillStyle = t.hex.ink;
       ctx.fillText(stats[i][0], x, cy - 12);
@@ -1227,18 +1336,25 @@
   }
 
   // Greedy word wrap to maxLines; a cut last line ends in an ellipsis.
+  // Breaks at spaces, and between any two Chinese, Japanese or Korean characters,
+  // which a line of those scripts needs since it has no spaces.
   function wrapLines(ctx, text, maxW, maxLines) {
-    const words = String(text || '').split(/\s+/).filter(Boolean);
+    const pieces = breakPieces(String(text || '').trim().replace(/\s+/g, ' '));
     const lines = [];
     let cur = '';
-    for (let i = 0; i < words.length && maxLines > 0; i++) {
-      const test = cur ? cur + ' ' + words[i] : words[i];
-      if (!cur || ctx.measureText(test).width <= maxW) { cur = test; continue; }
-      if (lines.length === maxLines - 1) return lines.concat(truncate(ctx, cur + ' ' + words.slice(i).join(' '), maxW));
-      lines.push(cur);
-      cur = words[i];
+    for (let i = 0; i < pieces.length && maxLines > 0; i++) {
+      const piece = pieces[i];
+      if (piece === ' ') {
+        if (cur) cur += ' ';
+        continue;
+      }
+      const test = cur + piece;
+      if (!cur.trim() || ctx.measureText(test).width <= maxW) { cur = test; continue; }
+      if (lines.length === maxLines - 1) return lines.concat(truncate(ctx, (cur + pieces.slice(i).join('')).trim(), maxW));
+      lines.push(cur.trim());
+      cur = piece;
     }
-    if (cur && maxLines > 0) lines.push(truncate(ctx, cur, maxW));
+    if (cur.trim() && maxLines > 0) lines.push(truncate(ctx, cur.trim(), maxW));
     return lines;
   }
 
@@ -1307,7 +1423,7 @@
       ctx.fillText(fmtCount(n), r.x + 24, r.y + 34);
       ctx.fillStyle = T.ink3;
       ctx.font = '600 20px ' + t.font.mono;
-      ctx.fillText(label, r.x + 24, r.y + 68);
+      ctx.fillText(lbl(label), r.x + 24, r.y + 68);
     });
     detailButtons(route).forEach((b) => drawButton(ctx, b, b.label, { primary: b.primary, hover: hover === b.action, size: 36 }));
     const hl = highlightRects(route);
@@ -1315,7 +1431,7 @@
     ctx.textAlign = 'left';
     ctx.fillStyle = T.ink3;
     ctx.font = '600 24px ' + t.font.mono;
-    ctx.fillText('HIGHLIGHTED PACKS', PROFILE_X, c.y + 18);
+    ctx.fillText(lbl('HIGHLIGHTED PACKS'), PROFILE_X, c.y + 18);
     hl.forEach((r) => {
       const lit = hover === 'chip:' + r.path;
       const cover = { x: r.x, y: r.y, w: r.w, h: HL_SIZE };
@@ -1338,7 +1454,7 @@
       ctx.textAlign = 'left';
       ctx.fillStyle = lit ? T.ink : T.ink2;
       ctx.font = '600 24px ' + t.font.sans;
-      ctx.fillText(truncate(ctx, r.pack.title || 'Untitled', r.w), r.x, r.y + HL_SIZE + 22);
+      ctx.fillText(truncate(ctx, r.pack.title || lbl('Untitled'), r.w), r.x, r.y + HL_SIZE + 22);
     });
   }
 
@@ -1511,7 +1627,7 @@
   function renderPackTile(ctx, r, pack, hover, getImage) {
     const t = tokens();
     renderTile(ctx, r, packTileItem(pack), 'pack:' + pack.id, hover, getImage, false);
-    const text = 'PACK' + (pack.reel_count ? ' · ' + pack.reel_count : '');
+    const text = lbl('PACK') + (pack.reel_count ? ' · ' + pack.reel_count : '');
     const b = { x: r.x + r.w - 12 - (monoW(text, KIND_FONT) + 28), y: r.y + 12, w: monoW(text, KIND_FONT) + 28, h: 40 };
     ctx.globalAlpha = 0.9;
     tile(ctx, b, 8, t.hex.accent);
@@ -1565,13 +1681,13 @@
 
   // One-line summary of a message for the inbox row.
   function messagePreview(m, participant) {
-    if (!m) return 'No messages yet';
+    if (!m) return lbl('No messages yet');
     let body = m.text || '';
-    if (m.deleted || m.kind === 'deleted') body = 'Message deleted';
-    else if (m.kind === 'reel') body = '▶ ' + ((m.post && m.post.title) || 'Shared a reel');
-    else if (m.kind === 'pack') body = '▦ ' + ((m.pack && m.pack.title) || 'Shared a pack');
+    if (m.deleted || m.kind === 'deleted') body = lbl('Message deleted');
+    else if (m.kind === 'reel') body = '▶ ' + ((m.post && m.post.title) || lbl('Shared a reel'));
+    else if (m.kind === 'pack') body = '▦ ' + ((m.pack && m.pack.title) || lbl('Shared a pack'));
     else if (m.kind === 'gif') body = 'GIF';
-    return (participant && m.sender_id !== participant.id ? 'You: ' : '') + body;
+    return participant && m.sender_id !== participant.id ? lbl('You: {body}', { body }) : body;
   }
 
   // Avatar-colour edge, square avatar, name and @handle over a preview line, status pill on the right.
@@ -1628,15 +1744,15 @@
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       const what = route.share && route.share.kind === 'pack' ? 'pack' : 'reel';
-      ctx.fillText(truncate(ctx, 'Send this ' + what + ' to a chat', SEARCH_BAR.w - 112), SEARCH_BAR.x + 112, cy);
+      ctx.fillText(truncate(ctx, what === 'pack' ? lbl('Send this pack to a chat') : lbl('Send this reel to a chat'), SEARCH_BAR.w - 112), SEARCH_BAR.x + 112, cy);
     } else {
       const counts = state.unreadBox || {};
       BOX_TABS.forEach((b, i) => {
         const r = boxTabRect(i);
-        drawButton(ctx, r, b.label, { active: (route.box || 'inbox') === b.arg, hover: hover === 'box:' + b.arg });
+        drawButton(ctx, r, tr(b.key, b.label), { active: (route.box || 'inbox') === b.arg, hover: hover === 'box:' + b.arg });
         if (counts[b.arg]) drawPill(ctx, r.x + r.w - 20, r.y + r.h / 2, counts[b.arg] > 99 ? '99+' : String(counts[b.arg]), 'fill');
       });
-      drawButton(ctx, NEW_MSG_BTN, '+ NEW MESSAGE', { hover: hover === 'new-message' });
+      drawButton(ctx, NEW_MSG_BTN, '+ ' + tr('vr.newMessage', 'NEW MESSAGE'), { hover: hover === 'new-message' });
     }
     if (renderStatus(ctx, route, sharing ? 'No chats to share to yet' : (route.box === 'requests' ? 'No message requests' : 'No messages yet'))) return;
     const items = route.items || [];
@@ -1648,12 +1764,12 @@
       let pill = null;
       if (sharing) {
         const sent = (route.sent || {})[conv.id];
-        pill = { sending: { label: 'SENDING…' }, sent: { label: 'SENT ✓', style: 'accent' },
-          failed: { label: 'RETRY', style: 'accent' } }[sent] || { label: 'SEND', style: 'fill' };
+        pill = { sending: { label: lbl('SENDING…') }, sent: { label: lbl('SENT ✓'), style: 'accent' },
+          failed: { label: lbl('RETRY'), style: 'accent' } }[sent] || { label: tr('vr.send', 'SEND'), style: 'fill' };
       } else if (conv.unread_count) {
         pill = { label: conv.unread_count + ' NEW', style: 'fill' };
       } else if (conv.is_request) {
-        pill = { label: 'REQUEST' };
+        pill = { label: lbl('REQUEST') };
       }
       const key = sharing ? 'share-to:' + (first + slot) : 'chip:/messages/' + conv.id;
       renderConversationRow(ctx, r, conv, messagePreview(conv.last_message, conv.participant), pill, hover === key);
@@ -1679,8 +1795,8 @@
       const u = items[first + slot];
       if (!u) break;
       const state2 = (route.opening || {})[u.username];
-      const pill = state2 === 'opening' ? { label: 'OPENING…' }
-        : (state2 === 'failed' ? { label: 'RETRY', style: 'accent' } : { label: 'MESSAGE', style: 'fill' });
+      const pill = state2 === 'opening' ? { label: lbl('OPENING…') }
+        : (state2 === 'failed' ? { label: lbl('RETRY'), style: 'accent' } : { label: lbl('MESSAGE'), style: 'fill' });
       const sub = u.bio || ((u.post_count | 0) + ' posts · ' + (u.follower_count | 0) + ' followers');
       renderConversationRow(ctx, listRowRect(slot), { participant: u }, sub, pill, hover === 'new-to:' + (first + slot));
     }
@@ -1688,9 +1804,9 @@
   }
 
   function bubbleText(m) {
-    if (m.deleted || m.kind === 'deleted') return 'Message deleted';
-    if (m.kind === 'reel') return '▶ ' + ((m.post && m.post.title) || 'Shared reel');
-    if (m.kind === 'pack') return '▦ ' + ((m.pack && m.pack.title) || 'Shared pack');
+    if (m.deleted || m.kind === 'deleted') return lbl('Message deleted');
+    if (m.kind === 'reel') return '▶ ' + ((m.post && m.post.title) || lbl('Shared reel'));
+    if (m.kind === 'pack') return '▦ ' + ((m.pack && m.pack.title) || lbl('Shared pack'));
     if (m.kind === 'gif') return 'GIF';
     return String(m.text || '') + (m.failed ? '  ⚠ not sent' : '');
   }
@@ -1747,10 +1863,10 @@
       }));
     }
     const typing = f.focused && f.id === 'compose';
-    let placeholder = 'Message ' + (route.label || '');
-    if (det && !canMessage) placeholder = det.state === 'pending' ? 'Waiting for them to accept' : "You can't reply in this chat";
+    let placeholder = lbl('Message {name}', { name: route.label || '' });
+    if (det && !canMessage) placeholder = det.state === 'pending' ? lbl('Waiting for them to accept') : lbl("You can't reply in this chat");
     drawField(ctx, COMPOSE_BAR, typing ? f.text : (route.draft || ''), placeholder, typing, canMessage && hover === 'compose-focus');
-    drawButton(ctx, SEND_BTN, 'SEND', {
+    drawButton(ctx, SEND_BTN, tr('vr.send', 'SEND'), {
       primary: canMessage && !!(typing ? f.text : route.draft), disabled: !canMessage,
       hover: canMessage && hover === 'compose-send', size: 36,
     });
@@ -1758,7 +1874,7 @@
 
   // '+1,000' / '-35'; reserve moves show as (reserved ±n) when available is unchanged.
   function ledgerDelta(e) {
-    const sign = (n) => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n).toLocaleString('en-US');
+    const sign = (n) => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n).toLocaleString(currentLang());
     const a = Number(e.delta_available) || 0;
     const r = Number(e.delta_reserved) || 0;
     if (!a && r) return { text: '(reserved ' + sign(r) + ')', gain: false };
@@ -1793,7 +1909,7 @@
     const h = SEARCH_BAR.h;
     if (w) {
       const bal = { x: 48, y, w: 480, h };
-      const balance = (Number(w.available_credits) || 0).toLocaleString('en-US');
+      const balance = (Number(w.available_credits) || 0).toLocaleString(currentLang());
       statTile(ctx, bal, 'AVAILABLE', balance, '52px ' + t.font.display, T.accent);
       ctx.strokeStyle = T.accent;
       shape(ctx, bal, 12);
@@ -1802,9 +1918,9 @@
       const bx = bal.x + 24 + Math.min(ctx.measureText(balance).width, bal.w - 48) + 20;
       ctx.fillStyle = T.ink2;
       ctx.font = '600 26px ' + t.font.mono;
-      if (bx + ctx.measureText('CREDITS').width < bal.x + bal.w - 20) ctx.fillText('CREDITS', bx, y + 74);
-      statTile(ctx, { x: 544, y, w: 200, h }, 'EARNED', fmtCount(w.lifetime_earned));
-      statTile(ctx, { x: 760, y, w: 200, h }, 'SPENT', fmtCount(w.lifetime_spent));
+      if (bx + ctx.measureText(lbl('CREDITS')).width < bal.x + bal.w - 20) ctx.fillText(lbl('CREDITS'), bx, y + 74);
+      statTile(ctx, { x: 544, y, w: 200, h }, lbl('EARNED'), fmtCount(w.lifetime_earned));
+      statTile(ctx, { x: 760, y, w: 200, h }, lbl('SPENT'), fmtCount(w.lifetime_spent));
       const r = state.rewards;
       if (r) {
         const p = { x: 976, y, w: 628, h };
@@ -1812,7 +1928,7 @@
         ctx.textAlign = 'left';
         ctx.fillStyle = T.ink3;
         ctx.font = '600 22px ' + t.font.mono;
-        ctx.fillText(truncate(ctx, 'REELS · ' + (r.capped ? 'DAILY CAP REACHED' : r.progress + '/10 TO NEXT CREDIT'), p.w - 48), p.x + 24, y + 26);
+        ctx.fillText(truncate(ctx, r.capped ? lbl('REELS · DAILY CAP REACHED') : lbl('REELS · {n}/10 TO NEXT CREDIT', { n: r.progress }), p.w - 48), p.x + 24, y + 26);
         const segW = (p.w - 48 - 9 * 6) / 10;
         for (let i = 0; i < 10; i++) {
           ctx.fillStyle = r.capped || i < r.progress ? T.accent : T.surface3;
@@ -1849,7 +1965,7 @@
       ctx.fillText(delta.text, r.x + r.w - 32, cy - 14);
       ctx.fillStyle = T.inkMuted;
       ctx.font = '600 24px ' + t.font.mono;
-      ctx.fillText('BALANCE ' + (Number(e.balance_available) || 0).toLocaleString('en-US'), r.x + r.w - 32, cy + 30);
+      ctx.fillText(lbl('BALANCE {n}', { n: (Number(e.balance_available) || 0).toLocaleString(currentLang()) }), r.x + r.w - 32, cy + 30);
     }
     renderScrollRail(ctx, route, SCROLL_BTNS, Math.max(0, items.length - LIST_ROWS), hover);
   }
@@ -1880,13 +1996,13 @@
     ctx.lineWidth = 3;
     ctx.strokeRect(1.5, 1.5, MAIN_W - 3, MAIN_H - 3);
     if (s.handoff) {
-      renderHeader(ctx, 'OPEN IN 2D', '', hover, 'exit');
+      renderHeader(ctx, lbl('OPEN IN 2D'), '', hover, 'exit');
       renderHandoffCard(ctx, s.handoff, hover);
       return;
     }
     const route = s.route || {};
     const section = route.section;
-    renderHeader(ctx, SECTION_TITLES[section] || 'ECHO', route.label || route.arg || '', hover, SECTION_ICONS[section],
+    renderHeader(ctx, lbl(SECTION_TITLES[section]) || 'ECHO', route.label || route.arg || '', hover, SECTION_ICONS[section],
       { scan: !!s.canScan, scanning: section === 'scan' });
     if (section === 'scan') { renderScan(ctx, s); return; }
     if (section === 'messages' || section === 'share') { renderConversationList(ctx, s, hover); return; }
@@ -2094,6 +2210,8 @@
     navRects,
     navRadiusPx,
     themeSwitchRect,
+    langSwitchRect,
+    wrapLines,
     renderNavBar,
     resolveNavHit,
     REWARD_W,

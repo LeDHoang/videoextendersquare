@@ -881,6 +881,9 @@
         case 'theme':
           if (d.setTheme) d.setTheme(hit.arg);
           return true;
+        case 'lang':
+          if (d.setLang) d.setLang(hit.arg);
+          return true;
         case 'close':
           close();
           return true;

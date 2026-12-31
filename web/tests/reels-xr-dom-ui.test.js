@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import vm from 'node:vm';
+import { englishT } from './player-i18n.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const html = readFileSync(join(here, '..', '..', 'ui', 'assets', 'reels.html'), 'utf-8');
@@ -63,6 +64,7 @@ function loadActions({ presenting, packMode = false, signedIn = true, reportAnsw
     // Stands in for the vanilla <dialog> (needs a DOM); resolves { reason, details } or null.
     askReportDetails(targetType) { log.push('report-dialog'); return Promise.resolve(answers.shift() ?? null); },
   };
+  context.__t = englishT;
   vm.runInNewContext(
     [block('vr-shell-nav'), block('reels-xr-dom-ui'), block('reels-share-reel'), block('reels-report')].join('\n'),
     context,
