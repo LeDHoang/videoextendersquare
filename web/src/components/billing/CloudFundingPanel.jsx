@@ -4,16 +4,17 @@ import { Eyebrow, GatedReason } from '../ui/primitives.jsx';
 import { IndustrialCreditsIcon } from '../icons/index.jsx';
 import { useAuth } from '../../hooks/AuthContext.jsx';
 import { useWallet } from '../../hooks/WalletContext.jsx';
+import { richText, useT } from '../../i18n/index.jsx';
 
-const OPTIONS = ['ECHO CREDITS', 'MY FAL KEY'];
 
 // A credit amount as the coin and the number; screen readers still hear "N credits".
 function Credits({ value }) {
+  const t = useT();
   return (
     <span className="sx-cost-credits">
       <IndustrialCreditsIcon className="sx-cost-coin" aria-hidden="true" />
       {value}
-      <span className="sx-sr-only"> credits</span>
+      <span className="sx-sr-only"> {t('wallet.creditsLower')}</span>
     </span>
   );
 }
@@ -21,10 +22,11 @@ function Credits({ value }) {
 // Third-party processing disclosure. Shown with every cloud-mode panel, which each page renders
 // directly above its render/submit button (ImagePage, VideoPage, the Upload page's OptionsPanel).
 export function FalDisclosure() {
+  const t = useT();
   return (
     <p className="sx-cost-disclosure" data-testid="fal-disclosure">
-      Your uploads and settings go to fal.ai, a third-party AI provider, to make the result.{' '}
-      <Link to="/privacy">Privacy Policy</Link>
+      {t('fund.disclosure')}{' '}
+      <Link to="/privacy">{t('terms.privacy')}</Link>
     </p>
   );
 }
@@ -32,10 +34,12 @@ export function FalDisclosure() {
 // `extendPlus`: our own GPU makes it, so credits are the only way to pay and fal.ai is not involved.
 // `titled={false}`: the caller already heads the panel (the Upload dialog's "Pay with" step).
 export default function CloudFundingPanel({ required, paymentSource, onChange, quoteState, byokOnly = false, extendPlus = false, titled = true }) {
+  const t = useT();
   const navigate = useNavigate();
   const { user } = useAuth();
   const { wallet, catalog, catalogStatus, falKey } = useWallet({ withFalKey: true });
-  if (!required) return <GatedReason>LOCAL PROCESSING · NO CREDITS REQUIRED</GatedReason>;
+  const OPTIONS = [t('fund.echoCredits'), t('fund.myKey')];
+  if (!required) return <GatedReason>{t('fund.local')}</GatedReason>;
   const totalCredits = Number(quoteState.totalCredits ?? 0);
   const totalProviderUsd = Number(quoteState.totalProviderUsd ?? 0);
   const quotes = quoteState.quotes ?? [];
@@ -49,48 +53,48 @@ export default function CloudFundingPanel({ required, paymentSource, onChange, q
   const approx = quoteState.approximate ? '≈ ' : '';
   // Credits off: the credit figure is only an estimate; the fal price is not affected.
   const approxCredits = approx || (estimateOnly ? '≈ ' : '');
-  const items = quotes.length > 1 ? ` for ${quotes.length} files` : '';
+  const items = quotes.length > 1 ? t('fund.forFiles', { count: quotes.length }) : '';
   const balance = wallet?.available_credits;
   const after = Number(balance) - totalCredits;
 
   const selected = paymentSource === 'byok' ? OPTIONS[1] : OPTIONS[0];
   return (
     <div className="sx-cost-panel">
-      {titled ? <Eyebrow>PAY WITH</Eyebrow> : null}
-      {byokOnly ? <GatedReason>THIS MODEL NEEDS YOUR OWN FAL KEY</GatedReason> : null}
+      {titled ? <Eyebrow>{t('fund.payWith')}</Eyebrow> : null}
+      {byokOnly ? <GatedReason>{t('fund.byokOnly')}</GatedReason> : null}
       {user && !extendPlus ? (
         <Segmented
           options={OPTIONS}
           value={selected}
           onChange={(value) => onChange(value === OPTIONS[1] ? 'byok' : 'credits')}
           disabledOptions={byokOnly ? [OPTIONS[0]] : []}
-          ariaLabel="Cloud payment source"
+          ariaLabel={t('fund.source')}
         />
       ) : !user ? (
-        <Button variant="primary" onClick={() => navigate('/login?next=' + encodeURIComponent(window.location.pathname))}>SIGN IN FOR CLOUD PROCESSING</Button>
+        <Button variant="primary" onClick={() => navigate('/login?next=' + encodeURIComponent(window.location.pathname))}>{t('fund.signIn')}</Button>
       ) : null}
       {paymentSource === 'credits' && user ? (
         <div className="sx-cost-summary">
           <div className="sx-cost-line">
-            <span>{estimateOnly ? 'Estimated cost' : 'Cost'}{items}</span>
+            <span>{estimateOnly ? t('fund.estimated') : t('fund.cost')}{items}</span>
             <strong className="sx-cost-amount">{quoteState.loading ? '…' : <>{approxCredits}<Credits value={totalCredits} /></>}</strong>
           </div>
           <div className="sx-cost-line sx-cost-line-sub">
-            <span>Balance</span>
+            <span>{t('wallet.balance')}</span>
             <span>
               {balance != null ? <Credits value={balance} /> : '—'}
-              {creditsOn && !quoteState.loading && quotes.length > 0 && !insufficient ? <> → <Credits value={after} /> after</> : null}
+              {creditsOn && !quoteState.loading && quotes.length > 0 && !insufficient ? <> → {richText(t('fund.after'), { amount: <Credits value={after} /> })}</> : null}
             </span>
           </div>
-          {extendPlus ? <div className="sx-cost-line sx-cost-line-sub"><span>Time</span><span>about 8–12 min once it starts</span></div> : null}
-          {catalog && !catalog.credits_enabled ? <GatedReason>CREDITS ARE OFF HERE · ESTIMATE ONLY</GatedReason> : null}
-          {!catalog && catalogStatus === 'loading' ? <GatedReason>LOADING CREDITS…</GatedReason> : null}
-          {!catalog && catalogStatus === 'failed' ? <GatedReason>CREDITS UNAVAILABLE · RELOAD TO RETRY</GatedReason> : null}
+          {extendPlus ? <div className="sx-cost-line sx-cost-line-sub"><span>{t('fund.time')}</span><span>{t('fund.timeValue')}</span></div> : null}
+          {catalog && !catalog.credits_enabled ? <GatedReason>{t('fund.creditsOff')}</GatedReason> : null}
+          {!catalog && catalogStatus === 'loading' ? <GatedReason>{t('fund.loading')}</GatedReason> : null}
+          {!catalog && catalogStatus === 'failed' ? <GatedReason>{t('fund.unavailable')}</GatedReason> : null}
           {quoteState.error ? <GatedReason>{quoteState.error}</GatedReason> : null}
           {creditsOn && !quoteState.loading && quotes.length > 0 && insufficient ? (
             <>
-              <GatedReason>NOT ENOUGH CREDITS</GatedReason>
-              <Button onClick={() => navigate('/wallet')}>ADD CREDITS</Button>
+              <GatedReason>{t('fund.notEnough')}</GatedReason>
+              <Button onClick={() => navigate('/wallet')}>{t('fund.addCredits')}</Button>
             </>
           ) : null}
         </div>
@@ -99,16 +103,16 @@ export default function CloudFundingPanel({ required, paymentSource, onChange, q
         <div className="sx-cost-summary">
           {quoteState.loading || quotes.length > 0 ? (
             <div className="sx-cost-line">
-              <span>Cost{items}</span>
+              <span>{t('fund.cost')}{items}</span>
               <strong className="sx-cost-amount">{quoteState.loading ? '…' : `${approx}$${totalProviderUsd.toFixed(totalProviderUsd < 1 ? 3 : 2)}`}</strong>
             </div>
           ) : null}
-          {quoteState.error ? <div className="sx-cost-line sx-cost-line-sub"><span>Cost</span><span>unavailable · {quoteState.error}</span></div> : null}
+          {quoteState.error ? <div className="sx-cost-line sx-cost-line-sub"><span>{t('fund.cost')}</span><span>{t('fund.costUnavailable', { error: quoteState.error })}</span></div> : null}
           <div className="sx-cost-line sx-cost-line-sub">
-            <span>Billed to</span>
-            <span>{falKey?.configured ? `your fal key ${falKey.hint}` : 'no key saved'}</span>
+            <span>{t('fund.billedTo')}</span>
+            <span>{falKey?.configured ? t('fund.yourKey', { hint: falKey.hint }) : t('fund.noKey')}</span>
           </div>
-          {!falKey?.configured ? <Button onClick={() => navigate('/wallet')}>ADD FAL KEY</Button> : null}
+          {!falKey?.configured ? <Button onClick={() => navigate('/wallet')}>{t('fund.addKey')}</Button> : null}
         </div>
       ) : null}
       {extendPlus ? null : <FalDisclosure />}

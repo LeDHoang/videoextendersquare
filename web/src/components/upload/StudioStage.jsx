@@ -5,6 +5,7 @@ import { formatClock, stageLayout, vr180Layout } from './stageGeometry.js';
 import { masterSize } from '../../utils/aspect.js';
 import { STEREO_LABELS, leftEyeSize, stereoEyeSize } from '../../utils/mediaFormat.js';
 import { resultPlayUrl } from '../../utils/masterPlayable.js';
+import { richText, useT } from '../../i18n/index.jsx';
 
 // Left half of the Upload Studio: the master stage in the target shape
 // (`target`: '1:1' | '16:9' | '9:16', null for the file's own). Shows where the
@@ -52,6 +53,7 @@ const roundTenth = (value) => Math.round(value * 10) / 10;
 // It lies over the seek track: a click on the range that does not drag seeks
 // there through `onSeek(time)`.
 function TrimLane({ duration, start, dur, max, onMove, onDone, onSeek }) {
+  const t = useT();
   const laneRef = useRef(null);
   const end = start + dur;
   // New { start, dur } for `part` moved by `delta` seconds from `from`.
@@ -123,15 +125,15 @@ function TrimLane({ duration, start, dur, max, onMove, onDone, onSeek }) {
       <div
         className="sx-studio-trim-window"
         style={{ left: `${(start / duration) * 100}%`, width: `${(dur / duration) * 100}%` }}
-        {...handle('body', 'Trim range', start, 0, duration - dur, `${formatClock(start)} to ${formatClock(end)}`)}
+        {...handle('body', t('stage.trimRange'), start, 0, duration - dur, t('stage.to', { start: formatClock(start), end: formatClock(end) }))}
       >
         <span
           className="sx-studio-trim-edge sx-start"
-          {...handle('start', 'Trim start', start, Math.max(0, end - max), end - 1, formatClock(start))}
+          {...handle('start', t('stage.trimStart'), start, Math.max(0, end - max), end - 1, formatClock(start))}
         />
         <span
           className="sx-studio-trim-edge sx-end"
-          {...handle('end', 'Trim end', end, start + 1, Math.min(duration, start + max), formatClock(end))}
+          {...handle('end', t('stage.trimEnd'), end, start + 1, Math.min(duration, start + max), formatClock(end))}
         />
       </div>
     </div>
@@ -144,6 +146,7 @@ function TrimLane({ duration, start, dur, max, onMove, onDone, onSeek }) {
 // start. It is laid out on the clip's staged duration, known before the
 // <video> loads its metadata.
 export function StageTransport({ video, trim, status }) {
+  const t = useT();
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -227,7 +230,7 @@ export function StageTransport({ video, trim, status }) {
 
   const progress = duration ? (time / duration) * 100 : 0;
   return (
-    <div className="sx-studio-transport" role="group" aria-label="Stage playback">
+    <div className="sx-studio-transport" role="group" aria-label={t('stage.playback')}>
       <div className={`sx-studio-track ${trimWindow ? 'sx-trimmed' : ''}`}>
         <div className="sx-studio-track-fill" style={{ width: `${progress}%` }} />
         <input
@@ -238,8 +241,8 @@ export function StageTransport({ video, trim, status }) {
           step={0.01}
           value={Math.min(time, duration || 0)}
           onChange={(e) => seek(Number(e.target.value))}
-          aria-label="Seek"
-          aria-valuetext={`${formatClock(time)} of ${formatClock(duration)}`}
+          aria-label={t('stage.seek')}
+          aria-valuetext={t('stage.of', { time: formatClock(time), duration: formatClock(duration) })}
           disabled={!duration}
         />
         {trimWindow ? (
@@ -256,26 +259,26 @@ export function StageTransport({ video, trim, status }) {
       </div>
       {trimWindow ? (
         <div className="sx-studio-readout">
-          <span>MAKES <b>{formatClock(trimWindow.start)} → {formatClock(trimWindow.end)}</b> ({(trimWindow.end - trimWindow.start).toFixed(1)}s)</span>
-          <span className="sx-studio-accent">MAX {trim.max}s</span>
+          <span>{richText(t('stage.makes', { seconds: (trimWindow.end - trimWindow.start).toFixed(1) }), { range: <b>{formatClock(trimWindow.start)} → {formatClock(trimWindow.end)}</b> })}</span>
+          <span className="sx-studio-accent">{t('stage.max', { seconds: trim.max })}</span>
         </div>
       ) : null}
       <div className="sx-studio-transport-row">
         <div className="sx-studio-transport-buttons">
-          <button type="button" onClick={toggle} aria-label={playing ? 'Pause' : 'Play'} className="sx-studio-tbtn sx-primary"><TransportGlyph name={playing ? 'pause' : 'play'} /></button>
-          <button type="button" onClick={() => seek(trimWindow ? trimWindow.start : 0)} aria-label="Restart" className="sx-studio-tbtn"><TransportGlyph name="restart" /></button>
-          <button type="button" onClick={() => seek(time - 1)} aria-label="Back 1 second" className="sx-studio-tbtn">−1s</button>
-          <button type="button" onClick={() => seek(time + 1)} aria-label="Forward 1 second" className="sx-studio-tbtn">+1s</button>
+          <button type="button" onClick={toggle} aria-label={playing ? t('stage.pause') : t('stage.play')} className="sx-studio-tbtn sx-primary"><TransportGlyph name={playing ? 'pause' : 'play'} /></button>
+          <button type="button" onClick={() => seek(trimWindow ? trimWindow.start : 0)} aria-label={t('stage.restart')} className="sx-studio-tbtn"><TransportGlyph name="restart" /></button>
+          <button type="button" onClick={() => seek(time - 1)} aria-label={t('stage.back1')} className="sx-studio-tbtn">−1s</button>
+          <button type="button" onClick={() => seek(time + 1)} aria-label={t('stage.fwd1')} className="sx-studio-tbtn">+1s</button>
           <span className="sx-studio-clock">{formatClock(time)} <span>/ {formatClock(duration)}</span></span>
         </div>
         <div className="sx-studio-transport-buttons">
           <label className="sx-studio-check">
             <input type="checkbox" checked={loop} onChange={(e) => setLoop(e.target.checked)} />
-            <span>LOOP{trimWindow ? ' RANGE' : ''}</span>
+            <span>{trimWindow ? t('stage.loopRange') : t('stage.loop')}</span>
           </label>
           <label className="sx-studio-check">
             <input type="checkbox" checked={!muted} onChange={(e) => setMuted(!e.target.checked)} />
-            <span>SOUND</span>
+            <span>{t('stage.sound')}</span>
           </label>
           {status ? <span className="sx-studio-chip">{status}</span> : null}
         </div>
@@ -284,12 +287,12 @@ export function StageTransport({ video, trim, status }) {
   );
 }
 
-function statusChip(entry) {
-  if (entry.status === 'done') return ['✓ DONE', 'ok'];
-  if (entry.status === 'failed') return ['FAILED', 'danger'];
-  if (entry.status === 'cancelled') return ['CANCELLED', 'muted'];
-  if (entry.status === 'rendering') return ['RENDERING', 'accent'];
-  return ['STAGED', 'muted'];
+function statusChip(t, entry) {
+  if (entry.status === 'done') return [t('stage.done'), 'ok'];
+  if (entry.status === 'failed') return [t('profile.failed'), 'danger'];
+  if (entry.status === 'cancelled') return [t('stage.cancelled'), 'muted'];
+  if (entry.status === 'rendering') return [t('stage.rendering'), 'accent'];
+  return [t('stage.staged'), 'muted'];
 }
 
 export default function StudioStage({
@@ -318,6 +321,7 @@ export default function StudioStage({
   locked,
   modeSwitch,
 }) {
+  const t = useT();
   const replaceRef = useRef(null);
   const [view, setView] = useState('original');
   const [videoEl, setVideoEl] = useState(null);
@@ -352,11 +356,11 @@ export default function StudioStage({
   const showZones = !showExtended && !isSlideshow && !stereo && geometry && !geometry.square && extendPath && !upscaleOnly;
   const meta = selected?.meta || {};
   const stageLabel = showExtended
-    ? resultStereo ? `3D ${STEREO_LABELS[resultStereo]} · LEFT EYE` : `EXTENDED MASTER${result.width ? ` (${result.width}×${result.height})` : ''}`
+    ? resultStereo ? t('stage.leftEye3d', { layout: STEREO_LABELS[resultStereo] }) : result.width ? t('stage.extendedSize', { width: result.width, height: result.height }) : t('stage.extended')
     : stereoView
-      ? `LEFT EYE · 2D VIEW (${stereoView.width}×${stereoView.height})`
+      ? t('stage.leftEye2d', { width: stereoView.width, height: stereoView.height })
       : isSlideshow
-        ? 'PLAYER VIEW · FIRST SLIDE SETS THE SHAPE'
+        ? t('stage.playerView')
         : '';
 
   return (
@@ -365,7 +369,7 @@ export default function StudioStage({
         <div className="sx-studio-toolbar">
           <div className="sx-studio-tabs">
             {modeSwitch}
-            <div className="sx-seg sx-studio-view" role="radiogroup" aria-label="Stage view" onKeyDown={onRovingKeyDown}>
+            <div className="sx-seg sx-studio-view" role="radiogroup" aria-label={t('stage.view')} onKeyDown={onRovingKeyDown}>
               {['original', 'extended'].map((option) => (
                 <button
                   type="button"
@@ -377,7 +381,7 @@ export default function StudioStage({
                   disabled={option === 'extended' && !resultUrl}
                   onClick={() => setView(option)}
                 >
-                  {option === 'extended' && resultStereo ? '3D' : option.toUpperCase()}
+                  {option === 'extended' && resultStereo ? '3D' : option === 'extended' ? t('stage.extendedTab') : t('stage.originalTab')}
                 </button>
               ))}
             </div>
@@ -386,21 +390,21 @@ export default function StudioStage({
             {stereoEye ? (
               <>
                 <span className="sx-studio-pill"><i className="sx-studio-dot" aria-hidden="true" />3D {STEREO_LABELS[stereo]} · {geometry.width}×{geometry.height}</span>
-                <span className="sx-studio-pill sx-accent">EYE: {stereoEye.width}×{stereoEye.height} ×2</span>
+                <span className="sx-studio-pill sx-accent">{t('stage.eye', { width: stereoEye.width, height: stereoEye.height })}</span>
               </>
             ) : geometry && !isSlideshow ? (
               <>
-                <span className="sx-studio-pill"><i className="sx-studio-dot" aria-hidden="true" />{[selected.sourceKnown === false ? null : `${geometry.width}×${geometry.height}`, result?.width ? `${result.width}×${result.height}` : targetLabel].filter(Boolean).join(' ➔ ') || target || 'SAME SHAPE'}</span>
+                <span className="sx-studio-pill"><i className="sx-studio-dot" aria-hidden="true" />{[selected.sourceKnown === false ? null : `${geometry.width}×${geometry.height}`, result?.width ? `${result.width}×${result.height}` : targetLabel].filter(Boolean).join(' ➔ ') || target || t('stage.sameShape')}</span>
               </>
             ) : (
-              <span className="sx-studio-pill">{isSlideshow ? `${entries.length} IMAGES · AS-IS` : target ? `TARGET ${masterWidth}×${masterHeight} · ${target}` : 'SAME SHAPE'}</span>
+              <span className="sx-studio-pill">{isSlideshow ? t('stage.imagesAsIs', { count: entries.length }) : target ? t('stage.target', { width: masterWidth, height: masterHeight, shape: target }) : t('stage.sameShape')}</span>
             )}
           </div>
           {selected && onFiles && !locked ? (
             <label
               className="sx-studio-reset"
-              title={layout === 'batch' ? 'Replace batch' : 'Replace source'}
-              aria-label={layout === 'batch' ? 'Replace batch' : 'Replace source'}
+              title={layout === 'batch' ? t('stage.replaceBatch') : t('stage.replaceSource')}
+              aria-label={layout === 'batch' ? t('stage.replaceBatch') : t('stage.replaceSource')}
             >
               <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M3 12a9 9 0 1 0 3-6.7" />
@@ -425,7 +429,7 @@ export default function StudioStage({
           className={`sx-studio-stage ${layout === 'empty' ? 'sx-empty' : ''} ${frame && frame.height > frame.width ? 'sx-portrait' : ''}`}
           style={frame ? { aspectRatio: `${frame.width} / ${frame.height}` } : undefined}
           role="region"
-          aria-label="Master stage"
+          aria-label={t('stage.master')}
         >
           <div className="sx-studio-reticle" aria-hidden="true" />
           {layout === 'empty' && !staging ? (
@@ -438,7 +442,7 @@ export default function StudioStage({
             kind === 'video' ? (
               <StageVideo
                 src={resultUrl}
-                label={resultStereo ? `Left eye of the 3D result for ${selected.name}` : `Rendered video for ${selected.name}`}
+                label={resultStereo ? t('stage.leftEyeResult', { name: selected.name }) : t('stage.rendered', { name: selected.name })}
                 onElement={setVideoEl}
                 className={resultStereo ? `sx-studio-fill sx-stereo-${resultStereo}` : 'sx-studio-fill'}
               />
@@ -452,7 +456,7 @@ export default function StudioStage({
           {selected && !showExtended && selected.url ? (
             stereo ? (
               kind === 'video' ? (
-                <StageVideo src={selected.url} label="Left eye of the 3D source" onElement={setVideoEl} className={selected.oneEye ? 'sx-studio-fill' : `sx-studio-fill sx-stereo-${stereo}`} />
+                <StageVideo src={selected.url} label={t('stage.leftEyeSource')} onElement={setVideoEl} className={selected.oneEye ? 'sx-studio-fill' : `sx-studio-fill sx-stereo-${stereo}`} />
               ) : (
                 <img className={`sx-studio-fill sx-stereo-${stereo}`} src={selected.url} alt={`${selected.name} (left eye)`} />
               )
@@ -461,7 +465,7 @@ export default function StudioStage({
             ) : (
               <div className="sx-studio-source" style={geometry?.source}>
                 {kind === 'video' ? (
-                  <StageVideo src={selected.url} label="Source video preview" onElement={setVideoEl} className="sx-studio-media" />
+                  <StageVideo src={selected.url} label={t('stage.sourcePreview')} onElement={setVideoEl} className="sx-studio-media" />
                 ) : (
                   <img className="sx-studio-media" src={selected.url} alt={selected.name} />
                 )}
@@ -488,7 +492,7 @@ export default function StudioStage({
           ) : null}
 
           {staging ? (
-            <div className="sx-studio-staging" role="status" aria-busy="true" aria-label="Staging upload">
+            <div className="sx-studio-staging" role="status" aria-busy="true" aria-label={t('stage.staging')}>
               <span className="sx-studio-dot sx-pulse" aria-hidden="true" />
               STAGING UPLOAD…
             </div>
@@ -511,17 +515,17 @@ export default function StudioStage({
         ) : null}
 
         {isSlideshow ? (
-          <ol className="sx-upload-gallery sx-studio-strip" aria-label="Images in post order">
+          <ol className="sx-upload-gallery sx-studio-strip" aria-label={t('stage.postOrder')}>
             {entries.map((entry, index) => (
               <li key={entry.key} className={`sx-upload-gallery-item ${entry.key === selected?.key ? 'sx-selected' : ''}`}>
-                <button type="button" className="sx-studio-strip-view" onClick={() => onSelect(entry.key)} aria-label={`View ${entry.name}`} aria-pressed={entry.key === selected?.key}>
+                <button type="button" className="sx-studio-strip-view" onClick={() => onSelect(entry.key)} aria-label={t('stage.viewName', { name: entry.name })} aria-pressed={entry.key === selected?.key}>
                   <img src={entry.url} alt={entry.name} className={stereo ? `sx-stereo-crop-${stereo}` : undefined} />
                 </button>
                 <span className="sx-upload-gallery-pos">{index === 0 ? 'COVER' : index + 1}</span>
                 <div className="sx-upload-gallery-actions">
-                  <button type="button" onClick={() => onMoveGalleryItem(index, -1)} disabled={index === 0} aria-label={`Move ${entry.name} earlier`}>←</button>
-                  <button type="button" onClick={() => onMoveGalleryItem(index, 1)} disabled={index === entries.length - 1} aria-label={`Move ${entry.name} later`}>→</button>
-                  <button type="button" onClick={() => onRemoveGalleryItem(index)} aria-label={`Remove ${entry.name}`}>×</button>
+                  <button type="button" onClick={() => onMoveGalleryItem(index, -1)} disabled={index === 0} aria-label={t('stage.earlier', { name: entry.name })}>←</button>
+                  <button type="button" onClick={() => onMoveGalleryItem(index, 1)} disabled={index === entries.length - 1} aria-label={t('stage.later', { name: entry.name })}>→</button>
+                  <button type="button" onClick={() => onRemoveGalleryItem(index)} aria-label={t('stage.remove', { name: entry.name })}>×</button>
                 </div>
               </li>
             ))}
@@ -529,12 +533,12 @@ export default function StudioStage({
         ) : null}
 
         {layout === 'batch' ? (
-          <ol className="sx-studio-queue" aria-label="Batch queue">
+          <ol className="sx-studio-queue" aria-label={t('stage.queue')}>
             {entries.map((entry, index) => {
-              const [chip, tone] = statusChip(entry);
+              const [chip, tone] = statusChip(t, entry);
               return (
                 <li key={entry.key} className={`sx-studio-queue-row ${entry.key === selected?.key ? 'sx-selected' : ''}`}>
-                  <button type="button" className="sx-studio-queue-main" onClick={() => onSelect(entry.key)} aria-pressed={entry.key === selected?.key} aria-label={`View ${entry.name}`}>
+                  <button type="button" className="sx-studio-queue-main" onClick={() => onSelect(entry.key)} aria-pressed={entry.key === selected?.key} aria-label={t('stage.viewName', { name: entry.name })}>
                     <span className="sx-studio-queue-idx">{String(index + 1).padStart(2, '0')}</span>
                     {entry.kind === 'image' ? <img src={entry.url} alt="" /> : <span className="sx-studio-queue-thumb" aria-hidden="true"><TransportGlyph name="play" /></span>}
                     <span className="sx-studio-queue-name">{entry.name}</span>
@@ -542,10 +546,10 @@ export default function StudioStage({
                   </button>
                   <span className={`sx-studio-chip sx-${tone}`}>{chip}</span>
                   {entry.result ? (
-                    <a className="sx-studio-queue-dl" href={entry.result.download_url} download aria-label={`Download 2K master of ${entry.name}`}>↓ 2K</a>
+                    <a className="sx-studio-queue-dl" href={entry.result.download_url} download aria-label={t('stage.download2k', { name: entry.name })}>↓ 2K</a>
                   ) : null}
                   {!locked && !entry.status ? (
-                    <button type="button" className="sx-studio-queue-x" onClick={() => onRemoveBatchItem(entry.key)} aria-label={`Remove ${entry.name}`}>×</button>
+                    <button type="button" className="sx-studio-queue-x" onClick={() => onRemoveBatchItem(entry.key)} aria-label={t('stage.remove', { name: entry.name })}>×</button>
                   ) : null}
                 </li>
               );

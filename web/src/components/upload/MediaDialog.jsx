@@ -18,6 +18,7 @@ import { ModeChoice, QualityChoice, Step } from './OptionsPanel.jsx';
 import { MODES } from './useExtendConfig.js';
 import PostForm from './PostForm.jsx';
 import { asIsTargetOf, isExtendPlusResult, isSpherical, metaOf, noStereoReason, postProjectionOf, postSource, projectionOf, shelfOf, spatialOf, stereoOf, suggestedStereoOf } from './mediaItems.js';
+import { useT } from '../../i18n/index.jsx';
 
 // A result made elsewhere has no upload here; its stage is the square master.
 const [MASTER_SIDE] = masterSize(1, 1, '1:1');
@@ -25,22 +26,23 @@ const MASTER_META = { width: MASTER_SIDE, height: MASTER_SIDE, orientation: 'SQU
 const even = (n) => n + (n % 2);
 
 // How the server found the cover's 3D layout, or null.
-function detectedNote(meta) {
+function detectedNote(t, meta) {
   const method = meta?.stereo?.method;
-  if (meta?.fisheye360) return 'Detected: two back-to-back fisheye circles (a 360° camera). Shown as 360°.';
-  if (meta?.fisheye && meta?.stereo?.detected) return 'Detected: two fisheye circles straight from the camera. Shown as 180° 3D.';
-  if (meta?.fisheye) return 'Detected: one fisheye circle (a circular fisheye lens). Shown as 180°.';
-  if (meta?.projection?.method === 'content') return `Its left and right edges meet like a 360° panorama, so it starts on 360°${meta?.stereo?.detected ? ' 3D' : ''}. Pick FLAT under VIEW if it is not one.`;
-  if (method === 'metadata') return 'Detected from the file\'s stereo metadata.';
-  if (method === 'content') return 'Detected: the two halves show the same scene from two eyes.';
-  if (method === 'no_parallax') return 'The two halves are the same picture with no depth offset (a split-screen copy), so it starts in 2D.';
-  if (method === 'panorama') return 'Its left and right edges meet like a 360° panorama, so it starts in 2D. Pick 360° under VIEW if it is one.';
-  return meta?.projection?.method === 'metadata' ? 'VR view detected from the file\'s spherical metadata.' : null;
+  if (meta?.fisheye360) return t('detect.fisheye360');
+  if (meta?.fisheye && meta?.stereo?.detected) return t('detect.fisheyePair');
+  if (meta?.fisheye) return t('detect.fisheyeOne');
+  if (meta?.projection?.method === 'content') return t(meta?.stereo?.detected ? 'detect.pano3d' : 'detect.pano', { flat: t('vrpick.flat'), view: t('vrpick.view') });
+  if (method === 'metadata') return t('detect.stereoMeta');
+  if (method === 'content') return t('detect.stereoContent');
+  if (method === 'no_parallax') return t('detect.noParallax');
+  if (method === 'panorama') return t('detect.panorama2d', { view: t('vrpick.view') });
+  return meta?.projection?.method === 'metadata' ? t('detect.sphericalMeta') : null;
 }
 
 // After posting: what went live (a card with the post as viewers see it), the
 // way to watch it, the way to share it, and the way on to the next file.
 function PostedReceipt({ posted, draft, cover, count, user, onClose, onStep }) {
+  const t = useT();
   const navigate = useNavigate();
   const messaging = useMessaging();
   const meta = posted.meta || {};
@@ -59,7 +61,7 @@ function PostedReceipt({ posted, draft, cover, count, user, onClose, onStep }) {
   const wrap = meta.projection && meta.projection !== 'flat' ? VR_PROJECTIONS[meta.projection] : null;
   const format = [
     '@' + username,
-    count > 1 ? `${count} IMAGES, ONE POST` : kind === 'video' ? 'VIDEO' : 'PHOTO',
+    count > 1 ? t('posted.imagesOne', { count }) : kind === 'video' ? t('common.videoCaps') : t('posted.photo'),
     layout ? `3D ${layout}` : wrap,
   ].filter(Boolean).join(' · ');
   const reelsPath = processing ? null : posted.post_id
@@ -87,11 +89,11 @@ function PostedReceipt({ posted, draft, cover, count, user, onClose, onStep }) {
   return (
     <div className="sx-posted">
       <div className="sx-posted-kicker" role="status">
-        <span className={`sx-posted-live${processing ? ' sx-getting-ready' : ''}`}>{processing ? 'GETTING READY' : 'LIVE'}</span>
-        <span className={`sx-posted-badge${isPrivate ? ' sx-private' : ''}`}>{isPrivate ? 'PRIVATE' : 'PUBLIC'}</span>
+        <span className={`sx-posted-live${processing ? ' sx-getting-ready' : ''}`}>{processing ? t('profile.gettingReady') : t('posted.live')}</span>
+        <span className={`sx-posted-badge${isPrivate ? ' sx-private' : ''}`}>{isPrivate ? t('posted.private') : t('posted.public')}</span>
       </div>
-      <h2 className="sx-posted-headline">Posted<span>.</span></h2>
-      <article className="sx-posted-card" aria-label="Your post">
+      <h2 className="sx-posted-headline">{t('upload.posted')}<span>.</span></h2>
+      <article className="sx-posted-card" aria-label={t('posted.yourPost')}>
         {thumb ? (
           <div className="sx-posted-thumb">
             <img src={thumb} alt="" />
@@ -105,16 +107,16 @@ function PostedReceipt({ posted, draft, cover, count, user, onClose, onStep }) {
           <div className="sx-posted-format">{format}</div>
         </div>
       </article>
-      {processing ? <p className="sx-studio-note">Getting ready — your profile lists it until it goes live. You can share it then.</p> : null}
-      {isPrivate ? <p className="sx-studio-note">Only you and anyone with the link can see it.</p> : null}
-      {reelsPath ? <Button variant="primary" onClick={() => navigate(reelsPath)}>▶ PLAY IN REELS</Button> : null}
+      {processing ? <p className="sx-studio-note">{t('posted.gettingReady')}</p> : null}
+      {isPrivate ? <p className="sx-studio-note">{t('common.privateHint')}</p> : null}
+      {reelsPath ? <Button variant="primary" onClick={() => navigate(reelsPath)}>{t('posted.play')}</Button> : null}
       <div className="sx-posted-row">
-        {posted.post_id ? <Button onClick={share} disabled={processing}><ShareIcon className="sx-btn-icon" aria-hidden="true" /> SHARE</Button> : null}
-        <Button variant={reelsPath ? 'secondary' : 'primary'} onClick={profile}><IndustrialProfileIcon className="sx-btn-icon" aria-hidden="true" /> VIEW ON PROFILE</Button>
+        {posted.post_id ? <Button onClick={share} disabled={processing}><ShareIcon className="sx-btn-icon" aria-hidden="true" /> {t('posted.share')}</Button> : null}
+        <Button variant={reelsPath ? 'secondary' : 'primary'} onClick={profile}><IndustrialProfileIcon className="sx-btn-icon" aria-hidden="true" /> {t('posted.viewProfile')}</Button>
       </div>
       <div className="sx-posted-foot">
-        <Button className="sx-posted-link" onClick={onClose}>+ POST ANOTHER FILE</Button>
-        {onStep ? <Button className="sx-posted-link" onClick={() => onStep(1)}>NEXT FILE ›</Button> : null}
+        <Button className="sx-posted-link" onClick={onClose}>{t('posted.another')}</Button>
+        {onStep ? <Button className="sx-posted-link" onClick={() => onStep(1)}>{t('posted.next')}</Button> : null}
       </div>
     </div>
   );
@@ -164,6 +166,7 @@ export default function MediaDialog({
   onPost,
   user,
 }) {
+  const t = useT();
   const cover = items[0];
   const group = items.length > 1;
   const meta = metaOf(cover) || MASTER_META;
@@ -201,13 +204,13 @@ export default function MediaDialog({
     ? vrValue.stereo_layout
     : projection === 'equirect360' && vrValue.stereo_layout === 'mono' ? '360' : null;
   // An upscaled 3D file stays in its layout; any other made file is 2D.
-  const locked = render?.status === 'ready' && stereo ? 'This upscale keeps its 3D layout.' : '';
+  const locked = render?.status === 'ready' && stereo ? t('dialog.locked') : '';
   const noStereo = locked ? '' : noStereoReason(items);
-  const note = detectedNote(cover.meta);
+  const note = detectedNote(t, cover.meta);
   // A file that would be extended in 2D: a 3D pick keeps its shape instead.
   const mono = { ...cover, stereoPick: 'mono' };
   const makeIn2d = !group && !noStereo && !!cover.meta && !isSpherical(cover) && !postSource(mono, asIsTargetOf(mono, cfg));
-  const title = group ? `${items.length} images, one post` : cover.name;
+  const title = group ? t('dialog.groupTitle', { count: items.length }) : cover.name;
   // An upload that already has its shape can be posted as it is, or extended / upscaled first.
   const asIsChoice = !group && !posted && !render && !!cover.meta && !!postSource(cover, asIsTargetOf(cover, cfg)) && (onRedo || onRedoBack);
   // Original / Extend shows over the options, and over the post form of such an upload.
@@ -239,11 +242,11 @@ export default function MediaDialog({
           <span className="sx-media-dialog-title" title={title}>{title}</span>
           {onStep ? (
             <>
-              <IconButton label="Previous file" onClick={() => onStep(-1)}>‹</IconButton>
-              <IconButton label="Next file" onClick={() => onStep(1)}>›</IconButton>
+              <IconButton label={t('dialog.prev')} onClick={() => onStep(-1)}>‹</IconButton>
+              <IconButton label={t('dialog.next')} onClick={() => onStep(1)}>›</IconButton>
             </>
           ) : null}
-          <IconButton label="Close" data-dialog-close onClick={onClose}><CloseIcon /></IconButton>
+          <IconButton label={t('settings.close')} data-dialog-close onClick={onClose}><CloseIcon /></IconButton>
         </header>
         <div className="sx-media-dialog-body">
           <StudioStage
@@ -269,7 +272,7 @@ export default function MediaDialog({
           />
           <div className="sx-media-side">
             {vrChoice ? (
-              <Step title="VR view">
+              <Step title={t('dialog.vrView')}>
                 <VrViewPicker
                   value={vrValue}
                   onChange={(change) => onStereo({
@@ -284,21 +287,21 @@ export default function MediaDialog({
                   eyes={false}
                 >
                   {note ? <p className="sx-monospace-sm">{note}</p> : null}
-                  {makeIn2d ? <p className="sx-studio-note">SBS and TB keep the frame: no Extend, and an upscale keeps both eyes.</p> : null}
+                  {makeIn2d ? <p className="sx-studio-note">{t('dialog.in2d')}</p> : null}
                   {/* A lens label: the player draws the circles as 180° / 360°, upscaled or not. */}
                   {!makeMode && items.length === 1 && fisheyeLayout && fisheyeFrameOk(cover.meta?.width, cover.meta?.height, fisheyeLayout) ? (
                     <>
                       <ToggleRow
-                        label={{
-                          mono: 'Raw fisheye circle (a circular fisheye lens)',
-                          360: 'Raw 360° camera file (two back-to-back fisheye circles)',
-                        }[fisheyeLayout] || 'Raw dual-fisheye file (two circles, straight from the camera)'}
+                        label={t({
+                          mono: 'dialog.rawOne',
+                          360: 'dialog.raw360',
+                        }[fisheyeLayout] || 'dialog.rawDual')}
                         checked={!!cover.fisheye}
                         onChange={(on) => onStereo({ fisheye: on })}
                       />
                       {cover.fisheye ? (
                         <p className="sx-studio-note">
-                          {`Shown as ${fisheyeLayout === '360' ? '360°' : '180°'}.`}
+                          {t('dialog.shownAs', { view: fisheyeLayout === '360' ? '360°' : '180°' })}
                         </p>
                       ) : null}
                     </>
@@ -307,12 +310,12 @@ export default function MediaDialog({
               </Step>
             ) : null}
             {modeChoice ? (
-              <Step title="Output">
+              <Step title={t('dialog.output')}>
                 <ModeChoice value={shownMode} onChange={pickMode} isVideo={cover.kind === 'video'} originalOnly={isSpherical(cover) || !!stereo} extendPlus={extendPlusOn && cover.kind === 'video' && !isSpherical(cover) && !stereo} />
               </Step>
             ) : null}
             {asIsChoice && !makeMode ? (
-              <Step title="Quality">
+              <Step title={t('opt.quality')}>
                 <QualityChoice engines={cfg.engines} value="" onChange={(engine) => onPick(shownMode, engine)} />
               </Step>
             ) : null}
@@ -321,68 +324,68 @@ export default function MediaDialog({
               <PostedReceipt key={posted.post_id || cover.id} posted={posted} draft={draft} cover={cover} count={items.length} user={user} onClose={onClose} onStep={onStep} />
             ) : makeMode ? (
               <>
-                {onRedoBack && !asIsChoice ? <Button onClick={onRedoBack}>‹ BACK TO POST</Button> : null}
+                {onRedoBack && !asIsChoice ? <Button onClick={onRedoBack}>{t('dialog.backToPost')}</Button> : null}
                 {options}
               </>
             ) : working ? (
               <div className="sx-media-working">
-                {progress[render.jobId] ? <Progress job={progress[render.jobId]} name={cover.name} /> : <p role="status" className="sx-studio-note">Starting…</p>}
+                {progress[render.jobId] ? <Progress job={progress[render.jobId]} name={cover.name} /> : <p role="status" className="sx-studio-note">{t('dialog.starting')}</p>}
                 {progress[render.jobId]?.status === 'finalizing' ? null : <CancelJobButton jobId={render.jobId} kind={render.kind || cover.kind} />}
               </div>
             ) : (
               <>
                 {makeError}
                 {!group ? (
-                  <div className="sx-media-actions" role="group" aria-label="File actions">
+                  <div className="sx-media-actions" role="group" aria-label={t('dialog.fileActions')}>
                     {result ? (
-                      <IconButton as="a" href={result.download_url} download label={convert?.status === 'ready' ? 'Download the 3D file' : render?.kind === 'extend_plus' ? 'Download the 4K file' : 'Download the 2K file'}>
+                      <IconButton as="a" href={result.download_url} download label={convert?.status === 'ready' ? t('dialog.download3d') : render?.kind === 'extend_plus' ? t('dialog.download4k') : t('dialog.download2k')}>
                         <DownloadIcon />
                       </IconButton>
                     ) : null}
-                    {onRedo && !asIsChoice ? <IconButton label="Make again" onClick={onRedo}><RedoIcon /></IconButton> : null}
+                    {onRedo && !asIsChoice ? <IconButton label={t('dialog.again')} onClick={onRedo}><RedoIcon /></IconButton> : null}
                     {canConvert && !convert ? (
-                      <IconButton label="Make 3D" title="Make 3D: a side-by-side pair for VR. No credits. Videos up to 60 s." onClick={onConvert} disabled={convertBusy}>
+                      <IconButton label={t('dialog.make3d')} title={t('dialog.make3dHint')} onClick={onConvert} disabled={convertBusy}>
                         <CubeIcon />
                       </IconButton>
                     ) : null}
                     {convert?.status === 'ready' ? (
-                      <IconButton label="Remove 3D" title="Remove 3D and post the flat file" onClick={onDropConvert}><SquareIcon /></IconButton>
+                      <IconButton label={t('dialog.remove3d')} title={t('dialog.remove3dHint')} onClick={onDropConvert}><SquareIcon /></IconButton>
                     ) : null}
                   </div>
                 ) : null}
                 {convert?.status === 'working' ? (
                   <div className="sx-media-working">
-                    {progress[convert.jobId] ? <Progress job={progress[convert.jobId]} name="Making 3D" /> : <p role="status" className="sx-studio-note">Making 3D…</p>}
+                    {progress[convert.jobId] ? <Progress job={progress[convert.jobId]} name={t('dialog.making3d')} /> : <p role="status" className="sx-studio-note">{t('dialog.making3dDots')}</p>}
                   </div>
                 ) : null}
-                {convertError ? <ErrorBox title="MAKE 3D FAILED">{convertError}</ErrorBox> : null}
-                {convert?.status === 'failed' ? <ErrorBox title="MAKE 3D FAILED">The 3D version could not be made. The flat version is posted.</ErrorBox> : null}
+                {convertError ? <ErrorBox title={t('dialog.make3dFailed')}>{convertError}</ErrorBox> : null}
+                {convert?.status === 'failed' ? <ErrorBox title={t('dialog.make3dFailed')}>{t('dialog.make3dFailedText')}</ErrorBox> : null}
 
                 {spatial?.shown ? (
                   <div className="sx-media-spatial">
                     {!spatial.on ? (
                       <>
-                        <Button onClick={spatial.onAdd}><IndustrialReelsIcon className="sx-btn-icon" aria-hidden="true" /> ADD DEPTH FOR VR</Button>
-                        <p className="sx-studio-note">A depth version for VR headsets, posted beside the 2D file. No credits. Videos up to 60 s.</p>
+                        <Button onClick={spatial.onAdd}><IndustrialReelsIcon className="sx-btn-icon" aria-hidden="true" /> {t('dialog.addDepth')}</Button>
+                        <p className="sx-studio-note">{t('dialog.addDepthHint')}</p>
                       </>
                     ) : (
-                      <Button onClick={spatial.onRemove}><SquareIcon /> REMOVE DEPTH</Button>
+                      <Button onClick={spatial.onRemove}><SquareIcon /> {t('dialog.removeDepth')}</Button>
                     )}
-                    {spatial.ready ? <p role="status" className="sx-studio-note">The depth version is ready. It posts beside the 2D file.</p> : null}
+                    {spatial.ready ? <p role="status" className="sx-studio-note">{t('dialog.depthReady')}</p> : null}
                     {spatial.on ? items.map((item) => {
                       const job = spatialOf(item);
                       const state = job?.jobId ? progress[job.jobId] : null;
                       return job?.status === 'running' ? (
                         <p key={item.id} role="status" className="sx-studio-note">
-                          Making the depth version{group ? ` of ${item.name}` : ''}… {state ? `${Math.round((state.progress || 0) * 100)}%` : ''}
+                          {group ? t('dialog.depthMakingOf', { name: item.name }) : t('dialog.depthMaking')} {state ? `${Math.round((state.progress || 0) * 100)}%` : ''}
                         </p>
                       ) : null;
                     }) : null}
                     {spatial.skipped && !spatial.failed ? (
-                      <p role="status" className="sx-studio-note">Depth versions take 1:1, 16:9 or 9:16 files only, so this post is 2D only.</p>
+                      <p role="status" className="sx-studio-note">{t('dialog.depthSkipped')}</p>
                     ) : null}
                     {spatial.failed ? (
-                      <ErrorBox title="DEPTH VERSION FAILED — THE POST IS 2D ONLY">
+                      <ErrorBox title={t('dialog.depthFailed')}>
                         {spatial.errors.map((error) => <div key={error}>{error}</div>)}
                       </ErrorBox>
                     ) : null}
@@ -391,12 +394,12 @@ export default function MediaDialog({
 
                 {/* The post itself sits in its own panel, apart from how the file is made. */}
                 <section className="sx-media-post" aria-labelledby="sx-media-post-title">
-                  <h3 className="sx-media-post-title" id="sx-media-post-title"><SendIcon /> Post details</h3>
+                  <h3 className="sx-media-post-title" id="sx-media-post-title"><SendIcon /> {t('dialog.postDetails')}</h3>
                   <PostForm draft={draft} onChange={onDraft} />
                   <Button variant="primary" className="sx-studio-render" disabled={postDisabled} disabledReasons={postReasons} loading={publishing} onClick={onPost}>
-                    <SendIcon /> POST
+                    <SendIcon /> {t('dialog.post')}
                   </Button>
-                  {postError ? <ErrorBox title="POST FAILED">{postError}</ErrorBox> : null}
+                  {postError ? <ErrorBox title={t('dialog.postFailed')}>{postError}</ErrorBox> : null}
                 </section>
               </>
             )}

@@ -2,24 +2,25 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client.js';
 import { JOB_LOST_AFTER_404S, TERMINAL_STATUSES, lostJob, useSSE } from '../../hooks/useSSE.js';
 import { extendPlusFailedMessage } from '../../utils/billingErrors.js';
+import { tNow } from '../../i18n/index.jsx';
 
 const EXTEND_PLUS_POLL_MS = 5000;
 
 // A running job's phase, from the worker's stage (server/extend_plus/dispatcher.py STAGES).
 const RUNNING_PHASES = {
-  starting: 'Starting GPU',
-  downloading: 'Getting your clip',
-  generating: 'Generating 180°',
-  encoding: 'Encoding 4K',
-  uploading: 'Saving 4K',
+  starting: 'job.starting',
+  downloading: 'job.downloading',
+  generating: 'job.generating',
+  encoding: 'job.encoding',
+  uploading: 'job.uploading',
 };
 
 // What an Extend+ job is doing, in words (the server sends no stream for it).
 function extendPlusPhase(job) {
-  if (job.status === 'queued') return `In queue · #${job.queue_position} · about ${Math.ceil(Number(job.eta_s) / 60)} min`;
-  if (['preparing', 'submitting', 'submitted'].includes(job.status)) return 'Starting GPU';
-  if (job.status === 'running') return RUNNING_PHASES[job.phase] || 'Generating 180°';
-  if (job.status === 'finalizing') return 'Saving 4K';
+  if (job.status === 'queued') return tNow('job.queued', { position: job.queue_position, minutes: Math.ceil(Number(job.eta_s) / 60) });
+  if (['preparing', 'submitting', 'submitted'].includes(job.status)) return tNow('job.starting');
+  if (job.status === 'running') return tNow(RUNNING_PHASES[job.phase] || 'job.generating');
+  if (job.status === 'finalizing') return tNow('job.uploading');
   return job.phase;
 }
 

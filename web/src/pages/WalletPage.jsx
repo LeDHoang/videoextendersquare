@@ -9,6 +9,8 @@ import { useAuth } from '../hooks/AuthContext.jsx';
 import { useWallet } from '../hooks/WalletContext.jsx';
 import { billingErrorMessage } from '../utils/billingErrors.js';
 import { PACK_BLURBS, PACK_NAMES } from '../utils/creditPacks.js';
+import { richText, useT } from '../i18n/index.jsx';
+import { formatDate, formatDateTime, formatNumber } from '../i18n/format.js';
 
 // Stripe Checkout is the only external navigation target in this app.
 const CHECKOUT_URL_ALLOWLIST = /^https:\/\/(checkout\.stripe\.com|buy\.stripe\.com)(\/|$)/;
@@ -23,23 +25,23 @@ const PAGE_SIZE = 25;
 const PAYMENT_SOURCES = new Set(['purchase', 'dispute']);
 
 const SOURCE_LABELS = {
-  purchase: 'Credit purchase',
-  generation: 'Cloud job',
-  earned: 'Reel reward',
-  daily: 'Daily free credits',
-  refund: 'Refund',
-  dispute: 'Payment dispute',
+  purchase: 'wallet.src.purchase',
+  generation: 'wallet.src.generation',
+  earned: 'wallet.src.earned',
+  daily: 'wallet.src.daily',
+  refund: 'wallet.src.refund',
+  dispute: 'wallet.src.dispute',
 };
 
 const TYPE_NOTES = {
-  reserve: 'credits held',
-  release: 'hold released',
+  reserve: 'wallet.note.reserve',
+  release: 'wallet.note.release',
 };
 
-const formatCredits = (value) => (value !== null && value !== undefined && Number.isFinite(Number(value)) ? Number(value).toLocaleString() : '—');
+const formatCredits = (value) => (value !== null && value !== undefined && Number.isFinite(Number(value)) ? formatNumber(Number(value)) : '—');
 const formatUsd = (credits) => (credits !== null && credits !== undefined && Number.isFinite(Number(credits)) ? `$${(Number(credits) / 100).toFixed(2)}` : '—');
-const formatDay = (day) => new Date(`${day}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
-const signed = (value) => `${value > 0 ? '+' : ''}${value.toLocaleString()}`;
+const formatDay = (day) => formatDate(new Date(`${day}T00:00:00Z`), { month: 'short', day: 'numeric', timeZone: 'UTC' });
+const signed = (value) => `${value > 0 ? '+' : ''}${formatNumber(value)}`;
 const capitalize = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
 function Section({ title, note, children, id }) {
@@ -63,8 +65,9 @@ function Feedback({ state }) {
 }
 
 function TransactionRow({ row }) {
-  const label = SOURCE_LABELS[row.source] || capitalize(String(row.source ?? 'unknown'));
-  const note = TYPE_NOTES[row.type];
+  const t = useT();
+  const label = SOURCE_LABELS[row.source] ? t(SOURCE_LABELS[row.source]) : capitalize(String(row.source ?? 'unknown'));
+  const note = TYPE_NOTES[row.type] ? t(TYPE_NOTES[row.type]) : null;
   const created = new Date(row.created_at);
   const validDate = !Number.isNaN(created.getTime());
   const deltaAvailable = Number(row.delta_available ?? 0);
@@ -75,15 +78,15 @@ function TransactionRow({ row }) {
       <div className="sx-cr-row-main">
         <span className="sx-cr-row-label">{label}{note ? <span className="sx-cr-row-note"> · {note}</span> : null}</span>
         <time className="sx-cr-row-when" dateTime={validDate ? created.toISOString() : undefined}>
-          {validDate ? created.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'Date unavailable'}
+          {validDate ? formatDateTime(created, { dateStyle: 'medium', timeStyle: 'short' }) : t('wallet.dateUnavailable')}
         </time>
       </div>
       <div className={'sx-cr-row-delta sx-cr-row-delta--' + tone}>
         {signed(deltaAvailable)}
-        {deltaReserved !== 0 ? <small>{signed(deltaReserved)} held</small> : null}
+        {deltaReserved !== 0 ? <small>{t('wallet.held', { amount: signed(deltaReserved) })}</small> : null}
       </div>
       <div className="sx-cr-row-balance">
-        <small>Balance</small>
+        <small>{t('wallet.balance')}</small>
         {formatCredits(row.balance_available)}
       </div>
     </li>
@@ -98,6 +101,7 @@ function TransactionRow({ row }) {
  * client-side — purchases are fulfilled by the Stripe webhook.
  */
 export default function WalletPage() {
+  const t = useT();
   const { user, loading: authLoading } = useAuth();
   const toast = useToast();
   const { hash } = useLocation();
@@ -186,10 +190,10 @@ export default function WalletPage() {
     const query = params.toString();
     window.history.replaceState(null, '', window.location.pathname + (query ? `?${query}` : ''));
     if (outcome === 'cancelled') {
-      setPurchaseStatus({ ok: false, text: 'Checkout cancelled — you were not charged.' });
+      setPurchaseStatus({ ok: false, text: t('wallet.cancelled') });
       return undefined;
     }
-    setPurchaseStatus({ ok: true, text: 'Payment received. Your credits appear as soon as Stripe confirms it.' });
+    setPurchaseStatus({ ok: true, text: t('wallet.received') });
     let attempts = 0;
     let cancelled = false;
     let timer = null;
@@ -208,7 +212,7 @@ export default function WalletPage() {
     return () => { cancelled = true; clearTimeout(timer); };
   }, [refresh, loadTransactions]);
 
-  if (authLoading) return <SectionSkeleton label="Loading wallet" />;
+  if (authLoading) return <SectionSkeleton label={t('wallet.loading')} />;
   if (!user) return <Navigate to={'/login?next=' + encodeURIComponent('/wallet')} replace />;
 
   const available = wallet ? Number(wallet.available_credits) : null;
@@ -261,7 +265,7 @@ export default function WalletPage() {
       await saveFalKey(trimmedKey);
       setKeyValue('');
       setShowKey(false);
-      toast('Personal fal key saved, encrypted.');
+      toast(t('wallet.keySaved'));
     } catch (error) {
       setKeyStatus({ ok: false, text: billingErrorMessage(error) });
     } finally {
@@ -276,7 +280,7 @@ export default function WalletPage() {
     try {
       await deleteFalKey();
       setKeyValue('');
-      toast('Personal fal key removed.');
+      toast(t('wallet.keyRemoved'));
     } catch (error) {
       setKeyStatus({ ok: false, text: billingErrorMessage(error) });
     } finally {
@@ -288,62 +292,62 @@ export default function WalletPage() {
     <div className="sx-ps sx-cr">
       <header className="sx-ps-head">
         <div>
-          <h1 className="sx-cr-title"><span className="sx-cr-accent">ECHO</span> Credits</h1>
-          <div className="sx-cr-kicker">Signed in as @{user.username} · only you can see and spend this wallet</div>
+          <h1 className="sx-cr-title"><span className="sx-cr-accent">ECHO</span> {t('wallet.credits')}</h1>
+          <div className="sx-cr-kicker">{t('wallet.kicker', { handle: '@' + user.username })}</div>
         </div>
         <div className="sx-cr-head-actions">
           <button type="button" className="sx-ps-btn sx-ps-btn--small" onClick={refreshAll} disabled={refreshing}>
-            {refreshing ? 'Refreshing…' : 'Refresh'}
+            {refreshing ? t('wallet.refreshing') : t('wallet.refresh')}
           </button>
-          <Link to={'/profile/' + user.username} className="sx-ps-btn sx-ps-btn--small sx-ps-btn--quiet">View profile</Link>
+          <Link to={'/profile/' + user.username} className="sx-ps-btn sx-ps-btn--small sx-ps-btn--quiet">{t('wallet.viewProfile')}</Link>
         </div>
       </header>
 
-      <section className="sx-cr-hero" aria-label="Balance">
+      <section className="sx-cr-hero" aria-label={t('wallet.balance')}>
         <div className="sx-cr-hero-main">
-          <div className="sx-cr-label">Your balance</div>
+          <div className="sx-cr-label">{t('wallet.yourBalance')}</div>
           {wallet ? (
             <>
               <div className="sx-cr-balance">
                 <IndustrialCreditsIcon className="sx-cr-coin" aria-hidden="true" />
                 <span>{formatCredits(available)}</span>
-                <span className="sx-sr-only"> credits</span>
+                <span className="sx-sr-only"> {t('wallet.creditsLower')}</span>
               </div>
               <div className="sx-cr-hero-sub">
-                ≈ {formatUsd(available)} of cloud work
-                {reserved > 0 ? <> · <b>{formatCredits(reserved)}</b> held for a running job</> : null}
+                {t('wallet.approx', { usd: formatUsd(available) })}
+                {reserved > 0 ? <> · {richText(t('wallet.heldJob'), { amount: <b>{formatCredits(reserved)}</b> })}</> : null}
               </div>
             </>
-          ) : <div className="sx-ps-hint" role="status">Loading your balance…</div>}
+          ) : <div className="sx-ps-hint" role="status">{t('wallet.loadingBalance')}</div>}
           {wallet?.daily_offer ? (
             <div className="sx-cr-hero-sub" data-testid="daily-offer">
-              Holiday offer: your balance goes back up to <b>{formatCredits(wallet.daily_offer.credits)}</b> free credits every day until {formatDay(wallet.daily_offer.until)}
+              {richText(t('wallet.holiday', { date: formatDay(wallet.daily_offer.until) }), { credits: <b>{formatCredits(wallet.daily_offer.credits)}</b> })}
             </div>
           ) : null}
           {rewards ? (
             <div className="sx-cr-hero-sub" data-testid="reel-reward-progress">
               {rewards.daily_cap_reached
-                ? <>Reel rewards: daily cap reached · <b>{rewards.credits_earned_today}/5</b> earned today</>
-                : <>Reel rewards: <b>{rewards.progress}/{rewards.target}</b> reels to your next credit · {rewards.credits_earned_today}/5 earned today</>}
+                ? richText(t('wallet.rewardsCap'), { earned: <b>{rewards.credits_earned_today}/5</b> })
+                : richText(t('wallet.rewardsProgress', { earned: rewards.credits_earned_today + '/5' }), { progress: <b>{rewards.progress}/{rewards.target}</b> })}
             </div>
           ) : null}
         </div>
         <div className="sx-cr-hero-side">
-          {creditsReady ? <a href="#add-credits" className="sx-ps-btn sx-ps-btn--primary">Buy credits</a> : null}
+          {creditsReady ? <a href="#add-credits" className="sx-ps-btn sx-ps-btn--primary">{t('wallet.buy')}</a> : null}
           <a href="#fal-key" className={'sx-cr-keystate' + (falKey?.configured ? ' is-on' : '')}>
-            {falKey?.configured ? '● Fal key active' : '○ No Fal key'}
+            {falKey?.configured ? t('wallet.keyActive') : t('wallet.noKey')}
           </a>
         </div>
         {wallet && available < 0 ? (
-          <div className="sx-ps-feedback sx-ps-feedback--err sx-cr-hero-alert" role="alert">Negative balance: cloud jobs paid with credits are paused until you top up.</div>
+          <div className="sx-ps-feedback sx-ps-feedback--err sx-cr-hero-alert" role="alert">{t('wallet.negative')}</div>
         ) : null}
       </section>
 
-      <Section title="Buy credits" note={creditsReady ? 'One-time purchase · credits never expire' : null} id="add-credits">
-        {catalogStatus === 'failed' ? <div className="sx-ps-feedback sx-ps-feedback--err" role="alert">Credit packs couldn't load. Reload the page to try again.</div> : null}
-        {catalogStatus === 'loading' ? <div className="sx-ps-hint" role="status">Loading credit packs…</div> : null}
-        {catalog && !creditsReady ? <p className="sx-cr-copy">Buying credits isn't available yet. You can still use free tools.</p> : null}
-        {catalog && creditsReady && !stripeReady ? <div className="sx-ps-feedback sx-ps-feedback--err" role="alert">Card checkout is turned off in this environment.</div> : null}
+      <Section title={t('wallet.buy')} note={creditsReady ? t('wallet.buyNote') : null} id="add-credits">
+        {catalogStatus === 'failed' ? <div className="sx-ps-feedback sx-ps-feedback--err" role="alert">{t('wallet.packsFailed')}</div> : null}
+        {catalogStatus === 'loading' ? <div className="sx-ps-hint" role="status">{t('wallet.loadingPacks')}</div> : null}
+        {catalog && !creditsReady ? <p className="sx-cr-copy">{t('wallet.notYet')}</p> : null}
+        {catalog && creditsReady && !stripeReady ? <div className="sx-ps-feedback sx-ps-feedback--err" role="alert">{t('wallet.stripeOff')}</div> : null}
         {creditsReady && packs.length ? (
           <div className="sx-cr-packs">
             {packs.map((pack) => {
@@ -353,51 +357,51 @@ export default function WalletPage() {
               const price = `$${(pack.amount_cents / 100).toFixed(2)}`;
               return (
                 <article className={'sx-cr-pack' + (featured ? ' sx-cr-pack--featured' : '')} key={pack.id}>
-                  <div className="sx-cr-pack-tag">{featured ? 'Most popular' : (PACK_NAMES[pack.id] || pack.label)}</div>
+                  <div className="sx-cr-pack-tag">{featured ? t('wallet.popular') : (PACK_NAMES[pack.id] ? t('wallet.pack.' + pack.id) : pack.label)}</div>
                   <div className="sx-cr-pack-credits">
                     <IndustrialCreditsIcon className="sx-cr-coin" aria-hidden="true" />
                     <b>{formatCredits(pack.credits)}</b>
-                    <span className="sx-sr-only"> credits</span>
+                    <span className="sx-sr-only"> {t('wallet.creditsLower')}</span>
                   </div>
-                  {bonus > 0 ? <div className="sx-cr-bonus">+{formatCredits(bonus)} bonus</div> : null}
-                  <p className="sx-cr-pack-blurb">{PACK_BLURBS[pack.id] || 'One-time purchase. Credits never expire.'}</p>
+                  {bonus > 0 ? <div className="sx-cr-bonus">{t('wallet.bonus', { amount: formatCredits(bonus) })}</div> : null}
+                  <p className="sx-cr-pack-blurb">{PACK_BLURBS[pack.id] ? t('wallet.blurb.' + pack.id) : t('wallet.blurbDefault')}</p>
                   <button
                     type="button"
                     className={'sx-ps-btn sx-ps-btn--block' + (featured ? ' sx-ps-btn--primary' : '')}
                     onClick={() => checkout(pack.id)}
                     disabled={unavailable || Boolean(busy)}
-                    aria-label={`Buy ${formatCredits(pack.credits)} credits for ${price}`}
+                    aria-label={t('wallet.buyAria', { credits: formatCredits(pack.credits), price })}
                   >
-                    {busy === pack.id ? 'Opening checkout…' : price}
+                    {busy === pack.id ? t('wallet.opening') : price}
                   </button>
-                  {stripeReady && !pack.configured ? <div className="sx-ps-hint">Not available yet</div> : null}
+                  {stripeReady && !pack.configured ? <div className="sx-ps-hint">{t('wallet.notAvailable')}</div> : null}
                 </article>
               );
             })}
           </div>
         ) : null}
-        {catalog && !packs.length ? <div className="sx-ps-hint">No credit packs are available right now.</div> : null}
-        <p className="sx-cr-fine">1 credit = $0.01 of cloud work. Credits are non-transferable and have no cash value.</p>
+        {catalog && !packs.length ? <div className="sx-ps-hint">{t('wallet.noPacks')}</div> : null}
+        <p className="sx-cr-fine">{t('wallet.fine')}</p>
         <div className="sx-cr-feedback"><Feedback state={purchaseStatus} /></div>
       </Section>
 
-      <Section title="My Fal key" id="fal-key">
+      <Section title={t('wallet.myKey')} id="fal-key">
         <div className="sx-cr-keycard">
           <div className={'sx-cr-keystatus' + (falKey?.configured ? ' is-on' : '')}>
             {falKey?.configured
-              ? <>● Active <b>{falKey.hint || 'saved'}</b></>
-              : '○ Not set · jobs use your credits'}
+              ? <>{t('wallet.active')} <b>{falKey.hint || t('wallet.saved')}</b></>
+              : t('wallet.notSet')}
           </div>
           <p className="sx-cr-copy">
-            Run cloud jobs on your own Fal.ai account instead of spending credits. The key is stored encrypted and never shown again.
+            {t('wallet.keyCopy')}
           </p>
         </div>
         <form className="sx-ps-form" onSubmit={saveKey}>
           <FormField
-            label={falKey?.configured ? 'Replace key' : 'Fal.ai API key'}
-            meta={'Min ' + FAL_KEY_MIN + ' characters'}
+            label={falKey?.configured ? t('wallet.replaceKey') : t('wallet.apiKey')}
+            meta={t('wallet.minChars', { count: FAL_KEY_MIN })}
             id="wallet-fal-key"
-            hint={keyTooShort ? 'Keys are at least ' + FAL_KEY_MIN + ' characters.' : null}
+            hint={keyTooShort ? t('wallet.keyShort', { count: FAL_KEY_MIN }) : null}
           >
             {(field) => (
               <div className="sx-ps-inline">
@@ -408,36 +412,36 @@ export default function WalletPage() {
                   autoComplete="off"
                   spellCheck={false}
                   maxLength={FAL_KEY_MAX}
-                  placeholder="Paste your Fal.ai key"
+                  placeholder={t('wallet.pasteKey')}
                   value={keyValue}
                   onChange={(event) => setKeyValue(event.target.value)}
                   aria-invalid={keyTooShort}
                 />
-                <button type="button" className="sx-ps-btn" onClick={() => setShowKey((value) => !value)} aria-pressed={showKey}>{showKey ? 'Hide' : 'Show'}</button>
+                <button type="button" className="sx-ps-btn" onClick={() => setShowKey((value) => !value)} aria-pressed={showKey}>{showKey ? t('wallet.hide') : t('wallet.show')}</button>
               </div>
             )}
           </FormField>
           <div className="sx-ps-actions">
             <button type="submit" className="sx-ps-btn sx-ps-btn--primary" disabled={!keyValid || Boolean(busy)}>
-              {busy === 'key' ? 'Saving…' : 'Save key'}
+              {busy === 'key' ? t('wallet.saving') : t('wallet.saveKey')}
             </button>
             {falKey?.configured ? (
-              <button type="button" className="sx-ps-btn sx-ps-btn--quiet" disabled={Boolean(busy)} onClick={removeKey}>Remove key</button>
+              <button type="button" className="sx-ps-btn sx-ps-btn--quiet" disabled={Boolean(busy)} onClick={removeKey}>{t('wallet.removeKey')}</button>
             ) : null}
           </div>
           <Feedback state={keyStatus} />
         </form>
       </Section>
 
-      <Section title="History" note="Newest first" id="transactions">
-        <div className="sx-cr-switch" role="group" aria-label="History view">
-          <button type="button" aria-pressed={historyView === 'usage'} onClick={() => setHistoryView('usage')}>Usage</button>
-          <button type="button" aria-pressed={historyView === 'payments'} onClick={() => setHistoryView('payments')}>Payments</button>
+      <Section title={t('wallet.history')} note={t('wallet.newestFirst')} id="transactions">
+        <div className="sx-cr-switch" role="group" aria-label={t('wallet.historyView')}>
+          <button type="button" aria-pressed={historyView === 'usage'} onClick={() => setHistoryView('usage')}>{t('wallet.usage')}</button>
+          <button type="button" aria-pressed={historyView === 'payments'} onClick={() => setHistoryView('payments')}>{t('wallet.payments')}</button>
         </div>
-        {ledger.status === 'loading' ? <div className="sx-ps-hint" role="status">Loading history…</div> : null}
+        {ledger.status === 'loading' ? <div className="sx-ps-hint" role="status">{t('wallet.loadingHistory')}</div> : null}
         {ledger.status === 'error' ? (
           <div className="sx-cr-retry">
-            <div className="sx-ps-feedback sx-ps-feedback--err" role="alert">Couldn't load your history.</div>
+            <div className="sx-ps-feedback sx-ps-feedback--err" role="alert">{t('wallet.historyFailed')}</div>
             <button
               type="button"
               className="sx-ps-btn sx-ps-btn--small"
@@ -450,21 +454,21 @@ export default function WalletPage() {
         {ledger.status === 'ready' && !historyRows.length ? (
           <div className="sx-ps-hint">
             {historyView === 'payments'
-              ? 'No payments yet. Credit purchases will appear here.'
-              : 'No usage yet. Cloud jobs and reel rewards will appear here.'}
+              ? t('wallet.noPayments')
+              : t('wallet.noUsage')}
             {ledger.hasMore ? ' Load more to see older entries.' : null}
           </div>
         ) : null}
         {historyRows.length ? (
-          <ul className="sx-cr-ledger" aria-label={historyView === 'payments' ? 'Payments' : 'Credit usage'}>
+          <ul className="sx-cr-ledger" aria-label={historyView === 'payments' ? t('wallet.payments') : t('wallet.creditUsage')}>
             {historyRows.map((row, index) => <TransactionRow key={row.id ?? index} row={row} />)}
           </ul>
         ) : null}
-        {ledger.loadError ? <div className="sx-ps-feedback sx-ps-feedback--err" role="alert">Could not load more history.</div> : null}
+        {ledger.loadError ? <div className="sx-ps-feedback sx-ps-feedback--err" role="alert">{t('wallet.moreFailed')}</div> : null}
         {ledger.hasMore ? (
           <div className="sx-cr-more">
             <button type="button" className="sx-ps-btn" disabled={ledger.loadingMore} onClick={() => loadTransactions({ append: true })}>
-              {ledger.loadingMore ? 'Loading…' : 'Load more'}
+              {ledger.loadingMore ? t('wallet.loadingShort') : t('wallet.loadMore')}
             </button>
           </div>
         ) : null}

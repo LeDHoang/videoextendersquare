@@ -2,6 +2,7 @@ import {
   AlertIcon, CheckIcon, CloudIcon, CubeIcon, DeviceIcon, IndustrialImageIcon, IndustrialUploadIcon, IndustrialVideoIcon, SendIcon, SquareIcon, TrashIcon,
 } from '../icons/index.jsx';
 import { formatLeft, isGone, shelfOf, stereoOf, timeLeft } from './mediaItems.js';
+import { useT } from '../../i18n/index.jsx';
 
 // How much of an item's storage window is left, as a ring that empties.
 export function CountdownRing({ left }) {
@@ -19,20 +20,21 @@ export function CountdownRing({ left }) {
 }
 
 const ADDING = {
-  upload: 'Uploading',
-  process: 'Processing',
-  done: 'Added',
+  upload: 'media.uploading',
+  process: 'media.processing',
+  done: 'media.added',
 };
 
 // A file on its way in, as a tile with the small ring of the corner badge: it fills as
 // the file uploads, then turns while the server converts and reads it.
 export function AddingTile({ name, kind, phase, share }) {
+  const t = useT();
   const KindIcon = kind === 'video' ? IndustrialVideoIcon : IndustrialImageIcon;
   const pct = Math.round(share * 100);
   const r = 8;
   const around = 2 * Math.PI * r;
   const fraction = phase === 'upload' ? share : phase === 'process' ? 0.25 : 1;
-  const word = phase === 'upload' ? `${pct}%` : phase === 'process' ? 'Processing…' : 'Added';
+  const word = phase === 'upload' ? `${pct}%` : phase === 'process' ? t('media.processingDots') : t('media.added');
   return (
     <li className={`sx-media-tile sx-adding sx-${phase}`} title={name}>
       <div className="sx-media-open">
@@ -42,7 +44,7 @@ export function AddingTile({ name, kind, phase, share }) {
         <span
           className="sx-media-badge sx-accent"
           role="progressbar"
-          aria-label={`${ADDING[phase]} ${name}`}
+          aria-label={`${t(ADDING[phase])} ${name}`}
           {...(phase === 'process' ? {} : { 'aria-valuenow': phase === 'upload' ? pct : 100, 'aria-valuemin': 0, 'aria-valuemax': 100 })}
         >
           <span className="sx-media-ring sx-media-adding-ring" aria-hidden="true">
@@ -63,17 +65,20 @@ function Mark({ label, children }) {
 }
 
 const STATE = {
-  needs: ['Needs to be made', SquareIcon, 'sx-warn'],
-  working: ['Being made', SquareIcon, 'sx-accent'],
-  ready: ['Ready to post', CheckIcon, 'sx-ok', 'Ready'],
-  posted: ['Posted', SendIcon, 'sx-ink', 'Posted'],
+  needs: ['media.needs', SquareIcon, 'sx-warn'],
+  working: ['media.working', SquareIcon, 'sx-accent'],
+  ready: ['upload.readyToPost', CheckIcon, 'sx-ok', 'media.ready'],
+  posted: ['upload.posted', SendIcon, 'sx-ink', 'upload.posted'],
 };
 
 // One file as a square tile: the picture on carbon, with chips for what it is and what it needs.
 // `target`: the shape the file must already have to post as it is (null: any).
 export default function MediaTile({ item, target = '1:1', now, retention, progress, price, onOpen, onCheck, onDiscard }) {
+  const t = useT();
   const shelf = shelfOf(item, target);
-  const [stateLabel, StateIcon, stateTone, stateWord] = STATE[shelf];
+  const [stateKey, StateIcon, stateTone, stateWordKey] = STATE[shelf];
+  const stateLabel = t(stateKey);
+  const stateWord = stateWordKey ? t(stateWordKey) : null;
   const stereo = stereoOf(item);
   const threeD = stereo || item.convert?.status === 'ready';
   const left = timeLeft(item, retention, now);
@@ -89,10 +94,12 @@ export default function MediaTile({ item, target = '1:1', now, retention, progre
   const picture = item.kind === 'image' ? item.url || item.thumb || resultUrl : item.thumb;
   const videoUrl = item.url || resultUrl;
   const pct = Math.round((progress?.progress || 0) * 100);
+  const kindWord = item.kind === 'video' ? t('media.video') : t('media.image');
+  const whereWord = saved ? t('media.cloud') : t('media.device');
 
   return (
     <li className={`sx-media-tile sx-${shelf}`}>
-      <button type="button" className="sx-media-open" onClick={() => onOpen(item)} aria-label={`Open ${item.name}`} title={item.name}>
+      <button type="button" className="sx-media-open" onClick={() => onOpen(item)} aria-label={t('media.open', { name: item.name })} title={item.name}>
         {picture ? (
           <img src={picture} alt="" className={stereo ? `sx-stereo-crop-${stereo}` : undefined} />
         ) : item.kind === 'video' && videoUrl ? (
@@ -101,40 +108,40 @@ export default function MediaTile({ item, target = '1:1', now, retention, progre
           <KindIcon className="sx-media-placeholder" />
         )}
         {shelf === 'working' ? (
-          <span className="sx-media-progress" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={`Making ${item.name}`}>
+          <span className="sx-media-progress" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={t('media.making', { name: item.name })}>
             <i style={{ width: `${pct}%` }} />
           </span>
         ) : null}
       </button>
       {onCheck ? (
-        <input type="checkbox" className="sx-media-check" checked={!!item.checked} onChange={(e) => onCheck(item, e.target.checked)} aria-label={`Select ${item.name}`} />
+        <input type="checkbox" className="sx-media-check" checked={!!item.checked} onChange={(e) => onCheck(item, e.target.checked)} aria-label={t('media.select', { name: item.name })} />
       ) : null}
       {onDiscard ? (
-        <button type="button" className="sx-media-discard" onClick={() => onDiscard(item)} aria-label={`Discard ${item.name}`} title="Discard">
+        <button type="button" className="sx-media-discard" onClick={() => onDiscard(item)} aria-label={t('media.discard', { name: item.name })} title={t('media.discardShort')}>
           <TrashIcon />
         </button>
       ) : null}
       <div className="sx-media-marks">
         {gone ? (
-          <span className="sx-media-badge sx-danger" title="No longer on the server. Add it again.">
-            <Mark label="No longer on the server. Add it again."><IndustrialUploadIcon /></Mark>
-            <span aria-hidden="true">Add again</span>
+          <span className="sx-media-badge sx-danger" title={t('media.gone')}>
+            <Mark label={t('media.gone')}><IndustrialUploadIcon /></Mark>
+            <span aria-hidden="true">{t('media.addAgain')}</span>
           </span>
         ) : (
           <span className={`sx-media-badge ${stateTone}`} title={stateLabel}>
             <Mark label={stateLabel}><StateIcon /></Mark>
-            {price != null ? <span className="sx-media-price" title="Price to make this">{price} cr</span> : null}
+            {price != null ? <span className="sx-media-price" title={t('media.price')}>{t('media.cr', { count: price })}</span> : null}
             {stateWord ? <span aria-hidden="true">{stateWord}</span> : null}
             {shelf === 'working' ? <span aria-hidden="true">{pct}%</span> : null}
           </span>
         )}
-        {failed ? <span className="sx-media-badge sx-danger"><Mark label="Could not be made. Try again."><AlertIcon /></Mark></span> : null}
-        {unsaved ? <span className="sx-media-badge sx-danger"><Mark label="Not saved to the cloud. Download it now."><AlertIcon /></Mark></span> : null}
+        {failed ? <span className="sx-media-badge sx-danger"><Mark label={t('media.failed')}><AlertIcon /></Mark></span> : null}
+        {unsaved ? <span className="sx-media-badge sx-danger"><Mark label={t('media.unsaved')}><AlertIcon /></Mark></span> : null}
         {threeD ? <span className="sx-media-badge sx-accent"><Mark label="3D"><CubeIcon /></Mark></span> : null}
         <span className="sx-media-spacer" />
-        <span className="sx-media-chip" title={`${item.kind === 'video' ? 'Video' : 'Image'} · ${saved ? 'Saved to the cloud' : 'On this device and server for a short time'}${left ? ' · ' + formatLeft(left.ms) : ''}`}>
-          <Mark label={item.kind === 'video' ? 'Video' : 'Image'}><KindIcon className="sx-media-icon" /></Mark>
-          <Mark label={saved ? 'Saved to the cloud' : 'On this device and server for a short time'}>{saved ? <CloudIcon /> : <DeviceIcon />}</Mark>
+        <span className="sx-media-chip" title={`${kindWord} · ${whereWord}${left ? ' · ' + formatLeft(left.ms) : ''}`}>
+          <Mark label={kindWord}><KindIcon className="sx-media-icon" /></Mark>
+          <Mark label={whereWord}>{saved ? <CloudIcon /> : <DeviceIcon />}</Mark>
           {left ? <CountdownRing left={left} /> : null}
         </span>
       </div>

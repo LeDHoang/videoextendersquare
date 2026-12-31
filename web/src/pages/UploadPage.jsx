@@ -22,6 +22,7 @@ import OptionsPanel from '../components/upload/OptionsPanel.jsx';
 import {
   ACCEPT, asIsTargetOf, flatMeta, groupProblem, isSpherical, metaOf, postProjectionOf, postSource, projectionOf, publishBody, shelfOf, sortItems, spatialOf, spatialSource, stereoOf,
 } from '../components/upload/mediaItems.js';
+import { useT } from '../i18n/index.jsx';
 
 // Upload: the person's media, grouped by what each file needs next. Files that
 // do not have their shape yet (the picked one, else the nearest of 1:1, 16:9
@@ -31,10 +32,11 @@ import {
 // The Gallery tab lists everything by time.
 
 const KINDS = ['image', 'video'];
-const KIND_TABS = ['IMAGES', 'VIDEOS'];
-const TABS = [{ value: 'todo', label: 'To do' }, { value: 'gallery', label: 'Gallery' }];
 
 export default function UploadPage() {
+  const t = useT();
+  const KIND_TABS = [t('upload.images'), t('upload.videos')];
+  const TABS = [{ value: 'todo', label: t('upload.todo') }, { value: 'gallery', label: t('upload.gallery') }];
   const { user } = useAuth();
   const { wallet, catalog, falKey, refresh: refreshWallet } = useWallet({ withFalKey: true });
   const health = useHealthContext();
@@ -192,7 +194,7 @@ export default function UploadPage() {
       }
     }
     if (fundingBlocked) {
-      setMakeError('Choose an available cloud payment source and wait for a valid quote.');
+      setMakeError(t('upload.chooseSource'));
       return;
     }
     setMakeBusy(true);
@@ -221,14 +223,14 @@ export default function UploadPage() {
               setWaiting(true);
               break;
             }
-            setMakeError(billingErrorMessage(submissionError, 'Could not start cloud processing.'));
+            setMakeError(billingErrorMessage(submissionError, t('upload.cloudFailed')));
             patch(item.id, { ...started, checked: true, render: { jobId: null, status: 'failed', startedAt: Date.now() } });
           }
         }
         if (funding.cloudRequired) await refreshWallet();
       }
     } catch (requestError) {
-      setMakeError(billingErrorMessage(requestError, 'Could not prepare cloud billing.'));
+      setMakeError(billingErrorMessage(requestError, t('upload.billingFailed')));
     } finally {
       setMakeBusy(false);
     }
@@ -247,7 +249,7 @@ export default function UploadPage() {
       const res = await api.post('/api/stereo/convert', { kind: cover.kind, ...spatialSource(cover) });
       patch(cover.id, { lastActionAt: Date.now(), convert: { jobId: res.job_id, status: 'working', startedAt: Date.now() } });
     } catch (requestError) {
-      setConvertError(billingErrorMessage(requestError, 'Could not start MAKE 3D.'));
+      setConvertError(billingErrorMessage(requestError, t('upload.make3dFailed')));
     } finally {
       setConvertBusy(false);
     }
@@ -283,7 +285,7 @@ export default function UploadPage() {
       },
       (requestError) => {
         spatialStarting.current = false;
-        patch(spatialNext.id, { spatial: { source: key, status: 'failed', error: billingErrorMessage(requestError, 'Could not start the depth version.') } });
+        patch(spatialNext.id, { spatial: { source: key, status: 'failed', error: billingErrorMessage(requestError, t('upload.depthFailed')) } });
       },
     );
   }, [spatialNext, spatialRunning, patch]);
@@ -334,17 +336,21 @@ export default function UploadPage() {
   // ── Options and the Make button ──
   const keepShape = targetKinds.length > 0 && targetKinds.every((kind) => cfgs[kind].upscaleOnly);
   const extendPlusMake = targetKinds.includes('video') && cfgs.video.extendPlus;
-  const makeLabel = extendPlusMake ? `${quoteStale ? 'Retry quote & make' : 'Make'} 4K 180°${totalCredits ? ` · ${totalCredits} credits` : ''}` : `${quoteStale ? 'Retry quote & ' : ''}${allMatch || keepShape ? (quoteStale ? 'upscale' : 'Upscale') : `${quoteStale ? 'fill' : 'Fill'}${targets.length > 1 ? ` ${targets.length}` : ''}`}${totalCredits ? ` · ${totalCredits} credits` : ''}`;
+  const creditsSuffix = totalCredits ? t('upload.creditsSuffix', { count: totalCredits }) : '';
+  const fillKey = targets.length > 1 ? (quoteStale ? 'upload.retryFillN' : 'upload.fillN') : (quoteStale ? 'upload.retryFill' : 'upload.fill');
+  const makeLabel = (extendPlusMake
+    ? t(quoteStale ? 'upload.retryMake4k' : 'upload.make4k')
+    : allMatch || keepShape ? t(quoteStale ? 'upload.retryUpscale' : 'upload.upscale') : t(fillKey, { count: targets.length })) + creditsSuffix;
   const makeButton = (
     <Button
       variant="primary"
       className="sx-studio-render"
       disabled={blocked.length > 0 || fundingBlocked || makeBusy || !targets.length || nothingToDo}
       disabledReasons={[
-        blocked.length && blocked[0].label + ' UNAVAILABLE — CHECK SYSTEM PROBES',
-        !blocked.length && fundingBlocked && 'CHOOSE HOW TO PAY IN OPTIONS',
-        !targets.length && 'TICK THE FILES TO MAKE',
-        nothingToDo && 'PICK ANOTHER SHAPE OR AN UPSCALE',
+        blocked.length && t('upload.probeBlocked', { label: blocked[0].label }),
+        !blocked.length && fundingBlocked && t('upload.choosePay'),
+        !targets.length && t('upload.tickFiles'),
+        nothingToDo && t('upload.pickShape'),
       ]}
       loading={makeBusy}
       onClick={make}
@@ -354,7 +360,7 @@ export default function UploadPage() {
   );
   const makeErrorBox = makeError ? (
     <div className="sx-error-box" role="alert">
-      <div className="sx-error-title">COULD NOT START</div>
+      <div className="sx-error-title">{t('upload.couldNotStart')}</div>
       <div>{makeError}</div>
     </div>
   ) : null;
@@ -433,22 +439,22 @@ export default function UploadPage() {
         onFiles(e.dataTransfer.files);
       }}
     >
-      <Hero title="UPLOAD" style={{ marginBottom: 4 }} />
+      <Hero title={t('upload.title')} style={{ marginBottom: 4 }} />
       <div className="sx-media-bar">
-        <Tabs tabs={TABS} value={tab} onChange={setTab} ariaLabel="Upload views" className="sx-media-tabs" />
+        <Tabs tabs={TABS} value={tab} onChange={setTab} ariaLabel={t('upload.views')} className="sx-media-tabs" />
         {tab === 'gallery' ? (
-          <div className="sx-media-sort" role="group" aria-label="Sort">
-            <IconButton label="Sort by time added" aria-pressed={sort === 'added'} onClick={() => setSort('added')}><ClockIcon /></IconButton>
-            <IconButton label="Sort by last action" aria-pressed={sort === 'last_action'} onClick={() => setSort('last_action')}><ActivityIcon /></IconButton>
+          <div className="sx-media-sort" role="group" aria-label={t('upload.sort')}>
+            <IconButton label={t('upload.sortAdded')} aria-pressed={sort === 'added'} onClick={() => setSort('added')}><ClockIcon /></IconButton>
+            <IconButton label={t('upload.sortAction')} aria-pressed={sort === 'last_action'} onClick={() => setSort('last_action')}><ActivityIcon /></IconButton>
           </div>
         ) : null}
-        <label className="sx-media-add sx-btn sx-primary" title="Add photos or videos">
-          <IndustrialUploadIcon className="sx-media-icon" /> Add
+        <label className="sx-media-add sx-btn sx-primary" title={t('upload.addMedia')}>
+          <IndustrialUploadIcon className="sx-media-icon" /> {t('upload.add')}
           <input
             type="file"
             accept={ACCEPT}
             multiple
-            aria-label="Add photos or videos"
+            aria-label={t('upload.addMedia')}
             onChange={(e) => {
               const files = Array.from(e.target.files || []);
               e.target.value = '';
@@ -459,38 +465,38 @@ export default function UploadPage() {
       </div>
 
       {blocked.length ? (
-        <BlockingBanner title="ENVIRONMENT NOT READY" lines={blocked.map(probeLine)} />
+        <BlockingBanner title={t('upload.envNotReady')} lines={blocked.map(probeLine)} />
       ) : null}
       {pickError ? (
         <div className="sx-error-box" role="alert">
-          <div className="sx-error-title">FILES NOT ADDED</div>
+          <div className="sx-error-title">{t('upload.notAdded')}</div>
           <div>{pickError}</div>
         </div>
       ) : null}
       {adding.length ? (
-        <ul className="sx-media-grid" aria-label="Being added" aria-busy="true">
+        <ul className="sx-media-grid" aria-label={t('upload.beingAdded')} aria-busy="true">
           {adding.map((row) => <AddingTile key={row.key} {...row} />)}
         </ul>
       ) : null}
 
       {!items.length && !adding.length ? (
         <div className="sx-media-empty">
-          <p className="sx-media-empty-line">Nothing here yet.</p>
-          <UploadZone accept={ACCEPT} multiple onFiles={onFiles} caption="Photos and videos. Keep the original, or extend to 1:1, 16:9 or 9:16." />
+          <p className="sx-media-empty-line">{t('upload.empty')}</p>
+          <UploadZone accept={ACCEPT} multiple onFiles={onFiles} caption={t('upload.zoneCaption')} />
         </div>
       ) : tab === 'gallery' ? (
-        <ul className="sx-media-grid" aria-label="All media">{sortItems(items, sort).map((item) => tile(item))}</ul>
+        <ul className="sx-media-grid" aria-label={t('upload.allMedia')}>{sortItems(items, sort).map((item) => tile(item))}</ul>
       ) : (
         <>
           {byShelf.needs.length ? (
             <section className="sx-media-shelf" aria-labelledby="shelf-needs">
               <header className="sx-media-shelf-head">
-                <h2 id="shelf-needs">To make <span>{byShelf.needs.length}</span></h2>
+                <h2 id="shelf-needs">{t('upload.toMake')} <span>{byShelf.needs.length}</span></h2>
                 {makeMode ? null : makeButton}
-                <IconButton label="Options" onClick={() => setOptionsOpen(true)} disabled={!targets.length}><SlidersIcon /></IconButton>
+                <IconButton label={t('upload.options')} onClick={() => setOptionsOpen(true)} disabled={!targets.length}><SlidersIcon /></IconButton>
               </header>
               {makeMode || optionsOpen ? null : makeErrorBox}
-              {waiting ? <p className="sx-media-staging" role="status">Waiting for a free slot. The checked files start when a running job ends.</p> : null}
+              {waiting ? <p className="sx-media-staging" role="status">{t('upload.waiting')}</p> : null}
               <ul className="sx-media-grid">
                 {byShelf.needs.map((item) => tile(item, { price: item.checked ? priceOf(item) : null, onCheck: item.live ? check : undefined, onDiscard: discardable(item) }))}
               </ul>
@@ -499,10 +505,10 @@ export default function UploadPage() {
           {byShelf.working.length + byShelf.ready.length ? (
             <section className="sx-media-shelf" aria-labelledby="shelf-ready">
               <header className="sx-media-shelf-head">
-                <h2 id="shelf-ready">Ready to post <span>{byShelf.ready.length}</span></h2>
+                <h2 id="shelf-ready">{t('upload.readyToPost')} <span>{byShelf.ready.length}</span></h2>
                 {checkedReady.length > 1 ? (
                   <Button variant="primary" onClick={postAsOne} disabled={!!groupBlock} disabledReasons={[groupBlock]}>
-                    <StackIcon /> Post {checkedReady.length} as one
+                    <StackIcon /> {t('upload.postAsOne', { count: checkedReady.length })}
                   </Button>
                 ) : null}
               </header>
@@ -514,7 +520,7 @@ export default function UploadPage() {
           ) : null}
           {byShelf.posted.length ? (
             <details className="sx-media-shelf sx-media-posted">
-              <summary>Posted <span>{byShelf.posted.length}</span></summary>
+              <summary>{t('upload.posted')} <span>{byShelf.posted.length}</span></summary>
               <ul className="sx-media-grid">{byShelf.posted.map((item) => tile(item))}</ul>
             </details>
           ) : null}
@@ -528,15 +534,15 @@ export default function UploadPage() {
       ])}
 
       {optionsOpen && !open && targets.length ? (
-        <Dialog className="sx-modal-backdrop" aria-label="Options" onClose={() => setOptionsOpen(false)} busy={makeBusy}>
+        <Dialog className="sx-modal-backdrop" aria-label={t('upload.options')} onClose={() => setOptionsOpen(false)} busy={makeBusy}>
           <div className="sx-media-dialog sx-media-options-dialog">
             <header className="sx-media-dialog-head">
-              <span className="sx-media-dialog-title">Options</span>
-              <IconButton label="Close" data-dialog-close onClick={() => setOptionsOpen(false)}><CloseIcon /></IconButton>
+              <span className="sx-media-dialog-title">{t('upload.options')}</span>
+              <IconButton label={t('settings.close')} data-dialog-close onClick={() => setOptionsOpen(false)}><CloseIcon /></IconButton>
             </header>
             <div className="sx-media-side">
               {targetKinds.length > 1 ? (
-                <Segmented options={KIND_TABS} value={KIND_TABS[KINDS.indexOf(shownKind)]} onChange={(value) => setOptionsKind(KINDS[KIND_TABS.indexOf(value)])} ariaLabel="Options for" />
+                <Segmented options={KIND_TABS} value={KIND_TABS[KINDS.indexOf(shownKind)]} onChange={(value) => setOptionsKind(KINDS[KIND_TABS.indexOf(value)])} ariaLabel={t('upload.optionsFor')} />
               ) : null}
               {optionsFor(shownKind)}
             </div>
@@ -582,7 +588,7 @@ export default function UploadPage() {
             skipped: spatialSkipped.length > 0,
           }}
           postDisabled={postDisabled}
-          postReasons={[!draft?.title.trim() && 'A TITLE IS NEEDED TO POST']}
+          postReasons={[!draft?.title.trim() && t('upload.titleNeeded')]}
           publishing={publishing}
           postError={postError}
           onPost={post}

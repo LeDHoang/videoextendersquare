@@ -8,6 +8,7 @@ import { CheckIcon, CloudIcon, DomeIcon, NoneIcon, SquareIcon } from '../icons/i
 import { EXTEND_PLUS, MODES, MAX_LORAS } from './useExtendConfig.js';
 import { LTX25_ANCHORS } from '../../utils/modelOptions.js';
 import { TARGET_ASPECTS } from '../../utils/aspect.js';
+import { useT } from '../../i18n/index.jsx';
 
 // How a file is made: every extender setting of the standalone Image and Video
 // pages, in the order a person decides them, plus the shape. It binds to the
@@ -16,9 +17,9 @@ import { TARGET_ASPECTS } from '../../utils/aspect.js';
 // Original first: the file as it came, then Extend (Fill with AI) to a shape.
 const MODE_ORDER = [MODES[1], MODES[0]];
 const MODE_CARDS = {
-  [MODES[0]]: { name: 'Extend', hint: 'AI fills it out to 1:1, 16:9 or 9:16', Icon: SquareIcon },
-  [MODES[1]]: { name: 'Original', hint: 'Posted as it is', Icon: CheckIcon },
-  [EXTEND_PLUS]: { name: 'Extend+ 4K 180°', hint: 'AI builds a 4K 180° VR video', Icon: DomeIcon },
+  [MODES[0]]: { name: 'opt.extend', hint: 'opt.extendHint', Icon: SquareIcon },
+  [MODES[1]]: { name: 'opt.original', hint: 'opt.originalHint', Icon: CheckIcon },
+  [EXTEND_PLUS]: { name: 'Extend+ 4K 180°', hint: 'opt.extendPlusHint', Icon: DomeIcon },
 };
 // A plain frame in the shape, centred in the 24×24 icon box.
 const shapeIcon = (width, height) => function ShapeIcon() {
@@ -29,14 +30,14 @@ const shapeIcon = (width, height) => function ShapeIcon() {
   );
 };
 const SHAPE_CARDS = {
-  '1:1': { name: '1:1', hint: 'Square', Icon: shapeIcon(15, 15) },
-  '16:9': { name: '16:9', hint: 'Wide', Icon: shapeIcon(20, 11.25) },
-  '9:16': { name: '9:16', hint: 'Tall', Icon: shapeIcon(11.25, 20) },
+  '1:1': { name: '1:1', hint: 'opt.square', Icon: shapeIcon(15, 15) },
+  '16:9': { name: '16:9', hint: 'opt.wide', Icon: shapeIcon(20, 11.25) },
+  '9:16': { name: '9:16', hint: 'opt.tall', Icon: shapeIcon(11.25, 20) },
 };
 // '' is no upscale: the file keeps its own resolution.
 const ENGINE_CARDS = {
-  '': { name: 'No upscale', hint: 'Keeps its own resolution', Icon: NoneIcon },
-  'FAL AI': { name: 'Cloud AI', hint: 'Best detail, uses credits', Icon: CloudIcon },
+  '': { name: 'opt.noUpscale', hint: 'opt.noUpscaleHint', Icon: NoneIcon },
+  'FAL AI': { name: 'opt.cloudAi', hint: 'opt.cloudAiHint', Icon: CloudIcon },
 };
 
 export function Step({ title, children }) {
@@ -60,12 +61,16 @@ function Label({ children, htmlFor, value }) {
 // Picture choices (a radiogroup). `cards` maps each option to its name, hint and icon;
 // the hint shows under the name and describes the radio.
 function ChoiceCards({ options, cards, value, onChange, ariaLabel }) {
+  const t = useT();
   const id = useId();
   const stop = tabStop(options.map((option) => option === value));
   return (
     <div className="sx-media-choices" role="radiogroup" aria-label={ariaLabel} onKeyDown={onRovingKeyDown}>
       {options.map((option, index) => {
-        const { name, hint, Icon } = cards[option];
+        const { Icon } = cards[option];
+        const word = (text) => (text.startsWith('opt.') ? t(text) : text);
+        const name = word(cards[option].name);
+        const hint = word(cards[option].hint);
         return (
           <button
             type="button"
@@ -107,6 +112,7 @@ const modelShort = (model) => (model || '').split('/').filter(Boolean).slice(-2)
 
 // Selectable model tiles (a radiogroup).
 function ModelCards({ entries, value, onChange, ariaLabel }) {
+  const t = useT();
   const stop = tabStop(entries.map((entry) => entry.label === value));
   return (
     <div className="sx-studio-models" role="radiogroup" aria-label={ariaLabel} onKeyDown={onRovingKeyDown}>
@@ -125,7 +131,7 @@ function ModelCards({ entries, value, onChange, ariaLabel }) {
           >
             <span className="sx-studio-model-name">{entry.label}</span>
             <span className="sx-studio-model-id">{entry.model ? modelShort(entry.model) : 'FAL AI'}</span>
-            <span className={`sx-studio-model-tag ${byok ? 'sx-byok' : ''}`}>{byok ? 'MY FAL KEY' : 'CREDITS OK'}</span>
+            <span className={`sx-studio-model-tag ${byok ? 'sx-byok' : ''}`}>{byok ? t('fund.myKey') : t('opt.creditsOk')}</span>
           </button>
         );
       })}
@@ -195,6 +201,7 @@ function LoraStack({ cfg }) {
 // `onPick(mode, engine)`: set in the file dialog, which shows Original / Extend
 // above the panel; the panel then leaves the mode out and routes picks there.
 export default function OptionsPanel({ cfg, funding, probes, allMatch, shape, onPick }) {
+  const t = useT();
   const isVideo = cfg.kind === 'video';
   const outpaint = !cfg.upscaleOnly && !allMatch;
   const ltx = isVideo && outpaint && cfg.ltxPicked;
@@ -206,7 +213,7 @@ export default function OptionsPanel({ cfg, funding, probes, allMatch, shape, on
   if (cfg.extendPlus) {
     return (
       <div className="sx-media-options">
-        <Step title="Pay with">
+        <Step title={t('opt.payWith')}>
           <CloudFundingPanel
             titled={false}
             required={funding.cloudRequired}
@@ -222,7 +229,7 @@ export default function OptionsPanel({ cfg, funding, probes, allMatch, shape, on
   return (
     <div className="sx-media-options">
       {onPick && cfg.upscaleOnly ? null : (
-        <Step title={onPick ? 'Shape' : 'How'}>
+        <Step title={onPick ? t('opt.shape') : t('opt.how')}>
           {onPick ? null : <ModeChoice value={cfg.mode} onChange={cfg.setMode} isVideo={isVideo} />}
           {cfg.upscaleOnly ? null : (
             <ChoiceCards options={TARGET_ASPECTS} cards={SHAPE_CARDS} value={shape} onChange={cfg.setShape} ariaLabel={isVideo ? 'Video Shape' : 'Shape'} />
@@ -230,15 +237,15 @@ export default function OptionsPanel({ cfg, funding, probes, allMatch, shape, on
         </Step>
       )}
 
-      <Step title="Quality">
+      <Step title={t('opt.quality')}>
         <QualityChoice engines={cfg.engines} value={cfg.engine} onChange={onPick ? (engine) => onPick(cfg.mode, engine) : cfg.setEngine} />
       </Step>
 
       {(outpaint && (isVideo ? cfg.outpaintCatalog.length > 0 || cfg.outpaintEntry?.is_custom : cfg.outpaintCustom)) || cfg.falPicked ? (
-        <Step title="Model">
+        <Step title={t('opt.model')}>
           {outpaint && isVideo && cfg.outpaintCatalog.length ? (
             <div className="sx-studio-field">
-              <Label>Fills the new space</Label>
+              <Label>{t('opt.fills')}</Label>
               <ModelCards entries={cfg.outpaintCatalog} value={cfg.outpaintOpt} onChange={cfg.setOutpaintOpt} ariaLabel="Outpaint Model" />
             </div>
           ) : null}
@@ -261,7 +268,7 @@ export default function OptionsPanel({ cfg, funding, probes, allMatch, shape, on
           ) : null}
           {cfg.falPicked && !isVideo ? (
             <div className="sx-studio-field">
-              <Label>Sharpens to 2K</Label>
+              <Label>{t('opt.sharpens')}</Label>
               <ModelCards
                 entries={cfg.upscaleOptions.map((label) => cfg.upscaleCatalog.find((entry) => entry.label === label) || { label, credit_enabled: label === 'Clarity Upscaler' })}
                 value={cfg.falModel}
@@ -272,7 +279,7 @@ export default function OptionsPanel({ cfg, funding, probes, allMatch, shape, on
           ) : null}
           {cfg.falPicked && isVideo && cfg.upscaleCatalog.length ? (
             <div className="sx-studio-field">
-              <Label>Sharpens to 2K</Label>
+              <Label>{t('opt.sharpens')}</Label>
               <ModelCards entries={cfg.upscaleCatalog} value={cfg.falUpscale} onChange={cfg.setFalUpscale} ariaLabel="FAL Upscale Model" />
             </div>
           ) : null}
@@ -283,7 +290,7 @@ export default function OptionsPanel({ cfg, funding, probes, allMatch, shape, on
       ) : null}
 
       {outpaint && !ltx25 ? (
-        <Step title="Describe the fill">
+        <Step title={t('opt.describe')}>
           <textarea
             id="studio-prompt"
             className="sx-textarea"
@@ -291,14 +298,14 @@ export default function OptionsPanel({ cfg, funding, probes, allMatch, shape, on
             aria-label="OUTPAINT EXTENSION PROMPT"
             value={cfg.prompt}
             onChange={(e) => cfg.setPrompt(e.target.value)}
-            placeholder={isVideo ? 'Describe the background to paint around the video...' : 'Describe the background to paint around the picture...'}
+            placeholder={isVideo ? t('opt.promptVideo') : t('opt.promptImage')}
           />
         </Step>
       ) : null}
 
 
       <details className="sx-media-fine">
-        <summary>Fine tuning</summary>
+        <summary>{t('opt.fine')}</summary>
         {ltx ? (
           <>
             <div className="sx-studio-field">
@@ -386,7 +393,7 @@ export default function OptionsPanel({ cfg, funding, probes, allMatch, shape, on
           </div>
         ) : null}
         <div className="sx-studio-inset">
-          <Label value={`${Math.round(cfg.sharpening * 100)}%`}>SHARPENING</Label>
+          <Label value={`${Math.round(cfg.sharpening * 100)}%`}>{t('opt.sharpening')}</Label>
           <input
             type="range"
             className="sx-studio-range"
@@ -401,11 +408,11 @@ export default function OptionsPanel({ cfg, funding, probes, allMatch, shape, on
             aria-valuemax={1}
             aria-valuenow={cfg.sharpening}
           />
-          {!probes.cas?.ok ? <GatedReason>CAS FILTER UNAVAILABLE — SHARPENING WILL BE SKIPPED</GatedReason> : null}
+          {!probes.cas?.ok ? <GatedReason>{t('opt.casOff')}</GatedReason> : null}
         </div>
       </details>
 
-      <Step title="Pay with">
+      <Step title={t('opt.payWith')}>
         <CloudFundingPanel
           titled={false}
           required={funding.cloudRequired}

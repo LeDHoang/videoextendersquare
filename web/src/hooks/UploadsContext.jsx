@@ -6,7 +6,8 @@ import { billingErrorMessage } from '../utils/billingErrors.js';
 import { assertUploadSize } from '../utils/uploadLimits.js';
 import { useMediaLibrary } from '../components/upload/useMediaLibrary.js';
 import { NAV } from '../components/layout/nav.js';
-import { LENS_FILES_REFUSED, kindOf, pairLensFiles, stagedItem } from '../components/upload/mediaItems.js';
+import { tNow, useT } from '../i18n/index.jsx';
+import { lensFilesRefused, kindOf, pairLensFiles, stagedItem } from '../components/upload/mediaItems.js';
 
 // Uploads live above the pages, so one keeps going, and lands in the media
 // list, while the person browses elsewhere. A reload while its bytes are on
@@ -38,13 +39,13 @@ export function UploadsProvider({ children }) {
     setPickError('');
     const unsupported = list.find((entry) => !kindOf(entry.name));
     if (unsupported) {
-      setPickError(`Unsupported file type: ${unsupported.name}. Use PNG/JPG/WEBP/HEIC/MPO/JPS or MP4/MOV/AVI/WEBM/MKV/WMV.`);
+      setPickError(tNow('media.unsupported', { name: unsupported.name }));
       return [];
     }
     // One time for the whole pick, so the files keep the order they were picked in.
     const addedAt = Date.now();
     const { pairs, refused } = pairLensFiles(list);
-    if (refused.length) setPickError(LENS_FILES_REFUSED);
+    if (refused.length) setPickError(lensFilesRefused());
     if (!pairs.length) return [];
     const entries = pairs.map((entry, index) => ({ ...entry, key: `${addedAt}-${index}` }));
     const setPhase = (key, phase, share = 1) => setAdding((rows) => rows.map((row) => (row.key === key ? { ...row, phase, share } : row)));
@@ -64,14 +65,14 @@ export function UploadsProvider({ children }) {
         // A converted upload (HEIC, MPO, JPS, MKV) is shown from the server's copy.
         return { ...stagedItem(file, meta, kind, addedAt), url: meta.preview_url || URL.createObjectURL(file) };
       } catch (e) {
-        errors.push(`Could not add ${file.name}: ${billingErrorMessage(e)}`);
+        errors.push(tNow('media.addFailed', { name: file.name, error: billingErrorMessage(e) }));
         setAdding((rows) => rows.filter((row) => row.key !== key));
         return null;
       }
     }))).filter(Boolean);
     const keys = new Set(entries.map(({ key }) => key));
     setAdding((rows) => rows.filter((row) => !keys.has(row.key)));
-    if (errors.length) setPickError([...(refused.length ? [LENS_FILES_REFUSED] : []), ...errors].join(' '));
+    if (errors.length) setPickError([...(refused.length ? [lensFilesRefused()] : []), ...errors].join(' '));
     if (!staged.length) return [];
     // New files arrive checked; earlier checks are cleared so an action covers what was just added.
     itemsNow.current.forEach((item) => item.checked && patch(item.id, { checked: false }));
@@ -92,7 +93,7 @@ export function UploadsProvider({ children }) {
         const item = stagedItem({ name }, meta, 'video', Date.now());
         add([{ ...item, file: null, checked: false, url: meta.preview_url || `/api/video/staged/${stageId}` }]);
       } catch (e) {
-        setPickError(`Could not add ${name}: ${billingErrorMessage(e)}`);
+        setPickError(tNow('media.addFailed', { name, error: billingErrorMessage(e) }));
       } finally {
         setAdding((rows) => rows.filter((row) => row.key !== key));
       }
@@ -147,17 +148,18 @@ export function useUploads() {
   return value;
 }
 
-const count = (n) => (n === 1 ? '1 file' : `${n} files`);
+const count = (n) => tNow(n === 1 ? 'media.oneFile' : 'media.files', { count: n });
 
 // Up to two names, then how many more.
 function namesOf(names) {
   if (names.length <= 2) return names.join(', ');
-  return `${names.slice(0, 2).join(', ')} and ${names.length - 2} more`;
+  return tNow('media.andMore', { names: names.slice(0, 2).join(', '), count: names.length - 2 });
 }
 
 /** Uploads and jobs still running, shown on every page but Upload: a link back to them.
  *  One line per stage (uploading, processing, making), each with its own files and track. */
 export function UploadsBanner() {
+  useT(); // redraws in a new language
   const { adding, jobs } = useUploads();
   const location = useLocation();
   const running = adding.filter((row) => row.phase !== 'done');
@@ -167,14 +169,14 @@ export function UploadsBanner() {
   const stages = [
     sending.length && {
       key: 'upload',
-      title: `Uploading ${count(sending.length)}`,
+      title: tNow('media.uploadingN', { files: count(sending.length) }),
       names: sending.map((row) => row.name),
       share: Math.round((sending.reduce((sum, row) => sum + row.share, 0) / sending.length) * 100),
     },
-    reading.length && { key: 'process', title: `Processing ${count(reading.length)}…`, names: reading.map((row) => row.name), share: null },
-    jobs.length && { key: 'make', title: `Making ${count(jobs.length)}…`, names: jobs.map((row) => row.filename || 'Untitled'), share: null },
+    reading.length && { key: 'process', title: tNow('media.processingN', { files: count(reading.length) }), names: reading.map((row) => row.name), share: null },
+    jobs.length && { key: 'make', title: tNow('media.makingN', { files: count(jobs.length) }), names: jobs.map((row) => row.filename || tNow('common.untitled')), share: null },
   ].filter(Boolean);
-  const hint = running.some((row) => !row.kept) ? 'Keep this tab open, browsing is fine.' : 'It keeps going if you browse or reload.';
+  const hint = running.some((row) => !row.kept) ? tNow('media.keepOpen') : tNow('media.keepsGoing');
   return (
     <div className="sx-upload-bar" role="status">
       <span className="sx-upload-bar-icon" aria-hidden="true">
@@ -202,7 +204,7 @@ export function UploadsBanner() {
         ))}
         <div className="sx-upload-bar-sub">{hint}</div>
       </div>
-      <Link className="sx-upload-bar-link" to="/upload">View uploads</Link>
+      <Link className="sx-upload-bar-link" to="/upload">{tNow('media.viewUploads')}</Link>
     </div>
   );
 }

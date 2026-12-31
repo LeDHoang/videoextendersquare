@@ -15,18 +15,21 @@ import { PASSWORD_MAX, PASSWORD_MIN } from '../utils/authForm.js';
 import { formatStorage } from '../utils/bytes.js';
 import { hardRedirect } from '../utils/hardRedirect.js';
 import { tokenizeRichText } from '../utils/richText.js';
+import { richText, useT } from '../i18n/index.jsx';
+import { formatDateTime } from '../i18n/format.js';
 
 const BIO_MAX = 150;
 
+// Translation keys (web/src/i18n) for the server's error codes.
 const AVATAR_ERRORS = {
-  AVATAR_TOO_LARGE: 'That image is over 5 MB. Export or compress it under 5 MB and retry.',
-  AVATAR_DIMENSIONS_TOO_LARGE: 'That image has too many pixels. Shrink it (e.g. 2048 px wide) and retry.',
-  INVALID_AVATAR: 'That file is not a readable PNG, JPEG, or WebP image. iPhone HEIC photos must be exported as JPG/PNG first.',
+  AVATAR_TOO_LARGE: 'settings.avatarTooLarge',
+  AVATAR_DIMENSIONS_TOO_LARGE: 'settings.avatarTooManyPixels',
+  INVALID_AVATAR: 'settings.avatarInvalid',
 };
 
 const BLOCK_ERRORS = {
-  SELF_BLOCK: "You can't block yourself.",
-  USER_NOT_FOUND: 'No active profile has that handle.',
+  SELF_BLOCK: 'settings.selfBlock',
+  USER_NOT_FOUND: 'settings.noSuchHandle',
 };
 
 function Panel({ title, tone, status, children, id }) {
@@ -44,6 +47,7 @@ function Panel({ title, tone, status, children, id }) {
 
 // Password input with a SHOW/HIDE toggle; `name` makes the toggle's label specific ("Show new password").
 function PasswordInput({ name, ...inputProps }) {
+  const t = useT();
   const [shown, setShown] = useState(false);
   return (
     <div className="sx-ps-inline">
@@ -52,10 +56,10 @@ function PasswordInput({ name, ...inputProps }) {
         type="button"
         className="sx-ps-btn sx-ps-btn--small sx-ps-btn--quiet"
         aria-pressed={shown}
-        aria-label={(shown ? 'Hide ' : 'Show ') + name}
+        aria-label={t(shown ? 'settings.hideField' : 'settings.showField', { name })}
         onClick={() => setShown((value) => !value)}
       >
-        {shown ? 'HIDE' : 'SHOW'}
+        {shown ? t('settings.hide') : t('settings.show')}
       </button>
     </div>
   );
@@ -68,10 +72,11 @@ function Feedback({ state }) {
 }
 
 function Check({ pass, children, advisory = false }) {
+  const t = useT();
   return (
     <li className={'sx-ps-check' + (pass ? ' sx-ps-check--pass' : '')}>
       <span aria-hidden="true">{pass ? '✓' : '○'}</span>
-      <span>{children}{advisory ? <em> (recommended)</em> : null}</span>
+      <span>{children}{advisory ? <em> {t('settings.recommended')}</em> : null}</span>
     </li>
   );
 }
@@ -80,6 +85,7 @@ const EMPTY_EMAIL = { new_email: '', current_password: '' };
 
 // The address changes only when the link sent to the new one is opened (server/routers/account_security.py).
 function EmailPanel({ email }) {
+  const t = useT();
   const [waiting, setWaiting] = useState('');
   const [form, setForm] = useState(EMPTY_EMAIL);
   const [busy, setBusy] = useState(false);
@@ -106,7 +112,7 @@ function EmailPanel({ email }) {
       setForm(EMPTY_EMAIL);
       setWaiting(result.pending_email || '');
     } catch (requestError) {
-      setError({ field: requestError.detail?.field, text: requestError.message || 'Could not change your email.' });
+      setError({ field: requestError.detail?.field, text: requestError.message || t('settings.emailFailed') });
     } finally {
       setBusy(false);
     }
@@ -116,14 +122,14 @@ function EmailPanel({ email }) {
   const ready = form.new_email.trim() && form.current_password;
 
   return (
-    <Panel title="Email">
-      <p className="sx-ps-hint sx-ps-email">Your email is <strong>{email}</strong></p>
+    <Panel title={t('settings.email')}>
+      <p className="sx-ps-hint sx-ps-email">{richText(t('settings.yourEmail'), { email: <strong>{email}</strong> })}</p>
       {waiting ? (
         <div className="sx-ps-form">
           <p className="sx-ps-hint" role="status" tabIndex={-1} ref={noteRef}>
-            We sent a link to <strong>{waiting}</strong>. Open it within 1 hour to finish. Until then your email stays the same.
+            {richText(t('settings.emailSent'), { email: <strong>{waiting}</strong> })}
           </p>
-          <button type="button" className="sx-ps-btn sx-ps-btn--block" disabled={busy} onClick={() => send(() => api.delete('/api/users/me/email-change'))}>Cancel change</button>
+          <button type="button" className="sx-ps-btn sx-ps-btn--block" disabled={busy} onClick={() => send(() => api.delete('/api/users/me/email-change'))}>{t('settings.cancelChange')}</button>
         </div>
       ) : (
         <form
@@ -134,13 +140,13 @@ function EmailPanel({ email }) {
             if (ready) send(() => api.post('/api/users/me/email-change', { new_email: form.new_email.trim(), current_password: form.current_password }));
           }}
         >
-          <FormField label="NEW EMAIL" id="ps-new-email" error={fieldError('new_email')}>
+          <FormField label={t('settings.newEmail')} id="ps-new-email" error={fieldError('new_email')}>
             <input ref={inputRef} className="sx-ps-input" type="email" autoComplete="email" autoCapitalize="none" spellCheck={false} placeholder="you@example.com" value={form.new_email} onChange={edit('new_email')} />
           </FormField>
-          <FormField label="YOUR PASSWORD" id="ps-email-password" error={fieldError('current_password')}>
-            {(field) => <PasswordInput {...field} name="your password" autoComplete="current-password" placeholder="••••••••••••" value={form.current_password} onChange={edit('current_password')} />}
+          <FormField label={t('settings.yourPassword')} id="ps-email-password" error={fieldError('current_password')}>
+            {(field) => <PasswordInput {...field} name={t('settings.yourPasswordName')} autoComplete="current-password" placeholder="••••••••••••" value={form.current_password} onChange={edit('current_password')} />}
           </FormField>
-          <button type="submit" className="sx-ps-btn sx-ps-btn--block" disabled={busy || !ready}>{busy ? 'Sending…' : 'Change email'}</button>
+          <button type="submit" className="sx-ps-btn sx-ps-btn--block" disabled={busy || !ready}>{busy ? t('settings.sending') : t('settings.changeEmail')}</button>
         </form>
       )}
       {error && !['new_email', 'current_password'].includes(error.field) ? <Feedback state={error} /> : null}
@@ -148,9 +154,10 @@ function EmailPanel({ email }) {
   );
 }
 
-const shortTime = (value) => new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+const shortTime = (value) => formatDateTime(value, { dateStyle: 'medium', timeStyle: 'short' });
 
 function DevicesPanel() {
+  const t = useT();
   const toast = useToast();
   const [devices, setDevices] = useState(null);
   const [failed, setFailed] = useState(false);
@@ -176,49 +183,49 @@ function DevicesPanel() {
       listRef.current?.focus();
       toast(message);
     } catch (requestError) {
-      setError({ text: requestError.message || 'Could not sign out this device.' });
+      setError({ text: requestError.message || t('settings.signOutFailed') });
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <Panel title="Signed-in devices">
+    <Panel title={t('settings.devices')}>
       {failed ? (
         <p className="sx-ps-hint" role="alert">
-          Could not load your devices.{' '}
-          <button type="button" className="sx-ps-btn sx-ps-btn--small sx-ps-btn--quiet" onClick={load}>Retry</button>
+          {t('settings.devicesFailed')}{' '}
+          <button type="button" className="sx-ps-btn sx-ps-btn--small sx-ps-btn--quiet" onClick={load}>{t('settings.retry')}</button>
         </p>
-      ) : !devices ? <p className="sx-ps-hint">Loading…</p> : (
+      ) : !devices ? <p className="sx-ps-hint">{t('settings.loading')}</p> : (
         <div className="sx-ps-form">
-          <ul className="sx-ps-rows sx-ps-devices" aria-label="Signed-in devices" tabIndex={-1} ref={listRef}>
+          <ul className="sx-ps-rows sx-ps-devices" aria-label={t('settings.devices')} tabIndex={-1} ref={listRef}>
             {devices.map((device) => (
               <li key={device.id} className="sx-ps-row">
                 <span>
                   <strong>{device.device}</strong>
-                  <small id={'ps-device-' + device.id}>{device.current ? 'This device' : 'Last used ' + shortTime(device.last_used_at)}</small>
+                  <small id={'ps-device-' + device.id}>{device.current ? t('settings.thisDevice') : t('settings.lastUsed', { time: shortTime(device.last_used_at) })}</small>
                 </span>
                 {device.current ? null : (
                   <button
                     type="button"
                     className="sx-ps-btn"
-                    aria-label={'Sign out ' + device.device}
+                    aria-label={t('settings.signOutDevice', { device: device.device })}
                     aria-describedby={'ps-device-' + device.id}
                     disabled={busy}
-                    onClick={() => signOut('/api/users/me/sessions/' + device.id, (row) => row.id !== device.id, device.device + ' signed out.')}
+                    onClick={() => signOut('/api/users/me/sessions/' + device.id, (row) => row.id !== device.id, t('settings.deviceSignedOut', { device: device.device }))}
                   >
-                    Sign out
+                    {t('settings.signOut')}
                   </button>
                 )}
               </li>
             ))}
           </ul>
           {devices.some((device) => !device.current) ? (
-            <button type="button" className="sx-ps-btn sx-ps-btn--block" disabled={busy} onClick={() => signOut('/api/users/me/sessions', (row) => row.current, 'All other devices are signed out.')}>
-              Sign out all other devices
+            <button type="button" className="sx-ps-btn sx-ps-btn--block" disabled={busy} onClick={() => signOut('/api/users/me/sessions', (row) => row.current, t('settings.othersSignedOut'))}>
+              {t('settings.signOutOthers')}
             </button>
           ) : null}
-          <p className="sx-ps-hint">Do you see a device you do not know? Sign it out, then change your password.</p>
+          <p className="sx-ps-hint">{t('settings.unknownDevice')}</p>
           <Feedback state={error} />
         </div>
       )}
@@ -227,6 +234,7 @@ function DevicesPanel() {
 }
 
 function PersonalizationPanel() {
+  const t = useT();
   const toast = useToast();
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -238,12 +246,12 @@ function PersonalizationPanel() {
     setStatus(null);
     try {
       await api.delete('/api/users/me/personalization');
-      toast('Personalization cleared.');
+      toast(t('settings.personalizationCleared'));
     } catch (requestError) {
       setStatus({
         text: requestError.status === 429
-          ? 'You have cleared this several times today. Try again tomorrow.'
-          : requestError.message || 'Could not clear your personalization.',
+          ? t('settings.clearedTooOften')
+          : requestError.message || t('settings.clearFailed'),
       });
     } finally {
       setBusy(false);
@@ -251,11 +259,11 @@ function PersonalizationPanel() {
   };
 
   return (
-    <Panel title="Personalization">
+    <Panel title={t('settings.personalization')}>
       <div className="sx-ps-form">
-        <p className="sx-ps-hint">For You learns from what you watch, skip, like and hide. Clear it to start over.</p>
+        <p className="sx-ps-hint">{t('settings.personalizationHint')}</p>
         <button type="button" className="sx-ps-btn sx-ps-btn--block" disabled={busy} onClick={() => setAsking(true)}>
-          {busy ? 'Clearing…' : 'Clear personalization'}
+          {busy ? t('settings.clearing') : t('settings.clearPersonalization')}
         </button>
         <Feedback state={status} />
       </div>
@@ -263,20 +271,20 @@ function PersonalizationPanel() {
         <Dialog className="sx-modal-backdrop" role="alertdialog" aria-labelledby="ps-clear-title" aria-describedby="ps-clear-text" onClose={() => setAsking(false)}>
           <section className="sx-people-dialog">
             <div className="sx-people-dialog-head">
-              <strong id="ps-clear-title">CLEAR PERSONALIZATION?</strong>
-              <IconButton variant="plain" label="Close" data-dialog-close onClick={() => setAsking(false)}>×</IconButton>
+              <strong id="ps-clear-title">{t('settings.clearTitle')}</strong>
+              <IconButton variant="plain" label={t('settings.close')} data-dialog-close onClick={() => setAsking(false)}>×</IconButton>
             </div>
             <div className="sx-post-editor-fields">
               <div id="ps-clear-text" className="sx-ps-form">
                 <p className="sx-ps-hint">
-                  This removes what For You learned about you: the reels you watched or skipped, the creators and topics you lean towards, and your Not interested choices. Reels and creators you hid can show up again.
+                  {t('settings.clearText1')}
                 </p>
                 <p className="sx-ps-hint">
-                  Your likes, saves, follows, comments and posts stay, and view counts do not change. People you follow still shape For You, and it learns again from what you watch next. This can't be undone.
+                  {t('settings.clearText2')}
                 </p>
               </div>
-              <button type="button" className="sx-ps-btn sx-ps-btn--block" data-autofocus onClick={() => setAsking(false)}>Keep it</button>
-              <button type="button" className="sx-ps-btn sx-ps-btn--danger sx-ps-btn--block" onClick={clear}>Clear it</button>
+              <button type="button" className="sx-ps-btn sx-ps-btn--block" data-autofocus onClick={() => setAsking(false)}>{t('settings.keepIt')}</button>
+              <button type="button" className="sx-ps-btn sx-ps-btn--danger sx-ps-btn--block" onClick={clear}>{t('settings.clearIt')}</button>
             </div>
           </section>
         </Dialog>
@@ -293,6 +301,7 @@ function PersonalizationPanel() {
  * another account.
  */
 export default function ProfileSettingsPage() {
+  const t = useT();
   const { user, loading, setUser } = useAuth();
   const toast = useToast();
   const { falKey } = useWallet({ withFalKey: true });
@@ -342,7 +351,7 @@ export default function ProfileSettingsPage() {
     if (user) api.get('/api/users/me/storage').then(setStorage).catch(() => setStorage(null));
   }, [user?.id]);
 
-  if (loading) return <SectionSkeleton label="Loading account" />;
+  if (loading) return <SectionSkeleton label={t('settings.loadingAccount')} />;
   if (!user) return <Navigate to={'/login?next=' + encodeURIComponent('/settings/profile')} replace />;
 
   const dirty = form.display_name !== (user.display_name || '')
@@ -371,13 +380,13 @@ export default function ProfileSettingsPage() {
       try {
         const result = await api.patch('/api/users/me', form);
         setUser(result.user);
-        toast('Profile updated.');
+        toast(t('settings.profileUpdated'));
       } catch (requestError) {
         // A rejected save changes nothing. A reason tied to one field (e.g. an
         // invalid website) goes under that field; anything else beside the button.
         const field = requestError.detail?.field;
         if (['display_name', 'bio', 'website'].includes(field)) setProfileFieldError({ [field]: requestError.message });
-        else setProfileStatus({ ok: false, text: requestError.message || 'Could not update profile.' });
+        else setProfileStatus({ ok: false, text: requestError.message || t('settings.profileFailed') });
       }
     });
   };
@@ -395,8 +404,8 @@ export default function ProfileSettingsPage() {
     } catch (requestError) {
       setExportStatus({
         text: requestError.status === 429
-          ? 'You have downloaded your data several times today. Try again tomorrow.'
-          : requestError.message || 'Could not prepare your data.',
+          ? t('settings.exportTooOften')
+          : requestError.message || t('settings.exportFailed'),
       });
     }
   });
@@ -413,12 +422,12 @@ export default function ProfileSettingsPage() {
     if (!file) return;
     setAvatarStatus(null);
     if (file.size > 5 * 1024 * 1024) {
-      setAvatarStatus({ ok: false, text: 'That image is ' + (file.size / 1048576).toFixed(1) + ' MB — avatars must be 5 MB or smaller.' });
+      setAvatarStatus({ ok: false, text: t('settings.avatarSize', { size: (file.size / 1048576).toFixed(1) }) });
       input.value = '';
       return;
     }
     if (file.type && !['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
-      setAvatarStatus({ ok: false, text: 'That file is "' + file.type + '" — avatars must be PNG, JPEG, or WebP. iPhone HEIC photos must be exported as JPG/PNG first.' });
+      setAvatarStatus({ ok: false, text: t('settings.avatarType', { type: file.type }) });
       input.value = '';
       return;
     }
@@ -426,9 +435,9 @@ export default function ProfileSettingsPage() {
       try {
         const result = await api.upload('/api/users/me/avatar', file);
         setUser(result.user);
-        toast('Avatar updated.');
+        toast(t('settings.avatarUpdated'));
       } catch (requestError) {
-        setAvatarStatus({ ok: false, text: AVATAR_ERRORS[requestError.code] || requestError.message || 'Could not update avatar.' });
+        setAvatarStatus({ ok: false, text: (AVATAR_ERRORS[requestError.code] && t(AVATAR_ERRORS[requestError.code])) || requestError.message || t('settings.avatarFailed') });
       }
     });
     input.value = '';
@@ -439,9 +448,9 @@ export default function ProfileSettingsPage() {
     try {
       const result = await api.delete('/api/users/me/avatar');
       setUser(result.user);
-      toast('Avatar removed.');
+      toast(t('settings.avatarRemoved'));
     } catch (requestError) {
-      setAvatarStatus({ ok: false, text: requestError.message || 'Could not remove avatar.' });
+      setAvatarStatus({ ok: false, text: requestError.message || t('settings.avatarRemoveFailed') });
     }
   });
 
@@ -454,11 +463,11 @@ export default function ProfileSettingsPage() {
   const canChangePassword = Boolean(passwords.current_password) && passwordRules.length && passwordRules.different;
   // Why UPDATE PASSWORD is disabled: the first unmet requirement, in words.
   const passwordWhy = !passwords.current_password
-    ? 'Enter your current password to change it.'
+    ? t('settings.needCurrentPassword')
     : !passwordRules.length
-      ? `Your new password needs ${PASSWORD_MIN}–${PASSWORD_MAX} characters.`
+      ? t('settings.passwordLength', { min: PASSWORD_MIN, max: PASSWORD_MAX })
       : !passwordRules.different
-        ? 'Your new password must be different from the current one.'
+        ? t('settings.passwordSame')
         : '';
 
   const changePassword = (event) => {
@@ -470,9 +479,9 @@ export default function ProfileSettingsPage() {
         await api.patch('/api/auth/password', passwords);
         setPasswords({ current_password: '', new_password: '' });
         setPasswordChanges((count) => count + 1);
-        toast('Password updated. Other devices are signed out.');
+        toast(t('settings.passwordUpdated'));
       } catch (requestError) {
-        setPasswordStatus({ ok: false, text: requestError.message || 'Could not update password.' });
+        setPasswordStatus({ ok: false, text: requestError.message || t('settings.passwordFailed') });
       }
     });
   };
@@ -491,9 +500,9 @@ export default function ProfileSettingsPage() {
         // Keep anything the user already started typing for the next handle.
         setBlockHandle((current) => (current.trim().replace(/^@+/, '') === handle ? '' : current));
         setBlockedOpen(true);
-        toast('@' + handle + ' blocked.');
+        toast(t('settings.blockedToast', { handle: '@' + handle }));
       } catch (requestError) {
-        setBlockStatus({ ok: false, text: BLOCK_ERRORS[requestError.code] || requestError.message || 'Could not block this account.' });
+        setBlockStatus({ ok: false, text: (BLOCK_ERRORS[requestError.code] && t(BLOCK_ERRORS[requestError.code])) || requestError.message || t('settings.blockFailed') });
       }
     });
   };
@@ -503,9 +512,9 @@ export default function ProfileSettingsPage() {
     try {
       await api.delete('/api/users/' + encodeURIComponent(username) + '/block');
       setBlocked((current) => (current || []).filter((person) => person.username !== username));
-      toast('@' + username + ' unblocked.');
+      toast(t('settings.unblockedToast', { handle: '@' + username }));
     } catch (requestError) {
-      setBlockStatus({ ok: false, text: requestError.message || 'Could not unblock this user.' });
+      setBlockStatus({ ok: false, text: requestError.message || t('settings.unblockFailed') });
     }
   });
 
@@ -531,7 +540,7 @@ export default function ProfileSettingsPage() {
         // a reload also drops every bit of the deleted account's cached state.
         hardRedirect('/reels');
       } catch (requestError) {
-        setDeleteStatus({ ok: false, text: requestError.message || 'Could not delete account.' });
+        setDeleteStatus({ ok: false, text: requestError.message || t('settings.deleteFailed') });
       }
     });
   };
@@ -547,29 +556,29 @@ export default function ProfileSettingsPage() {
       {/* No "signed in as" line or VIEW PROFILE key: the preview below shows the handle,
           and the account menu links to the profile. */}
       <header className="sx-ps-head sx-ps-head--title-only">
-        <h1 className="sx-ps-title">Profile settings</h1>
+        <h1 className="sx-ps-title">{t('settings.title')}</h1>
       </header>
 
       <div className="sx-ps-grid">
         <div className="sx-ps-col">
-          <Panel title="Public profile">
-            <div className="sx-ps-avatar" role="group" aria-label="Profile preview">
-              <span className="sx-ps-preview-tag" aria-hidden="true">PREVIEW</span>
+          <Panel title={t('settings.publicProfile')}>
+            <div className="sx-ps-avatar" role="group" aria-label={t('settings.profilePreview')}>
+              <span className="sx-ps-preview-tag" aria-hidden="true">{t('settings.preview')}</span>
               {/* The avatar itself is the photo picker. */}
               <button
                 type="button"
                 className={'sx-ps-avatar-dock' + (busy === 'avatar' ? ' is-busy' : '')}
                 disabled={busy === 'avatar'}
                 onClick={() => avatarInputRef.current?.click()}
-                aria-label={user.avatar_url ? 'Change profile photo' : 'Upload profile photo'}
-                title="PNG, JPEG or WebP, up to 5 MB"
+                aria-label={user.avatar_url ? t('settings.changePhoto') : t('settings.uploadPhoto')}
+                title={t('settings.photoTypes')}
               >
                 <span className="sx-ps-avatar-disc" style={user.avatar_url ? undefined : { backgroundColor: user.avatar_color }}>
                   {user.avatar_url ? <img src={user.avatar_url} alt="" /> : initials}
                 </span>
                 <span className="sx-ps-avatar-overlay" aria-hidden="true">
                   <EditIcon className="sx-ps-avatar-icon" />
-                  {busy === 'avatar' ? 'UPLOADING…' : 'CHANGE'}
+                  {busy === 'avatar' ? t('settings.uploading') : t('settings.change')}
                 </span>
                 <span className="sx-ps-avatar-badge" aria-hidden="true"><EditIcon className="sx-ps-avatar-icon" /></span>
               </button>
@@ -577,12 +586,12 @@ export default function ProfileSettingsPage() {
                 <div className="sx-pf-identity">
                   <strong className="sx-pf-name">{previewName}</strong>
                   <p className="sx-pf-handle">@{user.username}</p>
-                  {form.bio.trim() ? <p className="sx-pf-bio"><RichText text={form.bio} /></p> : <p className="sx-ps-hint">No bio yet.</p>}
+                  {form.bio.trim() ? <p className="sx-pf-bio"><RichText text={form.bio} /></p> : <p className="sx-ps-hint">{t('settings.noBio')}</p>}
                   {previewWebsite ? <span className="sx-pf-link">{previewWebsite} ↗</span> : null}
                 </div>
                 {user.avatar_url ? (
                   <div className="sx-ps-actions">
-                    <button type="button" className="sx-ps-btn sx-ps-btn--small sx-ps-btn--quiet" disabled={busy === 'avatar'} onClick={removeAvatar}>Remove photo</button>
+                    <button type="button" className="sx-ps-btn sx-ps-btn--small sx-ps-btn--quiet" disabled={busy === 'avatar'} onClick={removeAvatar}>{t('settings.removePhoto')}</button>
                   </div>
                 ) : null}
                 <input
@@ -592,14 +601,14 @@ export default function ProfileSettingsPage() {
                   onChange={uploadAvatar}
                   disabled={busy === 'avatar'}
                   className="sx-ps-file"
-                  aria-label="Choose avatar image"
+                  aria-label={t('settings.chooseAvatar')}
                 />
                 <Feedback state={avatarStatus} />
               </div>
             </div>
 
             <form className="sx-ps-form" onSubmit={saveProfile} noValidate>
-              <FormField label="USERNAME" id="ps-username">
+              <FormField label={t('settings.username')} id="ps-username">
                 {(field) => (
                   <div className="sx-ps-locked">
                     <input {...field} className="sx-ps-input" value={user.username} readOnly aria-readonly="true" />
@@ -609,56 +618,56 @@ export default function ProfileSettingsPage() {
                   </div>
                 )}
               </FormField>
-              <FormField label="DISPLAY NAME" id="ps-display-name" error={profileFieldError.display_name}>
+              <FormField label={t('settings.displayName')} id="ps-display-name" error={profileFieldError.display_name}>
                 <input className="sx-ps-input" maxLength={60} value={form.display_name} onChange={(event) => { setForm({ ...form, display_name: event.target.value }); setProfileFieldError({}); }} />
               </FormField>
               <FormField
-                label="BIO"
+                label={t('settings.bio')}
                 meta={form.bio.length + ' / ' + BIO_MAX}
                 id="ps-bio"
-                hint={hasRichBio ? null : '#tags, @mentions and links get highlighted.'}
+                hint={hasRichBio ? null : t('settings.bioHint')}
                 error={profileFieldError.bio}
               >
                 <textarea className="sx-ps-input sx-ps-textarea" rows={3} maxLength={BIO_MAX} value={form.bio} onChange={(event) => { setForm({ ...form, bio: event.target.value }); setProfileFieldError({}); }} />
               </FormField>
-              <FormField label="WEBSITE" id="ps-website" error={profileFieldError.website}>
+              <FormField label={t('settings.website')} id="ps-website" error={profileFieldError.website}>
                 <input className="sx-ps-input" type="text" inputMode="url" autoCapitalize="none" spellCheck={false} placeholder="example.com" value={form.website} onChange={(event) => { setForm({ ...form, website: event.target.value }); setProfileFieldError({}); }} />
               </FormField>
               <div className="sx-ps-submit">
                 <button type="submit" className="sx-ps-btn sx-ps-btn--primary" disabled={busy === 'profile' || !dirty}>
-                  {busy === 'profile' ? 'Saving…' : 'Save profile'}
+                  {busy === 'profile' ? t('settings.saving') : t('settings.saveProfile')}
                 </button>
-                {dirty ? <button type="button" className="sx-ps-btn sx-ps-btn--quiet" onClick={resetProfile}>Discard</button> : null}
+                {dirty ? <button type="button" className="sx-ps-btn sx-ps-btn--quiet" onClick={resetProfile}>{t('settings.discard')}</button> : null}
               </div>
               <Feedback state={profileStatus} />
             </form>
           </Panel>
 
           <Panel
-            title="Fal API key"
-            status={falKey?.configured ? { tone: 'ok', text: 'SAVED ' + (falKey.hint || '') } : { tone: 'muted', text: 'NOT SET' }}
+            title={t('settings.falKey')}
+            status={falKey?.configured ? { tone: 'ok', text: t('settings.keySaved', { hint: falKey.hint || '' }).trim() } : { tone: 'muted', text: t('settings.keyNotSet') }}
           >
-            <p className="sx-ps-hint">Optional: pay fal.ai directly instead of using credits.</p>
-            <Link to="/wallet#fal-key" className="sx-ps-btn sx-ps-list-note">{falKey?.configured ? 'Manage key in wallet' : 'Add key in wallet'}</Link>
+            <p className="sx-ps-hint">{t('settings.falHint')}</p>
+            <Link to="/wallet#fal-key" className="sx-ps-btn sx-ps-list-note">{falKey?.configured ? t('settings.manageKey') : t('settings.addKey')}</Link>
           </Panel>
         </div>
 
         <div className="sx-ps-col">
           <EmailPanel key={'email-' + passwordChanges} email={user.email} />
 
-          <Panel title="Password">
+          <Panel title={t('settings.password')}>
             <form className="sx-ps-form" onSubmit={changePassword}>
-              <FormField label="CURRENT PASSWORD" id="ps-current-password">
-                <PasswordInput name="current password" autoComplete="current-password" placeholder="••••••••••••" value={passwords.current_password} onChange={(event) => setPasswords({ ...passwords, current_password: event.target.value })} />
+              <FormField label={t('settings.currentPassword')} id="ps-current-password">
+                <PasswordInput name={t('settings.currentPasswordName')} autoComplete="current-password" placeholder="••••••••••••" value={passwords.current_password} onChange={(event) => setPasswords({ ...passwords, current_password: event.target.value })} />
               </FormField>
-              <FormField label="NEW PASSWORD" id="ps-new-password">
-                <PasswordInput name="new password" autoComplete="new-password" maxLength={PASSWORD_MAX} placeholder="••••••••••••" value={newPassword} onChange={(event) => setPasswords({ ...passwords, new_password: event.target.value })} />
+              <FormField label={t('settings.newPassword')} id="ps-new-password">
+                <PasswordInput name={t('settings.newPasswordName')} autoComplete="new-password" maxLength={PASSWORD_MAX} placeholder="••••••••••••" value={newPassword} onChange={(event) => setPasswords({ ...passwords, new_password: event.target.value })} />
               </FormField>
               <PasswordMeter password={newPassword} />
-              <ul className="sx-ps-checks" aria-label="Password requirements">
-                <Check pass={passwordRules.length}>{PASSWORD_MIN}–{PASSWORD_MAX} characters</Check>
-                <Check pass={passwordRules.different}>Different from current</Check>
-                <Check pass={passwordRules.mixed} advisory>Number &amp; symbol</Check>
+              <ul className="sx-ps-checks" aria-label={t('settings.passwordRules')}>
+                <Check pass={passwordRules.length}>{t('settings.ruleLength', { min: PASSWORD_MIN, max: PASSWORD_MAX })}</Check>
+                <Check pass={passwordRules.different}>{t('settings.ruleDifferent')}</Check>
+                <Check pass={passwordRules.mixed} advisory>{t('settings.ruleMixed')}</Check>
               </ul>
               <button
                 type="submit"
@@ -666,7 +675,7 @@ export default function ProfileSettingsPage() {
                 disabled={busy === 'password' || !canChangePassword}
                 aria-describedby={passwordWhy ? 'ps-password-why' : undefined}
               >
-                {busy === 'password' ? 'Changing…' : 'Change password'}
+                {busy === 'password' ? t('settings.changing') : t('settings.changePassword')}
               </button>
               {passwordWhy ? <p id="ps-password-why" className={passwordStarted ? 'sx-ps-hint' : 'sx-sr-only'}>{passwordWhy}</p> : null}
               <Feedback state={passwordStatus} />
@@ -675,29 +684,29 @@ export default function ProfileSettingsPage() {
 
           <DevicesPanel key={'devices-' + passwordChanges} />
 
-          <Panel title="Blocked accounts">
+          <Panel title={t('settings.blockedAccounts')}>
             <form className="sx-ps-form" onSubmit={addBlock}>
-              <FormField label="BLOCK SOMEONE" id="ps-block-handle">
+              <FormField label={t('settings.blockSomeone')} id="ps-block-handle">
                 {(field) => (
                   <div className="sx-ps-inline">
                     <input {...field} className="sx-ps-input" autoCapitalize="none" spellCheck={false} placeholder="@handle" value={blockHandle} onChange={(event) => setBlockHandle(event.target.value)} />
-                    <button type="submit" className="sx-ps-btn" disabled={busy === 'block' || !blockHandle.trim().replace(/^@+/, '')}>Block</button>
+                    <button type="submit" className="sx-ps-btn" disabled={busy === 'block' || !blockHandle.trim().replace(/^@+/, '')}>{t('settings.block')}</button>
                   </div>
                 )}
               </FormField>
               <Feedback state={blockStatus} />
             </form>
-            {blocked === null ? <p className="sx-ps-hint sx-ps-list-note">Loading…</p> : blockedFailed ? (
+            {blocked === null ? <p className="sx-ps-hint sx-ps-list-note">{t('settings.loading')}</p> : blockedFailed ? (
               <p className="sx-ps-hint sx-ps-list-note" role="alert">
-                Could not load blocked accounts.{' '}
-                <button type="button" className="sx-ps-btn sx-ps-btn--small sx-ps-btn--quiet" onClick={loadBlocked}>Retry</button>
+                {t('settings.blockedFailed')}{' '}
+                <button type="button" className="sx-ps-btn sx-ps-btn--small sx-ps-btn--quiet" onClick={loadBlocked}>{t('settings.retry')}</button>
               </p>
             ) : blockedCount ? (
               <div className="sx-ps-list">
                 <div className="sx-ps-list-head">
-                  <span><strong>BLOCKED</strong><em>{blockedCount}</em></span>
+                  <span><strong>{t('settings.blockedHead')}</strong><em>{blockedCount}</em></span>
                   <button type="button" className="sx-ps-btn sx-ps-btn--small sx-ps-btn--quiet" aria-expanded={blockedOpen} onClick={() => setBlockedOpen((open) => !open)}>
-                    {blockedOpen ? 'Hide' : 'Show'}
+                    {blockedOpen ? t('settings.hideList') : t('settings.showList')}
                   </button>
                 </div>
                 {blockedOpen ? (
@@ -705,54 +714,56 @@ export default function ProfileSettingsPage() {
                     {blocked.map((person) => (
                       <li key={person.id} className="sx-ps-row">
                         <span><strong>@{person.username}</strong>{person.display_name ? <small>{person.display_name}</small> : null}</span>
-                        <button type="button" className="sx-ps-btn sx-ps-btn--small" disabled={busy === 'block'} onClick={() => unblockUser(person.username)}>Unblock</button>
+                        <button type="button" className="sx-ps-btn sx-ps-btn--small" disabled={busy === 'block'} onClick={() => unblockUser(person.username)}>{t('settings.unblock')}</button>
                       </li>
                     ))}
                   </ul>
                 ) : null}
               </div>
-            ) : <p className="sx-ps-hint sx-ps-list-note">You haven't blocked anyone.</p>}
+            ) : <p className="sx-ps-hint sx-ps-list-note">{t('settings.noneBlocked')}</p>}
           </Panel>
 
           {user.can_moderate ? (
-            <Panel title="Moderation">
-              <button type="button" className="sx-ps-btn" onClick={() => navigate('/moderation')}>Open moderation queue</button>
+            <Panel title={t('settings.moderation')}>
+              <button type="button" className="sx-ps-btn" onClick={() => navigate('/moderation')}>{t('settings.openModeration')}</button>
             </Panel>
           ) : null}
 
           <PersonalizationPanel />
 
-          <Panel title="Your data">
+          <Panel title={t('settings.yourData')}>
             <div className="sx-ps-form">
               {typeof storage?.used_bytes === 'number' ? (
                 <p className="sx-ps-hint">
-                  Your posts use {formatStorage(storage.used_bytes)}{storage.limit_bytes ? ' of ' + formatStorage(storage.limit_bytes) : ''}.
+                  {storage.limit_bytes
+                    ? t('settings.storageOf', { used: formatStorage(storage.used_bytes), limit: formatStorage(storage.limit_bytes) })
+                    : t('settings.storage', { used: formatStorage(storage.used_bytes) })}
                 </p>
               ) : null}
               {storage?.limit_bytes ? (
-                <div className="sx-ov-track" role="meter" aria-label="Storage used" aria-valuemin={0} aria-valuemax={storage.limit_bytes} aria-valuenow={storage.used_bytes}>
+                <div className="sx-ov-track" role="meter" aria-label={t('settings.storageUsed')} aria-valuemin={0} aria-valuemax={storage.limit_bytes} aria-valuenow={storage.used_bytes}>
                   <span className={'sx-ov-fill ' + (storage.used_bytes >= storage.limit_bytes ? 'sx-ov-hot' : 'sx-ov-now')} style={{ width: Math.min(100, (storage.used_bytes / storage.limit_bytes) * 100) + '%' }} />
                 </div>
               ) : null}
               <p className="sx-ps-hint">
-                Download a copy of your data as one JSON file: profile, posts with links to their media, comments, likes, follows, saves, packs, messages, support requests, notices and credits.
+                {t('settings.exportHint')}
               </p>
               <button type="button" className="sx-ps-btn sx-ps-btn--block" disabled={busy === 'export'} onClick={downloadData}>
-                {busy === 'export' ? 'Preparing…' : 'Download my data'}
+                {busy === 'export' ? t('settings.preparing') : t('settings.download')}
               </button>
               <Feedback state={exportStatus} />
             </div>
           </Panel>
 
-          <Panel title="Delete account" tone="danger">
+          <Panel title={t('settings.deleteAccount')} tone="danger">
             <form className="sx-ps-form" onSubmit={deleteAccount}>
               <p className="sx-ps-hint">
-                Closes your account for good. Your posts and comments are hidden, and your uploads, their stored copies and your saved fal key are deleted. Messages you sent are hidden from others but kept for safety review. A post that staff removed or that has an open report is kept too.
+                {t('settings.deleteHint')}
               </p>
-              <FormField label="PASSWORD" id="ps-delete-password">
+              <FormField label={t('settings.passwordCaps')} id="ps-delete-password">
                 <input className="sx-ps-input" type="password" autoComplete="current-password" value={deleteForm.current_password} onChange={(event) => setDeleteForm({ ...deleteForm, current_password: event.target.value })} />
               </FormField>
-              <FormField label={'TYPE "' + user.username + '" TO CONFIRM'} id="ps-delete-confirm">
+              <FormField label={t('settings.typeToConfirm', { username: user.username })} id="ps-delete-confirm">
                 <input className="sx-ps-input sx-ps-input--danger" autoCapitalize="none" spellCheck={false} placeholder={user.username} value={deleteForm.confirmation} onChange={(event) => setDeleteForm({ ...deleteForm, confirmation: event.target.value })} />
               </FormField>
               <button
@@ -761,22 +772,22 @@ export default function ProfileSettingsPage() {
                 disabled={busy === 'delete' || !deleteReady}
                 aria-describedby={deleteReady ? undefined : 'ps-delete-why'}
               >
-                {busy === 'delete' ? 'Deleting…' : 'Delete account'}
+                {busy === 'delete' ? t('settings.deleting') : t('settings.deleteAccount')}
               </button>
-              {deleteReady ? null : <p id="ps-delete-why" className={deleteStarted ? 'sx-ps-hint' : 'sx-sr-only'}>Enter your password and type your username to delete.</p>}
+              {deleteReady ? null : <p id="ps-delete-why" className={deleteStarted ? 'sx-ps-hint' : 'sx-sr-only'}>{t('settings.deleteWhy')}</p>}
               <Feedback state={deleteStatus} />
             </form>
             {deleteConfirmOpen ? (
               <Dialog className="sx-modal-backdrop" role="alertdialog" aria-labelledby="ps-delete-confirm-title" aria-describedby="ps-delete-confirm-text" onClose={() => setDeleteConfirmOpen(false)}>
                 <section className="sx-people-dialog">
                   <div className="sx-people-dialog-head">
-                    <strong id="ps-delete-confirm-title">DELETE @{user.username.toUpperCase()}?</strong>
-                    <IconButton variant="plain" label="Close" data-dialog-close onClick={() => setDeleteConfirmOpen(false)}>×</IconButton>
+                    <strong id="ps-delete-confirm-title">{t('settings.deleteTitle', { handle: '@' + user.username.toUpperCase() })}</strong>
+                    <IconButton variant="plain" label={t('settings.close')} data-dialog-close onClick={() => setDeleteConfirmOpen(false)}>×</IconButton>
                   </div>
                   <div className="sx-post-editor-fields">
-                    <p id="ps-delete-confirm-text" className="sx-ps-hint">Your profile, posts, comments and viewing history go away for good. This can't be undone.</p>
-                    <button type="button" className="sx-ps-btn sx-ps-btn--block" data-autofocus onClick={() => setDeleteConfirmOpen(false)}>Keep my account</button>
-                    <button type="button" className="sx-ps-btn sx-ps-btn--danger sx-ps-btn--block" onClick={confirmDeleteAccount}>Delete my account</button>
+                    <p id="ps-delete-confirm-text" className="sx-ps-hint">{t('settings.deleteText')}</p>
+                    <button type="button" className="sx-ps-btn sx-ps-btn--block" data-autofocus onClick={() => setDeleteConfirmOpen(false)}>{t('settings.keepAccount')}</button>
+                    <button type="button" className="sx-ps-btn sx-ps-btn--danger sx-ps-btn--block" onClick={confirmDeleteAccount}>{t('settings.deleteMine')}</button>
                   </div>
                 </section>
               </Dialog>

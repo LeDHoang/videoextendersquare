@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useT } from '../../i18n/index.jsx';
 
 // Free-text location with OpenStreetMap Nominatim matching.
 //
@@ -7,6 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 // full geo object for feed organization; leaving free text stores it as a
 // raw city so publishing never blocks when offline. No API key needed.
 export default function LocationField({ value, onChange }) {
+  const t = useT();
   const [input, setInput] = useState(value?.display_name || value?.city || '');
   const [suggestions, setSuggestions] = useState([]);
   const [open, setOpen] = useState(false);
@@ -86,7 +88,7 @@ export default function LocationField({ value, onChange }) {
     <div style={{ position: 'relative' }}>
       <input
         className="sx-input"
-        placeholder="Add location… (e.g. Shibuya, Tokyo)"
+        placeholder={t('post.addLocation')}
         value={input}
         onChange={(e) => {
           setInput(e.target.value);
@@ -100,7 +102,7 @@ export default function LocationField({ value, onChange }) {
           // Delay so a suggestion click registers before the panel closes.
           setTimeout(() => setOpen(false), 150);
         }}
-        aria-label="Location"
+        aria-label={t('post.locationAria')}
         autoComplete="off"
       />
       {searching ? (
@@ -109,7 +111,7 @@ export default function LocationField({ value, onChange }) {
         </div>
       ) : null}
       {open && suggestions.length > 0 ? (
-        <div className="sx-location-panel" role="listbox" aria-label="Location suggestions">
+        <div className="sx-location-panel" role="listbox" aria-label={t('post.locationSuggest')}>
           {suggestions.map((s) => (
             <button
               type="button"

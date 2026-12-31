@@ -1,6 +1,7 @@
 import { useId } from 'react';
 import { MIN_EYE_SIDE, eyeTooSmall, isHalfFrame } from '../../utils/mediaFormat.js';
 import { tabStop } from './roving.js';
+import { tNow, useT } from '../../i18n/index.jsx';
 
 // How a post shows in VR, picked in two rows of segmented choices: VIEW (a flat
 // screen, or wrapped around the viewer) and 3D (one picture, or a left/right
@@ -10,13 +11,17 @@ export const VR_LAYOUTS = { mono: '2D', sbs: 'SBS', tb: 'TB' };
 export const VR_EYE_WIDTHS = { full: 'FULL', half: 'HALF' };
 export const VR_EYE_ORDERS = { lr: 'Left first', rl: 'Right first' };
 
+// Option names that are words, not marks like 180° or SBS: shown in the page's language.
+const WORD_KEYS = { FLAT: 'vrpick.flat', FULL: 'vrpick.full', HALF: 'vrpick.half', 'Left first': 'vrpick.leftFirst', 'Right first': 'vrpick.rightFirst' };
+const wordOf = (t, text) => (WORD_KEYS[text] ? t(WORD_KEYS[text]) : text);
+
 /** Why `layout` cannot be picked for these frames ({ width, height }), or ''. `noStereo` blocks SBS and TB. */
 export function layoutBlock(layout, frames = [], noStereo = '') {
   if (layout === 'mono') return '';
   if (noStereo) return noStereo;
   for (const frame of frames) {
     const eye = eyeTooSmall(layout, frame?.width, frame?.height);
-    if (eye) return `${VR_LAYOUTS[layout]} gives each eye ${eye.width}×${eye.height} px. 3D needs at least ${MIN_EYE_SIDE}×${MIN_EYE_SIDE}.`;
+    if (eye) return tNow('vrpick.eyeTooSmall', { layout: VR_LAYOUTS[layout], width: eye.width, height: eye.height, min: MIN_EYE_SIDE });
   }
   return '';
 }
@@ -46,6 +51,7 @@ function onRowKeyDown(event) {
 
 // One row: a label and a segmented radio group. `blocks` maps an option to why it is off.
 function Row({ label, options, value, onPick, blocks = {}, reasonId, tagged }) {
+  const t = useT();
   const id = useId();
   const keys = Object.keys(options);
   const blocked = keys.map((key) => !!blocks[key]);
@@ -60,7 +66,7 @@ function Row({ label, options, value, onPick, blocks = {}, reasonId, tagged }) {
             type="button"
             key={key}
             role="radio"
-            aria-label={options[key]}
+            aria-label={wordOf(t, options[key])}
             aria-checked={key === value}
             aria-disabled={blocked[index] || undefined}
             aria-describedby={blocked[index] ? reasonId(blocks[key]) : undefined}
@@ -68,8 +74,8 @@ function Row({ label, options, value, onPick, blocks = {}, reasonId, tagged }) {
             className={key === value ? 'sx-selected' : ''}
             onClick={() => { if (!blocked[index]) onPick(key); }}
           >
-            {options[key]}
-            {key === tagged ? <span className="sx-vr-view-tag">SUGGESTED</span> : null}
+            {wordOf(t, options[key])}
+            {key === tagged ? <span className="sx-vr-view-tag">{t('vrpick.suggested')}</span> : null}
           </button>
         ))}
       </div>
@@ -83,10 +89,8 @@ export function eyeWidthOf(value, frame) {
   return frame?.width && frame?.height && isHalfFrame(frame.width, frame.height) ? 'half' : 'full';
 }
 
-function eyeWidthNote(width) {
-  return width === 'half'
-    ? 'HALF: each eye was squeezed into half the frame and is shown stretched back to the whole frame\'s shape.'
-    : 'FULL: each eye keeps its own shape (half the frame).';
+function eyeWidthNote(t, width) {
+  return width === 'half' ? t('vrpick.halfNote') : t('vrpick.fullNote');
 }
 
 // `onChange` gets the row that changed: { projection }, { stereo_layout } or
@@ -99,6 +103,7 @@ function eyeWidthNote(width) {
 // pick; onChange then gets { eye_order }.
 // `eyes={false}` hides the EYES and EYE ORDER rows: both stay on their detected values.
 export default function VrViewPicker({ value, onChange, frames = [], noStereo = '', locked = '', suggested = null, eyes = true, children }) {
+  const t = useT();
   const id = useId();
   const blocks = Object.fromEntries(Object.keys(VR_LAYOUTS).map((layout) => [
     layout, locked && layout !== value.stereo_layout ? locked : layoutBlock(layout, frames, noStereo),
@@ -108,7 +113,7 @@ export default function VrViewPicker({ value, onChange, frames = [], noStereo = 
   return (
     <div className="sx-vr-view">
       <Row
-        label="VIEW"
+        label={t('vrpick.view')}
         options={VR_PROJECTIONS}
         value={value.projection}
         // The eye-size rule does not depend on the view; a blocked 3D pick still falls back to 2D.
@@ -126,7 +131,7 @@ export default function VrViewPicker({ value, onChange, frames = [], noStereo = 
       />
       {eyes && value.projection === 'flat' && value.stereo_layout !== 'mono' ? (
         <Row
-          label="EYES"
+          label={t('vrpick.eyes')}
           options={VR_EYE_WIDTHS}
           value={eyeWidthOf(value, frames[0])}
           onPick={(width) => onChange({ stereo_half: width === eyeWidthOf({}, frames[0]) ? null : width === 'half' })}
@@ -135,7 +140,7 @@ export default function VrViewPicker({ value, onChange, frames = [], noStereo = 
       ) : null}
       {eyes && 'eye_order' in value && value.stereo_layout !== 'mono' ? (
         <Row
-          label="EYE ORDER"
+          label={t('vrpick.eyeOrder')}
           options={VR_EYE_ORDERS}
           value={value.eye_order}
           onPick={(eye_order) => onChange({ eye_order })}
@@ -143,7 +148,7 @@ export default function VrViewPicker({ value, onChange, frames = [], noStereo = 
         />
       ) : null}
       {eyes && value.projection === 'flat' && value.stereo_layout !== 'mono'
-        ? <p className="sx-studio-note">{eyeWidthNote(eyeWidthOf(value, frames[0]))}</p>
+        ? <p className="sx-studio-note">{eyeWidthNote(t, eyeWidthOf(value, frames[0]))}</p>
         : null}
       {reasons.map((reason, index) => (
         <p key={reason} id={`${id}-${index}`} className="sx-studio-note">{reason}</p>

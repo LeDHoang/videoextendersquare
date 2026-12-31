@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   ACCEPT, acceptFor, noStereoReason, asIsTargetOf, emptyDraft, flatMeta, formatLeft, groupProblem, mergeServerRenders, pairLensFiles, postProjectionOf, postSource, projectionOf, publishBody, metaOf, kindOf, restoredItem, shelfOf, sortItems,
-  spatialOf, stagedItem, stereoOf, storedItem, suggestedStereoOf, timeLeft, eyeOrderOf, LENS_FILES_REFUSED,
+  spatialOf, stagedItem, stereoOf, storedItem, suggestedStereoOf, timeLeft, eyeOrderOf, lensFilesRefused,
 } from './mediaItems.js';
 
 const meta = (name, width, height, extra = {}) => ({
@@ -537,7 +537,7 @@ describe('Insta360 lens files', () => {
   });
 
   it('refuses the export message verbatim', () => {
-    expect(LENS_FILES_REFUSED).toBe(
+    expect(lensFilesRefused()).toBe(
       'This is a raw camera file with one video per lens. Export it as a 360° MP4 from the camera\'s own app or editing software, then upload that file.',
     );
   });

@@ -1,3 +1,4 @@
+import { tNow } from '../../i18n/translate.js';
 import { eyeTooSmall, fisheyeFrameOk, stereoCandidate, suggestedStereo } from '../../utils/mediaFormat.js';
 import { matchesTarget } from '../../utils/cloudBilling.js';
 
@@ -65,7 +66,7 @@ export const emptyDraft = (title = '') => ({ title, caption: '', tags: [], locat
 // (server/stage_labels.py). A lone _00_ file can hold both lenses in one
 // video; the server checks its tracks.
 const LENS_FILE = /^(.+)_(00|10)_(\d+)\.insv$/i;
-export const LENS_FILES_REFUSED = "This is a raw camera file with one video per lens. Export it as a 360° MP4 from the camera's own app or editing software, then upload that file.";
+export const lensFilesRefused = () => tNow('media.lensRefused');
 export function pairLensFiles(files) {
   const lensKey = (file) => {
     const m = LENS_FILE.exec(file.name);
@@ -178,8 +179,8 @@ export const isGone = (item) => !item.live && !item.posted && !['ready', 'workin
 
 // Why the 3D row is off for these files, or '' when it is not.
 export function noStereoReason(items) {
-  if (items.some(isGone)) return `${items.length > 1 ? 'A' : 'This'} file is no longer on the server. Add it again to post it in 3D.`;
-  if (items.some((item) => !item.live || item.render?.status === 'ready')) return 'Only a file posted as it is or upscaled can be 3D.';
+  if (items.some(isGone)) return tNow(items.length > 1 ? 'media.goneOne3d' : 'media.goneThis3d');
+  if (items.some((item) => !item.live || item.render?.status === 'ready')) return tNow('media.only3d');
   return '';
 }
 
@@ -199,14 +200,14 @@ export function spatialOf(item) {
 // Why these items cannot be one post, or ''.
 export function groupProblem(items) {
   const videos = items.filter((item) => item.kind === 'video').length;
-  if (videos && videos < items.length) return 'Images and videos can’t be posted together.';
-  if (videos) return 'A video can only be posted on its own.';
-  if (items.length > MAX_POST_IMAGES) return `A post holds at most ${MAX_POST_IMAGES} images (you picked ${items.length}).`;
-  if (items.some((item) => item.convert)) return 'An image made 3D is posted on its own.';
+  if (videos && videos < items.length) return tNow('media.mixed');
+  if (videos) return tNow('media.videoAlone');
+  if (items.length > MAX_POST_IMAGES) return tNow('media.tooMany', { max: MAX_POST_IMAGES, count: items.length });
+  if (items.some((item) => item.convert)) return tNow('media.convertAlone');
   // Converted alone (server/routers/uploads.py _check_fisheye); its circles must not post raw as 180° / 360°.
   const fisheyeItem = items.length > 1 && items.find((item) => item.fisheye && ['equirect180', 'equirect360'].includes(projectionOf(item)));
-  if (fisheyeItem) return `A fisheye photo is converted to ${projectionOf(fisheyeItem) === 'equirect360' ? '360°' : '180°'} on its own: post it without other photos, or untick it.`;
-  if (new Set(items.map((item) => `${projectionOf(item)} ${stereoOf(item) || 'mono'}`)).size > 1) return 'Images in one post need the same VR view.';
+  if (fisheyeItem) return tNow('media.fisheye', { view: projectionOf(fisheyeItem) === 'equirect360' ? '360°' : '180°' });
+  if (new Set(items.map((item) => `${projectionOf(item)} ${stereoOf(item) || 'mono'}`)).size > 1) return tNow('media.sameView');
   return '';
 }
 
@@ -400,9 +401,9 @@ export function timeLeft(item, retention, now) {
 
 export function formatLeft(ms) {
   const minutes = Math.floor(ms / 60000);
-  if (minutes >= 48 * 60) return `${Math.floor(minutes / 1440)} days left`;
-  if (minutes >= 60) return `${Math.floor(minutes / 60)} h ${minutes % 60} min left`;
-  return `${minutes} min left`;
+  if (minutes >= 48 * 60) return tNow('media.daysLeft', { count: Math.floor(minutes / 1440) });
+  if (minutes >= 60) return tNow('media.hoursLeft', { hours: Math.floor(minutes / 60), minutes: minutes % 60 });
+  return tNow('media.minutesLeft', { count: minutes });
 }
 
 // What this device remembers of an unposted item between visits.

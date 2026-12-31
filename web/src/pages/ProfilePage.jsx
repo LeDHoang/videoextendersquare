@@ -23,26 +23,28 @@ import { useMessaging } from '../hooks/MessagingContext.jsx';
 import { useConfigContext } from '../hooks/ConfigContext.jsx';
 import useMasonry from '../hooks/useMasonry.js';
 import { tileAspect } from '../utils/aspect.js';
+import { useT } from '../i18n/index.jsx';
+import { formatDate } from '../i18n/format.js';
 
 const TABS = [
-  ['all', 'ALL POSTS'],
-  ['video', 'REELS'],
-  ['image', 'PHOTOS'],
-  ['packs', 'PACKS'],
+  ['all', 'profile.allPosts'],
+  ['video', 'explore.reels'],
+  ['image', 'profile.photos'],
+  ['packs', 'explore.packs'],
 ];
 const PUBLIC_TABS = TABS.map(([value]) => value);
 const SORTS = [
-  { label: 'NEWEST FIRST', value: 'newest' },
-  { label: 'MOST VIEWED', value: 'views' },
-  { label: 'MOST LIKED', value: 'likes' },
+  { label: 'NEWEST FIRST', key: 'profile.newestFirst', value: 'newest' },
+  { label: 'MOST VIEWED', key: 'explore.sortViews', value: 'views' },
+  { label: 'MOST LIKED', key: 'explore.sortLikes', value: 'likes' },
 ];
 const HIGHLIGHT_LIMIT = 12;
 const NO_POSTS = [];
 
-function joinedLabel(iso) {
+function joinedLabel(iso, t) {
   const date = iso ? new Date(iso) : null;
   if (!date || Number.isNaN(date.getTime())) return '';
-  return 'JOINED ' + date.toLocaleDateString('en-US', { month: 'short', year: 'numeric' }).toUpperCase();
+  return t('profile.joined', { date: formatDate(date, { month: 'short', year: 'numeric' }).toUpperCase() });
 }
 
 function highlightCover(pack) {
@@ -65,6 +67,7 @@ function Avatar({ user, large = false }) {
 }
 
 function PeopleDialog({ title, username, kind, onClose }) {
+  const t = useT();
   const [rows, setRows] = useState(null);
   const [cursor, setCursor] = useState(null);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -101,10 +104,10 @@ function PeopleDialog({ title, username, kind, onClose }) {
       <section className="sx-people-dialog">
         <div className="sx-people-dialog-head">
           <strong>{title}</strong>
-          <IconButton variant="plain" label="Close" data-dialog-close onClick={onClose}>×</IconButton>
+          <IconButton variant="plain" label={t('settings.close')} data-dialog-close onClick={onClose}>×</IconButton>
         </div>
         <div className="sx-people-list">
-          {rows === null ? <span>LOADING…</span> : rows.map((person) => (
+          {rows === null ? <span>{t('common.loadingCaps')}</span> : rows.map((person) => (
             <Link key={person.id} to={'/profile/' + person.username} onClick={onClose}>
               <Avatar user={person} />
               <span><strong>{person.username}</strong><small>{person.display_name}</small></span>
@@ -112,13 +115,13 @@ function PeopleDialog({ title, username, kind, onClose }) {
           ))}
           {failed ? (
             <>
-              <span role="alert">COULD NOT LOAD THIS LIST</span>
-              <button type="button" className="sx-people-more" onClick={() => { setRows(null); load(); }}>RETRY</button>
+              <span role="alert">{t('profile.listFailed')}</span>
+              <button type="button" className="sx-people-more" onClick={() => { setRows(null); load(); }}>{t('common.retryCaps')}</button>
             </>
-          ) : rows?.length === 0 ? <span>NO USERS YET</span> : null}
+          ) : rows?.length === 0 ? <span>{t('profile.noUsers')}</span> : null}
           {cursor ? (
             <button type="button" className="sx-people-more" disabled={loadingMore} onClick={() => load(cursor, true)}>
-              {loadingMore ? 'LOADING…' : 'LOAD MORE'}
+              {loadingMore ? t('common.loadingCaps') : t('common.loadMore')}
             </button>
           ) : null}
         </div>
@@ -128,6 +131,7 @@ function PeopleDialog({ title, username, kind, onClose }) {
 }
 
 export default function ProfilePage() {
+  const t = useT();
   const { username = '' } = useParams();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -183,7 +187,7 @@ export default function ProfilePage() {
       const result = await api.get('/api/users/' + encodeURIComponent(username));
       setProfile(result.user);
     } catch (requestError) {
-      setError(requestError.message || 'Profile not found.');
+      setError(requestError.message || t('profile.notFound'));
     }
   }, [username]);
 
@@ -210,7 +214,7 @@ export default function ProfilePage() {
       if (!append) setPending(result.pending || []);
       setCursor(result.next_cursor ?? result.next_offset ?? null);
     } catch (requestError) {
-      if (append) setError(requestError.message || 'Could not load posts.');
+      if (append) setError(requestError.message || t('profile.postsFailed'));
       else {
         setItems([]);
         setPostsError(requestError);
@@ -304,7 +308,7 @@ export default function ProfilePage() {
     const url = window.location.origin + '/profile/' + encodeURIComponent(profile.username);
     if (navigator.share) {
       try {
-        await navigator.share({ title: '@' + profile.username + ' on ECHO', url });
+        await navigator.share({ title: t('profile.shareTitle', { handle: '@' + profile.username }), url });
         return;
       } catch (shareError) {
         // Cancelling the share sheet is a choice, not a failure.
@@ -313,10 +317,10 @@ export default function ProfilePage() {
     }
     try {
       await navigator.clipboard.writeText(url);
-      toast('Link copied.');
+      toast(t('common.linkCopied'));
     } catch {
       // Nothing was copied: show the link to copy by hand, and claim nothing.
-      window.prompt('Copy profile link', url);
+      window.prompt(t('profile.copyLink'), url);
     }
   };
 
@@ -353,7 +357,7 @@ export default function ProfilePage() {
         is_following: wasFollowing,
         follower_count: Math.max(0, current.follower_count + (wasFollowing ? 1 : -1)),
       }));
-      setError(requestError.message || 'Could not update follow status.');
+      setError(requestError.message || t('profile.followFailed'));
     } finally {
       setFollowBusy(false);
     }
@@ -401,14 +405,14 @@ export default function ProfilePage() {
       setItems((current) => current.map((item) => item.id === editing.id ? { ...item, ...result.post } : item));
       setEditing(null);
     } catch (requestError) {
-      setEditError(requestError.message || 'Could not update post.');
+      setEditError(requestError.message || t('profile.editFailed'));
     } finally {
       setActionBusy('');
     }
   };
 
   const deletePost = async (post) => {
-    if (!window.confirm('Delete this post? This cannot be undone from the profile.')) return;
+    if (!window.confirm(t('profile.confirmDelete'))) return;
     setActionBusy(post.id);
     setError('');
     try {
@@ -416,21 +420,21 @@ export default function ProfilePage() {
       setItems((current) => current.filter((item) => item.id !== post.id));
       setProfile((current) => ({ ...current, post_count: Math.max(0, current.post_count - 1) }));
     } catch (requestError) {
-      setError(requestError.message || 'Could not delete post.');
+      setError(requestError.message || t('profile.deleteFailed'));
     } finally {
       setActionBusy('');
     }
   };
 
   const deletePending = async (post) => {
-    if (!window.confirm('Delete this post? This cannot be undone.')) return;
+    if (!window.confirm(t('profile.confirmDeletePending'))) return;
     setActionBusy(post.id);
     setError('');
     try {
       await api.delete('/api/posts/' + encodeURIComponent(post.id));
       setPending((current) => current.filter((item) => item.id !== post.id));
     } catch (requestError) {
-      setError(requestError.message || 'Could not delete post.');
+      setError(requestError.message || t('profile.deleteFailed'));
     } finally {
       setActionBusy('');
     }
@@ -446,7 +450,7 @@ export default function ProfilePage() {
 
   const submitProfileReport = async ({ reason, details }) => {
     await api.post('/api/reports', { target_type: 'user', target_id: profile.id, reason, details });
-    toast('Report submitted. Thank you — our moderators will review it.');
+    toast(t('common.reportSubmitted'));
   };
 
   const blockProfile = async () => {
@@ -459,14 +463,14 @@ export default function ProfilePage() {
       await api.put('/api/users/' + encodeURIComponent(profile.username) + '/block');
       navigate('/reels');
     } catch (requestError) {
-      setError(requestError.message || 'Could not block this profile.');
+      setError(requestError.message || t('profile.blockFailed'));
     }
   };
 
   if (error && !profile) {
     return (
-      <EmptyState title="PROFILE UNAVAILABLE" text={error} hint={'@' + username}>
-        <Button as={Link} to="/explore">BACK TO EXPLORE</Button>
+      <EmptyState title={t('profile.unavailable')} text={error} hint={'@' + username}>
+        <Button as={Link} to="/explore">{t('pack.backToExplore')}</Button>
       </EmptyState>
     );
   }
@@ -475,17 +479,17 @@ export default function ProfilePage() {
     <div className="sx-wide-page">
       {profile ? (
         <>
-          <section className="sx-pf-hero" aria-label="Creator profile">
+          <section className="sx-pf-hero" aria-label={t('profile.creatorProfile')}>
             <div className="sx-pf-hero-main">
               <Avatar user={profile} large />
               <div className="sx-pf-identity">
                 <div className="sx-pf-namerow">
                   <h1 className="sx-pf-name">{profile.display_name || profile.username}</h1>
-                  {profile.account_type !== 'real' ? <span className="sx-profile-demo">DEMO PROFILE</span> : null}
+                  {profile.account_type !== 'real' ? <span className="sx-profile-demo">{t('profile.demo')}</span> : null}
                 </div>
                 <p className="sx-pf-handle">
                   @{profile.username}
-                  {joinedLabel(profile.created_at) ? <span> · {joinedLabel(profile.created_at)}</span> : null}
+                  {joinedLabel(profile.created_at, t) ? <span> · {joinedLabel(profile.created_at, t)}</span> : null}
                 </p>
                 {profile.bio ? <p className="sx-pf-bio"><RichText text={profile.bio} /></p> : null}
                 {profile.website ? (
@@ -498,14 +502,14 @@ export default function ProfilePage() {
             <div className="sx-pf-actions">
               {profile.is_me ? (
                 <>
-                  <button type="button" className="sx-xh-btn sx-xh-btn--primary sx-pf-icon-btn" onClick={() => navigate('/settings/profile')} aria-label="Edit profile" title="Edit profile">
+                  <button type="button" className="sx-xh-btn sx-xh-btn--primary sx-pf-icon-btn" onClick={() => navigate('/settings/profile')} aria-label={t('profile.edit')} title={t('profile.edit')}>
                     <EditIcon className="sx-pf-icon" />
                   </button>
                   {/* Credits are private to the account owner: this button only renders on your own profile. */}
-                  <button type="button" className="sx-xh-btn sx-pf-icon-btn" onClick={() => navigate('/wallet')} aria-label="Credits" title="Credits">
+                  <button type="button" className="sx-xh-btn sx-pf-icon-btn" onClick={() => navigate('/wallet')} aria-label={t('nav.credits')} title={t('nav.credits')}>
                     <IndustrialCreditsIcon className="sx-pf-icon" />
                   </button>
-                  <button type="button" className="sx-xh-btn sx-pf-icon-btn" onClick={shareProfile} aria-label="Share profile" title="Share profile">
+                  <button type="button" className="sx-xh-btn sx-pf-icon-btn" onClick={shareProfile} aria-label={t('profile.share')} title={t('profile.share')}>
                     <ShareIcon className="sx-pf-icon" />
                   </button>
                 </>
@@ -518,10 +522,10 @@ export default function ProfilePage() {
                     aria-pressed={profile.is_following}
                     onClick={toggleFollow}
                   >
-                    {followBusy ? '…' : profile.is_following ? 'FOLLOWING' : 'FOLLOW +'}
+                    {followBusy ? '…' : profile.is_following ? t('vr.following') : t('profile.followPlus')}
                   </button>
                   <button type="button" className="sx-xh-btn" onClick={() => navigate('/messages?user=' + encodeURIComponent(profile.username))}>MESSAGE</button>
-                  <button type="button" className="sx-xh-btn sx-pf-icon-btn" onClick={shareProfile} aria-label="Share profile" title="Share profile">
+                  <button type="button" className="sx-xh-btn sx-pf-icon-btn" onClick={shareProfile} aria-label={t('profile.share')} title={t('profile.share')}>
                     <ShareIcon className="sx-pf-icon" />
                   </button>
                   {/* Phones keep one row of actions: REPORT and BLOCK sit behind a More key there (CSS). */}
@@ -530,45 +534,45 @@ export default function ProfilePage() {
                     className="sx-xh-btn sx-pf-icon-btn sx-pf-more-toggle"
                     aria-expanded={moreOpen}
                     aria-controls="sx-pf-more"
-                    aria-label="More actions"
-                    title="More actions"
+                    aria-label={t('profile.more')}
+                    title={t('profile.more')}
                     onClick={() => setMoreOpen((open) => !open)}
                   >
                     <MoreIcon className="sx-pf-icon" />
                   </button>
                   <div id="sx-pf-more" className={'sx-pf-more' + (moreOpen ? ' sx-open' : '')}>
-                    <button type="button" className="sx-xh-btn sx-pf-quiet" onClick={reportProfile}>REPORT</button>
-                    <button type="button" className="sx-xh-btn sx-pf-quiet" onClick={blockProfile}>BLOCK</button>
+                    <button type="button" className="sx-xh-btn sx-pf-quiet" onClick={reportProfile}>{t('common.reportCaps')}</button>
+                    <button type="button" className="sx-xh-btn sx-pf-quiet" onClick={blockProfile}>{t('profile.blockCaps')}</button>
                   </div>
                 </>
               )}
             </div>
-            <div className="sx-pf-stats" role="group" aria-label="Profile statistics">
+            <div className="sx-pf-stats" role="group" aria-label={t('profile.stats')}>
               <button type="button" className="sx-pf-stat sx-pf-stat--link" onClick={() => setDialog('followers')}>
                 <span className="sx-pf-stat-value">{formatCompactCount(profile.follower_count)}</span>
-                <span className="sx-pf-stat-label">FOLLOWERS</span>
+                <span className="sx-pf-stat-label">{t('profile.followers')}</span>
               </button>
               <button type="button" className="sx-pf-stat sx-pf-stat--link" onClick={() => setDialog('following')}>
                 <span className="sx-pf-stat-value">{formatCompactCount(profile.following_count)}</span>
-                <span className="sx-pf-stat-label">FOLLOWING</span>
+                <span className="sx-pf-stat-label">{t('vr.following')}</span>
               </button>
               <div className="sx-pf-stat">
                 <span className="sx-pf-stat-value sx-pf-stat-value--accent">{formatCompactCount(profile.like_count)}</span>
-                <span className="sx-pf-stat-label">LIKES</span>
+                <span className="sx-pf-stat-label">{t('explore.likes')}</span>
               </div>
               <div className="sx-pf-stat">
                 <span className="sx-pf-stat-value">{formatCompactCount(profile.post_count)}</span>
-                <span className="sx-pf-stat-label">POSTS</span>
+                <span className="sx-pf-stat-label">{t('header.posts')}</span>
               </div>
             </div>
           </section>
 
           {(highlights.length || (profile.is_me && packCreationEnabled)) ? (
-            <section className="sx-pf-highlights" aria-label="Highlighted Reel Packs">
+            <section className="sx-pf-highlights" aria-label={t('profile.highlights')}>
               <div className="sx-pf-section-head">
-                <h2><span aria-hidden="true" />HIGHLIGHTED REEL PACKS</h2>
+                <h2><span aria-hidden="true" />{t('profile.highlightsCaps')}</h2>
                 {highlights.length ? (
-                  <button type="button" onClick={() => selectTab('packs')}>VIEW ALL ({highlights.length}) →</button>
+                  <button type="button" onClick={() => selectTab('packs')}>{t('profile.viewAll', { count: highlights.length })}</button>
                 ) : null}
               </div>
               <div className="sx-pf-highlight-row">
@@ -577,7 +581,7 @@ export default function ProfilePage() {
                   return (
                     <button key={pack.id} type="button" className="sx-pf-highlight" onClick={() => navigate('/packs/' + encodeURIComponent(pack.id))} title={pack.title}>
                       <span className="sx-pf-highlight-cover">
-                        {cover ? <img src={cover} alt="" loading="lazy" /> : <b>{(pack.title || 'PACK').slice(0, 4).toUpperCase()}</b>}
+                        {cover ? <img src={cover} alt="" loading="lazy" /> : <b>{(pack.title || t('profile.packShort')).slice(0, 4).toUpperCase()}</b>}
                         {pack.reel_count ? <small>{pack.reel_count}</small> : null}
                       </span>
                       <span className="sx-pf-highlight-title">{pack.title}</span>
@@ -587,7 +591,7 @@ export default function ProfilePage() {
                 {profile.is_me && packCreationEnabled ? (
                   <button type="button" className="sx-pf-highlight sx-pf-highlight--new" onClick={() => navigate('/packs/new')}>
                     <span className="sx-pf-highlight-cover"><b aria-hidden="true">+</b></span>
-                    <span className="sx-pf-highlight-title">NEW PACK</span>
+                    <span className="sx-pf-highlight-title">{t('profile.newPack')}</span>
                   </button>
                 ) : null}
               </div>
@@ -597,17 +601,17 @@ export default function ProfilePage() {
           <div className="sx-pf-controls">
             <Tabs
               className="sx-pf-tabs"
-              ariaLabel="Profile content"
-              tabs={TABS.filter(([value]) => value !== 'packs' || packDiscoveryEnabled || profile.is_me).concat(profile.is_me ? [['saved', 'SAVED']] : []).map(([value, label]) => ({ value, label }))}
+              ariaLabel={t('profile.content')}
+              tabs={TABS.filter(([value]) => value !== 'packs' || packDiscoveryEnabled || profile.is_me).concat(profile.is_me ? [['saved', 'profile.saved']] : []).map(([value, key]) => ({ value, label: t(key) }))}
               value={tab}
               onChange={selectTab}
             />
             {!packGrid && tab !== 'saved' ? (
               <div className="sx-pf-tools">
                 <label className="sx-xh-ctl">
-                  <span className="sx-xh-ctl-label">SORT:</span>
-                  <select className="sx-pf-select" value={sort} onChange={(event) => setSort(event.target.value)} aria-label="Sort posts">
-                    {SORTS.map((row) => <option key={row.value} value={row.value}>{row.label}</option>)}
+                  <span className="sx-xh-ctl-label">{t('profile.sort')}</span>
+                  <select className="sx-pf-select" value={sort} onChange={(event) => setSort(event.target.value)} aria-label={t('profile.sortPosts')}>
+                    {SORTS.map((row) => <option key={row.value} value={row.value}>{t(row.key)}</option>)}
                   </select>
                 </label>
                 <DensityToggle value={density} onChange={setDensity} />
@@ -617,15 +621,15 @@ export default function ProfilePage() {
 
           {tab === 'saved' ? (
             <div className="sx-pf-private" role="note">
-              <span>PRIVATE · ONLY YOU CAN SEE WHAT YOU SAVE</span>
+              <span>{t('profile.savedPrivate')}</span>
             </div>
           ) : null}
 
           {tab === 'saved' ? (
             <Tabs
               className="sx-profile-saved-tabs"
-              ariaLabel="Saved content type"
-              tabs={[{ value: 'reels', label: 'REELS' }, { value: 'packs', label: 'PACKS' }]}
+              ariaLabel={t('profile.savedType')}
+              tabs={[{ value: 'reels', label: t('explore.reels') }, { value: 'packs', label: t('explore.packs') }]}
               value={savedKind}
               onChange={selectSavedKind}
             />
@@ -638,17 +642,17 @@ export default function ProfilePage() {
           ) : null}
 
           {profile.is_me && pending.length && !packGrid && tab !== 'saved' ? (
-            <ul className="sx-pf-pending" aria-label="Not published yet">
+            <ul className="sx-pf-pending" aria-label={t('profile.notPublished')}>
               {pending.map((post) => (
                 <li key={post.id} className={post.processing ? '' : 'sx-pf-pending-failed'}>
-                  <span className="sx-pf-pending-state">{post.processing ? 'GETTING READY' : 'FAILED'}</span>
-                  <strong>{post.title || 'Untitled'}</strong>
+                  <span className="sx-pf-pending-state">{post.processing ? t('profile.gettingReady') : t('profile.failed')}</span>
+                  <strong>{post.title || t('common.untitled')}</strong>
                   <span className="sx-pf-pending-note">
                     {post.processing
-                      ? 'Getting ready… Only you see it until it goes live.'
-                      : 'Couldn’t prepare this video. Upload it again.'}
+                      ? t('profile.readyHint')
+                      : t('profile.failedHint')}
                   </span>
-                  <Button onClick={() => deletePending(post)} disabled={actionBusy === post.id} aria-label={`Delete ${post.title || 'Untitled'}`}>DELETE</Button>
+                  <Button onClick={() => deletePending(post)} disabled={actionBusy === post.id} aria-label={t('common.deleteItem', { title: post.title || t('common.untitled') })}>{t('common.deleteCaps')}</Button>
                 </li>
               ))}
             </ul>
@@ -657,9 +661,9 @@ export default function ProfilePage() {
           {previewMessage && !packGrid ? <Mono>{previewMessage}</Mono> : null}
           {error ? <div className="sx-error-box" role="alert">{error}</div> : null}
           {loading ? (
-            <ExploreGridSkeleton label={packGrid ? 'Loading Reel Packs' : 'Loading profile posts'} />
+            <ExploreGridSkeleton label={packGrid ? t('profile.loadingPacks') : t('profile.loadingPosts')} />
           ) : postsError ? (
-            <LoadFailed title={packGrid ? 'CAN’T LOAD REEL PACKS' : 'CAN’T LOAD POSTS'} error={postsError} onRetry={() => loadPosts()} />
+            <LoadFailed title={packGrid ? t('profile.packsLoadFailed') : t('profile.postsLoadFailed')} error={postsError} onRetry={() => loadPosts()} />
           ) : items.length ? (
             <>
               <div ref={masonryRef} className={packGrid ? 'sx-pack-grid' : gridClassName(density) + ' sx-profile-grid'}>
@@ -689,19 +693,19 @@ export default function ProfilePage() {
               {cursor ? (
                 <div className="sx-pf-more">
                   <button type="button" className="sx-pf-more-btn" disabled={loadingMore} onClick={() => loadPosts(cursor, true)}>
-                    {loadingMore ? 'LOADING…' : '[ LOAD MORE ]'}
+                    {loadingMore ? t('common.loadingCaps') : t('profile.loadMoreBracket')}
                   </button>
                 </div>
               ) : null}
-              <div className="sx-pf-end">{'END OF LIST · ' + items.length + ' SHOWN' + (cursor ? ' · MORE AVAILABLE' : '')}</div>
+              <div className="sx-pf-end">{t(cursor ? 'profile.endMore' : 'profile.end', { count: items.length })}</div>
             </>
           ) : (
             <EmptyState
-              title={tab === 'saved' ? `NO SAVED ${savedKind.toUpperCase()}` : tab === 'packs' ? 'NO REEL PACKS YET' : 'NO POSTS YET'}
+              title={tab === 'saved' ? (savedKind === 'packs' ? t('profile.noSavedPacks') : t('profile.noSavedReels')) : tab === 'packs' ? t('profile.noPacks') : t('profile.noPosts')}
               text={savedPacks
-                ? 'Packs you save will appear here. Saving a pack never saves its individual reels.'
-                : tab === 'saved' ? 'Reels and photos you save will appear here. Only you can see them.'
-                : profile.is_me ? 'Published images, reels, and Reel Packs will appear here.' : 'This creator has not published anything in this category.'}
+                ? t('profile.savedPacksHint')
+                : tab === 'saved' ? t('profile.savedReelsHint')
+                : profile.is_me ? t('profile.ownEmpty') : t('profile.otherEmpty')}
             />
           )}
 
@@ -709,21 +713,21 @@ export default function ProfilePage() {
             <Dialog className="sx-modal-backdrop" aria-label="Edit post" onClose={() => setEditing(null)}>
               <section className="sx-people-dialog sx-post-editor">
                 <div className="sx-people-dialog-head">
-                  <strong>EDIT POST</strong>
+                  <strong>{t('profile.editPost')}</strong>
                   <IconButton variant="plain" label="Close" data-dialog-close onClick={() => setEditing(null)}>×</IconButton>
                 </div>
                 <div className="sx-post-editor-fields">
-                  <Field label="TITLE">
+                  <Field label={t('common.title')}>
                     <input className="sx-input" maxLength={100} value={editForm.title} onChange={(event) => setEditForm({ ...editForm, title: event.target.value })} />
                   </Field>
-                  <Field label="CAPTION">
+                  <Field label={t('common.caption')}>
                     <textarea className="sx-textarea" maxLength={2200} value={editForm.caption} onChange={(event) => setEditForm({ ...editForm, caption: event.target.value })} />
                   </Field>
-                  <Field label="TAGS (COMMA SEPARATED, MAX 5)">
+                  <Field label={t('common.tagsField')}>
                     <input className="sx-input" value={editForm.tags} onChange={(event) => setEditForm({ ...editForm, tags: event.target.value })} />
                   </Field>
                   <div className="sx-studio-field">
-                    <span className="sx-label">VR VIEW</span>
+                    <span className="sx-label">{t('common.vrView')}</span>
                     <VrViewPicker
                       value={editForm}
                       onChange={(view) => setEditForm({ ...editForm, ...view })}
@@ -733,24 +737,24 @@ export default function ProfilePage() {
                   </div>
                   <div className="sx-studio-field">
                     <ToggleRow
-                      label="PRIVATE POST"
+                      label={t('common.privatePost')}
                       checked={editForm.visibility === 'private'}
                       onChange={(on) => setEditForm({ ...editForm, visibility: on ? 'private' : 'public' })}
                     />
-                    {editForm.visibility === 'private' ? <Mono>Only you and anyone with the link can see it.</Mono> : null}
+                    {editForm.visibility === 'private' ? <Mono>{t('common.privateHint')}</Mono> : null}
                   </div>
                   <div className="sx-studio-field">
                     <ToggleRow
-                      label="ALLOW COMMENTS"
+                      label={t('common.allowComments')}
                       checked={editForm.comments_enabled}
                       onChange={(on) => setEditForm({ ...editForm, comments_enabled: on })}
                     />
-                    {editForm.comments_enabled ? null : <Mono>Nobody can comment. Existing comments are hidden until you turn this back on.</Mono>}
+                    {editForm.comments_enabled ? null : <Mono>{t('common.commentsOffHint')}</Mono>}
                   </div>
                   {editError ? <div className="sx-error-box" role="alert">{editError}</div> : null}
                   <div className="sx-profile-actions">
-                    <Button onClick={() => setEditing(null)}>CANCEL</Button>
-                    <Button variant="primary" loading={actionBusy === editing.id} disabled={actionBusy === editing.id} onClick={saveEditedPost}>SAVE POST</Button>
+                    <Button onClick={() => setEditing(null)}>{t('common.cancelCaps')}</Button>
+                    <Button variant="primary" loading={actionBusy === editing.id} disabled={actionBusy === editing.id} onClick={saveEditedPost}>{t('profile.savePost')}</Button>
                   </div>
                 </div>
               </section>
@@ -758,13 +762,13 @@ export default function ProfilePage() {
           ) : null}
 
           {reportOpen ? (
-            <ReportDialog title={'REPORT @' + profile.username.toUpperCase()} onSubmit={submitProfileReport} onClose={() => setReportOpen(false)} />
+            <ReportDialog title={t('profile.reportTitle', { handle: '@' + profile.username.toUpperCase() })} onSubmit={submitProfileReport} onClose={() => setReportOpen(false)} />
           ) : null}
 
-          {dialog ? <PeopleDialog title={dialog.toUpperCase()} username={profile.username} kind={dialog} onClose={() => setDialog('')} /> : null}
+          {dialog ? <PeopleDialog title={dialog === 'followers' ? t('profile.followers') : t('vr.following')} username={profile.username} kind={dialog} onClose={() => setDialog('')} /> : null}
         </>
       ) : (
-        <ExploreGridSkeleton label="Loading profile" />
+        <ExploreGridSkeleton label={t('profile.loading')} />
       )}
     </div>
   );

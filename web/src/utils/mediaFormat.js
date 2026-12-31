@@ -1,3 +1,4 @@
+import { tNow } from '../i18n/translate.js';
 import { ASPECT_TOLERANCE } from './aspect.js';
 
 /** Whole seconds as "0:29", "1:05", "1:02:03" (0 -> "0:00"). */
@@ -46,7 +47,7 @@ export function imageDwellMs(post) {
 export function imagePostLabel(post) {
   if (post?.media_type !== 'image') return '';
   const count = post.images?.length || 1;
-  return count > 1 ? `IMAGES · ${count}` : 'IMAGE';
+  return count > 1 ? tNow('common.imagesTag', { count }) : tNow('common.imageTag');
 }
 
 /**

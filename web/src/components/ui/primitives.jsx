@@ -1,3 +1,4 @@
+import { tNow } from '../../i18n/index.jsx';
 import Emoji from './Emoji.jsx';
 
 export function Hero({ title, kicker, children, icon, style }) {
@@ -105,7 +106,7 @@ export function EmptyState({ title, text, hint = '', titleAs: Title = 'div', chi
 
 // Production /api/health sends each probe's status only, without detail or fix.
 export function probeLine(p) {
-  return p.detail ? `${p.label}: ${p.detail}. ${p.fix}` : `${p.label} is not available on this server.`;
+  return p.detail ? `${p.label}: ${p.detail}. ${p.fix}` : tNow('upload.probeMissing', { label: p.label });
 }
 
 export function BlockingBanner({ title, lines = [] }) {

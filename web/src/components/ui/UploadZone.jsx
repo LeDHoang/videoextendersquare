@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react';
+import { useT } from '../../i18n/index.jsx';
 
 export default function UploadZone({ accept, multiple = true, onFiles, caption }) {
+  const t = useT();
   const inputRef = useRef(null);
   const [dragging, setDragging] = useState(false);
   // Phones and tablets cannot drop files or click: tell them to tap.
@@ -23,7 +25,7 @@ export default function UploadZone({ accept, multiple = true, onFiles, caption }
       className={`sx-upload-zone ${dragging ? 'sx-dragging' : ''}`}
       role="button"
       tabIndex={0}
-      aria-label="Upload media. Drop files here or press Enter to browse files."
+      aria-label={t('zone.aria')}
       onClick={() => inputRef.current?.click()}
       onKeyDown={handleKeyDown}
       onDragOver={(e) => {
@@ -54,7 +56,7 @@ export default function UploadZone({ accept, multiple = true, onFiles, caption }
         ⇪
       </div>
       <div className="sx-upload-title">
-        {touch ? 'TAP TO CHOOSE A VIDEO OR IMAGES' : 'DROP A VIDEO OR IMAGES, OR CLICK TO BROWSE'}
+        {touch ? t('zone.tap') : t('zone.drop')}
       </div>
       <div className="sx-upload-caption">{caption}</div>
     </div>
