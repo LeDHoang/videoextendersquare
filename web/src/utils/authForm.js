@@ -1,3 +1,4 @@
+import { tNow } from '../i18n/translate.js';
 // Pure helpers shared by the sign-in, sign-up and password-recovery screens.
 // Limits mirror server/social/auth.py (validate_username / validate_password).
 
@@ -29,25 +30,25 @@ export function normalizeUsername(value) {
 
 export function validateEmail(value) {
   const email = String(value || '').trim();
-  if (!email) return 'Enter your email address.';
+  if (!email) return tNow('authv.email');
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return 'Enter a valid email address, like name@example.com.';
   return '';
 }
 
 export function validateUsername(value) {
   const username = String(value || '');
-  if (!username) return 'Choose a username.';
+  if (!username) return tNow('authv.username');
   if (!/^[a-z0-9_]*$/.test(username)) return 'Use lowercase letters, numbers and underscores only.';
-  if (username.length < USERNAME_MIN) return 'Usernames need at least ' + USERNAME_MIN + ' characters.';
-  if (username.length > USERNAME_MAX) return 'Usernames can be at most ' + USERNAME_MAX + ' characters.';
+  if (username.length < USERNAME_MIN) return tNow('authv.userMin', { count: USERNAME_MIN });
+  if (username.length > USERNAME_MAX) return tNow('authv.userMax', { count: USERNAME_MAX });
   return '';
 }
 
 export function validateNewPassword(value) {
   const password = String(value || '');
-  if (!password) return 'Choose a password.';
-  if (password.length < PASSWORD_MIN) return 'Password must be at least ' + PASSWORD_MIN + ' characters.';
-  if (password.length > PASSWORD_MAX) return 'Password can be at most ' + PASSWORD_MAX + ' characters.';
+  if (!password) return tNow('authv.password');
+  if (password.length < PASSWORD_MIN) return tNow('authv.passMin', { count: PASSWORD_MIN });
+  if (password.length > PASSWORD_MAX) return tNow('authv.passMax', { count: PASSWORD_MAX });
   return '';
 }
 
@@ -63,9 +64,9 @@ export function passwordChecks(password) {
 // 0 = nothing usable yet; 1 = meets the server minimum; 2/3 add the advisory checks.
 export function passwordStrength(password) {
   const checks = passwordChecks(password);
-  if (!checks.length) return { score: 0, label: password ? 'TOO SHORT' : '' };
+  if (!checks.length) return { score: 0, label: password ? tNow('authv.tooShort') : '' };
   const score = 1 + (checks.long ? 1 : 0) + (checks.mixed ? 1 : 0);
-  return { score, label: ['', 'MINIMUM MET', 'GOOD', 'STRONG'][score] };
+  return { score, label: ['', tNow('authv.minimum'), tNow('authv.good'), tNow('authv.strong')][score] };
 }
 
 export function readPendingAction(now = Date.now()) {
@@ -82,10 +83,10 @@ export function readPendingAction(now = Date.now()) {
 // A short phrase for what will be replayed after sign-in; null for anything the replay doesn't handle.
 export function describePending(pending) {
   if (!pending) return null;
-  if (pending.kind === 'like' && pending.post_id) return 'LIKE THAT POST';
-  if (pending.kind === 'save' && pending.post_id) return 'SAVE THAT POST';
-  if (pending.kind === 'follow' && pending.username) return 'FOLLOW @' + String(pending.username).toUpperCase();
-  if (pending.kind === 'comment' && pending.post_id && pending.text) return 'POST YOUR COMMENT';
-  if (pending.kind === 'comment-like' && pending.comment_id) return 'LIKE THAT COMMENT';
+  if (pending.kind === 'like' && pending.post_id) return tNow('pending.like');
+  if (pending.kind === 'save' && pending.post_id) return tNow('pending.save');
+  if (pending.kind === 'follow' && pending.username) return tNow('pending.follow', { handle: '@' + String(pending.username).toUpperCase() });
+  if (pending.kind === 'comment' && pending.post_id && pending.text) return tNow('pending.comment');
+  if (pending.kind === 'comment-like' && pending.comment_id) return tNow('pending.commentLike');
   return null;
 }

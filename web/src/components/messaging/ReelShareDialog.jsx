@@ -6,8 +6,10 @@ import { clientId, useMessaging } from '../../hooks/MessagingContext.jsx';
 import { echoQrPng, echoQrSvg, svgDataUrl } from '../../utils/echoQr.js';
 import Dialog from '../ui/Dialog.jsx';
 import IconButton from '../ui/IconButton.jsx';
+import { useT } from '../../i18n/index.jsx';
 
 export default function ReelShareDialog() {
+  const t = useT();
   const { user } = useAuth();
   const messaging = useMessaging();
   const navigate = useNavigate();
@@ -60,7 +62,7 @@ export default function ReelShareDialog() {
         const png = await echoQrPng(value.canonical_url);
         if (alive) setQrPng(png);
       })
-      .catch((error) => alive && setStatus(error.message || 'Could not prepare sharing.'));
+      .catch((error) => alive && setStatus(error.message || t('share.prepareFailed')));
     return () => { alive = false; };
   }, [kind, targetId]);
 
@@ -92,12 +94,12 @@ export default function ReelShareDialog() {
     if (!metadata?.canonical_url) return;
     try {
       await navigator.clipboard.writeText(metadata.canonical_url);
-      setStatus('Link copied.');
+      setStatus(t('common.linkCopied'));
     } catch {
       // Clipboard blocked (insecure origin, permissions): select the visible link so Ctrl/⌘+C finishes the job.
       linkRef.current?.focus();
       linkRef.current?.select();
-      setStatus('Could not copy automatically — the link is selected, press Ctrl+C or ⌘C.');
+      setStatus(t('share.copyFallback'));
     }
   };
 
@@ -107,7 +109,7 @@ export default function ReelShareDialog() {
     try {
       await navigator.share({ title: metadata.title, text: metadata.share_text, url: metadata.canonical_url });
     } catch (error) {
-      if (error.name !== 'AbortError') setStatus('Native sharing was unavailable.');
+      if (error.name !== 'AbortError') setStatus(t('share.nativeFailed'));
     }
   };
 
@@ -115,7 +117,7 @@ export default function ReelShareDialog() {
     setSelected((current) => {
       if (current.includes(username)) return current.filter((item) => item !== username);
       if (current.length >= 10) {
-        setStatus('Up to 10 recipients per share.');
+        setStatus(t('share.max'));
         return current;
       }
       return [...current, username];
@@ -156,11 +158,11 @@ export default function ReelShareDialog() {
         const retained = current.filter((row) => !usernames.includes(row.username));
         return [...retained, ...(response.results || [])];
       });
-      setStatus(`${response.succeeded} delivered${response.failed ? ` · ${response.failed} failed` : ''}.`);
+      setStatus(response.failed ? t('share.resultFailed', { ok: response.succeeded, failed: response.failed }) : t('share.result', { ok: response.succeeded }));
       if (!response.failed) setBatchId(clientId('share'));
       await messaging.refreshAll();
     } catch (error) {
-      if (generation === openGeneration.current) setStatus(error.message || `Could not share this ${kind === 'pack' ? 'Reel Pack' : 'reel'}.`);
+      if (generation === openGeneration.current) setStatus(error.message || t(kind === 'pack' ? 'share.packFailed' : 'share.reelFailed'));
     } finally {
       if (generation === openGeneration.current) setSending(false);
     }
@@ -170,53 +172,53 @@ export default function ReelShareDialog() {
     <Dialog className="sx-modal-backdrop" aria-labelledby="sx-share-title" onClose={messaging.closeShare}>
       <section className="sx-share-dialog">
         <header>
-          <div><small>{kind === 'pack' ? 'SHARE REEL PACK' : 'SHARE REEL'}</small><strong id="sx-share-title">{metadata?.title || target.title || 'Preparing link…'}</strong></div>
-          <IconButton variant="plain" label="Close share dialog" data-dialog-close data-autofocus onClick={messaging.closeShare}>×</IconButton>
+          <div><small>{kind === 'pack' ? t('share.pack') : t('share.reel')}</small><strong id="sx-share-title">{metadata?.title || target.title || t('share.preparing')}</strong></div>
+          <IconButton variant="plain" label={t('share.close')} data-dialog-close data-autofocus onClick={messaging.closeShare}>×</IconButton>
         </header>
 
         {kind === 'pack' && metadata ? (
-          <div className="sx-share-pack-preview" role="status" aria-label={`Reel Pack preview: ${metadata.title}`}>
+          <div className="sx-share-pack-preview" role="status" aria-label={t('share.packPreview', { title: metadata.title })}>
             <span aria-hidden="true">▦</span>
-            <span>REEL PACK · {metadata.playable_count ?? metadata.reel_count ?? 0} AVAILABLE</span>
+            <span>{t('share.available', { count: metadata.playable_count ?? metadata.reel_count ?? 0 })}</span>
             {metadata.creator?.username ? <span>@{metadata.creator.username}</span> : null}
-            {metadata.needs_repair ? <span>HIDDEN FROM DISCOVERY UNTIL REPAIRED</span> : null}
+            {metadata.needs_repair ? <span>{t('share.hidden')}</span> : null}
           </div>
         ) : null}
 
         <div className="sx-share-link-row">
-          <input ref={linkRef} readOnly value={metadata?.canonical_url || ''} aria-label={`Canonical ${kind === 'pack' ? 'Reel Pack' : 'reel'} link`} placeholder={metadata ? undefined : 'Preparing link…'} onFocus={(event) => event.target.select()} />
+          <input ref={linkRef} readOnly value={metadata?.canonical_url || ''} aria-label={t(kind === 'pack' ? 'share.packLink' : 'share.reelLink')} placeholder={metadata ? undefined : t('share.preparing')} onFocus={(event) => event.target.select()} />
           {/* The status line sits at the foot of a dialog that scrolls on phones; the button itself confirms the copy. */}
-          <button type="button" onClick={copyLink} disabled={!metadata}>{status === 'Link copied.' ? 'COPIED ✓' : 'COPY LINK'}</button>
-          {navigator.share ? <button type="button" onClick={nativeShare} disabled={!metadata}>SHARE</button> : null}
+          <button type="button" onClick={copyLink} disabled={!metadata}>{status === t('common.linkCopied') ? t('share.copied') : t('share.copy')}</button>
+          {navigator.share ? <button type="button" onClick={nativeShare} disabled={!metadata}>{t('posted.share')}</button> : null}
         </div>
 
         <div className="sx-share-grid">
           <div className="sx-share-qr">
             <strong>ECHO QR</strong>
-            {qrUrl ? <img src={qrUrl} alt={`ECHO QR for this ${kind === 'pack' ? 'Reel Pack' : 'reel'}`} /> : <div>GENERATING QR…</div>}
-            {qrPng ? <a href={qrPng} download={`echo-qr-${kind}-${targetId}.png`}>DOWNLOAD PNG</a> : null}
+            {qrUrl ? <img src={qrUrl} alt={t(kind === 'pack' ? 'share.qrPack' : 'share.qrReel')} /> : <div>{t('share.generating')}</div>}
+            {qrPng ? <a href={qrPng} download={`echo-qr-${kind}-${targetId}.png`}>{t('share.png')}</a> : null}
           </div>
 
           <div className="sx-share-recipients">
-            <strong>SEND IN ECHO <span>{selected.length}/10</span></strong>
+            <strong>{t('share.sendIn')} <span>{selected.length}/10</span></strong>
             {!user ? (
-              <button type="button" onClick={() => sendToRecipients([])}>SIGN IN TO MESSAGE</button>
+              <button type="button" onClick={() => sendToRecipients([])}>{t('share.signIn')}</button>
             ) : (
               <>
-                <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search people…" aria-label="Search people to share with" />
+                <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t('share.searchPeople')} aria-label={t('share.searchAria')} />
                 <div className="sx-share-people">
                   {results.map((person) => (
                     <button type="button" key={person.id} className={selected.includes(person.username) ? 'sx-active' : ''} onClick={() => toggleRecipient(person.username)} aria-pressed={selected.includes(person.username)}>
-                      <span>@{person.username}</span><small>{selected.includes(person.username) ? 'SELECTED' : person.display_name}</small>
+                      <span>@{person.username}</span><small>{selected.includes(person.username) ? t('share.selected') : person.display_name}</small>
                     </button>
                   ))}
                   {!results.length && query.trim()
-                    ? (searchFailed ? <small role="alert">SEARCH FAILED — TRY AGAIN</small> : <small>No matching people.</small>)
+                    ? (searchFailed ? <small role="alert">{t('msg.searchFailed')}</small> : <small>{t('share.noPeople')}</small>)
                     : null}
                 </div>
-                <label className="sx-share-note-label" htmlFor="sx-share-note">Optional note</label>
-                <textarea id="sx-share-note" value={note} onChange={(event) => setNote(event.target.value)} maxLength={500} placeholder="Optional note…" />
-                <button type="button" onClick={() => sendToRecipients()} disabled={!selected.length || sending || !metadata}>{sending ? 'SENDING…' : `SEND TO ${selected.length || 0}`}</button>
+                <label className="sx-share-note-label" htmlFor="sx-share-note">{t('share.note')}</label>
+                <textarea id="sx-share-note" value={note} onChange={(event) => setNote(event.target.value)} maxLength={500} placeholder={t('share.notePlaceholder')} />
+                <button type="button" onClick={() => sendToRecipients()} disabled={!selected.length || sending || !metadata}>{sending ? t('msg.sending') : t('share.sendTo', { count: selected.length || 0 })}</button>
               </>
             )}
           </div>
@@ -225,7 +227,7 @@ export default function ReelShareDialog() {
         {delivery.length ? (
           <div className="sx-share-delivery" aria-live="polite">
             {delivery.map((row) => (
-              <div key={row.username}><span>@{row.username}</span><strong className={row.ok ? 'sx-ok' : 'sx-fail'}>{row.ok ? 'DELIVERED' : row.message}</strong>{!row.ok ? <button type="button" onClick={() => sendToRecipients([row.username])}>RETRY</button> : null}</div>
+              <div key={row.username}><span>@{row.username}</span><strong className={row.ok ? 'sx-ok' : 'sx-fail'}>{row.ok ? t('share.delivered') : row.message}</strong>{!row.ok ? <button type="button" onClick={() => sendToRecipients([row.username])}>{t('common.retryCaps')}</button> : null}</div>
             ))}
           </div>
         ) : null}

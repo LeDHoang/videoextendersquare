@@ -5,6 +5,7 @@ import { useAuth } from '../../hooks/AuthContext.jsx';
 import { clientId, useMessaging } from '../../hooks/MessagingContext.jsx';
 import {
   REPORT_REASONS,
+  reasonLabel,
   clockTime,
   dayKey,
   dayLabel,
@@ -16,6 +17,8 @@ import PackCover from '../packs/PackCover.jsx';
 import { Button, Tabs } from '../ui/controls.jsx';
 import { useToast } from '../ui/Toast.jsx';
 import { reelPath } from '../../utils/profileLinks.js';
+import { useT } from '../../i18n/index.jsx';
+import { formatNumber } from '../../i18n/format.js';
 
 const TEXT_LIMIT = 2000;
 const COUNTER_FROM = 1600;
@@ -34,16 +37,17 @@ const prefersReducedMotion = () =>
   typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export function MessageContent({ message }) {
-  if (message.deleted) return <em>Message deleted</em>;
+  const t = useT();
+  if (message.deleted) return <em>{t('msg.deleted')}</em>;
   if (message.encryption_unavailable) return <em>{message.text}</em>;
   if (message.kind === 'gif') {
-    return <img className="sx-message-gif" src={message.content?.url} alt={message.content?.title || 'Shared GIF'} />;
+    return <img className="sx-message-gif" src={message.content?.url} alt={message.content?.title || t('msg.sharedGif')} />;
   }
   if (message.kind === 'reel') {
     if (!message.post) {
       return (
         <div className="sx-message-reel-card">
-          <span>Reel unavailable</span>
+          <span>{t('msg.reelUnavailable')}</span>
           {message.content?.text ? <p>{message.content.text}</p> : null}
         </div>
       );
@@ -53,12 +57,12 @@ export function MessageContent({ message }) {
     const src = post.preview_url || post.url;
     const link = reelPath(post.id);
     const fileStem = (post.path || '').split('/').pop()?.replace(/\.[^.]+$/, '') || '';
-    const reelName = post.title || fileStem || 'Shared reel';
+    const reelName = post.title || fileStem || t('msg.sharedReelName');
     return (
       <div className="sx-message-reel-card">
-        <Link to={link} className="sx-message-reel-preview" aria-label={`Open reel ${post.title || ''}`}>
+        <Link to={link} className="sx-message-reel-preview" aria-label={t('msg.openReel', { title: post.title || '' })}>
           {isImage ? (
-            <img src={src} alt={post.title || 'Shared reel'} loading="lazy" />
+            <img src={src} alt={post.title || t('msg.sharedReelName')} loading="lazy" />
           ) : (
             <video
               src={src}
@@ -76,7 +80,7 @@ export function MessageContent({ message }) {
         </Link>
         <Link to={link} className="sx-message-reel-meta">
           <strong title={reelName}>{reelName}</strong>
-          <span>@{post.creator?.username || 'creator'}</span>
+          <span>@{post.creator?.username || t('msg.creator')}</span>
         </Link>
         {message.content?.text ? <p>{message.content.text}</p> : null}
       </div>
@@ -86,9 +90,9 @@ export function MessageContent({ message }) {
     if (!message.pack) {
       return (
         <div className="sx-message-pack-card sx-message-pack-card--unavailable">
-          <span>▦ REEL PACK</span>
-          <strong>Reel Pack unavailable</strong>
-          <small>This collection was removed or you no longer have access.</small>
+          <span>▦ {t('common.reelPackCaps')}</span>
+          <strong>{t('msg.packUnavailable')}</strong>
+          <small>{t('msg.packGone')}</small>
           {message.content?.text ? <p>{message.content.text}</p> : null}
         </div>
       );
@@ -106,14 +110,14 @@ export function MessageContent({ message }) {
     };
     return (
       <div className="sx-message-pack-card">
-        <Link to={link} className="sx-message-pack-preview" aria-label={`Open Reel Pack ${pack.title}`} onClick={recordOpen}>
+        <Link to={link} className="sx-message-pack-preview" aria-label={t('msg.openPack', { title: pack.title })} onClick={recordOpen}>
           <PackCover pack={pack} decorative />
         </Link>
         <div className="sx-message-pack-meta">
-          <span>▦ REEL PACK</span>
+          <span>▦ {t('common.reelPackCaps')}</span>
           <Link to={link} onClick={recordOpen}><strong>{pack.title}</strong></Link>
-          <small>CURATED BY @{pack.creator?.username || 'creator'} · {pack.reel_count} REELS</small>
-          <Link to={link} className="sx-message-pack-open" onClick={recordOpen}>OPEN PACK</Link>
+          <small>{t('msg.curated', { handle: '@' + (pack.creator?.username || t('msg.creator')), count: pack.reel_count })}</small>
+          <Link to={link} className="sx-message-pack-open" onClick={recordOpen}>{t('msg.openPackCaps')}</Link>
         </div>
         {message.content?.text ? <p>{message.content.text}</p> : null}
       </div>
@@ -123,6 +127,7 @@ export function MessageContent({ message }) {
 }
 
 function ConversationList({ rows, selectedId, onSelect, empty, viewerId }) {
+  const t = useT();
   if (!rows.length) return <div className="sx-message-empty">{empty}</div>;
   return rows.map((conversation) => (
     <button
@@ -140,22 +145,23 @@ function ConversationList({ rows, selectedId, onSelect, empty, viewerId }) {
         </span>
         <small>{lastMessagePreview(conversation, viewerId)}</small>
       </span>
-      {conversation.unread_count ? <span className="sx-message-badge" aria-label={`${conversation.unread_count} unread`}>{conversation.unread_count}</span> : null}
+      {conversation.unread_count ? <span className="sx-message-badge" aria-label={t('msg.unread', { count: conversation.unread_count })}>{conversation.unread_count}</span> : null}
     </button>
   ));
 }
 
-function notice(selected, pendingOutgoingRequest) {
+function notice(t, selected, pendingOutgoingRequest) {
   if (!selected) return '';
-  if (selected.blocked) return 'Messaging is unavailable — one of you has blocked the other.';
-  if (selected.state === 'declined') return 'This message request was declined.';
-  if (pendingOutgoingRequest) return `Waiting for @${selected.participant.username} to accept your request.`;
-  if (selected.participant?.status && selected.participant.status !== 'active') return 'This account is no longer available.';
-  if (selected.can_message === false) return 'You can no longer reply in this conversation.';
+  if (selected.blocked) return t('msg.blocked');
+  if (selected.state === 'declined') return t('msg.declined');
+  if (pendingOutgoingRequest) return t('msg.waiting', { handle: '@' + selected.participant.username });
+  if (selected.participant?.status && selected.participant.status !== 'active') return t('msg.accountGone');
+  if (selected.can_message === false) return t('msg.cannotReply');
   return '';
 }
 
 export default function MessagingPanel({ compact = false, onConversationRoute }) {
+  const t = useT();
   const navigate = useNavigate();
   const { user } = useAuth();
   const toast = useToast();
@@ -197,7 +203,7 @@ export default function MessagingPanel({ compact = false, onConversationRoute })
   const lastMessageId = history[history.length - 1]?.id || '';
   const threadOpen = Boolean(selected || messaging.composeUsername);
   const pendingOutgoingRequest = selected?.state === 'pending' && selected.requester_id === user?.id && selected.last_message;
-  const composeBlockedReason = notice(selected, pendingOutgoingRequest);
+  const composeBlockedReason = notice(t, selected, pendingOutgoingRequest);
   const boxCursor = messaging.boxCursors?.[box] || null;
   const boxLoading = Boolean(messaging.boxLoadingMore?.[box]);
   const historyCursor = messaging.historyCursors[messaging.selectedId] || null;
@@ -354,7 +360,7 @@ export default function MessagingPanel({ compact = false, onConversationRoute })
       setGifs(result.results || []);
     } catch (requestError) {
       setGifs([]);
-      setLocalError(requestError.message || 'GIF search is unavailable.');
+      setLocalError(requestError.message || t('msg.gifUnavailable'));
     } finally {
       setGifBusy(false);
     }
@@ -388,9 +394,9 @@ export default function MessagingPanel({ compact = false, onConversationRoute })
       });
       setReportTarget(null);
       setReportForm({ reason: 'spam', details: '' });
-      toast('Report submitted. Thank you — our moderators will review it.');
+      toast(t('common.reportSubmitted'));
     } catch (requestError) {
-      setLocalError(requestError.message || 'Could not report message.');
+      setLocalError(requestError.message || t('msg.reportFailed'));
     } finally {
       setActionBusy('');
     }
@@ -406,7 +412,7 @@ export default function MessagingPanel({ compact = false, onConversationRoute })
       closeThread();
       await messaging.refreshAll();
     } catch (requestError) {
-      setLocalError(requestError.message || 'Could not block this user.');
+      setLocalError(requestError.message || t('msg.blockFailed'));
     } finally {
       setActionBusy('');
     }
@@ -420,7 +426,7 @@ export default function MessagingPanel({ compact = false, onConversationRoute })
       await messaging.decideRequest(selected.id, decision);
       if (decision === 'decline') closeThread();
     } catch (requestError) {
-      setLocalError(requestError.message || `Could not ${decision} this request.`);
+      setLocalError(requestError.message || t(decision === 'accept' ? 'msg.acceptFailed' : 'msg.declineFailed'));
     } finally {
       setActionBusy('');
     }
@@ -434,7 +440,7 @@ export default function MessagingPanel({ compact = false, onConversationRoute })
       await messaging.deleteMessage(message.id, message.conversation_id);
       setConfirmDeleteId('');
     } catch (requestError) {
-      setLocalError(requestError.message || 'Could not delete this message.');
+      setLocalError(requestError.message || t('msg.deleteFailed'));
     } finally {
       setActionBusy('');
     }
@@ -450,7 +456,7 @@ export default function MessagingPanel({ compact = false, onConversationRoute })
       await messaging.loadConversation(messaging.selectedId, { before: historyCursor });
     } catch (requestError) {
       restoreScrollRef.current = null;
-      setLocalError(requestError.message || 'Could not load earlier messages.');
+      setLocalError(requestError.message || t('msg.earlierFailed'));
     } finally {
       setLoadingEarlier(false);
     }
@@ -464,7 +470,7 @@ export default function MessagingPanel({ compact = false, onConversationRoute })
     try {
       await messaging.loadMoreBox(box);
     } catch (requestError) {
-      setListError(requestError.message || 'Could not load more conversations.');
+      setListError(requestError.message || t('msg.moreFailed'));
     }
   };
 
@@ -483,19 +489,19 @@ export default function MessagingPanel({ compact = false, onConversationRoute })
 
   return (
     <section className={`sx-messaging-panel ${compact ? 'sx-messaging-panel--compact' : ''}`} data-pane={threadOpen ? 'thread' : 'list'}>
-      <aside className="sx-message-sidebar" aria-label="Conversations">
+      <aside className="sx-message-sidebar" aria-label={t('msg.conversations')}>
         <Tabs
           className="sx-message-tabs"
-          ariaLabel="Message boxes"
+          ariaLabel={t('msg.boxes')}
           tabs={[
-            { value: 'inbox', label: <>INBOX {messaging.unread.inbox ? <span>{messaging.unread.inbox}</span> : null}</> },
-            { value: 'requests', label: <>REQUESTS {messaging.unread.requests ? <span>{messaging.unread.requests}</span> : null}</> },
+            { value: 'inbox', label: <>{t('vr.inbox')} {messaging.unread.inbox ? <span>{messaging.unread.inbox}</span> : null}</> },
+            { value: 'requests', label: <>{t('vr.requests')} {messaging.unread.requests ? <span>{messaging.unread.requests}</span> : null}</> },
           ]}
           value={box}
           onChange={setBox}
         />
         <button type="button" className="sx-message-new" aria-expanded={newMessage} onClick={() => setNewMessage((value) => !value)}>
-          <b aria-hidden="true">{newMessage ? '×' : '+'}</b> NEW MESSAGE
+          <b aria-hidden="true">{newMessage ? '×' : '+'}</b> {t('vr.newMessage')}
         </button>
         {newMessage ? (
           <div className="sx-message-user-search">
@@ -503,13 +509,13 @@ export default function MessagingPanel({ compact = false, onConversationRoute })
               value={userQuery}
               onChange={(event) => setUserQuery(event.target.value)}
               onKeyDown={(event) => { if (event.key === 'Escape') setNewMessage(false); }}
-              placeholder="Search username…"
-              aria-label="Search people to message"
+              placeholder={t('msg.searchUser')}
+              aria-label={t('msg.searchPeople')}
               autoFocus
             />
-            {userSearch === 'loading' ? <div className="sx-message-hint" role="status">SEARCHING…</div> : null}
-            {userSearch === 'error' ? <div className="sx-message-hint" role="alert">SEARCH FAILED — TRY AGAIN</div> : null}
-            {userSearch === 'done' && !userResults.length ? <div className="sx-message-hint">NO MATCHING PEOPLE</div> : null}
+            {userSearch === 'loading' ? <div className="sx-message-hint" role="status">{t('msg.searching')}</div> : null}
+            {userSearch === 'error' ? <div className="sx-message-hint" role="alert">{t('msg.searchFailed')}</div> : null}
+            {userSearch === 'done' && !userResults.length ? <div className="sx-message-hint">{t('msg.noPeople')}</div> : null}
             {userResults.map((person) => (
               <button type="button" key={person.id} onClick={() => chooseUser(person.username)}>
                 <Avatar user={person} /><span><strong>@{person.username}</strong><small>{person.display_name}</small></span>
@@ -522,15 +528,15 @@ export default function MessagingPanel({ compact = false, onConversationRoute })
             type="search"
             value={filter}
             onChange={(event) => setFilter(event.target.value)}
-            placeholder="FILTER CONVERSATIONS…"
-            aria-label="Filter conversations"
+            placeholder={t('msg.filter')}
+            aria-label={t('msg.filterAria')}
           />
         </div>
         <div className="sx-conversation-list" onScroll={onListScroll}>
           {messaging.boxesFailed && !visibleRows.length ? (
             <div className="sx-message-empty" role="alert">
-              Could not load conversations.{' '}
-              <button type="button" className="sx-message-more" onClick={() => messaging.refreshAll()}>RETRY</button>
+              {t('msg.loadFailed')}{' '}
+              <button type="button" className="sx-message-more" onClick={() => messaging.refreshAll()}>{t('common.retryCaps')}</button>
             </div>
           ) : (
             <ConversationList
@@ -539,20 +545,20 @@ export default function MessagingPanel({ compact = false, onConversationRoute })
               onSelect={select}
               viewerId={user?.id}
               empty={filter.trim()
-                ? 'No conversations match your filter.'
-                : box === 'requests' ? 'No message requests.' : 'No conversations yet.'}
+                ? t('msg.noMatch')
+                : box === 'requests' ? t('msg.noRequests') : t('msg.noConversations')}
             />
           )}
           {boxCursor && !compact ? (
             <button type="button" className="sx-message-more" onClick={loadMoreConversations} disabled={boxLoading}>
-              {boxLoading ? 'LOADING…' : 'LOAD MORE'}
+              {boxLoading ? t('common.loadingCaps') : t('common.loadMore')}
             </button>
           ) : null}
-          {boxLoading && compact ? <div className="sx-message-hint" role="status">LOADING…</div> : null}
+          {boxLoading && compact ? <div className="sx-message-hint" role="status">{t('common.loadingCaps')}</div> : null}
           {listError ? <div className="sx-message-hint" role="alert">{listError}</div> : null}
         </div>
         <div className="sx-message-side-foot">
-          <span>{rows.length}{boxCursor ? '+' : ''} {box === 'requests' ? 'REQUEST' : 'CONVERSATION'}{rows.length === 1 && !boxCursor ? '' : 'S'}</span>
+          <span>{t(box === 'requests' ? (rows.length === 1 && !boxCursor ? 'msg.requestCount1' : 'msg.requestCount') : (rows.length === 1 && !boxCursor ? 'msg.convCount1' : 'msg.convCount'), { count: rows.length + (boxCursor ? '+' : '') })}</span>
         </div>
       </aside>
 
@@ -560,49 +566,49 @@ export default function MessagingPanel({ compact = false, onConversationRoute })
         {threadOpen ? (
           <>
             <header className="sx-message-thread-head">
-              <button type="button" className="sx-message-back" onClick={closeThread} aria-label="Back to conversations">←</button>
+              <button type="button" className="sx-message-back" onClick={closeThread} aria-label={t('msg.back')}>←</button>
               {selected ? <Avatar user={selected.participant} /> : null}
               <div className="sx-message-thread-id">
                 <strong>@{selected?.participant.username || messaging.composeUsername}</strong>
-                <small>{selected?.state === 'pending' ? 'MESSAGE REQUEST' : personLabel ? personLabel.toUpperCase() : 'DIRECT MESSAGE'}</small>
+                <small>{selected?.state === 'pending' ? t('msg.request') : personLabel ? personLabel.toUpperCase() : t('msg.direct')}</small>
               </div>
               {selected ? (
                 <div className="sx-message-thread-actions">
-                  <Link to={`/profile/${encodeURIComponent(selected.participant.username)}`}>PROFILE</Link>
-                  <button type="button" className="sx-danger" onClick={() => setConfirmBlock((value) => !value)} aria-expanded={confirmBlock}>BLOCK</button>
+                  <Link to={`/profile/${encodeURIComponent(selected.participant.username)}`}>{t('msg.profile')}</Link>
+                  <button type="button" className="sx-danger" onClick={() => setConfirmBlock((value) => !value)} aria-expanded={confirmBlock}>{t('profile.blockCaps')}</button>
                 </div>
               ) : null}
             </header>
 
             {confirmBlock && selected ? (
-              <div className="sx-message-confirm" role="alertdialog" aria-label="Confirm block">
-                <span>Block @{selected.participant.username}? You will no longer be able to message or follow each other.</span>
-                <button type="button" onClick={() => setConfirmBlock(false)} disabled={actionBusy === 'block'}>CANCEL</button>
+              <div className="sx-message-confirm" role="alertdialog" aria-label={t('msg.confirmBlock')}>
+                <span>{t('msg.blockQuestion', { handle: '@' + selected.participant.username })}</span>
+                <button type="button" onClick={() => setConfirmBlock(false)} disabled={actionBusy === 'block'}>{t('common.cancelCaps')}</button>
                 <button type="button" className="sx-danger" onClick={confirmBlockParticipant} disabled={actionBusy === 'block'}>
-                  {actionBusy === 'block' ? 'BLOCKING…' : 'BLOCK'}
+                  {actionBusy === 'block' ? t('msg.blocking') : t('profile.blockCaps')}
                 </button>
               </div>
             ) : null}
 
             {selected?.is_request ? (
               <div className="sx-message-request-actions">
-                <span>{selected.participant.display_name || `@${selected.participant.username}`} wants to message you. Accept to continue the conversation.</span>
-                <button type="button" onClick={() => decide('decline')} disabled={Boolean(actionBusy)}>DECLINE</button>
-                <button type="button" onClick={() => decide('accept')} disabled={Boolean(actionBusy)}>ACCEPT</button>
+                <span>{t('msg.wants', { name: selected.participant.display_name || `@${selected.participant.username}` })}</span>
+                <button type="button" onClick={() => decide('decline')} disabled={Boolean(actionBusy)}>{t('msg.decline')}</button>
+                <button type="button" onClick={() => decide('accept')} disabled={Boolean(actionBusy)}>{t('msg.accept')}</button>
               </div>
             ) : null}
 
-            <div className="sx-message-history" ref={historyRef} onScroll={onHistoryScroll} role="log" aria-live="polite" aria-label="Messages">
+            <div className="sx-message-history" ref={historyRef} onScroll={onHistoryScroll} role="log" aria-live="polite" aria-label={t('msg.messages')}>
               {historyCursor ? (
                 compact ? (
-                  loadingEarlier ? <div className="sx-message-hint" role="status">LOADING EARLIER…</div> : null
+                  loadingEarlier ? <div className="sx-message-hint" role="status">{t('msg.loadingEarlier')}</div> : null
                 ) : (
                   <button type="button" className="sx-message-load" onClick={loadEarlier} disabled={loadingEarlier}>
-                    {loadingEarlier ? 'LOADING…' : 'LOAD EARLIER'}
+                    {loadingEarlier ? t('common.loadingCaps') : t('msg.loadEarlier')}
                   </button>
                 )
               ) : null}
-              {!history.length ? <div className="sx-message-empty">Start the conversation.</div> : null}
+              {!history.length ? <div className="sx-message-empty">{t('msg.start')}</div> : null}
               {history.map((message, index) => {
                 const mine = message.sender_id === user?.id;
                 const newDay = dayKey(message.created_at) !== dayKey(history[index - 1]?.created_at);
@@ -613,17 +619,17 @@ export default function MessagingPanel({ compact = false, onConversationRoute })
                       <MessageContent message={message} />
                       <footer>
                         <time>{clockTime(message.created_at)}</time>
-                        {message.pending ? <span>SENDING…</span> : null}
-                        {mine && message.read_by_recipient ? <span>READ</span> : null}
+                        {message.pending ? <span>{t('msg.sending')}</span> : null}
+                        {mine && message.read_by_recipient ? <span>{t('msg.read')}</span> : null}
                         {message.can_delete ? (
                           confirmDeleteId === message.id ? (
                             <>
-                              <button type="button" className="sx-danger" disabled={actionBusy === 'delete'} onClick={() => removeMessage(message)}>CONFIRM DELETE</button>
-                              <button type="button" onClick={() => setConfirmDeleteId('')}>CANCEL</button>
+                              <button type="button" className="sx-danger" disabled={actionBusy === 'delete'} onClick={() => removeMessage(message)}>{t('msg.confirmDelete')}</button>
+                              <button type="button" onClick={() => setConfirmDeleteId('')}>{t('common.cancelCaps')}</button>
                             </>
-                          ) : <button type="button" onClick={() => setConfirmDeleteId(message.id)}>DELETE</button>
+                          ) : <button type="button" onClick={() => setConfirmDeleteId(message.id)}>{t('common.deleteCaps')}</button>
                         ) : null}
-                        {message.can_report ? <button type="button" onClick={() => setReportTarget(message)}>REPORT</button> : null}
+                        {message.can_report ? <button type="button" onClick={() => setReportTarget(message)}>{t('common.reportCaps')}</button> : null}
                       </footer>
                     </article>
                   </div>
@@ -632,19 +638,19 @@ export default function MessagingPanel({ compact = false, onConversationRoute })
             </div>
 
             {reportTarget ? (
-              <form className="sx-message-report" onSubmit={submitReport} aria-label="Report message">
+              <form className="sx-message-report" onSubmit={submitReport} aria-label={t('msg.reportAria')}>
                 <div className="sx-message-report-head">
-                  <strong>REPORT MESSAGE</strong>
-                  <button type="button" onClick={() => setReportTarget(null)} aria-label="Cancel report">×</button>
+                  <strong>{t('msg.reportCaps')}</strong>
+                  <button type="button" onClick={() => setReportTarget(null)} aria-label={t('msg.cancelReport')}>×</button>
                 </div>
                 <label>
-                  <span>REASON</span>
+                  <span>{t('report.reason')}</span>
                   <select value={reportForm.reason} onChange={(event) => setReportForm((current) => ({ ...current, reason: event.target.value }))}>
-                    {REPORT_REASONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                    {REPORT_REASONS.map(([value]) => <option key={value} value={value}>{reasonLabel(value)}</option>)}
                   </select>
                 </label>
                 <label>
-                  <span>DETAILS (OPTIONAL)</span>
+                  <span>{t('report.details')}</span>
                   <textarea
                     value={reportForm.details}
                     maxLength={REPORT_DETAILS_LIMIT}
@@ -653,8 +659,8 @@ export default function MessagingPanel({ compact = false, onConversationRoute })
                   />
                 </label>
                 <div className="sx-message-report-actions">
-                  <Button size="sm" onClick={() => setReportTarget(null)}>CANCEL</Button>
-                  <Button type="submit" variant="primary" size="sm" disabled={actionBusy === 'report'}>{actionBusy === 'report' ? 'SENDING…' : 'SUBMIT REPORT'}</Button>
+                  <Button size="sm" onClick={() => setReportTarget(null)}>{t('common.cancelCaps')}</Button>
+                  <Button type="submit" variant="primary" size="sm" disabled={actionBusy === 'report'}>{actionBusy === 'report' ? t('msg.sending') : t('report.submit')}</Button>
                 </div>
               </form>
             ) : null}
@@ -669,8 +675,8 @@ export default function MessagingPanel({ compact = false, onConversationRoute })
                   onChange={(event) => messaging.setDraft(event.target.value)}
                   maxLength={TEXT_LIMIT}
                   rows={2}
-                  placeholder={`Write a message to @${selected?.participant.username || messaging.composeUsername}…`}
-                  aria-label="Message"
+                  placeholder={t('msg.write', { handle: '@' + (selected?.participant.username || messaging.composeUsername) })}
+                  aria-label={t('msg.message')}
                   onKeyDown={(event) => {
                     // Enter sends; Shift+Enter inserts a newline; Enter while an
                     // IME is composing must not send.
@@ -680,7 +686,7 @@ export default function MessagingPanel({ compact = false, onConversationRoute })
                 <div className="sx-message-compose-actions">
                   <div className="sx-message-compose-tools">
                     <details className="sx-emote-picker">
-                      <summary aria-label="Choose an emote">☺</summary>
+                      <summary aria-label={t('msg.emote')}>☺</summary>
                       <div>{(messaging.capabilities?.curated_emotes || []).map((emote) => (
                         <button type="button" key={emote} onClick={(event) => sendEmote(emote, event.currentTarget.closest('details'))}>{emote}</button>
                       ))}</div>
@@ -691,16 +697,16 @@ export default function MessagingPanel({ compact = false, onConversationRoute })
                       aria-expanded={gifOpen}
                       onClick={() => setGifOpen((value) => !value)}
                       disabled={!messaging.capabilities?.gifs?.available}
-                      title={messaging.capabilities?.gifs?.available ? 'Send a GIF' : 'GIFs are not configured on this server'}
+                      title={messaging.capabilities?.gifs?.available ? t('msg.sendGif') : t('msg.gifOff')}
                     >GIF</button>
                   </div>
                   <div className="sx-message-compose-send">
                     {draftLength >= COUNTER_FROM ? (
                       <span className={`sx-message-counter ${draftLength >= TEXT_LIMIT - 100 ? 'sx-warn' : ''}`} aria-live="polite">
-                        {draftLength.toLocaleString()} / {TEXT_LIMIT.toLocaleString()}
+                        {formatNumber(draftLength)} / {formatNumber(TEXT_LIMIT)}
                       </span>
-                    ) : <span className="sx-message-hint-keys">↵ SEND · ⇧↵ NEW LINE</span>}
-                    <Button type="submit" variant="primary" size="sm" disabled={messaging.busy || !messaging.draft.trim()}>{messaging.busy ? 'SENDING…' : 'SEND ↵'}</Button>
+                    ) : <span className="sx-message-hint-keys">{t('msg.keys')}</span>}
+                    <Button type="submit" variant="primary" size="sm" disabled={messaging.busy || !messaging.draft.trim()}>{messaging.busy ? t('msg.sending') : t('msg.sendKey')}</Button>
                   </div>
                 </div>
               </form>
@@ -709,24 +715,24 @@ export default function MessagingPanel({ compact = false, onConversationRoute })
             {gifOpen ? (
               <div className="sx-gif-picker">
                 <form onSubmit={searchGifs}>
-                  <input value={gifQuery} onChange={(event) => setGifQuery(event.target.value)} placeholder="Search Tenor…" aria-label="Search GIFs" autoFocus />
-                  <button type="submit" disabled={gifBusy}>{gifBusy ? '…' : 'SEARCH'}</button>
+                  <input value={gifQuery} onChange={(event) => setGifQuery(event.target.value)} placeholder={t('msg.searchTenor')} aria-label={t('msg.searchGifs')} autoFocus />
+                  <button type="submit" disabled={gifBusy}>{gifBusy ? '…' : t('msg.search')}</button>
                 </form>
                 <div>{gifs.map((gif) => <button type="button" key={gif.id + gif.url} onClick={() => sendGif(gif)}><img src={gif.preview_url} alt={gif.title} /></button>)}</div>
-                <small>Powered by Tenor</small>
+                <small>{t('msg.tenor')}</small>
               </div>
             ) : null}
           </>
         ) : (
           <div className="sx-message-thread-placeholder">
-            <strong>NO CONVERSATION SELECTED</strong>
-            <span>Pick a conversation from the list or start a new message.</span>
+            <strong>{t('msg.noneSelected')}</strong>
+            <span>{t('msg.pick')}</span>
           </div>
         )}
         {error ? (
           <div className="sx-message-error" role="alert">
             <span>{error}</span>
-            <button type="button" onClick={dismissError} aria-label="Dismiss error">×</button>
+            <button type="button" onClick={dismissError} aria-label={t('msg.dismiss')}>×</button>
           </div>
         ) : null}
       </div>

@@ -1,3 +1,6 @@
+import { tNow } from '../i18n/translate.js';
+import { appLocale } from '../i18n/format.js';
+
 // Display helpers for the messaging UI. Pure functions so they can be tested
 // without rendering (and without depending on the machine's locale).
 
@@ -22,8 +25,13 @@ export function dayKey(value) {
 }
 
 function dateLabel(date, now) {
+  const sameYear = date.getFullYear() === now.getFullYear();
+  // English keeps its own short caps form (JAN 5); other languages take Intl's short date.
+  if (appLocale() !== 'en') {
+    return date.toLocaleDateString(appLocale(), sameYear ? { month: 'short', day: 'numeric' } : { year: 'numeric', month: 'short', day: 'numeric' }).toUpperCase();
+  }
   const base = `${MONTHS[date.getMonth()]} ${date.getDate()}`;
-  return date.getFullYear() === now.getFullYear() ? base : `${base}, ${date.getFullYear()}`;
+  return sameYear ? base : `${base}, ${date.getFullYear()}`;
 }
 
 /** Day divider text inside a thread: TODAY, YESTERDAY, or a short date. */
@@ -31,35 +39,35 @@ export function dayLabel(value, now = new Date()) {
   const date = parse(value);
   if (!date) return '';
   const diff = Math.round((startOfDay(now) - startOfDay(date)) / DAY_MS);
-  if (diff === 0) return 'TODAY';
-  if (diff === 1) return 'YESTERDAY';
+  if (diff === 0) return tNow('msg.today');
+  if (diff === 1) return tNow('msg.yesterday');
   return dateLabel(date, now);
 }
 
 export function clockTime(value) {
   const date = parse(value);
-  return date ? date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+  return date ? date.toLocaleTimeString(appLocale() === 'en' ? [] : appLocale(), { hour: '2-digit', minute: '2-digit' }) : '';
 }
 
 /** Compact timestamp for the conversation list: clock today, else a day label. */
 export function listTime(value, now = new Date()) {
   const date = parse(value);
   if (!date) return '';
-  const label = dayLabel(value, now);
-  return label === 'TODAY' ? clockTime(value) : label;
+  const diff = Math.round((startOfDay(now) - startOfDay(date)) / DAY_MS);
+  return diff === 0 ? clockTime(value) : dayLabel(value, now);
 }
 
 /** One-line preview of a conversation's latest message. */
 export function lastMessagePreview(conversation, viewerId) {
   const last = conversation?.last_message;
-  if (!last) return 'New conversation';
-  if (last.deleted) return 'Message deleted';
+  if (!last) return tNow('msg.newConversation');
+  if (last.deleted) return tNow('msg.deleted');
   let body;
-  if (last.kind === 'pack') body = last.pack ? `Shared a Reel Pack · ${last.pack.title}` : 'Reel Pack unavailable';
-  else if (last.kind === 'reel') body = last.post ? 'Shared a reel' : 'Reel unavailable';
+  if (last.kind === 'pack') body = last.pack ? tNow('msg.sharedPack', { title: last.pack.title }) : tNow('msg.packUnavailable');
+  else if (last.kind === 'reel') body = last.post ? tNow('msg.sharedReel') : tNow('msg.reelUnavailable');
   else if (last.kind === 'gif') body = 'GIF';
-  else body = last.text || last.content?.emote || last.content?.text || last.kind || 'New conversation';
-  return viewerId && last.sender_id === viewerId ? `You: ${body}` : body;
+  else body = last.text || last.content?.emote || last.content?.text || last.kind || tNow('msg.newConversation');
+  return viewerId && last.sender_id === viewerId ? tNow('msg.you', { body }) : body;
 }
 
 export const REPORT_REASONS = [
@@ -74,6 +82,9 @@ export const REPORT_REASONS = [
   ['privacy', 'PRIVACY'],
   ['other', 'OTHER'],
 ];
+
+/** A report reason's name in the page's language. */
+export const reasonLabel = (code) => tNow('report.' + code);
 
 /** Case-insensitive match on handle, display name and the latest message text. */
 export function matchesConversation(conversation, query) {

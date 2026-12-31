@@ -20,35 +20,24 @@ import {
 } from '../utils/authForm.js';
 import { replayPendingAction } from '../utils/replayPending.js';
 import { adTag } from '../utils/visit.js';
+import { richText, useT } from '../i18n/index.jsx';
 
-const RAIL = {
-  login: {
-    kicker: 'MEMBER ACCESS',
-    headline: ['PICK UP', 'WHERE YOU', 'LEFT OFF.'],
-    listLabel: 'What you get back',
-    items: [
-      { title: 'FOLLOWING FEED', text: 'New reels and images from the creators you follow.' },
-      { title: 'SAVED + LIKED', text: 'Everything you bookmarked, exactly where you left it.' },
-      { title: 'MESSAGES + PACKS', text: 'Your conversations, reel packs and credits.' },
-    ],
-  },
-  register: {
-    kicker: 'NEW PROFILE',
-    headline: ['MAKE YOUR', 'SIGNAL', 'HEARD.'],
-    listLabel: 'What a profile unlocks',
-    items: [
-      { title: 'PUBLISH', text: 'Share images and spatial reels with the community.' },
-      { title: 'CURATE', text: 'Group reels into packs people can follow and replay.' },
-      { title: 'CONNECT', text: 'Follow creators, comment, and message them directly.' },
-    ],
-  },
-};
+// The side rail of each tab, in the viewer's language.
+function rail(t, mode) {
+  const item = (n) => ({ title: t(`auth.${mode}.item${n}.title`), text: t(`auth.${mode}.item${n}.text`) });
+  return {
+    kicker: t(`auth.${mode}.kicker`),
+    headline: [t(`auth.${mode}.headline1`), t(`auth.${mode}.headline2`), t(`auth.${mode}.headline3`)],
+    listLabel: t(`auth.${mode}.listLabel`),
+    items: [item(1), item(2), item(3)],
+  };
+}
 
 const EMPTY_FORM = { email: '', username: '', display_name: '', identifier: '', password: '', confirm_age: false, accept_terms: false, website: '' };
 // Required on the sign-up form, in the order they appear.
 const REGISTER_FIELDS = ['email', 'username', 'password', 'confirm_age', 'accept_terms'];
 
-function validate(mode, form) {
+function validate(mode, form, t) {
   const errors = {};
   if (mode === 'register') {
     const email = validateEmail(form.email);
@@ -57,16 +46,17 @@ function validate(mode, form) {
     if (email) errors.email = email;
     if (username) errors.username = username;
     if (password) errors.password = password;
-    if (!form.confirm_age) errors.confirm_age = `You must be ${LEGAL.minimumAge} or older to create an account.`;
-    if (!form.accept_terms) errors.accept_terms = 'Agree to the Terms of Service and Privacy Policy to create an account.';
+    if (!form.confirm_age) errors.confirm_age = t('auth.ageRequired', { age: LEGAL.minimumAge });
+    if (!form.accept_terms) errors.accept_terms = t('auth.termsRequired');
   } else {
-    if (!form.identifier.trim()) errors.identifier = 'Enter your email or username.';
-    if (!form.password) errors.password = 'Enter your password.';
+    if (!form.identifier.trim()) errors.identifier = t('auth.identifierRequired');
+    if (!form.password) errors.password = t('auth.passwordRequired');
   }
   return errors;
 }
 
 export default function AuthPage({ mode = 'login' }) {
+  const t = useT();
   const isRegister = mode === 'register';
   const { user, loading, login, register } = useAuth();
   const location = useLocation();
@@ -88,7 +78,7 @@ export default function AuthPage({ mode = 'login' }) {
   const previousMode = useRef(mode);
 
   const pendingLabel = useMemo(() => describePending(readPendingAction()), []);
-  const errors = useMemo(() => validate(mode, form), [mode, form]);
+  const errors = useMemo(() => validate(mode, form, t), [mode, form, t]);
   const shownError = (name) => serverErrors[name] || (touched[name] ? errors[name] : '');
   const focusField = (name) => fields.current[name]?.focus();
 
@@ -146,7 +136,7 @@ export default function AuthPage({ mode = 'login' }) {
       return;
     }
     if (bot.needsToken) {
-      setError(isRegister ? 'Complete the bot check before creating your account.' : 'Complete the bot check before signing in.');
+      setError(isRegister ? t('auth.botBeforeCreate') : t('auth.botBeforeSignIn'));
       return;
     }
     const turnstileToken = bot.consume();
@@ -184,13 +174,13 @@ export default function AuthPage({ mode = 'login' }) {
       navigate(next, { replace: true });
     } catch (requestError) {
       const field = requestError?.detail?.field;
-      const message = requestError?.message || 'Unable to continue.';
+      const message = requestError?.message || t('auth.unableToContinue');
       if (isRegister && REGISTER_FIELDS.includes(field)) {
         setServerErrors((current) => ({ ...current, [field]: message }));
         focusField(field);
       } else if (!isRegister && requestError?.code === 'BOT_CHECK_FAILED' && !botWanted) {
         setBotWanted(true);
-        setError('Too many failed sign-ins. Complete the bot check, then sign in.');
+        setError(t('auth.tooManyFailed'));
       } else {
         setError(message);
         if (requestError?.code === 'ACCOUNT_SUSPENDED') setSuspendedHint(true);
@@ -214,12 +204,12 @@ export default function AuthPage({ mode = 'login' }) {
   const resendFromLogin = async () => {
     const identifier = form.identifier.trim();
     if (!identifier.includes('@')) {
-      setError('Enter the email you signed up with, then ask for a new verification link.');
+      setError(t('auth.resendNeedsEmail'));
       focusField('identifier');
       return;
     }
     if (bot.needsToken) {
-      setError('Complete the bot check before resending the link.');
+      setError(t('auth.botBeforeResend'));
       return;
     }
     const turnstileToken = bot.consume();
@@ -230,10 +220,10 @@ export default function AuthPage({ mode = 'login' }) {
     } catch (requestError) {
       if (requestError?.code === 'BOT_CHECK_FAILED' && !botWanted) {
         setBotWanted(true);
-        setError('Complete the bot check before resending the link.');
+        setError(t('auth.botBeforeResend'));
         return;
       }
-      setError(requestError?.message || 'Could not resend the email.');
+      setError(requestError?.message || t('auth.resendFailed'));
     } finally {
       setBusy(false);
     }
@@ -241,18 +231,18 @@ export default function AuthPage({ mode = 'login' }) {
 
   const withNext = (path) => path + '?next=' + encodeURIComponent(next);
   const tabs = [
-    { to: withNext('/login'), label: 'SIGN IN', active: !isRegister },
-    { to: withNext('/signup'), label: 'CREATE ACCOUNT', active: isRegister },
+    { to: withNext('/login'), label: t('auth.tabSignIn'), active: !isRegister },
+    { to: withNext('/signup'), label: t('auth.tabCreate'), active: isRegister },
   ];
 
   return (
     <AuthLayout
-      rail={RAIL[isRegister ? 'register' : 'login']}
+      rail={rail(t, isRegister ? 'register' : 'login')}
       tabs={tabs}
-      title={sent ? 'CHECK YOUR EMAIL' : isRegister ? 'CREATE PROFILE' : 'SIGN IN'}
+      title={sent ? t('auth.titleCheckEmail') : isRegister ? t('auth.titleCreate') : t('auth.titleSignIn')}
       intro={sent ? null : isRegister
-        ? 'Publish images and reels, follow creators, and keep your interactions attached to your profile.'
-        : 'Continue to your profile, Following feed, and saved posts.'}
+        ? t('auth.introCreate')
+        : t('auth.introSignIn')}
     >
       {sent ? (
         <CheckEmailView
@@ -264,14 +254,14 @@ export default function AuthPage({ mode = 'login' }) {
       ) : (
       <>
       {pendingLabel ? (
-        <AuthNotice tone="info">ONCE YOU&apos;RE {isRegister ? 'SET UP' : 'SIGNED IN'}, WE&apos;LL {pendingLabel}.</AuthNotice>
+        <AuthNotice tone="info">{t(isRegister ? 'pending.onceSetUp' : 'pending.onceSignedIn', { action: pendingLabel })}</AuthNotice>
       ) : null}
 
       <form onSubmit={submit} className="sx-au-form" noValidate>
         {isRegister ? (
           <>
             <AuthField
-              label="EMAIL"
+              label={t('auth.email')}
               type="email"
               autoComplete="email"
               autoCapitalize="none"
@@ -281,7 +271,7 @@ export default function AuthPage({ mode = 'login' }) {
               {...bind('email')}
             />
             <AuthField
-              label="USERNAME"
+              label={t('auth.username')}
               prefix="@"
               autoComplete="username"
               autoCapitalize="none"
@@ -289,20 +279,20 @@ export default function AuthPage({ mode = 'login' }) {
               spellCheck={false}
               maxLength={USERNAME_MAX}
               placeholder="your_handle"
-              hint="3–30 characters · a–z, 0–9, underscore"
+              hint={t('auth.usernameHint')}
               suffix={<span className="sx-au-count" aria-hidden="true">{form.username.length}/{USERNAME_MAX}</span>}
               {...bind('username')}
             />
             <AuthField
-              label="DISPLAY NAME"
-              aside={<span className="sx-au-optional">OPTIONAL</span>}
+              label={t('auth.displayName')}
+              aside={<span className="sx-au-optional">{t('auth.optional')}</span>}
               autoComplete="name"
               maxLength={DISPLAY_NAME_MAX}
-              placeholder={form.username || 'Defaults to your username'}
+              placeholder={form.username || t('auth.displayNameDefault')}
               value={form.display_name}
               onChange={update('display_name')}
             />
-            <PasswordField label="PASSWORD" autoComplete="new-password" {...bind('password')} />
+            <PasswordField label={t('auth.password')} autoComplete="new-password" {...bind('password')} />
             <PasswordRules password={form.password} />
             <div className="sx-au-hp" aria-hidden="true">
               <label>
@@ -317,18 +307,18 @@ export default function AuthPage({ mode = 'login' }) {
                 />
               </label>
             </div>
-            <AuthCheckbox {...bindBox('confirm_age')}>I am {LEGAL.minimumAge} or older</AuthCheckbox>
+            <AuthCheckbox {...bindBox('confirm_age')}>{t('auth.ageBox', { age: LEGAL.minimumAge })}</AuthCheckbox>
             <AuthCheckbox {...bindBox('accept_terms')}>
-              I agree to the{' '}
-              <Link className="sx-au-link" to="/terms" target="_blank" rel="noopener">Terms of Service</Link>
-              {' '}and{' '}
-              <Link className="sx-au-link" to="/privacy" target="_blank" rel="noopener">Privacy Policy</Link>.
+              {richText(t('auth.agree'), {
+                terms: <Link className="sx-au-link" to="/terms" target="_blank" rel="noopener">{t('terms.tos')}</Link>,
+                privacy: <Link className="sx-au-link" to="/privacy" target="_blank" rel="noopener">{t('terms.privacy')}</Link>,
+              })}
             </AuthCheckbox>
           </>
         ) : (
           <>
             <AuthField
-              label="EMAIL OR USERNAME"
+              label={t('auth.emailOrUsername')}
               autoComplete="username"
               autoCapitalize="none"
               autoCorrect="off"
@@ -336,9 +326,9 @@ export default function AuthPage({ mode = 'login' }) {
               {...bind('identifier')}
             />
             <PasswordField
-              label="PASSWORD"
+              label={t('auth.password')}
               autoComplete="current-password"
-              aside={<Link className="sx-au-link" to="/forgot-password">FORGOT PASSWORD?</Link>}
+              aside={<Link className="sx-au-link" to="/forgot-password">{t('auth.forgot')}</Link>}
               {...bind('password')}
             />
           </>
@@ -351,27 +341,27 @@ export default function AuthPage({ mode = 'login' }) {
         {error ? <AuthNotice tone="err">{error}</AuthNotice> : null}
         {!isRegister && unverifiedHint ? (
           <p className="sx-au-hint">
-            Signed up but never opened the verification email?{' '}
-            <button type="button" className="sx-au-link sx-au-linkbtn" onClick={resendFromLogin} disabled={busy}>Resend the link</button>
+            {t('auth.unverified')}{' '}
+            <button type="button" className="sx-au-link sx-au-linkbtn" onClick={resendFromLogin} disabled={busy}>{t('auth.resend')}</button>
           </p>
         ) : null}
         {!isRegister && suspendedHint ? (
           <p className="sx-au-hint">
-            Think this was a mistake?{' '}
-            <Link className="sx-au-link" to="/support?category=appeal">Appeal on the Support page</Link>
+            {t('auth.mistake')}{' '}
+            <Link className="sx-au-link" to="/support?category=appeal">{t('auth.appeal')}</Link>
           </p>
         ) : null}
-        <SubmitButton busy={busy}>{isRegister ? 'CREATE ACCOUNT' : 'SIGN IN'}</SubmitButton>
+        <SubmitButton busy={busy}>{isRegister ? t('auth.submitCreate') : t('auth.submitSignIn')}</SubmitButton>
       </form>
 
       <div className="sx-au-foot">
         <span>
-          {isRegister ? 'Already have an account? ' : 'New to ECHO? '}
+          {isRegister ? t('auth.haveAccount') : t('auth.newToEcho')}
           <Link className="sx-au-link" to={withNext(isRegister ? '/login' : '/signup')}>
-            {isRegister ? 'Sign in' : 'Create one'}
+            {isRegister ? t('auth.signIn') : t('auth.createOne')}
           </Link>
         </span>
-        <Link className="sx-au-link sx-au-link--quiet" to={next}>← CONTINUE BROWSING</Link>
+        <Link className="sx-au-link sx-au-link--quiet" to={next}>{t('auth.continueBrowsing')}</Link>
       </div>
       </>
       )}

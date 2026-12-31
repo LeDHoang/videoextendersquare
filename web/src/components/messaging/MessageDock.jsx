@@ -4,6 +4,7 @@ import { useMessaging } from '../../hooks/MessagingContext.jsx';
 import { useAuth } from '../../hooks/AuthContext.jsx';
 import { IndustrialMessageIcon } from '../icons/index.jsx';
 import MessagingPanel from './MessagingPanel.jsx';
+import { useT } from '../../i18n/index.jsx';
 
 const GLYPH_PATHS = {
   minimize: 'M5 12h14',
@@ -20,6 +21,7 @@ function DockGlyph({ kind }) {
 }
 
 export default function MessageDock() {
+  const t = useT();
   const navigate = useNavigate();
   const { user } = useAuth();
   const messaging = useMessaging();
@@ -50,26 +52,26 @@ export default function MessageDock() {
           if (messaging.selectedId) messaging.loadConversation(messaging.selectedId).catch(() => {});
         }}
         // Starts with the words on the key, so voice control finds it by what it shows.
-        aria-label={(unread ? `MESSAGE ${unread > 99 ? '99+' : unread} unread` : 'MESSAGE') + ', open compact messages'}
+        aria-label={(unread ? t('dock.unread', { count: unread > 99 ? '99+' : unread }) : t('dock.message')) + t('dock.open')}
       >
         <IndustrialMessageIcon className="sx-message-launcher-icon" />
-        MESSAGE {unread ? <span>{unread > 99 ? '99+' : unread}</span> : null}
+        {t('dock.message')} {unread ? <span>{unread > 99 ? '99+' : unread}</span> : null}
       </button>
     );
   }
   return (
-    <section className={`sx-message-dock ${messaging.dockMinimized ? 'sx-minimized' : ''}`} aria-label="Compact messages">
+    <section className={`sx-message-dock ${messaging.dockMinimized ? 'sx-minimized' : ''}`} aria-label={t('dock.compact')}>
       <header>
         <button
           type="button"
           className="sx-message-dock-title"
           ref={titleRef}
-          title="Open the full messages page"
+          title={t('dock.full')}
           onClick={() => navigate(messaging.selectedId ? `/messages/${encodeURIComponent(messaging.selectedId)}` : '/messages')}
         >
-          <IndustrialMessageIcon className="sx-message-dock-icon" />MESSAGES
+          <IndustrialMessageIcon className="sx-message-dock-icon" />{t('msg.title')}
         </button>
-        {unread ? <span className="sx-message-dock-status sx-hot">{unread} UNREAD</span> : null}
+        {unread ? <span className="sx-message-dock-status sx-hot">{t('dock.unreadCount', { count: unread })}</span> : null}
         <button
           type="button"
           onClick={() => {
@@ -77,11 +79,11 @@ export default function MessageDock() {
             messaging.setDockMinimized(!messaging.dockMinimized);
             if (expanding && messaging.selectedId) messaging.loadConversation(messaging.selectedId).catch(() => {});
           }}
-          aria-label={messaging.dockMinimized ? 'Expand messages' : 'Minimize messages'}
+          aria-label={messaging.dockMinimized ? t('dock.expand') : t('dock.minimize')}
         >
           <DockGlyph kind={messaging.dockMinimized ? 'expand' : 'minimize'} />
         </button>
-        <button type="button" onClick={() => { focusNext.current = 'launcher'; messaging.setDockOpen(false); }} aria-label="Close messages">
+        <button type="button" onClick={() => { focusNext.current = 'launcher'; messaging.setDockOpen(false); }} aria-label={t('dock.close')}>
           <DockGlyph kind="close" />
         </button>
       </header>

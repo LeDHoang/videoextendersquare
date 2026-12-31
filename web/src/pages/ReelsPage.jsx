@@ -9,6 +9,7 @@ import { ControlRailSkeleton, ReelsPlayerSkeleton } from '../components/ui/Skele
 import { useAuth } from '../hooks/AuthContext.jsx';
 import { VrIcon } from '../components/icons/index.jsx';
 import { FORMAT_FILTER_LABELS } from '../utils/mediaFormat.js';
+import { useT } from '../i18n/index.jsx';
 
 const SORTS = [
   { label: 'FOR YOU', value: 'for_you' },
@@ -46,6 +47,7 @@ function sortFrom(params) {
 }
 
 export default function ReelsPage() {
+  const t = useT();
   const navigate = useNavigate();
   const routeLocation = useLocation();
   // /reels/<post id> is a reel's own address; ?post=<id> still works.
@@ -278,11 +280,11 @@ export default function ReelsPage() {
 
   return (
     <div className="sx-reels-page sx-wide-page">
-      <Hero title="REELS" />
+      <Hero title={t('reels.title')} />
 
       {activeAuthor ? (
         <div className="sx-active-tag-filter" role="status">
-          <span>CREATOR FEED</span>
+          <span>{t('reels.creatorFeed')}</span>
           <strong>{'@' + activeAuthor}</strong>
           <button
             type="button"
@@ -295,33 +297,33 @@ export default function ReelsPage() {
               replaceParams(nextParams);
             }}
           >
-            CLEAR ×
+            {t('reels.clear')}
           </button>
         </div>
       ) : null}
 
       {activeTag ? (
         <div className="sx-active-tag-filter" role="status">
-          <span>TAG FEED</span>
+          <span>{t('reels.tagFeed')}</span>
           <strong>{'#' + activeTag}</strong>
           <button
             type="button"
             onClick={clearTagFilter}
           >
-            CLEAR ×
+            {t('reels.clear')}
           </button>
         </div>
       ) : null}
 
       {activeLocation ? (
         <div className="sx-active-tag-filter" role="status">
-          <span>LOCATION FEED</span>
+          <span>{t('reels.locationFeed')}</span>
           <strong>{activeLocation.toUpperCase()}</strong>
           <button
             type="button"
             onClick={clearTagFilter}
           >
-            CLEAR ×
+            {t('reels.clear')}
           </button>
         </div>
       ) : null}
@@ -333,12 +335,12 @@ export default function ReelsPage() {
           <div className="sx-control-group" style={{ flex: 1, flexWrap: 'wrap' }}>
             <Pills
               options={[
-                { label: 'FOR YOU', value: 'discover' },
-                { label: 'FOLLOWING', value: 'following' },
+                { label: t('reels.forYou'), value: 'discover' },
+                { label: t('vr.following'), value: 'following' },
               ]}
               value={feedScope}
               onChange={changeFeed}
-              ariaLabel="Feed"
+              ariaLabel={t('reels.feed')}
               className="sx-feed-switch"
             />
             {isAdmin ? (
@@ -368,12 +370,12 @@ export default function ReelsPage() {
                 ref={searchRef}
                 className="sx-input"
                 style={{ paddingRight: search ? '28px' : undefined }}
-                placeholder="Search reels, tags, creators…"
+                placeholder={t('reels.search')}
                 autoCapitalize="none"
                 autoCorrect="off"
                 spellCheck={false}
                 enterKeyHint="search"
-                aria-label="Search reels"
+                aria-label={t('reels.searchAria')}
                 value={search}
                 onChange={(e) => { clearDeepLink(); setSearch(e.target.value); }}
               />
@@ -382,7 +384,7 @@ export default function ReelsPage() {
                   type="button"
                   className="sx-search-clear"
                   onClick={() => setSearch('')}
-                  aria-label="Clear search filter"
+                  aria-label={t('reels.clearSearch')}
                 >
                   ✕
                 </button>
@@ -455,20 +457,20 @@ export default function ReelsPage() {
 
       {/* Player Mount */}
       {loadError ? (
-        <LoadFailed title="CAN’T LOAD REELS" error={loadError} onRetry={() => setRetryKey((key) => key + 1)} />
+        <LoadFailed title={t('reels.loadFailed')} error={loadError} onRetry={() => setRetryKey((key) => key + 1)} />
       ) : data === null && !playerEarly ? (
         <>
-          <ControlRailSkeleton label="Loading reels controls" />
-          <ReelsPlayerSkeleton label="Loading reels" />
+          <ControlRailSkeleton label={t('reels.loadingControls')} />
+          <ReelsPlayerSkeleton label={t('reels.loading')} />
         </>
       ) : data !== null && !videos.length && deepPost ? (
         // Opened from a link to one reel that no longer resolves: the filters are not the cause.
-        <EmptyState title="REEL NOT AVAILABLE" text="This reel may have been removed, or the link may be wrong.">
-          <Button onClick={clearDeepLink}>WATCH OTHER REELS</Button>
+        <EmptyState title={t('reels.notAvailable')} text={t('reels.notAvailableText')}>
+          <Button onClick={clearDeepLink}>{t('reels.watchOther')}</Button>
         </EmptyState>
       ) : data !== null && !videos.length && feedScope === 'following' && !debouncedSearch && !activeTag && !activeLocation && !activeAuthor && !only3d ? (
-        <EmptyState title="NOTHING FROM PEOPLE YOU FOLLOW YET" text="Follow people to see their posts here.">
-          <Button as={Link} to="/explore">FIND PEOPLE ON EXPLORE</Button>
+        <EmptyState title={t('reels.nothingFollowed')} text={t('reels.nothingFollowedText')}>
+          <Button as={Link} to="/explore">{t('reels.findPeople')}</Button>
         </EmptyState>
       ) : data !== null && !videos.length ? (
         isAdmin ? (
@@ -478,8 +480,8 @@ export default function ReelsPage() {
           />
         ) : (
           <EmptyState
-            title="NO REELS FOUND"
-            text="Try another search, or clear the creator, tag, or location filter above."
+            title={t('reels.none')}
+            text={t('reels.noneText')}
           />
         )
       ) : (

@@ -1,3 +1,4 @@
+import { tNow } from '../i18n/index.jsx';
 import { Component } from 'react';
 import { Button } from './ui/controls.jsx';
 
@@ -29,9 +30,9 @@ export default class ErrorBoundary extends Component {
       // React 19 already logs caught errors to the console; users get a plain message, not the raw error.
       return (
         <div className="sx-error-box" role="alert">
-          <div className="sx-error-title">SOMETHING WENT WRONG</div>
-          <p>This part of the page stopped working. Reloading usually fixes it.</p>
-          <Button onClick={() => window.location.reload()}>RELOAD PAGE</Button>
+          <div className="sx-error-title">{tNow('common.wrong')}</div>
+          <p>{tNow('common.wrongText')}</p>
+          <Button onClick={() => window.location.reload()}>{tNow('common.reload')}</Button>
         </div>
       );
     }

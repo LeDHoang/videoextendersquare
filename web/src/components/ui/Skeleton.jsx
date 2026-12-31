@@ -1,3 +1,4 @@
+import { tNow } from '../../i18n/index.jsx';
 // Skeleton loading primitives — shimmer = the app is working.
 // Idle "awaiting input" states keep the StudioLoading watermark instead.
 //
@@ -42,7 +43,7 @@ export function SkeletonLines({ count = 3, gap = 8, lastWidth = '62%' }) {
 }
 
 // Filter/control rail placeholder (Reels + Explore headers).
-export function ControlRailSkeleton({ label = 'Loading controls' }) {
+export function ControlRailSkeleton({ label = tNow('skel.controls') }) {
   return (
     <div className="sx-control-rail-stacked" role="status" aria-busy="true" aria-label={label}>
       <SrOnly text={`${label}…`} />
@@ -62,7 +63,7 @@ export function ControlRailSkeleton({ label = 'Loading controls' }) {
 // .sx-explore-grid auto-fill columns handle responsiveness and the
 // .sx-skel-grid-clip wrapper (viewport-capped, overflow hidden) clips
 // whatever doesn't fit the screen — phones see ~2-3 tiles, desktops ~6-9.
-export function ExploreGridSkeleton({ label = 'Loading reels' }) {
+export function ExploreGridSkeleton({ label = tNow('skel.reels') }) {
   return (
     <div className="sx-skel-grid-clip" role="status" aria-busy="true" aria-label={label}>
       <SrOnly text={`${label}…`} />
@@ -77,7 +78,7 @@ export function ExploreGridSkeleton({ label = 'Loading reels' }) {
 
 // Reels/VR player placeholder — same square sizing as the live mount
 // (#sxReelsRoot .reels-phone-frame: min(92vw, 84vh, 860px)).
-export function ReelsPlayerSkeleton({ label = 'Loading player' }) {
+export function ReelsPlayerSkeleton({ label = tNow('skel.player') }) {
   return (
     <div
       className="sx-skel-player"
@@ -106,7 +107,7 @@ export function ReelsPlayerSkeleton({ label = 'Loading player' }) {
 }
 
 // Generic hero + content placeholder (route transitions).
-export function SectionSkeleton({ label = 'Loading section', compact = false }) {
+export function SectionSkeleton({ label = tNow('skel.section'), compact = false }) {
   return (
     <div role="status" aria-busy="true" aria-label={label}>
       <SrOnly text={`${label}…`} />
