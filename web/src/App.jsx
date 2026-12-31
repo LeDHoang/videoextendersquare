@@ -4,6 +4,7 @@ import AppShell from './components/layout/AppShell.jsx';
 import { SectionSkeleton } from './components/ui/Skeleton.jsx';
 import RequireAuth from './components/auth/RequireAuth.jsx';
 import { useDocumentTitle, routeTitle, leaveServerTitle } from './hooks/useDocumentTitle.js';
+import { useI18n } from './i18n/index.jsx';
 
 const HomePage = lazy(() => import('./pages/HomePage.jsx'));
 const LandingPage = lazy(() => import('./pages/LandingPage.jsx'));
@@ -44,6 +45,7 @@ export default function App() {
   useEffect(() => {
     if (navigationType === 'PUSH') leaveServerTitle();
   }, [navigationType, pathname]);
+  useI18n(); // the title follows a change of language
   useDocumentTitle(routeTitle(pathname), { keepServerTitle: true });
   return (
     <Suspense fallback={<SectionSkeleton label="Loading page" />}>

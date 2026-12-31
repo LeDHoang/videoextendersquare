@@ -3,12 +3,14 @@ import { Link } from 'react-router-dom';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../hooks/AuthContext.jsx';
 import { LEGAL } from '../legal/LegalKit.jsx';
+import { richText, useT } from '../../i18n/index.jsx';
 
 /**
  * Terms the person has not accepted yet, or an age they have not confirmed (`terms_notice` from
  * /api/auth/me). It only asks: the page under it, the data download and account deletion keep working.
  */
 export default function TermsNotice() {
+  const t = useT();
   const { user, setUser } = useAuth();
   const ageRef = useRef(null);
   const [aged, setAged] = useState(false);
@@ -36,20 +38,21 @@ export default function TermsNotice() {
       document.getElementById('main-content')?.focus();
       setUser(result.user);
     } catch (requestError) {
-      setError(requestError?.message || 'Could not save this. Try again.');
+      setError(requestError?.message || t('terms.saveFailed'));
     } finally {
       setBusy(false);
     }
   };
 
-  const terms = <Link to="/terms">Terms of Service</Link>;
+  const terms = <Link to="/terms">{t('terms.tos')}</Link>;
+  const privacy = <Link to="/privacy">{t('terms.privacy')}</Link>;
   return (
-    <section className="sx-notice-banner sx-terms-notice" aria-label="Terms of Service">
+    <section className="sx-notice-banner sx-terms-notice" aria-label={t('terms.label')}>
       <form onSubmit={submit} noValidate>
         <p>
           {due.accept_terms
-            ? <>You have not accepted the current {terms} and <Link to="/privacy">Privacy Policy</Link> yet. Please read them, then accept.</>
-            : <>Please confirm your age. The {terms} say who can use ECHO.</>}
+            ? richText(t('terms.notAccepted'), { terms, privacy })
+            : richText(t('terms.confirmAge'), { terms })}
         </p>
         {due.confirm_age ? (
           <div className="sx-au-consent">
@@ -62,12 +65,12 @@ export default function TermsNotice() {
               aria-invalid={ageMissing ? 'true' : undefined}
               aria-describedby={ageMissing ? 'terms-notice-age-error' : undefined}
             />
-            <label htmlFor="terms-notice-age">I am {LEGAL.minimumAge} or older</label>
-            {ageMissing ? <p id="terms-notice-age-error" className="sx-au-msg sx-au-msg--err">Tick the box to confirm that you are {LEGAL.minimumAge} or older.</p> : null}
+            <label htmlFor="terms-notice-age">{t('terms.ageBox', { age: LEGAL.minimumAge })}</label>
+            {ageMissing ? <p id="terms-notice-age-error" className="sx-au-msg sx-au-msg--err">{t('terms.ageMissing', { age: LEGAL.minimumAge })}</p> : null}
           </div>
         ) : null}
         <button type="submit" className="sx-ps-btn sx-ps-btn--primary" disabled={busy}>
-          {busy ? 'Saving…' : due.accept_terms ? 'Accept' : 'Confirm'}
+          {busy ? t('terms.saving') : due.accept_terms ? t('terms.accept') : t('terms.confirm')}
         </button>
         {error ? <p className="sx-ps-feedback sx-ps-feedback--err" role="alert">{error}</p> : null}
       </form>

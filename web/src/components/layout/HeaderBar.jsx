@@ -9,6 +9,8 @@ import { IndustrialCreditsIcon, IndustrialLogoutIcon, LocationIcon } from '../ic
 import IconButton from '../ui/IconButton.jsx';
 import { HEADER_NAV, NAV, accountNav } from './nav.js';
 import { reelPath } from '../../utils/profileLinks.js';
+import { useT } from '../../i18n/index.jsx';
+import LanguageMenu from './LanguageMenu.jsx';
 
 function compactCount(value) {
   const count = Number(value) || 0;
@@ -67,6 +69,7 @@ function AccountAvatar({ user }) {
 }
 
 export default function HeaderBar({ onToggleSidebar, sidebarOpen = false, hidden = false }) {
+  const t = useT();
   const { user, loading: authLoading, logout } = useAuth();
   const isAdmin = user?.role === 'admin';
   const messaging = useMessaging();
@@ -259,11 +262,11 @@ export default function HeaderBar({ onToggleSidebar, sidebarOpen = false, hidden
   const renderSearchResults = () => (
     <div className="sx-command-results">
       <div className="sx-command-results-head">
-        <span>{searchVal.trim() ? 'PEOPLE + PLACES + TAGS + POSTS' : 'POPULAR DISCOVERY'}</span>
+        <span>{searchVal.trim() ? [t('header.people'), t('header.places'), t('header.tags'), t('header.posts')].join(' + ') : t('header.popular')}</span>
         <span>{searchBusy ? 'SCANNING…' : resultCount + ' FOUND'}</span>
       </div>
       <div id="sx-global-search-results" role="listbox">
-        {userSuggestions.length ? <div className="sx-command-group-label">PEOPLE</div> : null}
+        {userSuggestions.length ? <div className="sx-command-group-label">{t('header.people')}</div> : null}
         {userSuggestions.map((person, index) => (
           <button
             type="button"
@@ -285,7 +288,7 @@ export default function HeaderBar({ onToggleSidebar, sidebarOpen = false, hidden
             <span className="sx-command-result-arrow" aria-hidden="true">↗</span>
           </button>
         ))}
-        {placeSuggestions.length ? <div className="sx-command-group-label">PLACES</div> : null}
+        {placeSuggestions.length ? <div className="sx-command-group-label">{t('header.places')}</div> : null}
         {placeSuggestions.map((place, placeIndex) => {
           const index = userSuggestions.length + placeIndex;
           return (
@@ -310,7 +313,7 @@ export default function HeaderBar({ onToggleSidebar, sidebarOpen = false, hidden
             </button>
           );
         })}
-        {tagSuggestions.length ? <div className="sx-command-group-label">TAGS</div> : null}
+        {tagSuggestions.length ? <div className="sx-command-group-label">{t('header.tags')}</div> : null}
         {tagSuggestions.map((tag, tagIndex) => {
           const index = userSuggestions.length + placeSuggestions.length + tagIndex;
           return (
@@ -335,7 +338,7 @@ export default function HeaderBar({ onToggleSidebar, sidebarOpen = false, hidden
             </button>
           );
         })}
-        {postSuggestions.length ? <div className="sx-command-group-label">POSTS</div> : null}
+        {postSuggestions.length ? <div className="sx-command-group-label">{t('header.posts')}</div> : null}
         {postSuggestions.map((post, postIndex) => {
           const index = userSuggestions.length + placeSuggestions.length + tagSuggestions.length + postIndex;
           return (
@@ -363,12 +366,12 @@ export default function HeaderBar({ onToggleSidebar, sidebarOpen = false, hidden
       </div>
       {!searchBusy && searchVal.trim() && !resultCount ? (
         searchFailed
-          ? <div className="sx-command-empty" role="alert">SEARCH FAILED — TRY AGAIN</div>
-          : <div className="sx-command-empty">NO PEOPLE, PLACES, TAGS, OR POSTS FOUND</div>
+          ? <div className="sx-command-empty" role="alert">{t('header.searchFailed')}</div>
+          : <div className="sx-command-empty">{t('header.noResults')}</div>
       ) : null}
       {searchVal.trim() ? (
         <button type="button" className="sx-command-search-all" onMouseDown={(event) => event.preventDefault()} onClick={runContentSearch}>
-          <span>⌕ SEARCH ALL POSTS</span>
+          <span>{t('header.searchAll')}</span>
           <small>{'“' + searchVal.trim() + '”'}</small>
         </button>
       ) : null}
@@ -390,8 +393,8 @@ export default function HeaderBar({ onToggleSidebar, sidebarOpen = false, hidden
               setSearchOpen(false);
               setActiveIndex(-1);
             }}
-            label="Close search"
-            title="Close Search"
+            label={t('header.closeSearch')}
+            title={t('header.closeSearch')}
           >
             ←
           </IconButton>
@@ -401,7 +404,7 @@ export default function HeaderBar({ onToggleSidebar, sidebarOpen = false, hidden
               ref={searchInputRef}
               type="text"
               className="sx-command-input"
-              placeholder="SEARCH PEOPLE, TAGS, REELS…"
+              placeholder={t('header.searchPlaceholder')}
               autoCapitalize="none"
               autoCorrect="off"
               spellCheck={false}
@@ -414,7 +417,7 @@ export default function HeaderBar({ onToggleSidebar, sidebarOpen = false, hidden
               }}
               onKeyDown={handleSearchKeyDown}
               role="combobox"
-              aria-label="Search people, tags, and reels"
+              aria-label={t('header.searchLabel')}
               aria-autocomplete="list"
               aria-expanded={showSearchMenu}
               aria-controls="sx-global-search-results"
@@ -428,7 +431,7 @@ export default function HeaderBar({ onToggleSidebar, sidebarOpen = false, hidden
                   setSearchVal('');
                   searchInputRef.current?.focus();
                 }}
-                aria-label="Clear query"
+                aria-label={t('header.clearQuery')}
               >
                 ✕
               </button>
@@ -440,7 +443,7 @@ export default function HeaderBar({ onToggleSidebar, sidebarOpen = false, hidden
       ) : (
         <>
           <div className="sx-top-left">
-            <IconButton onClick={onToggleSidebar} title="Open/Close Sidebar" label="Toggle Sidebar" aria-expanded={sidebarOpen}>
+            <IconButton onClick={onToggleSidebar} title={t('header.sidebarTitle')} label={t('header.toggleSidebar')} aria-expanded={sidebarOpen}>
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" aria-hidden="true">
                 <path d="M4 7h16M4 12h16M4 17h16" />
               </svg>
@@ -450,13 +453,13 @@ export default function HeaderBar({ onToggleSidebar, sidebarOpen = false, hidden
               <span className="sx-wordmark" data-echo="ECHO">ECHO</span>
             </NavLink>
             <nav className="sx-top-nav" aria-label="Global Routes">
-              {HEADER_NAV.map(({ to, label }) => (
-                <NavLink key={to} to={to} className={({ isActive }) => 'sx-top-link ' + (isActive ? 'sx-active' : '')}>{label}</NavLink>
+              {HEADER_NAV.map(({ to, key }) => (
+                <NavLink key={to} to={to} className={({ isActive }) => 'sx-top-link ' + (isActive ? 'sx-active' : '')}>{t(key)}</NavLink>
               ))}
             </nav>
-            <button type="button" className="sx-top-vr-btn" onClick={enterVr} title="Enter VR" aria-label="Enter VR">
+            <button type="button" className="sx-top-vr-btn" onClick={enterVr} title={t('header.enterVr')} aria-label={t('header.enterVr')}>
               <NAV.reels.Icon className="sx-top-vr-icon" aria-hidden="true" />
-              <span className="sx-top-vr-label">Enter VR</span>
+              <span className="sx-top-vr-label">{t('header.enterVr')}</span>
             </button>
           </div>
 
@@ -467,7 +470,7 @@ export default function HeaderBar({ onToggleSidebar, sidebarOpen = false, hidden
                 ref={searchInputRef}
                 type="text"
                 className="sx-command-input"
-                placeholder="SEARCH PEOPLE, TAGS, REELS…"
+                placeholder={t('header.searchPlaceholder')}
                 autoCapitalize="none"
                 autoCorrect="off"
                 spellCheck={false}
@@ -481,7 +484,7 @@ export default function HeaderBar({ onToggleSidebar, sidebarOpen = false, hidden
                 onFocus={() => setSearchOpen(true)}
                 onKeyDown={handleSearchKeyDown}
                 role="combobox"
-                aria-label="Search people, tags, and reels"
+                aria-label={t('header.searchLabel')}
                 aria-autocomplete="list"
                 aria-expanded={showSearchMenu}
                 aria-controls="sx-global-search-results"
@@ -503,8 +506,8 @@ export default function HeaderBar({ onToggleSidebar, sidebarOpen = false, hidden
                 setMobileSearchOpen(true);
                 setSearchOpen(true);
               }}
-              title="Search"
-              label="Open Search"
+              title={t('header.search')}
+              label={t('header.openSearch')}
             >
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" aria-hidden="true">
                 <circle cx="10.5" cy="10.5" r="6" />
@@ -521,17 +524,17 @@ export default function HeaderBar({ onToggleSidebar, sidebarOpen = false, hidden
                 <NavLink
                   to={NAV.upload.to}
                   className="sx-top-action-btn sx-desktop-only"
-                  title="Open the Upload page"
+                  title={t('header.uploadTitle')}
                 >
-                  {NAV.upload.label}
+                  {t(NAV.upload.key)}
                 </NavLink>
                 <IconButton
                   as={NavLink}
                   to={NAV.upload.to}
                   variant="primary"
                   className="sx-mobile-tablet-only"
-                  title="Upload Video or Image"
-                  label={NAV.upload.label}
+                  title={t('header.uploadMobileTitle')}
+                  label={t(NAV.upload.key)}
                 >
                   <NAV.upload.Icon className="sx-top-btn-svg" />
                 </IconButton>
@@ -543,7 +546,7 @@ export default function HeaderBar({ onToggleSidebar, sidebarOpen = false, hidden
                 className="sx-top-action-btn"
                 onClick={() => navigate('/login?next=' + encodeURIComponent(location.pathname + location.search))}
               >
-                SIGN IN
+                {t('header.signIn')}
               </button>
             )}
 
@@ -552,8 +555,8 @@ export default function HeaderBar({ onToggleSidebar, sidebarOpen = false, hidden
                 <NavLink
                   to={NAV.credits.to}
                   className={`sx-top-credits-pill${awardFlash ? ' is-awarded' : ''}${awardFlash?.jackpot ? ' is-jackpot' : ''}${awardFlash?.jackpot === 'mega' ? ' is-mega' : ''}`}
-                  title="Open ECHO Credits wallet"
-                  aria-label={wallet?.available_credits != null ? `${wallet.available_credits} credits` : NAV.credits.label}
+                  title={t('header.walletTitle')}
+                  aria-label={wallet?.available_credits != null ? t('header.creditsCount', { count: wallet.available_credits }) : t(NAV.credits.key)}
                 >
                   <NAV.credits.Icon className="sx-top-btn-svg" />
                   <span>{wallet?.available_credits ?? '—'}</span>
@@ -566,8 +569,8 @@ export default function HeaderBar({ onToggleSidebar, sidebarOpen = false, hidden
                 <IconButton
                   as={NavLink}
                   to={NAV.messages.to}
-                  title="Open messages"
-                  label={messaging.unread.total ? `${NAV.messages.label}, ${messaging.unread.total} unread` : NAV.messages.label}
+                  title={t('header.messagesTitle')}
+                  label={messaging.unread.total ? t('nav.unread', { label: t(NAV.messages.key), count: messaging.unread.total }) : t(NAV.messages.key)}
                 >
                   <NAV.messages.Icon className="sx-top-btn-svg" />
                   {messaging.unread.total ? (
@@ -578,6 +581,8 @@ export default function HeaderBar({ onToggleSidebar, sidebarOpen = false, hidden
                 </IconButton>
               </>
             ) : null}
+
+            <LanguageMenu />
 
             {/* Account Menu / Sign In */}
             <div className="sx-account-menu" ref={accountRef}>
@@ -590,7 +595,7 @@ export default function HeaderBar({ onToggleSidebar, sidebarOpen = false, hidden
                     className="sx-account-trigger"
                     onClick={() => setAccountOpen((open) => !open)}
                     aria-expanded={accountOpen}
-                    label="Open account menu"
+                    label={t('header.accountMenu')}
                   >
                     <AccountAvatar user={user} />
                   </IconButton>
@@ -601,14 +606,14 @@ export default function HeaderBar({ onToggleSidebar, sidebarOpen = false, hidden
                         <small>{user.display_name}</small>
                         <Link className="sx-account-popover-credits" to={NAV.credits.to}>
                           <IndustrialCreditsIcon className="sx-account-menu-icon" />
-                          {wallet?.available_credits ?? 0} CREDITS
+                          {t('header.menuCredits', { count: wallet?.available_credits ?? 0 })}
                         </Link>
                       </div>
-                      {accountNav(user).map(({ to, label, Icon }) => (
-                        <Link key={to} to={to}>{Icon ? <Icon className="sx-account-menu-icon" /> : null}{label}</Link>
+                      {accountNav(user).map(({ to, key, Icon }) => (
+                        <Link key={to} to={to}>{Icon ? <Icon className="sx-account-menu-icon" /> : null}{t(key)}</Link>
                       ))}
                       <button type="button" onClick={async () => { await logout(); navigate('/reels'); }}>
-                        <IndustrialLogoutIcon className="sx-account-menu-icon" />Log out
+                        <IndustrialLogoutIcon className="sx-account-menu-icon" />{t('header.logOut')}
                       </button>
                     </div>
                   ) : null}

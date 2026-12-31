@@ -3,6 +3,7 @@ import { NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../../hooks/AuthContext.jsx';
 import { useMessaging } from '../../hooks/MessagingContext.jsx';
 import { BOTTOM_NAV, NAV } from './nav.js';
+import { useT } from '../../i18n/index.jsx';
 
 function Avatar({ user }) {
   const label = (user?.display_name || user?.username || '?').trim();
@@ -15,6 +16,7 @@ function Avatar({ user }) {
 
 /** Bottom tab bar for the phone-width fullscreen player (the site header is hidden there). */
 export default function MobileBottomNav() {
+  const t = useT();
   const { user } = useAuth();
   const messaging = useMessaging();
   const location = useLocation();
@@ -35,8 +37,9 @@ export default function MobileBottomNav() {
   const signInPath = '/login?next=' + encodeURIComponent(location.pathname + location.search);
 
   return (
-    <nav className="sx-bottom-nav" aria-label="Main navigation">
-      {BOTTOM_NAV.map(({ to, label, Icon }) => {
+    <nav className="sx-bottom-nav" aria-label={t('nav.main')}>
+      {BOTTOM_NAV.map(({ to, key, Icon }) => {
+        const label = t(key);
         // A playing Reel Pack belongs to Explore, so that tab stays lit while it plays.
         const inPack = to === NAV.explore.to && location.pathname.startsWith('/packs/');
         const badge = to === NAV.messages.to;
@@ -46,7 +49,7 @@ export default function MobileBottomNav() {
           to={to}
           className={({ isActive }) => 'sx-bottom-nav-item' + (isActive || inPack ? ' sx-active' : '')}
           aria-current={inPack ? 'page' : undefined}
-          aria-label={badge && unread ? `${label}, ${unread} unread` : label}
+          aria-label={badge && unread ? t('nav.unread', { label, count: unread }) : label}
         >
           <span className="sx-bottom-nav-icon">
             <Icon className="sx-bottom-nav-svg" />
@@ -59,7 +62,7 @@ export default function MobileBottomNav() {
         to={profilePath || signInPath}
         end={false}
         className={({ isActive }) => 'sx-bottom-nav-item' + (user && isActive ? ' sx-active' : '')}
-        aria-label={user ? 'Profile' : 'Sign in'}
+        aria-label={user ? t('nav.profile') : t('nav.signIn')}
       >
         <span className="sx-bottom-nav-icon">
           {user ? (

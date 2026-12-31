@@ -1,0 +1,122 @@
+/* ─── Languages ────────────────────────────────────────────────────────────
+   <html lang> is set from the viewer's pick or their device (web/src/i18n). Each
+   script gets a face that has its letters: Instrument Sans has no Vietnamese tone
+   marks, and none of the Latin faces has Chinese, Japanese or Korean. Latin letters
+   keep the house faces; the script's own face fills in the rest. The doubled :root
+   beats the :root:root token block. */
+:root:root:root:lang(vi) {
+  --sx-font-sans: 'Be Vietnam Pro', 'SX Symbols', ui-sans-serif, system-ui, -apple-system, sans-serif;
+}
+:root:root:root:lang(ja) {
+  --sx-font-display: 'Fraunces', 'Noto Sans JP', 'SX Symbols', serif;
+  --sx-font-sans: 'Instrument Sans', 'Noto Sans JP', 'SX Symbols', ui-sans-serif, system-ui, sans-serif;
+  --sx-font-mono: 'IBM Plex Mono', 'Noto Sans JP', ui-monospace, monospace;
+}
+:root:root:root:lang(ko) {
+  --sx-font-display: 'Fraunces', 'Noto Sans KR', 'SX Symbols', serif;
+  --sx-font-sans: 'Instrument Sans', 'Noto Sans KR', 'SX Symbols', ui-sans-serif, system-ui, sans-serif;
+  --sx-font-mono: 'IBM Plex Mono', 'Noto Sans KR', ui-monospace, monospace;
+}
+:root:root:root:lang(zh-Hans) {
+  --sx-font-display: 'Fraunces', 'Noto Sans SC', 'SX Symbols', serif;
+  --sx-font-sans: 'Instrument Sans', 'Noto Sans SC', 'SX Symbols', ui-sans-serif, system-ui, sans-serif;
+  --sx-font-mono: 'IBM Plex Mono', 'Noto Sans SC', ui-monospace, monospace;
+}
+:root:root:root:lang(zh-Hant) {
+  --sx-font-display: 'Fraunces', 'Noto Sans TC', 'SX Symbols', serif;
+  --sx-font-sans: 'Instrument Sans', 'Noto Sans TC', 'SX Symbols', ui-sans-serif, system-ui, sans-serif;
+  --sx-font-mono: 'IBM Plex Mono', 'Noto Sans TC', ui-monospace, monospace;
+}
+
+/* Chinese, Japanese and Korean have no capitals, and wide tracking pulls their
+   characters apart, so the labels drawn in spaced capitals close up. */
+:root:is(:lang(ja), :lang(ko), :lang(zh)) :is(.sx-top-link, .sx-top-action-btn, .sx-account-popover > :is(a, button),
+  .sx-sidebar-nav-label, .sx-sidebar-card-title, .sx-sidebar-credits-label, .sx-footer-link, .sx-command-group-label,
+  .sx-au-kicker, .sx-au-tab, .sx-au-title, .sx-ps-btn) {
+  letter-spacing: 0;
+}
+
+/* The switch itself: globe and the language's short name, at the top right. */
+.sx-lang-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--sx-rule-strong);
+  background: transparent;
+  color: var(--sx-ink-2);
+  font: 700 var(--sx-t-eyebrow)/1 var(--sx-font-mono);
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.sx-lang-btn:hover,
+.sx-lang-btn[aria-expanded='true'] {
+  color: var(--sx-ink);
+  background: var(--sx-surface-hover);
+}
+.sx-lang-btn:focus-visible {
+  outline: 2px solid var(--sx-accent);
+  outline-offset: 2px;
+}
+.sx-lang-popover {
+  width: 200px;
+}
+.sx-lang-popover > button {
+  text-transform: none;
+  letter-spacing: 0;
+}
+.sx-lang-check {
+  display: inline-block;
+  width: 12px;
+  color: var(--sx-accent);
+}
+/* Phones: the globe alone, so the bar keeps room for upload and the avatar. */
+@media (max-width: 640px) {
+  .sx-lang-btn-code {
+    display: none;
+  }
+  .sx-lang-btn {
+    padding: 0 8px;
+  }
+}
+
+/* The sidebar's language row: label left, the picker at the right end like the theme switch. */
+.sx-lang-row {
+  width: 100%;
+  cursor: pointer;
+}
+.sx-lang-select {
+  margin-left: auto;
+  max-width: 55%;
+  min-height: 32px;
+  padding: 2px 6px;
+  border: 1px solid var(--sx-rule-strong);
+  background: var(--sx-surface);
+  color: var(--sx-ink);
+  font: 600 16px/1.2 var(--sx-font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+}
+.sx-lang-select:focus-visible {
+  outline: var(--sx-focus-ring);
+  outline-offset: var(--sx-focus-offset);
+}
+
+/* Small phones: the signed-in header has no room for another control (see the 460px
+   wordmark rule in global.css), so the switch lives in the sidebar menu there. */
+@media (max-width: 480px) {
+  .sx-top-bar .sx-lang-menu {
+    display: none;
+  }
+}
+
+/* Translations run longer than English: these fixed-height buttons may take a second line. */
+:root:not(:lang(en)) .sx-sidebar-billing-btn {
+  height: auto;
+  min-height: 38px;
+  padding-block: 6px;
+  line-height: 1.25;
+  text-align: center;
+}

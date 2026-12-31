@@ -4,6 +4,7 @@ import { RawIcon } from '../icons/RawIcon.jsx';
 import instagram from '../icons/svg/social-instagram.svg?raw';
 import reddit from '../icons/svg/social-reddit.svg?raw';
 import x from '../icons/svg/social-x.svg?raw';
+import { useT } from '../../i18n/index.jsx';
 
 const SOCIALS = [
   ['ECHO on X', 'https://x.com/EchoMultiHQ', x],
@@ -11,7 +12,22 @@ const SOCIALS = [
   ['ECHO on Reddit', 'https://www.reddit.com/user/JackHoangEcho/', reddit],
 ];
 
+const LINKS = [
+  ['/about', 'footer.about'],
+  ['/share-vr180-360-video', 'footer.share'],
+  ['/vr-social-media', 'footer.vrSocial'],
+  ['/vr180-videos', 'footer.vr180'],
+  ['/360-videos', 'footer.v360'],
+  ['/guides', 'footer.guides'],
+  ['/terms', 'footer.terms'],
+  ['/privacy', 'footer.privacy'],
+  ['/rules', 'footer.rules'],
+  ['/pricing', 'footer.pricing'],
+  ['/support', 'footer.support'],
+];
+
 export default function Footer() {
+  const t = useT();
   return (
     <footer className="sx-footer">
       <div className="sx-footer-inner">
@@ -29,7 +45,10 @@ export default function Footer() {
           </div>
         </div>
         <p className="sx-footer-legal">
-          © {new Date().getFullYear()} ECHO Inc. · <NavLink to="/about" className="sx-footer-link">ABOUT</NavLink> · <NavLink to="/share-vr180-360-video" className="sx-footer-link">SHARE VR180 &amp; 360° VIDEO</NavLink> · <NavLink to="/vr-social-media" className="sx-footer-link">VR SOCIAL MEDIA</NavLink> · <NavLink to="/vr180-videos" className="sx-footer-link">VR180 VIDEOS</NavLink> · <NavLink to="/360-videos" className="sx-footer-link">360° VIDEOS</NavLink> · <NavLink to="/guides" className="sx-footer-link">GUIDES</NavLink> · <NavLink to="/terms" className="sx-footer-link">TERMS</NavLink> · <NavLink to="/privacy" className="sx-footer-link">PRIVACY</NavLink> · <NavLink to="/rules" className="sx-footer-link">RULES</NavLink> · <NavLink to="/pricing" className="sx-footer-link">PRICING</NavLink> · <NavLink to="/support" className="sx-footer-link">SUPPORT</NavLink>
+          © {new Date().getFullYear()} ECHO Inc.
+          {LINKS.map(([to, key]) => (
+            <span key={to}> · <NavLink to={to} className="sx-footer-link">{t(key)}</NavLink></span>
+          ))}
         </p>
       </div>
     </footer>

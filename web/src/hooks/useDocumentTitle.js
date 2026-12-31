@@ -1,6 +1,28 @@
 import { useEffect } from 'react';
+import { tNow } from '../i18n/translate.js';
 
 const BASE = 'ECHO';
+
+// App routes named in the viewer's language; the guides, legal and landing pages
+// keep their English names, as their text is English.
+const TITLE_KEYS = {
+  '/image': 'title.image',
+  '/video': 'title.video',
+  '/reels': 'title.reels',
+  '/reels/immersive-preview': 'title.immersive',
+  '/explore': 'title.explore',
+  '/login': 'title.signIn',
+  '/signup': 'title.signUp',
+  '/forgot-password': 'title.reset',
+  '/reset-password': 'title.reset',
+  '/packs/new': 'title.newPack',
+  '/settings/profile': 'title.settings',
+  '/messages': 'title.messages',
+  '/wallet': 'title.credits',
+  '/upload': 'title.upload',
+  '/verify-email': 'title.verify',
+  '/confirm-email': 'title.confirm',
+};
 
 const STATIC_TITLES = {
   '/image': 'Image',
@@ -50,22 +72,23 @@ function decode(part) {
 // Page name for a pathname, or '' for the bare brand title (only the home page).
 export function routeTitle(pathname) {
   const path = (pathname || '/').replace(/\/+$/, '') || '/';
+  if (TITLE_KEYS[path]) return tNow(TITLE_KEYS[path]);
   if (STATIC_TITLES[path]) return STATIC_TITLES[path];
   const parts = path.split('/').filter(Boolean).map(decode);
   // Each route has an exact depth; a deeper path is the 404 page.
   const depth = parts.length;
   if (depth === 3 && parts[0] === 'explore' && parts[1] === 'tag') return `#${parts[2]}`;
   // The slug is not a name; LocationExplorePage sets the place name once it loads.
-  if (depth === 3 && parts[0] === 'explore' && parts[1] === 'location') return 'Location';
+  if (depth === 3 && parts[0] === 'explore' && parts[1] === 'location') return tNow('title.location');
   if (depth === 2 && parts[0] === 'profile') return `@${parts[1]}`;
-  if (depth === 3 && parts[0] === 'packs' && parts[2] === 'edit') return 'Edit reel pack';
-  if (depth === 2 && parts[0] === 'packs') return 'Reel pack';
+  if (depth === 3 && parts[0] === 'packs' && parts[2] === 'edit') return tNow('title.editPack');
+  if (depth === 2 && parts[0] === 'packs') return tNow('title.pack');
   if (depth === 2 && parts[0] === 'guides') return 'Guide';
-  if (depth === 2 && parts[0] === 'messages') return 'Messages';
-  if (depth === 2 && parts[0] === 'reels') return 'Reels';
+  if (depth === 2 && parts[0] === 'messages') return tNow('title.messages');
+  if (depth === 2 && parts[0] === 'reels') return tNow('title.reels');
   // Every route in App.jsx is named above, so anything else is the catch-all 404 page.
   // NotFoundPage cannot set this itself: App's effect runs after its child's and would overwrite it.
-  return path === '/' ? '' : 'Page not found';
+  return path === '/' ? '' : tNow('title.notFound');
 }
 
 // The page's own title as the server wrote it (server/seo adds a canonical link with it),

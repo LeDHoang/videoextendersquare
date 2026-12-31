@@ -8,6 +8,9 @@ import { IndustrialCreditsIcon, IndustrialMoonIcon, IndustrialSunIcon } from '..
 import { SonarMaze } from '../auth/SonarMaze.jsx';
 import { NAV, SIDEBAR_NAV, savedNav } from './nav.js';
 import { useTheme } from '../../theme.js';
+import { useT } from '../../i18n/index.jsx';
+import { LanguageRow } from './LanguageMenu.jsx';
+import { formatNumber, formatTime } from '../../i18n/format.js';
 
 const MODEL_FIELDS = [
   { key: 'outpaint_vid', label: 'VIDEO OUTPAINT' },
@@ -27,6 +30,7 @@ function queryMatches(to, search) {
 const FOCUSABLE = 'a[href], button:not(:disabled), select:not(:disabled), textarea:not(:disabled), input:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
 export default function Sidebar({ health, config, setModels, isOpen, onClose }) {
+  const t = useT();
   const { user } = useAuth();
   // Engine probes and telemetry are operator detail: staff only, and only where the build shows dev tools.
   const showDevTools = !hideDevTools() && (user?.role === 'admin' || user?.role === 'moderator');
@@ -160,7 +164,7 @@ export default function Sidebar({ health, config, setModels, isOpen, onClose }) 
   const refreshedAt = health?.refreshed_at;
   const fromCache = health?.from_cache;
   const refreshedLabel = refreshedAt
-    ? `UPDATED ${new Date(refreshedAt * 1000).toLocaleTimeString()}${fromCache ? ' · CACHED' : ' · LIVE'}`
+    ? `UPDATED ${formatTime(new Date(refreshedAt * 1000))}${fromCache ? ' · CACHED' : ' · LIVE'}`
     : null;
 
   return (
@@ -169,13 +173,13 @@ export default function Sidebar({ health, config, setModels, isOpen, onClose }) 
       <div className="sx-sidebar-header">
         {isOpen ? (
           <>
-            <span className="sx-sidebar-title">Menu</span>
+            <span className="sx-sidebar-title">{t('sidebar.menu')}</span>
             <button
               type="button"
               className="sx-sidebar-close-btn"
               onClick={onClose}
-              aria-label="Close Settings Drawer"
-              title="Close Settings"
+              aria-label={t('sidebar.close')}
+              title={t('sidebar.closeTitle')}
             >
               ✕
             </button>
@@ -189,7 +193,7 @@ export default function Sidebar({ health, config, setModels, isOpen, onClose }) 
           ...SIDEBAR_NAV.filter((item) => !item.adminOnly || user?.role === 'admin'),
           ...(user ? [savedNav(user), NAV.settings] : []),
           NAV.about,
-        ].map(({ to, label, Icon }) => (
+        ].map(({ to, key, Icon }) => (
           <NavLink
             key={to}
             to={to}
@@ -200,7 +204,7 @@ export default function Sidebar({ health, config, setModels, isOpen, onClose }) 
           >
             <Icon className="sx-sidebar-icon-svg" />
             <span className="sx-sidebar-nav-label">
-              {label}
+              {t(key)}
             </span>
           </NavLink>
         ))}
@@ -212,14 +216,15 @@ export default function Sidebar({ health, config, setModels, isOpen, onClose }) 
           type="button"
           role="switch"
           aria-checked={theme === 'dark'}
-          aria-label="Dark theme"
+          aria-label={t('sidebar.darkTheme')}
           className="sx-sidebar-nav-card sx-theme-row"
           onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
         >
           {theme === 'dark' ? <IndustrialMoonIcon /> : <IndustrialSunIcon />}
-          <span className="sx-sidebar-nav-label">Dark mode</span>
+          <span className="sx-sidebar-nav-label">{t('sidebar.darkMode')}</span>
           <span className="sx-theme-switch" aria-hidden="true" />
         </button>
+        <LanguageRow />
       </div>
 
       {/* ─── Account Billing Module ───────────────────────── */}
@@ -230,13 +235,13 @@ export default function Sidebar({ health, config, setModels, isOpen, onClose }) 
             <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <path d="M13 2L4 14h6l-1 8 9-12h-6z" />
             </svg>
-            ECHO CREDITS & KEY
+            {t('sidebar.creditsAndKey')}
           </span>
         </div>
 
         {/* Hero Credits Stat Box: just the balance, no money equivalent */}
         <div className="sx-sidebar-credits-hero">
-          <span className="sx-sidebar-credits-label">CREDITS AVAILABLE</span>
+          <span className="sx-sidebar-credits-label">{t('sidebar.creditsAvailable')}</span>
           <div className="sx-sidebar-credits-row">
             <div className="sx-sidebar-credits-icon-wrap" aria-hidden="true">
               <IndustrialCreditsIcon className="sx-sidebar-icon-svg" />
@@ -246,7 +251,7 @@ export default function Sidebar({ health, config, setModels, isOpen, onClose }) 
                 user && (wallet?.available_credits ?? 0) > 0 ? 'sx-sidebar-credits-num--accent' : ''
               }`}
             >
-              {user ? (wallet?.available_credits ?? 0).toLocaleString() : '—'}
+              {user ? formatNumber(wallet?.available_credits ?? 0) : '—'}
             </span>
           </div>
         </div>
@@ -268,7 +273,7 @@ export default function Sidebar({ health, config, setModels, isOpen, onClose }) 
               className="sx-sidebar-key-badge sx-sidebar-key-badge--none"
               title="Using shared platform credits pool"
             >
-              SHARED POOL
+              {t('sidebar.sharedPool')}
             </span>
           )}
         </div>
@@ -279,7 +284,7 @@ export default function Sidebar({ health, config, setModels, isOpen, onClose }) 
           to={user ? '/wallet' : '/login?next=%2Fwallet'}
           onClick={() => onClose?.()}
         >
-          <span>{user ? 'MANAGE CREDITS / KEY' : 'SIGN IN TO TOP UP'}</span>
+          <span>{user ? t('sidebar.manage') : t('sidebar.signInToTopUp')}</span>
           <IndustrialCreditsIcon className="sx-btn-icon" aria-hidden="true" />
         </Link>
       </div>
