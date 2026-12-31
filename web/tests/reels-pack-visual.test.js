@@ -7,10 +7,16 @@ import test from 'node:test';
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..', '..');
 const read = (rel) => readFileSync(join(root, rel), 'utf-8');
+// Page words live in the English table; a page shows one by its key.
+const english = read('web/src/i18n/locales/en.js');
+const saysKey = (src, key, text) => {
+  assert.match(src, new RegExp(`t\\('${key.replace('.', '\\.')}'`));
+  assert.ok(english.includes(`"${key}": "${text}"`), `${key} is ${text}`);
+};
 
 test('PackCover uses a persistent REEL PACK label and never raw video urls', () => {
   const src = read('web/src/components/packs/PackCover.jsx');
-  assert.match(src, /REEL PACK/);
+  saysKey(src, 'common.reelPackCaps', 'REEL PACK');
   assert.doesNotMatch(src, /<span className="sx-pack-cover-label">PACK<\/span>/);
   assert.match(src, /poster_url \|\| post\.preview_url/);
 });
@@ -44,10 +50,10 @@ test('Message pack card avoids overflow and tiny targets', () => {
 
 test('Explore packs surface is labeled, retryable, and URL-synced', () => {
   const src = read('web/src/pages/ExplorePage.jsx');
-  assert.match(src, /ariaLabel="Content type"/);
-  assert.match(src, /aria-label="Clear search"/);
+  saysKey(src, 'explore.contentType', 'Content type');
+  saysKey(src, 'explore.clearSearch', 'Clear search');
   assert.match(src, /role="alert"/);
-  assert.match(src, /RETRY/);
+  saysKey(src, 'common.retryCaps', 'RETRY');
   assert.match(src, /requestedType/);
 });
 
@@ -91,7 +97,7 @@ test('Collection pipeline: save opens the collect overlay and there is no duplic
 
 test('Owner can publish a draft collection from the pack page and XR cards', () => {
   const page = read('web/src/pages/PackPage.jsx');
-  assert.match(page, /PUBLISH COLLECTION/);
+  saysKey(page, 'pack.publish', 'PUBLISH COLLECTION');
   assert.match(page, /publishPack/);
   const html = read('ui/assets/reels.html');
   assert.match(html, /publishPackFromPlayer/);
@@ -102,12 +108,16 @@ test('PackTile creator chip links to the curator profile', () => {
   const tile = read('web/src/components/packs/PackTile.jsx');
   assert.match(tile, /sx-explore-creator/);
   assert.match(tile, /pack\.creator\.username/);
+  // The words live in the English table (web/src/i18n/locales/en.js); the pages use their keys.
+  const english = read('web/src/i18n/locales/en.js');
   const page = read('web/src/pages/PackPage.jsx');
-  assert.match(page, /CURATED BY/);
+  assert.match(page, /pack\.curatedBy/);
+  assert.match(english, /"pack\.curatedBy": "CURATED BY"/);
   const messages = read('web/src/components/messaging/MessagingPanel.jsx');
-  assert.match(messages, /CURATED BY @/);
+  assert.match(messages, /msg\.curated', \{ handle: '@'/);
+  assert.match(english, /"msg\.curated": "CURATED BY \{handle\}/);
   const html = read('ui/assets/reels.html');
-  assert.match(html, /'Curated by', packCreatorLabel\(\)/);
+  assert.match(html, /__t\('rp\.curatedBy', 'Curated by'\), packCreatorLabel\(\)/);
 });
 
 test('Collections open straight into playback with no intro gate', () => {
@@ -127,10 +137,11 @@ test('Pack editor browses public reels with 3–30 limits', () => {
   const src = read('web/src/pages/PackEditorPage.jsx');
   assert.match(src, /PACK_MIN_PUBLISHED_ITEMS = 3/);
   assert.match(src, /PACK_MAX_ITEMS = 30/);
-  assert.match(src, /FIND PUBLIC REELS/);
+  assert.match(src, /packEdit\.find/);
+  assert.match(read('web/src/i18n/locales/en.js'), /"packEdit\.find": "FIND PUBLIC REELS"/);
   assert.match(src, /librarySearch/);
   const page = read('web/src/pages/PackPage.jsx');
-  assert.match(page, /PACKS tab|EDIT PACK/);
+  saysKey(page, 'pack.edit', 'EDIT PACK');
 });
 
 test('Pack-complete card, top bar and queue use the industrial pack chrome', () => {
@@ -139,7 +150,7 @@ test('Pack-complete card, top bar and queue use the industrial pack chrome', () 
   assert.match(html, /id="packStageCount"/);
   assert.doesNotMatch(html, /packStageManifest|reels-pack-cell|packSegments|reels-pack-seg/);
   assert.match(html, /class="reels-pack-btn primary" id="packStagePrimary"/);
-  assert.match(html, /packStagePrimaryLabel\.textContent = 'REPLAY PACK'/);
+  assert.match(html, /packStagePrimaryLabel\.textContent = __t\('rp\.replayPack', 'REPLAY PACK'\)/);
   assert.match(html, /packStageCard\.classList\.toggle\('is-unavailable'/);
   // top bar: saved state exposed to assistive tech
   assert.match(html, /packSaveBtn\.setAttribute\('aria-pressed'/);
@@ -167,7 +178,7 @@ test('VR canvas for packs shares one obsidian frame with the collect canvas', ()
   assert.match(html, /<script>__REELS_PACK_CANVAS_JS__<\/script>/);
   assert.match(html, /window\.ReelsPackCanvas\.create\(/);
   assert.match(html, /function drawPackCanvasFrame\(/);
-  assert.match(html, /drawPackCanvasFrame\(ctx, 'SAVE TO COLLECTION'/);
+  assert.match(html, /drawPackCanvasFrame\(ctx, __t\('rp\.saveToCollection', 'SAVE TO COLLECTION'\)/);
   assert.match(canvas, /function drawPackCanvasFrame\(/);
   assert.match(canvas, /drawPackCanvasFrame\(ctx, label, accent, chip, frameIcons\)/);
   // hit regions the controllers rely on are unchanged, and the player still handles each

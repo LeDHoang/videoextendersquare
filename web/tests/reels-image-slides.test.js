@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import vm from 'node:vm';
+import { englishT } from './player-i18n.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const html = readFileSync(join(here, '..', '..', 'ui', 'assets', 'reels.html'), 'utf-8');
@@ -103,6 +104,7 @@ function loadPlayer(items, { autoNext = true, presenting = false, blobs = {}, dr
     nextVideo: (reason) => calls.next.push(reason),
     drawerBlocksPlayer: () => drawerOpen,
   };
+  context.__t = englishT;
   vm.createContext(context);
   vm.runInContext(`${block('reels-stereo')}\n${block('reels-2d-fit')}\n${block('reels-image-state')}\n${block('reels-image-slides')}
     this.player = {

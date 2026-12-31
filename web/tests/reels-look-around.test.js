@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import vm from 'node:vm';
+import { englishT } from './player-i18n.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const html = readFileSync(join(here, '..', '..', 'ui', 'assets', 'reels.html'), 'utf-8');
@@ -145,6 +146,7 @@ function loadLook(items) {
     clearImageTimer() { calls.cleared += 1; context.imageTimer = null; },
     armImageTimer() { calls.armed += 1; context.imageTimer = 7; },
   };
+  context.__t = englishT;
   vm.createContext(context);
   context.VRLens = recordingLens(context);
   // lookSourceKey lives with playbackFor (reels-stereo); the swap is

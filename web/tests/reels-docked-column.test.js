@@ -43,7 +43,7 @@ test('the details column has all of its hooks, and the comments UI was not dupli
 });
 
 test('the column is hidden until the dock logic shows it, and is labelled', () => {
-  assert.match(body, /<aside class="reels-side" id="reelsSide" aria-label="[^"]+" hidden>/);
+  assert.match(body, /<aside class="reels-side" id="reelsSide" aria-label="[^"]+"(?: data-i18n-aria="[^"]+")? hidden>/);
   assert.match(body, /<div class="reels-gutter" id="reelsGutter" hidden><\/div>/);
 });
 

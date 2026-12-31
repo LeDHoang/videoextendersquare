@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import vm from 'node:vm';
+import { englishT } from './player-i18n.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const html = readFileSync(join(here, '..', '..', 'ui/assets/reels.html'), 'utf-8');
@@ -50,6 +51,7 @@ function loadClaim(respond) {
       return respond(path);
     },
   };
+  context.__t = englishT;
   vm.createContext(context);
   vm.runInContext(match[1] + '\nthis.maybeClaimReelReward = maybeClaimReelReward;\nthis.claimsDisabled = () => rewardClaimsDisabled;', context);
 

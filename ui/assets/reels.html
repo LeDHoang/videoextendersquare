@@ -2491,7 +2491,7 @@
 </head>
 <body>
 
-<div class="reels-phone-frame" id="reelsFrame" tabindex="0" role="region" aria-label="Reels player">
+<div class="reels-phone-frame" id="reelsFrame" tabindex="0" role="region" aria-label="Reels player" data-i18n-aria="rp.reelsPlayer">
   <i class="reels-reticle tl" aria-hidden="true"></i><i class="reels-reticle tr" aria-hidden="true"></i><i class="reels-reticle bl" aria-hidden="true"></i><i class="reels-reticle br" aria-hidden="true"></i>
   <div class="reels-ambient-glow" id="reelsAmbientGlow"></div>
   <div class="reels-top-bar">
@@ -2500,51 +2500,51 @@
 
   <div class="reels-pack-bar" id="packModeBar" hidden>
     <button type="button" class="reels-pack-pill reels-pack-title-pill primary" id="packQueueBtn" aria-haspopup="dialog">__ICON_REEL_PACK__<span id="packPosition">1/1</span></button>
-    <button type="button" class="reels-pack-pill" id="packSaveBtn" aria-pressed="false" aria-label="Save pack" title="Save pack">__ICON_SAVE__</button>
-    <button type="button" class="reels-pack-pill" id="packShareBtn" aria-label="Share pack" title="Share pack">__ICON_SHARE__</button>
+    <button type="button" class="reels-pack-pill" id="packSaveBtn" aria-pressed="false" aria-label="Save pack" data-i18n-aria="rp.savePack" title="Save pack" data-i18n-title="rp.savePack">__ICON_SAVE__</button>
+    <button type="button" class="reels-pack-pill" id="packShareBtn" aria-label="Share pack" data-i18n-aria="rp.sharePack" title="Share pack" data-i18n-title="rp.sharePack">__ICON_SHARE__</button>
   </div>
 
   <div class="reels-video-wrap" id="videoWrap">
     <div class="reels-backdrop" id="reelsBackdrop" aria-hidden="true"></div>
     <video id="reelsVideo" playsinline autoplay muted preload="auto" crossorigin="anonymous"></video>
     <img id="reelsImage" alt="" style="display:none;" />
-    <div class="reels-slide-bar" id="slideBar" role="progressbar" aria-label="Image post progress" hidden></div>
-    <button type="button" class="reels-slide-nav prev" id="slidePrevBtn" aria-label="Previous image"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="square" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
-    <button type="button" class="reels-slide-nav next" id="slideNextBtn" aria-label="Next image"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="square" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
-    <button type="button" class="reels-look-btn" id="lookAroundBtn" aria-pressed="false" hidden>LOOK AROUND</button>
+    <div class="reels-slide-bar" id="slideBar" role="progressbar" aria-label="Image post progress" data-i18n-aria="rp.imagePostProgress" hidden></div>
+    <button type="button" class="reels-slide-nav prev" id="slidePrevBtn" aria-label="Previous image" data-i18n-aria="rp.previousImage"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="square" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <button type="button" class="reels-slide-nav next" id="slideNextBtn" aria-label="Next image" data-i18n-aria="rp.nextImage"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="square" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+    <button type="button" class="reels-look-btn" id="lookAroundBtn" aria-pressed="false" hidden data-i18n="rp.lookAround" data-i18n-once>LOOK AROUND</button>
     <canvas id="packVisualCanvas" width="1024" height="1024" hidden></canvas>
     <div class="reels-pack-card" id="packStageCard" hidden role="dialog" aria-modal="false" aria-labelledby="packStageTitle" aria-describedby="packStageText packStageStatus">
       <div class="reels-pack-card-inner">
         <div class="reels-pack-card-head">
           <span class="reels-pack-card-ico" id="packStageIco" aria-hidden="true"></span>
-          <div class="reels-pack-card-label" id="packStageLabel">REEL PACK</div>
+          <div class="reels-pack-card-label" id="packStageLabel" data-i18n="rp.reelPack" data-i18n-once>REEL PACK</div>
           <span class="reels-pack-card-count" id="packStageCount" aria-hidden="true"></span>
         </div>
-        <h2 id="packStageTitle">Reel Pack</h2>
-        <p id="packStageText">Loading pack…</p>
+        <h2 id="packStageTitle" data-i18n="rp.reelPack2" data-i18n-once>Reel Pack</h2>
+        <p id="packStageText" data-i18n="rp.loadingPack" data-i18n-once>Loading pack…</p>
         <p class="reels-pack-card-status" id="packStageStatus"></p>
         <div class="reels-pack-card-actions">
-          <button type="button" class="reels-pack-btn primary" id="packStagePrimary"><span class="reels-pack-btn-ico" id="packStagePrimaryIco" aria-hidden="true">__ICON_MEDIA_REDO__</span><span id="packStagePrimaryLabel">START PACK</span></button>
-          <button type="button" class="reels-pack-btn reels-pack-btn-icon" id="packStageSecondary" aria-label="Return to pack" title="Return to pack" hidden>__ICON_BACK__</button>
-          <button type="button" class="reels-pack-btn reels-pack-btn-icon" id="packStageExplore" aria-label="Explore packs" title="Explore packs" hidden>__ICON_COMPASS__</button>
+          <button type="button" class="reels-pack-btn primary" id="packStagePrimary"><span class="reels-pack-btn-ico" id="packStagePrimaryIco" aria-hidden="true">__ICON_MEDIA_REDO__</span><span id="packStagePrimaryLabel" data-i18n="rp.startPack" data-i18n-once>START PACK</span></button>
+          <button type="button" class="reels-pack-btn reels-pack-btn-icon" id="packStageSecondary" aria-label="Return to pack" data-i18n-aria="rp.returnToPack" title="Return to pack" data-i18n-title="rp.returnToPack" hidden>__ICON_BACK__</button>
+          <button type="button" class="reels-pack-btn reels-pack-btn-icon" id="packStageExplore" aria-label="Explore packs" data-i18n-aria="rp.explorePacks" title="Explore packs" data-i18n-title="rp.explorePacks" hidden>__ICON_COMPASS__</button>
         </div>
       </div>
     </div>
-    <section class="reels-pack-queue" id="packQueuePanel" role="dialog" aria-modal="false" aria-label="Reel Pack queue" hidden>
+    <section class="reels-pack-queue" id="packQueuePanel" role="dialog" aria-modal="false" aria-label="Reel Pack queue" data-i18n-aria="rp.reelPackQueue" hidden>
       <div class="reels-pack-queue-head">
-        <div><em class="reels-pack-queue-eyebrow">__ICON_REEL_PACK__<span>QUEUE</span></em><strong id="packQueueTitle">REEL PACK</strong><small class="reels-pack-stats" id="packQueueCreator">Loading pack…</small></div>
-        <button type="button" class="reels-pack-queue-close reels-pack-icon-btn" id="packQueueSave" aria-pressed="false" aria-label="Save pack" title="Save pack">__ICON_SAVE__</button>
-        <button type="button" class="reels-pack-queue-close reels-pack-icon-btn" id="packQueueShare" aria-label="Share pack" title="Share pack">__ICON_SHARE__</button>
-        <button type="button" class="reels-pack-queue-close reels-pack-icon-btn" id="packQueueClose" aria-label="Close pack queue" title="Close">__ICON_MEDIA_CLOSE__</button>
+        <div><em class="reels-pack-queue-eyebrow">__ICON_REEL_PACK__<span data-i18n="rp.queue">QUEUE</span></em><strong id="packQueueTitle" data-i18n="rp.reelPack" data-i18n-once>REEL PACK</strong><small class="reels-pack-stats" id="packQueueCreator" data-i18n="rp.loadingPack" data-i18n-once>Loading pack…</small></div>
+        <button type="button" class="reels-pack-queue-close reels-pack-icon-btn" id="packQueueSave" aria-pressed="false" aria-label="Save pack" data-i18n-aria="rp.savePack" title="Save pack" data-i18n-title="rp.savePack">__ICON_SAVE__</button>
+        <button type="button" class="reels-pack-queue-close reels-pack-icon-btn" id="packQueueShare" aria-label="Share pack" data-i18n-aria="rp.sharePack" title="Share pack" data-i18n-title="rp.sharePack">__ICON_SHARE__</button>
+        <button type="button" class="reels-pack-queue-close reels-pack-icon-btn" id="packQueueClose" aria-label="Close pack queue" data-i18n-aria="rp.closePackQueue" title="Close" data-i18n-title="rp.close">__ICON_MEDIA_CLOSE__</button>
       </div>
       <div class="reels-pack-queue-list" id="packQueueList"></div>
       <div class="reels-pack-queue-actions" id="packQueueActions" hidden>
-        <button type="button" id="packQueuePublish" hidden>__ICON_UPLOAD__PUBLISH COLLECTION</button>
+        <button type="button" id="packQueuePublish" hidden>__ICON_UPLOAD__<span data-i18n="rp.publishCollection">PUBLISH COLLECTION</span></button>
       </div>
     </section>
     <div class="center-flash" id="centerFlash">▶</div>
     <div class="sx-sr-only" id="playerStatus" role="status" aria-live="polite"></div>
-    <button class="motion-play-btn" id="motionPlayBtn" type="button" hidden>▶ PLAY</button>
+    <button class="motion-play-btn" id="motionPlayBtn" type="button" hidden data-i18n="rp.play" data-i18n-once>▶ PLAY</button>
     <div class="reward-toast" id="rewardToast" role="status" aria-live="polite"></div>
     
     <!-- Chat/Annotations Overlay (Bottom) -->
@@ -2555,7 +2555,7 @@
 
     <div class="video-error-overlay" id="errorOverlay" role="alert">
       <div style="font-size: 32px; color: #FF3B1F;">⚠️</div>
-      <div style="font-weight: 700; color: #FFF; font-size: 16px;" id="errorTitle">CAN'T PLAY THIS REEL</div>
+      <div style="font-weight: 700; color: #FFF; font-size: 16px;" id="errorTitle" data-i18n="rp.canTPlayThisReel" data-i18n-once>CAN'T PLAY THIS REEL</div>
       <div style="font-size: 14px; line-height: 1.4; color: #C4C9CF; max-width: 340px;" id="errorText">
         This video could not be played.
       </div>
@@ -2565,60 +2565,60 @@
     </div>
   </div>
 
-  <dialog class="reels-collect-dialog" id="collectMenuPanel" aria-label="Save reel">
+  <dialog class="reels-collect-dialog" id="collectMenuPanel" aria-label="Save reel" data-i18n-aria="rp.saveReel">
     <div class="reels-pack-queue-head">
-      <div><strong>SAVE REEL</strong><small id="collectMenuHint">All saved items, or pick a collection</small></div>
-      <button type="button" class="reels-pack-queue-close" id="collectMenuClose" aria-label="Close save menu">CLOSE</button>
+      <div><strong data-i18n="rp.saveReel2">SAVE REEL</strong><small id="collectMenuHint" data-i18n="rp.allSavedItemsOrPickA" data-i18n-once>All saved items, or pick a collection</small></div>
+      <button type="button" class="reels-pack-queue-close" id="collectMenuClose" aria-label="Close save menu" data-i18n-aria="rp.closeSaveMenu" data-i18n="rp.close2" data-i18n-once>CLOSE</button>
     </div>
     <div class="reels-pack-queue-list" id="collectMenuList"></div>
     <div class="reels-collect-newrow" id="collectNewRow" hidden>
-      <input id="collectNewName" maxlength="80" placeholder="Collection name" aria-label="New collection name" />
-      <button type="button" id="collectNewCreate">CREATE</button>
-      <button type="button" id="collectNewCancel">CANCEL</button>
+      <input id="collectNewName" maxlength="80" placeholder="Collection name" data-i18n-ph="rp.collectionName" aria-label="New collection name" data-i18n-aria="rp.newCollectionName" />
+      <button type="button" id="collectNewCreate" data-i18n="rp.create" data-i18n-once>CREATE</button>
+      <button type="button" id="collectNewCancel" data-i18n="rp.cancel" data-i18n-once>CANCEL</button>
     </div>
     <div class="reels-pack-queue-actions">
-      <button type="button" id="collectMenuNew">+ NEW COLLECTION</button>
-      <button type="button" id="collectMenuJustSave">ALL SAVED</button>
+      <button type="button" id="collectMenuNew" data-i18n="rp.newCollection" data-i18n-once>+ NEW COLLECTION</button>
+      <button type="button" id="collectMenuJustSave" data-i18n="rp.allSaved" data-i18n-once>ALL SAVED</button>
     </div>
   </dialog>
 
   <!-- One-time notice shown before the first immersive VR session. -->
   <dialog class="reels-collect-dialog" id="vrNoticePanel" aria-labelledby="vrNoticeTitle" aria-describedby="vrNoticeText">
     <div class="reels-pack-queue-head">
-      <div><strong id="vrNoticeTitle">BEFORE YOU ENTER VR</strong><small>Shown once on this device</small></div>
+      <div><strong id="vrNoticeTitle" data-i18n="rp.beforeYouEnterVr" data-i18n-once>BEFORE YOU ENTER VR</strong><small data-i18n="rp.shownOnceOnThisDevice">Shown once on this device</small></div>
     </div>
-    <p class="reels-vr-notice-text" id="vrNoticeText">VR uses your head and hand position to draw the scene. This pose data is processed on your device only. ECHO never sends it to a server or stores it.</p>
+    <p class="reels-vr-notice-text" id="vrNoticeText" data-i18n="rp.vrUsesYourHeadAndHand" data-i18n-once>VR uses your head and hand position to draw the scene. This pose data is processed on your device only. ECHO never sends it to a server or stores it.</p>
     <div class="reels-pack-queue-actions">
-      <button type="button" id="vrNoticeCancel">CANCEL</button>
-      <button type="button" id="vrNoticeContinue">CONTINUE TO VR</button>
+      <button type="button" id="vrNoticeCancel" data-i18n="rp.cancel" data-i18n-once>CANCEL</button>
+      <button type="button" id="vrNoticeContinue" data-i18n="rp.continueToVr" data-i18n-once>CONTINUE TO VR</button>
     </div>
   </dialog>
 
   <!-- Report form: browser prompts are invisible in a headset, so reports use a native modal dialog. -->
   <dialog class="reels-report-dialog" id="reportDialog" aria-labelledby="reportDialogTitle">
     <form method="dialog" id="reportDialogForm">
-      <h2 id="reportDialogTitle">REPORT</h2>
+      <h2 id="reportDialogTitle" data-i18n="rp.report" data-i18n-once>REPORT</h2>
       <label>REASON
-        <select id="reportReason" aria-label="Report reason">
-          <option value="spam">SPAM</option>
-          <option value="child_safety">CHILD SAFETY</option>
-          <option value="illegal">ILLEGAL CONTENT</option>
-          <option value="harassment">HARASSMENT</option>
-          <option value="hate">HATE</option>
-          <option value="sexual">SEXUAL CONTENT</option>
-          <option value="violence">VIOLENCE</option>
-          <option value="impersonation">IMPERSONATION</option>
-          <option value="privacy">PRIVACY</option>
-          <option value="other">OTHER</option>
+        <select id="reportReason" aria-label="Report reason" data-i18n-aria="rp.reportReason">
+          <option value="spam" data-i18n="rp.spam">SPAM</option>
+          <option value="child_safety" data-i18n="rp.childSafety">CHILD SAFETY</option>
+          <option value="illegal" data-i18n="rp.illegalContent">ILLEGAL CONTENT</option>
+          <option value="harassment" data-i18n="rp.harassment">HARASSMENT</option>
+          <option value="hate" data-i18n="rp.hate">HATE</option>
+          <option value="sexual" data-i18n="rp.sexualContent">SEXUAL CONTENT</option>
+          <option value="violence" data-i18n="rp.violence">VIOLENCE</option>
+          <option value="impersonation" data-i18n="rp.impersonation">IMPERSONATION</option>
+          <option value="privacy" data-i18n="rp.privacy">PRIVACY</option>
+          <option value="other" data-i18n="rp.other">OTHER</option>
         </select>
       </label>
       <label>DETAILS (OPTIONAL)
-        <textarea id="reportDetails" aria-label="Report details" rows="4" maxlength="500"></textarea>
+        <textarea id="reportDetails" aria-label="Report details" data-i18n-aria="rp.reportDetails" rows="4" maxlength="500"></textarea>
         <small id="reportDetailsCount">0/500</small>
       </label>
       <div class="reels-report-actions">
-        <button type="button" id="reportCancel">CANCEL</button>
-        <button type="submit" id="reportSubmit">SUBMIT REPORT</button>
+        <button type="button" id="reportCancel" data-i18n="rp.cancel" data-i18n-once>CANCEL</button>
+        <button type="submit" id="reportSubmit" data-i18n="rp.submitReport" data-i18n-once>SUBMIT REPORT</button>
       </div>
     </form>
   </dialog>
@@ -2626,120 +2626,120 @@
   <!-- Floating Command Grid (Right Side).
        Primary group is always visible; the "..." button swaps in the
        overflow group. Tapping the video dismisses the overflow. -->
-  <div class="reels-actions" id="reelsActions" role="toolbar" aria-orientation="vertical" aria-label="Reel actions">
+  <div class="reels-actions" id="reelsActions" role="toolbar" aria-orientation="vertical" aria-label="Reel actions" data-i18n-aria="rp.reelActions">
     <!-- PRIMARY Cluster -->
     <div class="reels-cluster" id="railPrimary">
-      <button class="action-btn" id="soundBtn" type="button" title="Toggle Sound (M)" aria-label="Sound" aria-pressed="false" aria-keyshortcuts="M">
+      <button class="action-btn" id="soundBtn" type="button" title="Toggle Sound (M)" data-i18n-title="rp.toggleSoundM" aria-label="Sound" data-i18n-aria="rp.sound" aria-pressed="false" aria-keyshortcuts="M">
         <span class="btn-icon">
           __ICON_SOUND_MUTE__
         </span>
-        <span class="action-btn-label">MUTE</span>
+        <span class="action-btn-label" data-i18n="rp.mute">MUTE</span>
       </button>
       <div class="reels-cluster-divider"></div>
-      <button class="action-btn" id="likeBtn" type="button" title="Like / Unlike (F)" aria-label="Like reel" aria-pressed="false" aria-keyshortcuts="F">
+      <button class="action-btn" id="likeBtn" type="button" title="Like / Unlike (F)" data-i18n-title="rp.likeUnlikeF" aria-label="Like reel" data-i18n-aria="rp.likeReel" aria-pressed="false" aria-keyshortcuts="F">
         <span class="btn-icon">
           __ICON_LIKE__
         </span>
         <span class="action-btn-label" id="likeCount">0</span>
       </button>
-      <button class="action-btn" id="commentBtn" type="button" title="Comments & Time-Sync Notes (C)" aria-label="Comments" aria-expanded="false" aria-controls="commentsDrawer" aria-keyshortcuts="C" style="position: relative;">
+      <button class="action-btn" id="commentBtn" type="button" title="Comments & Time-Sync Notes (C)" data-i18n-title="rp.commentsTimeSyncNotesC" aria-label="Comments" data-i18n-aria="rp.comments" aria-expanded="false" aria-controls="commentsDrawer" aria-keyshortcuts="C" style="position: relative;">
         <span class="btn-icon">
           __ICON_COMMENT__
         </span>
         <span class="action-btn-label" id="commentBadge">0</span>
       </button>
-      <button class="action-btn" id="shareBtn" type="button" title="Share reel" aria-label="Share reel">
+      <button class="action-btn" id="shareBtn" type="button" title="Share reel" data-i18n-title="rp.shareReel" aria-label="Share reel" data-i18n-aria="rp.shareReel">
         <span class="btn-icon">
           __ICON_SHARE__
         </span>
-        <span class="action-btn-label">SHARE</span>
+        <span class="action-btn-label" data-i18n="rp.share">SHARE</span>
       </button>
-      <button class="action-btn" id="moreBtn" type="button" title="More actions" aria-label="More actions" aria-expanded="false" aria-controls="railMore">
+      <button class="action-btn" id="moreBtn" type="button" title="More actions" data-i18n-title="rp.moreActions" aria-label="More actions" data-i18n-aria="rp.moreActions" aria-expanded="false" aria-controls="railMore">
         <span class="btn-icon">
           __ICON_MORE__
         </span>
-        <span class="action-btn-label">MORE</span>
+        <span class="action-btn-label" data-i18n="rp.more">MORE</span>
       </button>
     </div>
 
     <!-- OVERFLOW Cluster (replaces the primary cluster in place) -->
     <div class="reels-cluster" id="railMore" hidden>
-      <button class="action-btn" id="railBackBtn" type="button" title="Back to main actions" aria-label="Back to main actions">
+      <button class="action-btn" id="railBackBtn" type="button" title="Back to main actions" data-i18n-title="rp.backToMainActions" aria-label="Back to main actions" data-i18n-aria="rp.backToMainActions">
         <span class="btn-icon">
           __ICON_BACK__
         </span>
-        <span class="action-btn-label">BACK</span>
+        <span class="action-btn-label" data-i18n="rp.back">BACK</span>
       </button>
-      <button class="action-btn active" id="modeBtn" type="button" title="Auto-Next / Loop" aria-label="Auto-advance to the next reel" aria-pressed="true">
+      <button class="action-btn active" id="modeBtn" type="button" title="Auto-Next / Loop" data-i18n-title="rp.autoNextLoop" aria-label="Auto-advance to the next reel" data-i18n-aria="rp.autoAdvanceToTheNextReel" aria-pressed="true">
         <span class="btn-icon sx-flip-x">
           __ICON_BACK__
         </span>
-        <span class="action-btn-label" id="modeLabel">AUTO</span>
+        <span class="action-btn-label" id="modeLabel" data-i18n="rp.auto" data-i18n-once>AUTO</span>
       </button>
-      <button class="action-btn active" id="captionsBtn" type="button" title="Captions" aria-label="Captions" aria-pressed="true" hidden>
+      <button class="action-btn active" id="captionsBtn" type="button" title="Captions" data-i18n-title="rp.captions" aria-label="Captions" data-i18n-aria="rp.captions" aria-pressed="true" hidden>
         <span class="btn-icon">
           __ICON_CAPTIONS__
         </span>
-        <span class="action-btn-label">CC</span>
+        <span class="action-btn-label" data-i18n="rp.cc">CC</span>
       </button>
-      <button class="action-btn" id="fullBtn" type="button" title="Fullscreen" aria-label="Fullscreen">
+      <button class="action-btn" id="fullBtn" type="button" title="Fullscreen" data-i18n-title="rp.fullscreen" aria-label="Fullscreen" data-i18n-aria="rp.fullscreen">
         <span class="btn-icon">
           __ICON_FULLSCREEN__
         </span>
-        <span class="action-btn-label">FULL</span>
+        <span class="action-btn-label" data-i18n="rp.full">FULL</span>
       </button>
       <div id="vrBtnWrap" style="display:none;">
-        <button class="action-btn" id="vrBtn" type="button" title="Enter VR Mode — requires WebXR device or Chrome emulator extension" aria-label="Enter VR mode">
+        <button class="action-btn" id="vrBtn" type="button" title="Enter VR Mode — requires WebXR device or Chrome emulator extension" data-i18n-title="rp.enterVrModeRequiresWebxrDevice" aria-label="Enter VR mode" data-i18n-aria="rp.enterVrMode">
           <span class="btn-icon">
             __ICON_VR__
           </span>
-          <span class="action-btn-label" style="color: #A855F7;">VR</span>
+          <span class="action-btn-label" style="color: #A855F7;" data-i18n="rp.vr">VR</span>
         </button>
       </div>
       <div class="reels-cluster-divider"></div>
-      <button class="action-btn" id="saveBtn" type="button" title="Save / Unsave" aria-label="Save reel" aria-pressed="false">
+      <button class="action-btn" id="saveBtn" type="button" title="Save / Unsave" data-i18n-title="rp.saveUnsave" aria-label="Save reel" data-i18n-aria="rp.saveReel" aria-pressed="false">
         <span class="btn-icon">
           __ICON_SAVE__
         </span>
-        <span class="action-btn-label">SAVE</span>
+        <span class="action-btn-label" data-i18n="rp.save">SAVE</span>
       </button>
-      <button class="action-btn" id="reportBtn" type="button" title="Report post" aria-label="Report this reel">
+      <button class="action-btn" id="reportBtn" type="button" title="Report post" data-i18n-title="rp.reportPost" aria-label="Report this reel" data-i18n-aria="rp.reportThisReel">
         <span class="btn-icon">
           __ICON_REPORT__
         </span>
-        <span class="action-btn-label">REPORT</span>
+        <span class="action-btn-label" data-i18n="rp.report">REPORT</span>
       </button>
-      <button class="action-btn" id="notInterestedBtn" type="button" title="Show fewer reels like this" aria-label="Show fewer reels like this">
+      <button class="action-btn" id="notInterestedBtn" type="button" title="Show fewer reels like this" data-i18n-title="rp.showFewerReelsLikeThis" aria-label="Show fewer reels like this" data-i18n-aria="rp.showFewerReelsLikeThis">
         <span class="btn-icon">
           __ICON_SHOW_FEWER__
         </span>
-        <span class="action-btn-label">LESS</span>
+        <span class="action-btn-label" data-i18n="rp.less">LESS</span>
       </button>
-      <button class="action-btn" id="hideCreatorBtn" type="button" title="Hide this creator" aria-label="Hide this creator">
+      <button class="action-btn" id="hideCreatorBtn" type="button" title="Hide this creator" data-i18n-title="rp.hideThisCreator" aria-label="Hide this creator" data-i18n-aria="rp.hideThisCreator">
         <span class="btn-icon">
           __ICON_HIDE_CREATOR__
         </span>
-        <span class="action-btn-label">HIDE</span>
+        <span class="action-btn-label" data-i18n="rp.hide">HIDE</span>
       </button>
-      <button class="action-btn" id="preloadBtn" type="button" title="Preload All Filtered Reels (L)" aria-label="Preload the next reels" aria-keyshortcuts="L">
+      <button class="action-btn" id="preloadBtn" type="button" title="Preload All Filtered Reels (L)" data-i18n-title="rp.preloadAllFilteredReelsL" aria-label="Preload the next reels" data-i18n-aria="rp.preloadTheNextReels" aria-keyshortcuts="L">
         <span class="btn-icon">
           __ICON_PRELOAD__
         </span>
-        <span class="action-btn-label" id="preloadLabel">CACHE</span>
+        <span class="action-btn-label" id="preloadLabel" data-i18n="rp.cache" data-i18n-once>CACHE</span>
       </button>
     </div>
   </div>
 
   <!-- Page-edge prev/next chevrons: fixed to the viewport right edge,
        vertically centered on the player window by positionEdgeNav(). -->
-  <div class="reels-edge-nav" id="edgeNav" role="group" aria-label="Reel navigation" hidden>
-    <button class="edge-chevron" id="edgePrevBtn" type="button" title="Previous reel (W / Up)" aria-label="Previous reel">
+  <div class="reels-edge-nav" id="edgeNav" role="group" aria-label="Reel navigation" data-i18n-aria="rp.reelNavigation" hidden>
+    <button class="edge-chevron" id="edgePrevBtn" type="button" title="Previous reel (W / Up)" data-i18n-title="rp.previousReelWUp" aria-label="Previous reel" data-i18n-aria="rp.previousReel">
       <span class="btn-icon">__ICON_PREV__</span>
-      <span class="action-btn-label">PREV</span>
+      <span class="action-btn-label" data-i18n="rp.prev">PREV</span>
     </button>
-    <button class="edge-chevron" id="edgeNextBtn" type="button" title="Next reel (S / Down)" aria-label="Next reel">
+    <button class="edge-chevron" id="edgeNextBtn" type="button" title="Next reel (S / Down)" data-i18n-title="rp.nextReelSDown" aria-label="Next reel" data-i18n-aria="rp.nextReel">
       <span class="btn-icon">__ICON_NEXT__</span>
-      <span class="action-btn-label">NEXT</span>
+      <span class="action-btn-label" data-i18n="rp.next">NEXT</span>
     </button>
   </div>
 
@@ -2751,32 +2751,32 @@
     <div class="meta-folder" id="metaFolder" hidden></div>
     <div class="meta-creator-row">
       <button type="button" class="meta-creator" id="metaCreator" hidden></button>
-      <button type="button" class="follow-pill" id="followPill" hidden><span class="follow-pill-icon" aria-hidden="true">__ICON_FOLLOW__</span><span id="followPillLabel">FOLLOW</span></button>
+      <button type="button" class="follow-pill" id="followPill" hidden><span class="follow-pill-icon" aria-hidden="true">__ICON_FOLLOW__</span><span id="followPillLabel" data-i18n="rp.follow" data-i18n-once>FOLLOW</span></button>
     </div>
-    <div class="meta-title" id="metaTitle">Loading video…</div>
+    <div class="meta-title" id="metaTitle" data-i18n="rp.loadingVideo" data-i18n-once>Loading video…</div>
     <div class="meta-sub" id="metaSub">
-      <span id="metaViews" title="Views"></span>
+      <span id="metaViews" title="Views" data-i18n-title="rp.views"></span>
     </div>
   </div>
 
   <div class="reels-progress-wrap" id="progressWrap">
     <div class="reels-time-display" id="timeDisplay">0:00 / 0:00</div>
-    <div class="reels-progress-bar" id="progressBar" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="0:00 of 0:00">
+    <div class="reels-progress-bar" id="progressBar" role="slider" tabindex="0" aria-label="Seek" data-i18n-aria="rp.seek" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="0:00 of 0:00">
       <div class="reels-comment-markers" id="commentMarkers"></div>
       <div class="reels-progress-fill" id="progressFill"></div>
     </div>
   </div>
 
   <!-- ECHO Industrial Comments Drawer — 2D Viewport Aesthetic -->
-  <div class="reels-comments-drawer" id="commentsDrawer" role="dialog" aria-modal="false" aria-label="Comments" tabindex="-1" inert>
+  <div class="reels-comments-drawer" id="commentsDrawer" role="dialog" aria-modal="false" aria-label="Comments" data-i18n-aria="rp.comments" tabindex="-1" inert>
     <div class="drawer-header">
       <div class="drawer-header-left">
         <span class="drawer-header-icon" aria-hidden="true">__ICON_COMMENT__</span>
         <h2 class="drawer-title" id="drawerTitle">COMMENTS <span class="drawer-title-count">(0)</span></h2>
       </div>
       <div class="drawer-header-right">
-        <button type="button" class="drawer-sync-filter" id="syncFilterBtn" aria-pressed="true" title="Time-synced comments shown (tap for general only)" aria-label="Include time-synced comments">__ICON_TIMESYNC__</button>
-        <button type="button" class="drawer-close-btn" id="closeDrawerBtn" title="Close Comments (Esc)" aria-label="Close comments">__ICON_MEDIA_CLOSE__</button>
+        <button type="button" class="drawer-sync-filter" id="syncFilterBtn" aria-pressed="true" title="Time-synced comments shown (tap for general only)" data-i18n-title="rp.timeSyncedCommentsShownTapFor" aria-label="Include time-synced comments" data-i18n-aria="rp.includeTimeSyncedComments">__ICON_TIMESYNC__</button>
+        <button type="button" class="drawer-close-btn" id="closeDrawerBtn" title="Close Comments (Esc)" data-i18n-title="rp.closeCommentsEsc" aria-label="Close comments" data-i18n-aria="rp.closeComments">__ICON_MEDIA_CLOSE__</button>
       </div>
     </div>
     <div class="drawer-body" id="commentsList">
@@ -2785,22 +2785,22 @@
     <div class="drawer-footer">
       <div class="input-meta-bar">
         <div class="input-meta-left">
-          <button type="button" class="account-btn" id="accountBtn" title="Open your profile or sign in">
-            <span id="accountAvatar">?</span> <span id="accountName">SIGN IN</span>
+          <button type="button" class="account-btn" id="accountBtn" title="Open your profile or sign in" data-i18n-title="rp.openYourProfileOrSignIn">
+            <span id="accountAvatar">?</span> <span id="accountName" data-i18n="rp.signIn" data-i18n-once>SIGN IN</span>
           </button>
         </div>
-        <button type="button" class="sync-time-toggle" id="syncTimeToggle" title="Toggle time-sync to current video playback">
-          <span class="sync-time-icon" aria-hidden="true">__ICON_TIMESYNC__</span> SYNC: <span id="syncTimeDisplay">0:00</span>
+        <button type="button" class="sync-time-toggle" id="syncTimeToggle" title="Toggle time-sync to current video playback" data-i18n-title="rp.toggleTimeSyncToCurrentVideo">
+          <span class="sync-time-icon" aria-hidden="true">__ICON_TIMESYNC__</span> <span data-i18n="rp.sync">SYNC:</span> <span id="syncTimeDisplay">0:00</span>
         </button>
       </div>
       <form class="comment-form" id="commentForm">
         <div class="comment-input-wrap">
-          <input type="text" class="comment-input" id="commentInput" aria-label="Add a comment" maxlength="500" placeholder="Comment at 0:00" autocomplete="off" />
-          <button type="button" class="comment-reply-cancel" id="commentReplyCancel" aria-label="Cancel reply" title="Cancel reply" hidden>×</button>
+          <input type="text" class="comment-input" id="commentInput" aria-label="Add a comment" data-i18n-aria="rp.addAComment" maxlength="500" placeholder="Comment at 0:00" data-i18n-ph="rp.commentAt000" autocomplete="off" />
+          <button type="button" class="comment-reply-cancel" id="commentReplyCancel" aria-label="Cancel reply" data-i18n-aria="rp.cancelReply" title="Cancel reply" data-i18n-title="rp.cancelReply" hidden>×</button>
         </div>
-        <button type="submit" class="comment-submit-btn" id="commentSubmitBtn">SEND</button>
+        <button type="submit" class="comment-submit-btn" id="commentSubmitBtn" data-i18n="rp.send" data-i18n-once>SEND</button>
       </form>
-      <p class="comments-off-note">Comments are off</p>
+      <p class="comments-off-note" data-i18n="rp.commentsAreOff">Comments are off</p>
       <div class="drawer-telemetry">
         <div class="drawer-telemetry-line"></div><div class="drawer-telemetry-dot"></div>
         <div class="drawer-telemetry-line"></div><div class="drawer-telemetry-dot"></div>
@@ -2814,7 +2814,7 @@
 <!-- Docked details column (desktop SPA embed). Hidden until applyDock() runs. The comments
      drawer and the PREV/NEXT group are moved in here at wide widths and back out below. -->
 <div class="reels-gutter" id="reelsGutter" hidden></div>
-<aside class="reels-side" id="reelsSide" aria-label="Reel details and comments" hidden>
+<aside class="reels-side" id="reelsSide" aria-label="Reel details and comments" data-i18n-aria="rp.reelDetailsAndComments" hidden>
   <div class="reels-side-inner">
     <header class="side-head">
       <div class="side-creator-row">
@@ -2823,19 +2823,19 @@
           <button type="button" class="side-creator" id="sideCreator" hidden></button>
           <span class="side-age" id="sideAge"></span>
         </div>
-        <button type="button" class="follow-pill" id="sideFollow" hidden aria-pressed="false"><span class="follow-pill-icon" aria-hidden="true">__ICON_FOLLOW__</span><span id="sideFollowLabel">FOLLOW</span></button>
+        <button type="button" class="follow-pill" id="sideFollow" hidden aria-pressed="false"><span class="follow-pill-icon" aria-hidden="true">__ICON_FOLLOW__</span><span id="sideFollowLabel" data-i18n="rp.follow" data-i18n-once>FOLLOW</span></button>
       </div>
-      <h2 class="side-title" id="sideTitle">Loading video…</h2>
+      <h2 class="side-title" id="sideTitle" data-i18n="rp.loadingVideo" data-i18n-once>Loading video…</h2>
       <p class="side-caption" id="sideCaption" hidden></p>
-      <button type="button" class="side-more" id="sideCaptionToggle" hidden aria-expanded="false" aria-controls="sideCaption">MORE</button>
+      <button type="button" class="side-more" id="sideCaptionToggle" hidden aria-expanded="false" aria-controls="sideCaption" data-i18n="rp.more" data-i18n-once>MORE</button>
       <div class="side-chips">
         <div class="side-tags" id="sideTags"></div>
         <div class="side-specs" id="sideSpecs"></div>
       </div>
       <dl class="side-stats">
-        <div title="Likes"><dt>__ICON_LIKE__<span class="side-sr">LIKES</span></dt><dd id="sideLikes">0</dd></div>
-        <div title="Comments"><dt>__ICON_COMMENT__<span class="side-sr">COMMENTS</span></dt><dd id="sideComms">0</dd></div>
-        <div title="Views"><dt>__ICON_VIEW__<span class="side-sr">VIEWS</span></dt><dd id="sideViews">0</dd></div>
+        <div title="Likes" data-i18n-title="rp.likes"><dt>__ICON_LIKE__<span class="side-sr" data-i18n="rp.likes2">LIKES</span></dt><dd id="sideLikes">0</dd></div>
+        <div title="Comments" data-i18n-title="rp.comments"><dt>__ICON_COMMENT__<span class="side-sr" data-i18n="rp.comments2">COMMENTS</span></dt><dd id="sideComms">0</dd></div>
+        <div title="Views" data-i18n-title="rp.views"><dt>__ICON_VIEW__<span class="side-sr" data-i18n="rp.views2">VIEWS</span></dt><dd id="sideViews">0</dd></div>
       </dl>
     </header>
     <div class="side-comments" id="sideCommentsSlot"></div>
@@ -2858,6 +2858,26 @@
 <script>
   (function () {
     window.__sxReelsReady = false;
+    // Text in the viewer's language: the app publishes window.ECHO_I18N (web/src/i18n);
+    // without it (the bare /player page) the English fallback shows. {name} takes vars.name.
+    const __t = (key, fallback, vars) => {
+      const i18n = window.ECHO_I18N;
+      let text = i18n && typeof i18n.t === 'function' ? i18n.t(key, fallback, vars) : fallback;
+      if (vars && typeof text === 'string') text = text.replace(/\{(\w+)\}/g, (whole, name) => (vars[name] === undefined ? whole : String(vars[name])));
+      return text;
+    };
+    // The markup's own words carry data-i18n keys. A change of language redraws the ones
+    // without an id; an element with an id is the script's to word, so it only gets its first text here.
+    const applyMarkupLanguage = (first) => {
+      const root = document.getElementById('reelsFrame') ? document : null;
+      if (!root) return;
+      const pick = (selector) => Array.from(document.querySelectorAll(selector)).filter((node) => first || !node.id);
+      pick('[data-i18n]').forEach((node) => { node.textContent = __t(node.dataset.i18n, node.textContent); });
+      pick('[data-i18n-aria]').forEach((node) => node.setAttribute('aria-label', __t(node.dataset.i18nAria, node.getAttribute('aria-label'))));
+      pick('[data-i18n-title]').forEach((node) => node.setAttribute('title', __t(node.dataset.i18nTitle, node.getAttribute('title'))));
+      pick('[data-i18n-ph]').forEach((node) => node.setAttribute('placeholder', __t(node.dataset.i18nPh, node.getAttribute('placeholder'))));
+    };
+    applyMarkupLanguage(true);
     let videoData = __VIDEO_DATA_JSON__;
     const initialFeedState = __FEED_STATE_JSON__;
     const FeedState = window.ReelsFeedState;
@@ -3097,7 +3117,7 @@
       if (url) {
         captionTrack = document.createElement('track');
         captionTrack.kind = 'captions';
-        captionTrack.label = 'Auto captions';
+        captionTrack.label = __t('rp.autoCaptions', 'Auto captions');
         captionTrack.src = url;
         video.appendChild(captionTrack);
         // Hidden, not showing: the cues load and change, and the browser draws none of them.
@@ -3562,7 +3582,7 @@
       if (!lookGlOk() || !videoWrap) return;
       const canvas = document.createElement('canvas');
       canvas.className = 'reels-look-canvas';
-      canvas.setAttribute('aria-label', 'Drag to look around');
+      canvas.setAttribute('aria-label', __t('rp.dragToLookAround', 'Drag to look around'));
       videoWrap.appendChild(canvas);
       let renderer;
       try {
@@ -3819,7 +3839,7 @@
       else reelsImage.style.removeProperty('--sx-media-ar');
       if (url && reelsImage.getAttribute('src') !== url) reelsImage.src = url;
       if (url || !original) setBackdrop(url);
-      const label = (item && (item.title || item.filename)) || 'Image post';
+      const label = (item && (item.title || item.filename)) || __t('rp.imagePost', 'Image post');
       reelsImage.alt = imagePostSlides.length > 1
         ? label + ' — image ' + (imageSlideIndex + 1) + ' of ' + imagePostSlides.length
         : label;
@@ -3878,8 +3898,8 @@
         slideBar.children[i].firstChild.style.transform = 'scaleX(' + fill.toFixed(4) + ')';
       }
       slideBar.setAttribute('aria-valuetext', count > 1
-        ? 'Image ' + (imageSlideIndex + 1) + ' of ' + count
-        : formatTime(elapsed / 1000) + ' of ' + formatTime(imagePostDwellMs / 1000));
+        ? __t('rp.imageOf', 'Image {n} of {count}', { n: imageSlideIndex + 1, count })
+        : __t('rp.timeOf', '{time} of {total}', { time: formatTime(elapsed / 1000), total: formatTime(imagePostDwellMs / 1000) }));
     }
 
     function tickSlideProgress() {
@@ -4118,7 +4138,7 @@
       // The redraw takes the key away: a keyboard stays in the drawer.
       if (document.activeElement === button && commentsDrawer) commentsDrawer.focus({ preventScroll: true });
       button.disabled = true;
-      button.textContent = 'LOADING…';
+      button.textContent = __t('rp.loading', 'LOADING…');
       item.comments_failed = false;
       ensureComments(item);
     }
@@ -4128,7 +4148,7 @@
       const loading = FeedState.loadMoreComments(item, requestJson);
       if (!loading) return;
       button.disabled = true;
-      button.textContent = 'LOADING…';
+      button.textContent = __t('rp.loading', 'LOADING…');
       const shown = new Set(item.comments.map((comment) => comment.id));
       try {
         await loading;
@@ -4143,7 +4163,7 @@
       } catch (error) {
         if (videoData[idx] !== item) return;
         renderDrawerComments();
-        showFlash('COMMENTS FAILED TO LOAD');
+        showFlash(__t('rp.commentsFailedToLoad', 'COMMENTS FAILED TO LOAD'));
       }
     }
 
@@ -4198,12 +4218,13 @@
       try { body = await response.json(); } catch (e) {}
       if (!response.ok) {
         const detail = body && body.detail ? body.detail : body;
-        const err = new Error(
-          (detail && typeof detail === 'object' && detail.message) ||
+        const message = (detail && typeof detail === 'object' && detail.message) ||
           (typeof detail === 'string' && detail) ||
           response.statusText ||
-          'Request failed'
-        );
+          __t('rp.requestFailed', 'Request failed');
+        // The server words its errors in English; the app shows the known ones translated.
+        const i18n = typeof window !== 'undefined' ? window.ECHO_I18N : null;
+        const err = new Error(i18n && typeof i18n.server === 'function' ? i18n.server(message) : message);
         err.status = response.status;
         err.code = detail && typeof detail === 'object' ? detail.code : null;
         err.reason = detail && typeof detail === 'object' ? detail.reason || null : null;
@@ -4214,7 +4235,7 @@
 
     function packCreatorLabel() {
       const creator = packState.pack && packState.pack.creator;
-      return creator && creator.username ? '@' + creator.username : 'ECHO CREATOR';
+      return creator && creator.username ? '@' + creator.username : __t('rp.echoCreator', 'ECHO CREATOR');
     }
 
     // <reels-vr-image-bitmap>
@@ -4636,13 +4657,13 @@
       };
       // A post without a spatial version leaves the setting as it is.
       if (!spatialState().available) {
-        notify('NO SPATIAL VERSION');
+        notify(__t('rp.noSpatialVersion', 'NO SPATIAL VERSION'));
         return;
       }
       spatialEnabled = !spatialEnabled;
       try { window.localStorage.setItem(SPATIAL_PREF_KEY, spatialEnabled ? 'on' : 'off'); } catch (e) {}
       if (spatialEnabled) clearStereoFailure(videoData[idx]);
-      notify(spatialEnabled ? 'SPATIAL ON' : 'SPATIAL OFF');
+      notify(spatialEnabled ? __t('rp.spatialOn', 'SPATIAL ON') : __t('rp.spatialOff', 'SPATIAL OFF'));
       syncStereoSource();
     }
     // </reels-stereo-sync>
@@ -4781,7 +4802,7 @@
     async function publishPackFromPlayer() {
       const pack = packState.pack;
       if (!pack || !pack.viewer_state || !pack.viewer_state.can_edit || pack.status !== 'draft') return;
-      if ((pack.playable_count ?? 0) < 3) { showFlash('NEEDS 3+ AVAILABLE REELS'); return; }
+      if ((pack.playable_count ?? 0) < 3) { showFlash(__t('rp.needs3AvailableReels', 'NEEDS 3+ AVAILABLE REELS')); return; }
       try {
         const result = await requestJson('/api/packs/' + encodeURIComponent(pack.id) + '/publish', {
           method: 'POST',
@@ -4789,7 +4810,7 @@
           body: JSON.stringify({ expected_revision: pack.revision }),
         });
         packState.pack = { ...packState.pack, ...result.pack };
-        showFlash('COLLECTION PUBLISHED');
+        showFlash(__t('rp.collectionPublished', 'COLLECTION PUBLISHED'));
         syncPackChrome();
       } catch (error) {
         showFlash(error.code === 'PACK_REVISION_CONFLICT' ? 'RELOAD THE PACK TO PUBLISH' : 'PUBLISH FAILED');
@@ -4838,8 +4859,8 @@
     function fillPackStats(el) {
       if (!el) return;
       el.replaceChildren(
-        packIconStat(PACK_ICON_CREATOR, 'Curated by', packCreatorLabel()),
-        packIconStat(PACK_ICON_REELS, 'Reels', String(videoData.length)),
+        packIconStat(PACK_ICON_CREATOR, __t('rp.curatedBy', 'Curated by'), packCreatorLabel()),
+        packIconStat(PACK_ICON_REELS, __t('rp.reels', 'Reels'), String(videoData.length)),
       );
     }
     const PACK_ICON_SKIP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" aria-hidden="true"><path d="M5 5l9 7-9 7zM19 5v14"/></svg>';
@@ -4850,7 +4871,7 @@
       const pack = packState.pack || {};
       const title = document.getElementById('packQueueTitle');
       const creator = document.getElementById('packQueueCreator');
-      if (title) title.textContent = pack.title || 'Untitled Pack';
+      if (title) title.textContent = pack.title || __t('rp.untitledPack', 'Untitled Pack');
       fillPackStats(creator);
       videoData.forEach((item, index) => {
         const row = document.createElement('button');
@@ -4861,11 +4882,11 @@
         const number = document.createElement('span');
         number.textContent = String(index + 1).padStart(2, '0');
         const name = document.createElement('strong');
-        name.textContent = row.disabled ? 'Reel unavailable' : (item.title || item.filename || 'Untitled reel');
+        name.textContent = row.disabled ? __t('rp.reelUnavailable', 'Reel unavailable') : (item.title || item.filename || __t('rp.untitledReel', 'Untitled reel'));
         const state = row.disabled ? 'skipped' : (index === idx ? 'now' : 'play');
         const status = document.createElement('span');
         status.className = 'reels-pack-queue-state';
-        status.title = state === 'skipped' ? 'Skipped' : state === 'now' ? 'Now playing' : 'Play';
+        status.title = state === 'skipped' ? __t('rp.skipped', 'Skipped') : state === 'now' ? __t('rp.nowPlaying', 'Now playing') : __t('rp.play2', 'Play');
         status.innerHTML = PACK_ICON_ROW[state];
         const statusText = document.createElement('span');
         statusText.className = 'reels-pack-sr';
@@ -4883,17 +4904,17 @@
       if (packModeBar) packModeBar.hidden = false;
       if (packPosition) packPosition.textContent = (videoData.length ? idx + 1 : 0) + '/' + videoData.length;
       if (packQueueBtn) {
-        packQueueBtn.title = 'Open ' + (pack.title || 'Reel Pack') + ' queue';
-        packQueueBtn.setAttribute('aria-label', 'Reel Pack ' + (packPosition ? packPosition.textContent : '') + ', open queue');
+        packQueueBtn.title = __t('rp.openQueue', 'Open {title} queue', { title: pack.title || __t('rp.reelPack2', 'Reel Pack') });
+        packQueueBtn.setAttribute('aria-label', __t('rp.packOpenQueue', 'Reel Pack {position}, open queue', { position: packPosition ? packPosition.textContent : '' }));
       }
-      const saveLabel = pack.saved_by_me ? 'SAVED PACK' : 'SAVE PACK';
+      const saveLabel = pack.saved_by_me ? __t('rp.savedPack', 'SAVED PACK') : __t('rp.savePack2', 'SAVE PACK');
       if (packSaveBtn) {
-        packSaveBtn.title = pack.saved_by_me ? 'Saved pack' : 'Save pack';
+        packSaveBtn.title = pack.saved_by_me ? __t('rp.savedPack2', 'Saved pack') : __t('rp.savePack', 'Save pack');
         packSaveBtn.classList.toggle('is-saved', !!pack.saved_by_me);
         packSaveBtn.setAttribute('aria-pressed', pack.saved_by_me ? 'true' : 'false');
       }
       if (packQueueSave) {
-        packQueueSave.title = pack.saved_by_me ? 'Saved pack' : 'Save pack';
+        packQueueSave.title = pack.saved_by_me ? __t('rp.savedPack2', 'Saved pack') : __t('rp.savePack', 'Save pack');
         packQueueSave.setAttribute('aria-label', packQueueSave.title);
         packQueueSave.classList.toggle('is-saved', !!pack.saved_by_me);
         packQueueSave.setAttribute('aria-pressed', pack.saved_by_me ? 'true' : 'false');
@@ -4929,23 +4950,23 @@
       if (mode === 'complete') {
         if (packStageCount) packStageCount.innerHTML = PACK_ICON_REELS + videoData.length + '/' + videoData.length;
         if (packStageIco) packStageIco.innerHTML = PACK_ICON_COMPLETE;
-        packStageLabel.textContent = 'PACK COMPLETE';
-        packStageTitle.textContent = pack.title || 'Pack complete';
-        packStageText.textContent = 'You reached the end of this reel pack.';
+        packStageLabel.textContent = __t('rp.packComplete', 'PACK COMPLETE');
+        packStageTitle.textContent = pack.title || __t('rp.packComplete2', 'Pack complete');
+        packStageText.textContent = __t('rp.youReachedTheEndOfThis', 'You reached the end of this reel pack.');
         packStageStatus.classList.add('reels-pack-stats');
         fillPackStats(packStageStatus);
-        packStagePrimaryLabel.textContent = 'REPLAY PACK';
+        packStagePrimaryLabel.textContent = __t('rp.replayPack', 'REPLAY PACK');
         if (packStagePrimaryIco) packStagePrimaryIco.innerHTML = PACK_ICON_REPLAY;
         packStagePrimary.dataset.action = 'replay';
       } else {
         if (packStageCount) packStageCount.innerHTML = PACK_ICON_REELS + (idx + 1) + '/' + videoData.length;
         if (packStageIco) packStageIco.innerHTML = PACK_ICON_ALERT;
-        packStageLabel.textContent = 'PACK ITEM ' + (idx + 1) + ' OF ' + videoData.length;
-        packStageTitle.textContent = 'Reel unavailable';
-        packStageText.textContent = 'This reel was removed or is no longer accessible. Its place in the authored order is preserved.';
+        packStageLabel.textContent = __t('rp.packItemOf', 'PACK ITEM {n} OF {count}', { n: idx + 1, count: videoData.length });
+        packStageTitle.textContent = __t('rp.reelUnavailable', 'Reel unavailable');
+        packStageText.textContent = __t('rp.thisReelWasRemovedOrIs', 'This reel was removed or is no longer accessible. Its place in the authored order is preserved.');
         packStageStatus.classList.remove('reels-pack-stats');
-        packStageStatus.textContent = 'Skipping without exposing protected media.';
-        packStagePrimaryLabel.textContent = 'SKIP ITEM';
+        packStageStatus.textContent = __t('rp.skippingWithoutExposingProtectedMedia', 'Skipping without exposing protected media.');
+        packStagePrimaryLabel.textContent = __t('rp.skipItem', 'SKIP ITEM');
         if (packStagePrimaryIco) packStagePrimaryIco.innerHTML = PACK_ICON_SKIP;
         packStagePrimary.dataset.action = 'skip';
       }
@@ -5104,7 +5125,7 @@
       } catch (error) {
         packState.pack.saved_by_me = wasSaved;
         if (error.status === 401 || error.status === 403) requestAuthentication({ kind: 'pack-save', pack_id: packState.pack.id });
-        else showFlash('PACK SAVE FAILED');
+        else showFlash(__t('rp.packSaveFailed', 'PACK SAVE FAILED'));
       }
       syncPackChrome();
       if (packVisualMode) renderPackVisual(packVisualMode);
@@ -5190,12 +5211,12 @@
       const result = await requestJson('/api/users/me/packs');
       collectRows = (result.items || [])
         .filter((row) => row.status === 'draft')
-        .map((row) => ({ id: row.id, title: row.title || 'Untitled Collection', count: row.reel_count || 0, added: false }));
+        .map((row) => ({ id: row.id, title: row.title || __t('rp.untitledCollection', 'Untitled Collection'), count: row.reel_count || 0, added: false }));
     }
 
     async function openCollectOverlay() {
       const item = videoData[idx];
-      if (!item || !item.post_id) { showFlash('NOTHING TO COLLECT'); return false; }
+      if (!item || !item.post_id) { showFlash(__t('rp.nothingToCollect', 'NOTHING TO COLLECT')); return false; }
       if (collectOpen) { closeCollectOverlay(); return false; }
       if (!currentUser) {
         requestAuthentication({ kind: 'collect', post_id: item.post_id });
@@ -5215,7 +5236,7 @@
           refreshAccountUI();
           requestAuthentication({ kind: 'collect', post_id: item.post_id });
         } else {
-          showFlash('COLLECTIONS UNAVAILABLE');
+          showFlash(__t('rp.collectionsUnavailable', 'COLLECTIONS UNAVAILABLE'));
         }
         return false;
       }
@@ -5284,13 +5305,13 @@
       const generalRow = document.createElement('button');
       generalRow.type = 'button';
       generalRow.className = 'reels-pack-queue-item' + (item && item._saved ? ' current' : '');
-      generalRow.setAttribute('aria-label', item && item._saved ? 'Saved to all saved items — tap to remove' : 'Save to all saved items');
+      generalRow.setAttribute('aria-label', item && item._saved ? __t('rp.savedToAllSavedItemsTap', 'Saved to all saved items — tap to remove') : __t('rp.saveToAllSavedItems', 'Save to all saved items'));
       const gMark = document.createElement('span');
       gMark.textContent = '∞';
       const gName = document.createElement('strong');
-      gName.textContent = 'ALL SAVED ITEMS';
+      gName.textContent = __t('rp.allSavedItems', 'ALL SAVED ITEMS');
       const gStatus = document.createElement('span');
-      gStatus.textContent = item && item._saved ? 'SAVED' : 'SAVE';
+      gStatus.textContent = item && item._saved ? __t('rp.saved', 'SAVED') : __t('rp.save', 'SAVE');
       generalRow.append(gMark, gName, gStatus);
       generalRow.addEventListener('click', async () => {
         await saveCurrentReel();
@@ -5300,7 +5321,7 @@
       if (!collectRows.length) {
         const empty = document.createElement('p');
         empty.className = 'reels-pack-queue-empty';
-        empty.textContent = 'No collections yet — create one below.';
+        empty.textContent = __t('rp.noCollectionsYetCreateOneBelow', 'No collections yet — create one below.');
         collectMenuList.appendChild(empty);
       }
       collectRows.forEach((row) => {
@@ -5308,13 +5329,13 @@
         rowBtn.type = 'button';
         rowBtn.className = 'reels-pack-queue-item' + (row.added ? ' current' : '');
         rowBtn.disabled = !!row.added;
-        rowBtn.setAttribute('aria-label', (row.added ? 'Added to ' : 'Add to collection ') + row.title);
+        rowBtn.setAttribute('aria-label', row.added ? __t('rp.addedTo', 'Added to {title}', { title: row.title }) : __t('rp.addToCollection', 'Add to collection {title}', { title: row.title }));
         const count = document.createElement('span');
         count.textContent = String(row.count).padStart(2, '0');
         const name = document.createElement('strong');
         name.textContent = row.title;
         const status = document.createElement('span');
-        status.textContent = row.added ? 'ADDED' : 'ADD';
+        status.textContent = row.added ? __t('rp.added', 'ADDED') : __t('rp.add', 'ADD');
         rowBtn.append(count, name, status);
         rowBtn.addEventListener('click', () => addReelToCollection(row.id, row));
         collectMenuList.appendChild(rowBtn);
@@ -5343,7 +5364,7 @@
             client_occurred_at: new Date().toISOString(),
           }),
         }).catch(() => {});
-        showFlash('ADDED TO COLLECTION');
+        showFlash(__t('rp.addedToCollection', 'ADDED TO COLLECTION'));
       } catch (error) {
         if (error.status === 401 || error.status === 403) {
           currentUser = null;
@@ -5361,7 +5382,7 @@
 
     async function createCollectionFromCurrentReel(title) {
       if (!collectPostId) return;
-      const name = (typeof title === 'string' ? title : '').trim() || 'New Collection';
+      const name = (typeof title === 'string' ? title : '').trim() || __t('rp.newCollection2', 'New Collection');
       try {
         const result = await requestJson('/api/packs', {
           method: 'POST',
@@ -5371,14 +5392,14 @@
         const pack = result.pack;
         collectRows.unshift({ id: pack.id, title: pack.title || name, count: pack.reel_count || 1, added: true });
         await ensureGeneralSaved();
-        showFlash('SAVED TO ' + name.toUpperCase().slice(0, 26));
+        showFlash(__t('rp.savedTo', 'SAVED TO {name}', { name: name.toUpperCase().slice(0, 26) }));
       } catch (error) {
         if (error.status === 401 || error.status === 403) {
           currentUser = null;
           refreshAccountUI();
           requestAuthentication({ kind: 'collect', post_id: collectPostId });
         } else {
-          showFlash('COULD NOT CREATE COLLECTION');
+          showFlash(__t('rp.couldNotCreateCollection', 'COULD NOT CREATE COLLECTION'));
         }
       }
       if (collectOpen) {
@@ -5399,12 +5420,12 @@
       packVisualRegions = [];
       const ctx = packVisualCanvas.getContext('2d');
       ctx.clearRect(0, 0, 1024, 1024);
-      drawPackCanvasFrame(ctx, 'SAVE TO COLLECTION', sxTok('accent', '#ff3b1f'), '');
+      drawPackCanvasFrame(ctx, __t('rp.saveToCollection', 'SAVE TO COLLECTION'), sxTok('accent', '#ff3b1f'), '');
       const item = videoData[idx];
       ctx.fillStyle = sxTok('ink', '#f2f3f5');
       ctx.font = '400 40px "Archivo Black", "Archivo", sans-serif';
       ctx.textAlign = 'left';
-      ctx.fillText(String((item && (item.title || item.filename)) || 'This reel').toUpperCase().slice(0, 32), 92, 168);
+      ctx.fillText(String((item && (item.title || item.filename)) || __t('rp.thisReel', 'This reel')).toUpperCase().slice(0, 32), 92, 168);
       const shown = collectRows.slice(0, 7);
       const rowX = 92, rowW = 840, rowH = 56, rowGap = 8, rowStart = 220;
       shown.forEach((row, index) => {
@@ -5424,7 +5445,7 @@
         ctx.textAlign = 'right';
         ctx.fillStyle = row.added ? sxTok('success-hi', '#4ade80') : '#aeb7c3';
         ctx.font = '800 17px "JetBrains Mono", monospace';
-        ctx.fillText(row.added ? 'ADDED' : 'ADD', rowX + rowW - 22, y + rowH / 2);
+        ctx.fillText(row.added ? __t('rp.added', 'ADDED') : __t('rp.add', 'ADD'), rowX + rowW - 22, y + rowH / 2);
         if (!row.added) addPackVisualRegion('collect-pack', rowX, y, rowW, rowH, { packId: row.id, row });
       });
       if (collectRows.length > shown.length) {
@@ -5435,8 +5456,8 @@
         ctx.fillText('+' + (collectRows.length - shown.length) + ' MORE · SEE ALL IN 2D', 512, rowStart + shown.length * (rowH + rowGap) + 12);
       }
       drawPackCanvasButton(ctx, '+ NEW COLLECTION', 92, 884, 250, 72, false, 'collect-new');
-      drawPackCanvasButton(ctx, 'ALL SAVED', 387, 884, 250, 72, true, 'collect-just-save');
-      drawPackCanvasButton(ctx, 'CLOSE', 682, 884, 250, 72, false, 'collect-close');
+      drawPackCanvasButton(ctx, __t('rp.allSaved', 'ALL SAVED'), 387, 884, 250, 72, true, 'collect-just-save');
+      drawPackCanvasButton(ctx, __t('rp.close2', 'CLOSE'), 682, 884, 250, 72, false, 'collect-close');
       packVisualVersion += 1;
       notifyVisualSourceChange();
     }
@@ -5561,7 +5582,7 @@
           refreshAccountUI();
         } else if (error.status === 409 || error.code === 'REWARD_ALREADY_CLAIMED') {
           // Terminal duplicate: this reel already counted. Informative, no retry.
-          showRewardToast('ALREADY CLAIMED FOR THIS REEL', false);
+          showRewardToast(__t('rp.alreadyClaimedForThisReel', 'ALREADY CLAIMED FOR THIS REEL'), false);
         } else if (!error.status || error.status >= 500 || error.status === 429 || error.code === 'REWARD_RETRYABLE') {
           // Transient (network / 5xx / rate-limit / busy): retry with doubling backoff,
           // capped so an outage can't re-post the event + claim for as long as the reel plays.
@@ -5572,11 +5593,11 @@
               if (viewTracker === state && !state.finished) state.rewardClaimSent = false;
             }, delay);
           } else {
-            showRewardToast('REWARDS UNAVAILABLE RIGHT NOW', false);
+            showRewardToast(__t('rp.rewardsUnavailableRightNow', 'REWARDS UNAVAILABLE RIGHT NOW'), false);
           }
         } else if (error.reason && REWARD_PAGE_TERMINAL_REASONS.includes(error.reason)) {
           rewardClaimsDisabled = true;
-          showRewardToast('REWARD NOT ELIGIBLE', false);
+          showRewardToast(__t('rp.rewardNotEligible', 'REWARD NOT ELIGIBLE'), false);
         } else if (error.reason && !REWARD_TIMING_REASONS.includes(error.reason)) {
           // Terminal for this reel (self-view, stale impression...): rewardClaimSent stays set.
         } else {
@@ -5593,7 +5614,7 @@
               }
             }, 4000);
           } else {
-            showRewardToast('REWARD NOT ELIGIBLE YET', false);
+            showRewardToast(__t('rp.rewardNotEligibleYet', 'REWARD NOT ELIGIBLE YET'), false);
           }
         }
       }
@@ -5682,7 +5703,7 @@
         } catch (error) {
           if (error && error.name === 'AbortError') return 0;
           console.error('[ReelsPlayer] Next recommendation page failed:', error);
-          showFlash('FEED RETRY');
+          showFlash(__t('rp.feedRetry', 'FEED RETRY'));
           return 0;
         } finally {
           if (FeedState.isCurrent(generation, feedGeneration)) {
@@ -5786,8 +5807,8 @@
       const next = returnPathForItem(item);
       try {
         if (typeof WebXRVR !== 'undefined' && WebXRVR.isPresenting && WebXRVR.isPresenting() && WebXRVR.shell &&
-            WebXRVR.shell.handoff('/login?next=' + encodeURIComponent(next), 'SIGN IN ON 2D',
-              'Sign in on the 2D site to continue.')) return;
+            WebXRVR.shell.handoff('/login?next=' + encodeURIComponent(next), __t('rp.signInOn2d', 'SIGN IN ON 2D'),
+              __t('rp.signInOnThe2dSite', 'Sign in on the 2D site to continue.'))) return;
       } catch (e) {}
       await leaveImmersiveModes();
       const event = new CustomEvent('echo:auth-required', {
@@ -5833,15 +5854,15 @@
           accountAvatar.textContent = (currentUser.display_name || currentUser.username || '?').slice(0, 1).toUpperCase();
         }
         accountName.textContent = '@' + currentUser.username;
-        accountBtn.title = 'Open your profile';
+        accountBtn.title = __t('rp.openYourProfile', 'Open your profile');
         accountBtn.hidden = false;
-        if (commentSubmitBtn) commentSubmitBtn.textContent = 'SEND';
+        if (commentSubmitBtn) commentSubmitBtn.textContent = __t('rp.send', 'SEND');
       } else {
         accountAvatar.textContent = '?';
-        accountName.textContent = 'SIGN IN';
-        accountBtn.title = 'Sign in to interact';
+        accountName.textContent = __t('rp.signIn', 'SIGN IN');
+        accountBtn.title = __t('rp.signInToInteract', 'Sign in to interact');
         accountBtn.hidden = true;
-        if (commentSubmitBtn) commentSubmitBtn.textContent = 'SIGN IN';
+        if (commentSubmitBtn) commentSubmitBtn.textContent = __t('rp.signIn', 'SIGN IN');
       }
     }
 
@@ -5930,12 +5951,12 @@
       if (likeBtn) {
         likeBtn.classList.toggle('active', item._liked);
         likeBtn.setAttribute('aria-pressed', item._liked ? 'true' : 'false');
-        likeBtn.setAttribute('aria-label', (item._liked ? 'Unlike reel' : 'Like reel') + ', ' + fmtCount(item.likes) + ' likes');
+        likeBtn.setAttribute('aria-label', (item._liked ? __t('rp.unlikeReel', 'Unlike reel') : __t('rp.likeReel', 'Like reel')) + ', ' + __t('rp.likesCount', '{count} likes', { count: fmtCount(item.likes) }));
       }
       if (saveBtn) {
         saveBtn.classList.toggle('active', item._saved);
         saveBtn.setAttribute('aria-pressed', item._saved ? 'true' : 'false');
-        saveBtn.title = item._saved ? 'Remove from saved posts' : 'Save post';
+        saveBtn.title = item._saved ? __t('rp.removeFromSavedPosts', 'Remove from saved posts') : __t('rp.savePost', 'Save post');
       }
 
       const creator = item.creator || null;
@@ -5968,20 +5989,20 @@
       if (followBtn) {
         followBtn.hidden = !creator || !creator.username || isOwnPost;
         followBtn.classList.toggle('active', !!item._following);
-        followBtn.title = item._following ? 'Unfollow creator' : 'Follow creator';
+        followBtn.title = item._following ? __t('rp.unfollowCreator', 'Unfollow creator') : __t('rp.followCreator', 'Follow creator');
       }
       if (followPill) {
         followPill.hidden = !creator || !creator.username || isOwnPost;
         followPill.classList.toggle('active', !!item._following);
         followPill.setAttribute('aria-pressed', item._following ? 'true' : 'false');
-        followPill.title = item._following ? 'Unfollow creator' : 'Follow creator';
+        followPill.title = item._following ? __t('rp.unfollowCreator', 'Unfollow creator') : __t('rp.followCreator', 'Follow creator');
         const pillLabel = document.getElementById('followPillLabel');
-        if (pillLabel) pillLabel.textContent = item._following ? 'FOLLOWING' : 'FOLLOW';
+        if (pillLabel) pillLabel.textContent = item._following ? __t('rp.following', 'FOLLOWING') : __t('rp.follow', 'FOLLOW');
       }
       if (reportBtn) reportBtn.hidden = isOwnPost || !item.post_id;
       if (notInterestedBtn) notInterestedBtn.hidden = isPackMode || !item.post_id;
       if (hideCreatorBtn) hideCreatorBtn.hidden = isPackMode || !creator || isOwnPost;
-      if (followLabel) followLabel.textContent = item._following ? 'FOLLOWING' : 'FOLLOW';
+      if (followLabel) followLabel.textContent = item._following ? __t('rp.following', 'FOLLOWING') : __t('rp.follow', 'FOLLOW');
       if (isPackMode) syncPackChrome();
       updateSideLive();
     }
@@ -6016,7 +6037,7 @@
           refreshAccountUI();
           requestAuthentication({ kind: 'like', post_id: item.post_id });
         } else {
-          showFlash('LIKE FAILED');
+          showFlash(__t('rp.likeFailed', 'LIKE FAILED'));
         }
       }
       refreshEngagementUI();
@@ -6046,7 +6067,7 @@
           refreshAccountUI();
           requestAuthentication({ kind: 'save', post_id: item.post_id });
         } else {
-          showFlash('SAVE FAILED');
+          showFlash(__t('rp.saveFailed', 'SAVE FAILED'));
         }
       }
       refreshEngagementUI();
@@ -6062,7 +6083,7 @@
       }
       // ReelShareDialog is DOM-only, in feed mode as well as pack mode; in VR
       // the shell's share sheet replaces it.
-      const inShell = shareInVrShell('reel', item.post_id, item.title || item.filename || 'Shared reel');
+      const inShell = shareInVrShell('reel', item.post_id, item.title || item.filename || __t('rp.sharedReel', 'Shared reel'));
       if (!inShell) await exitXrForDomUi();
       requestJson('/api/events', {
         method: 'POST',
@@ -6080,7 +6101,7 @@
       if (inShell) return;
       const detail = {
         post_id: item.post_id,
-        title: item.title || item.filename || 'Shared reel',
+        title: item.title || item.filename || __t('rp.sharedReel', 'Shared reel'),
         recommendation_impression_id: recommendationImpressionId(item),
       };
       window.dispatchEvent(new CustomEvent('echo:share-reel', { detail }));
@@ -6124,7 +6145,7 @@
           refreshAccountUI();
           requestAuthentication({ kind: 'follow', post_id: item.post_id, username: creator.username });
         } else {
-          showFlash('FOLLOW FAILED');
+          showFlash(__t('rp.followFailed', 'FOLLOW FAILED'));
         }
       }
 
@@ -6147,7 +6168,7 @@
           }),
         });
       } catch (error) {
-        showFlash('FEEDBACK FAILED');
+        showFlash(__t('rp.feedbackFailed', 'FEEDBACK FAILED'));
         return;
       }
       finishViewTracking(action);
@@ -6164,7 +6185,7 @@
         return;
       }
       idx = Math.min(oldIndex, videoData.length - 1);
-      showFlash(action === 'hide_creator' ? 'CREATOR HIDDEN' : 'SHOWING FEWER');
+      showFlash(action === 'hide_creator' ? __t('rp.creatorHidden', 'CREATOR HIDDEN') : __t('rp.showingFewer', 'SHOWING FEWER'));
       loadVideo(idx);
     }
     // <reels-report-dialog> (stubbed by web/tests/reels-xr-dom-ui.test.js)
@@ -6200,7 +6221,7 @@
         cancelBtn.addEventListener('click', onCancel);
         dialog.addEventListener('close', onClose);
         dialog.addEventListener('keydown', onKey);
-        if (titleEl) titleEl.textContent = 'REPORT ' + String(targetType || '').toUpperCase();
+        if (titleEl) titleEl.textContent = targetType === 'comment' ? __t('rp.reportComment', 'REPORT COMMENT') : targetType === 'post' ? __t('rp.reportPost', 'REPORT POST') : 'REPORT ' + String(targetType || '').toUpperCase();
         reasonEl.value = 'spam';
         detailsEl.value = '';
         syncCount();
@@ -6234,7 +6255,7 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ target_type: targetType, target_id: targetId, reason: answer.reason, details: answer.details }),
         });
-        showFlash(sent && sent.duplicate ? 'ALREADY REPORTED' : 'REPORT SUBMITTED');
+        showFlash(sent && sent.duplicate ? __t('rp.alreadyReported', 'ALREADY REPORTED') : __t('rp.reportSubmitted', 'REPORT SUBMITTED'));
       } catch (error) {
         if (error.status === 401 || error.status === 403) {
           currentUser = null;
@@ -6242,7 +6263,7 @@
           requestAuthentication({ kind: 'report', target_type: targetType, target_id: targetId });
         } else {
           // The toast, not the flash: a sentence needs longer than its 400 ms.
-          showRewardToast(('Report failed. ' + (error.status ? error.message : 'Check your connection.')).toUpperCase(), false);
+          showRewardToast(__t('rp.reportFailed', 'Report failed. {reason}', { reason: error.status ? error.message : __t('rp.checkConnection', 'Check your connection.') }).toUpperCase(), false);
         }
       }
     }
@@ -6430,7 +6451,7 @@
           refreshAccountUI();
           requestAuthentication({ kind: 'comment-like', comment_id: cid, post_id: target.post_id });
         } else {
-          showFlash('COMMENT LIKE FAILED');
+          showFlash(__t('rp.commentLikeFailed', 'COMMENT LIKE FAILED'));
         }
         return null;
       }
@@ -6446,9 +6467,9 @@
         item.comments_count = Math.max(0, Number(item.comments_count || item.comments.length + 1) - 1);
         renderDrawerComments();
         renderCommentMarkers();
-        showFlash('COMMENT DELETED');
+        showFlash(__t('rp.commentDeleted', 'COMMENT DELETED'));
       } catch (error) {
-        showFlash(error.status === 403 ? 'NOT ALLOWED' : 'DELETE FAILED');
+        showFlash(error.status === 403 ? __t('rp.notAllowed', 'NOT ALLOWED') : __t('rp.deleteFailed', 'DELETE FAILED'));
       }
     }
 
@@ -6456,7 +6477,7 @@
       const item = videoData[idx];
       if (!item || !item.post_id) return null;
       if (item.comments_enabled === false) {
-        showFlash('COMMENTS ARE OFF');
+        showFlash(__t('rp.commentsAreOff2', 'COMMENTS ARE OFF'));
         return null;
       }
       const parent = parentId || null;
@@ -6490,7 +6511,7 @@
           const row = document.getElementById('comment-' + newComment.id);
           if (row) row.scrollIntoView({ block: 'nearest' });
         }
-        showFlash(newComment.parent_id ? 'REPLY POSTED' : 'COMMENT POSTED');
+        showFlash(newComment.parent_id ? __t('rp.replyPosted', 'REPLY POSTED') : __t('rp.commentPosted', 'COMMENT POSTED'));
         return newComment;
       } catch (error) {
         if (error.status === 401 || error.status === 403) {
@@ -6511,9 +6532,9 @@
           renderDrawerComments();
           renderCommentMarkers();
           if (typing && commentsDrawer) commentsDrawer.focus({ preventScroll: true });
-          showFlash('COMMENTS ARE OFF');
+          showFlash(__t('rp.commentsAreOff2', 'COMMENTS ARE OFF'));
         } else {
-          showFlash('COMMENT FAILED');
+          showFlash(__t('rp.commentFailed', 'COMMENT FAILED'));
         }
         return null;
       }
@@ -6530,7 +6551,7 @@
       }
       const initials = document.createElement('span');
       initials.className = 'comment-avatar-initials';
-      initials.textContent = comment.author_avatar || getInitials(comment.author_name || 'Anonymous');
+      initials.textContent = comment.author_avatar || getInitials(comment.author_name || __t('rp.anonymous', 'Anonymous'));
       initials.style.color = readableOnDark(comment.avatar_color, '#ff553a');
       container.appendChild(initials);
     }
@@ -6554,7 +6575,7 @@
         const avatar = document.createElement('span');
         avatar.textContent = comment.author_avatar || '👤';
         const author = document.createElement('strong');
-        author.textContent = comment.author_name || 'Anonymous';
+        author.textContent = comment.author_name || __t('rp.anonymous', 'Anonymous');
         const time = document.createElement('span');
         time.textContent = '⏱ ' + formatTime(comment.timestamp);
         tooltip.append(avatar, author, time);
@@ -6626,10 +6647,10 @@
         const pill = document.createElement('div');
         pill.className = 'twitch-comment-pill';
         pill.dataset.cid = comment.id;
-        pill.title = 'Open comment in panel';
+        pill.title = __t('rp.openCommentInPanel', 'Open comment in panel');
         pill.setAttribute('role', 'button');
         pill.tabIndex = 0;
-        pill.setAttribute('aria-label', 'Comment from ' + (comment.author_name || 'Anonymous') + ' at ' + formatTime(comment.timestamp) + ': ' + (comment.text || '') + '. Open in comments');
+        pill.setAttribute('aria-label', __t('rp.commentFrom', 'Comment from {name} at {time}: {text}. Open in comments', { name: comment.author_name || __t('rp.anonymous', 'Anonymous'), time: formatTime(comment.timestamp), text: comment.text || '' }));
         pill.addEventListener('keydown', (event) => {
           if (event.key === 'Enter' || event.key === ' ') {
             event.preventDefault();
@@ -6645,7 +6666,7 @@
         const author = document.createElement('span');
         author.className = 'twitch-author';
         author.style.color = safeColor(comment.avatar_color, '#FF3B1F');
-        author.textContent = comment.author_name || 'Anonymous';
+        author.textContent = comment.author_name || __t('rp.anonymous', 'Anonymous');
 
         const body = document.createElement('span');
         body.className = 'twitch-text';
@@ -6690,8 +6711,8 @@
       if (syncFilterBtn) {
         syncFilterBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
         syncFilterBtn.title = on
-          ? 'Time-synced comments shown (tap for general only)'
-          : 'General comments only (tap to include time-synced)';
+          ? __t('rp.timeSyncedCommentsShownTapFor', 'Time-synced comments shown (tap for general only)')
+          : __t('rp.generalCommentsOnlyTapToInclude', 'General comments only (tap to include time-synced)');
       }
       renderDrawerComments();
     }
@@ -6710,9 +6731,9 @@
       const total = currentCommentCount();
       const countEl = drawerTitle ? drawerTitle.querySelector('.drawer-title-count') : null;
       if (countEl) countEl.textContent = `(${total})`;
-      else if (drawerTitle) drawerTitle.textContent = `COMMENTS (${total})`;
+      else if (drawerTitle) drawerTitle.textContent = __t('rp.commentsCount', 'COMMENTS ({count})', { count: total });
       if (commentBadge) commentBadge.textContent = String(total);
-      if (commentBtn) commentBtn.setAttribute('aria-label', 'Comments, ' + total);
+      if (commentBtn) commentBtn.setAttribute('aria-label', __t('rp.commentsAria', 'Comments, {count}', { count: total }));
       if (sideComms) sideComms.textContent = fmtCount(total);
 
       const filtered = threadComments(comments, activeTab === 'general');
@@ -6727,11 +6748,11 @@
       if (reel && reel.comments === undefined && reel.comments_failed) {
         const failed = document.createElement('div');
         failed.className = 'comment-empty';
-        failed.textContent = 'Comments failed to load.';
+        failed.textContent = __t('rp.commentsFailedToLoad2', 'Comments failed to load.');
         const retry = document.createElement('button');
         retry.type = 'button';
         retry.className = 'comment-load-more';
-        retry.textContent = 'TRY AGAIN';
+        retry.textContent = __t('rp.tryAgain', 'TRY AGAIN');
         retry.addEventListener('click', () => retryComments(reel, retry));
         commentsList.append(failed, retry);
         return;
@@ -6739,11 +6760,10 @@
       if (!filtered.length && !hasMore) {
         const empty = document.createElement('div');
         empty.className = 'comment-empty';
-        const qualifier = activeTab === 'general' ? 'general ' : '';
         empty.append(
-          document.createTextNode('No ' + qualifier + 'comments yet.'),
+          document.createTextNode(activeTab === 'general' ? __t('rp.noGeneral', 'No general comments yet.') : __t('rp.noComments', 'No comments yet.')),
           document.createElement('br'),
-          document.createTextNode('Start the conversation below.')
+          document.createTextNode(__t('rp.startTheConversationBelow', 'Start the conversation below.'))
         );
         commentsList.appendChild(empty);
         return;
@@ -6771,7 +6791,7 @@
         name.type = 'button';
         name.className = 'comment-name';
         name.style.color = border;
-        name.textContent = comment.author_name || 'Anonymous';
+        name.textContent = comment.author_name || __t('rp.anonymous', 'Anonymous');
         name.title = comment.author_name ? 'Open @' + comment.author_name + ' profile' : '';
         name.addEventListener('click', () => openProfile(comment.author_name));
 
@@ -6803,8 +6823,8 @@
         const like = document.createElement('button');
         like.type = 'button';
         like.className = 'comment-like-btn' + (comment.liked_by_me ? ' active' : '');
-        like.title = comment.liked_by_me ? 'Unlike comment' : 'Like comment';
-        like.setAttribute('aria-label', like.title + ', ' + (comment.likes || 0) + ' likes');
+        like.title = comment.liked_by_me ? __t('rp.unlikeComment', 'Unlike comment') : __t('rp.likeComment', 'Like comment');
+        like.setAttribute('aria-label', like.title + ', ' + __t('rp.likesCount', '{count} likes', { count: comment.likes || 0 }));
         const likeTpl = document.getElementById('commentLikeIconTpl');
         if (likeTpl && likeTpl.content && likeTpl.content.firstElementChild) {
           like.append(likeTpl.content.firstElementChild.cloneNode(true));
@@ -6818,8 +6838,8 @@
         const reply = document.createElement('button');
         reply.type = 'button';
         reply.className = 'comment-delete-btn';
-        reply.textContent = 'REPLY';
-        reply.title = 'Reply to ' + (comment.author_name ? '@' + comment.author_name : 'this comment');
+        reply.textContent = __t('rp.reply', 'REPLY');
+        reply.title = comment.author_name ? __t('rp.replyTo', 'Reply to {name}', { name: '@' + comment.author_name }) : __t('rp.replyThis', 'Reply to this comment');
         reply.addEventListener('click', () => startReply(comment, isReply));
         actions.appendChild(reply);
 
@@ -6838,7 +6858,7 @@
           const report = document.createElement('button');
           report.type = 'button';
           report.className = 'comment-delete-btn';
-          report.textContent = 'REPORT';
+          report.textContent = __t('rp.report', 'REPORT');
           report.addEventListener('click', () => reportTarget('comment', comment.id));
           actions.appendChild(report);
         }
@@ -6852,7 +6872,7 @@
         const more = document.createElement('button');
         more.type = 'button';
         more.className = 'comment-load-more';
-        more.textContent = 'LOAD MORE COMMENTS';
+        more.textContent = __t('rp.loadMoreComments', 'LOAD MORE COMMENTS');
         more.addEventListener('click', () => loadMoreComments(more));
         commentsList.appendChild(more);
       }
@@ -7006,15 +7026,15 @@
       if (commentReplyCancel) commentReplyCancel.hidden = !replyTarget;
       if (!commentInput) return;
       if (replyTarget) {
-        commentInput.placeholder = replyTarget.author_name ? `Reply to @${replyTarget.author_name}...` : 'Reply...';
+        commentInput.placeholder = replyTarget.author_name ? __t('rp.replyToDots', 'Reply to {name}...', { name: '@' + replyTarget.author_name }) : __t('rp.reply2', 'Reply...');
         commentInput.setAttribute('aria-label', commentInput.placeholder);
         return;
       }
-      commentInput.setAttribute('aria-label', 'Add a comment');
+      commentInput.setAttribute('aria-label', __t('rp.addAComment', 'Add a comment'));
       // 15 letters is all a 320px phone has room for.
-      if (still) commentInput.placeholder = 'Add a comment';
-      else if (isSyncTimeActive) commentInput.placeholder = `Comment at ${formatTime(video.currentTime || 0)}`;
-      else commentInput.placeholder = 'General comment';
+      if (still) commentInput.placeholder = __t('rp.addAComment', 'Add a comment');
+      else if (isSyncTimeActive) commentInput.placeholder = __t('rp.commentAt', 'Comment at {time}', { time: formatTime(video.currentTime || 0) });
+      else commentInput.placeholder = __t('rp.generalComment', 'General comment');
     }
 
     // Replying to a reply joins the same thread; the "@name" prefill says who it answers.
@@ -7049,11 +7069,11 @@
         if (isSyncTimeActive) {
           syncTimeToggle.classList.remove('inactive');
           syncTimeToggle.classList.add('active');
-          if (commentInput) commentInput.placeholder = `Comment at ${formatTime(video.currentTime)}`;
+          if (commentInput) commentInput.placeholder = __t('rp.commentAt', 'Comment at {time}', { time: formatTime(video.currentTime) });
         } else {
           syncTimeToggle.classList.remove('active');
           syncTimeToggle.classList.add('inactive');
-          if (commentInput) commentInput.placeholder = 'General comment';
+          if (commentInput) commentInput.placeholder = __t('rp.generalComment', 'General comment');
         }
       });
     }
@@ -7338,7 +7358,7 @@
           }
           if (progressWrap) progressWrap.classList.add('image-hidden');
           metaFolder.textContent = '▦ REEL PACK';
-          metaTitle.textContent = 'Reel unavailable';
+          metaTitle.textContent = __t('rp.reelUnavailable', 'Reel unavailable');
           metaTitle.removeAttribute('title');
           renderSidePanel();
           showPackStage('unavailable');
@@ -7439,14 +7459,14 @@
           <span class="btn-icon">
             __ICON_PAUSE__
           </span>
-          <span class="action-btn-label">PAUSE</span>
+          <span class="action-btn-label">${__t('rp.btnPause', 'PAUSE')}</span>
         `;
       } else {
         playBtn.innerHTML = `
           <span class="btn-icon">
             __ICON_PLAY__
           </span>
-          <span class="action-btn-label">PLAY</span>
+          <span class="action-btn-label">${__t('rp.btnPlay', 'PLAY')}</span>
         `;
       }
     }
@@ -7460,14 +7480,14 @@
           <span class="btn-icon">
             __ICON_SOUND_MUTE__
           </span>
-          <span class="action-btn-label">MUTE</span>
+          <span class="action-btn-label">${__t('rp.btnMute', 'MUTE')}</span>
         `;
       } else {
         soundBtn.innerHTML = `
           <span class="btn-icon">
             __ICON_SOUND_AUDIO__
           </span>
-          <span class="action-btn-label">AUDIO</span>
+          <span class="action-btn-label">${__t('rp.btnAudio', 'AUDIO')}</span>
         `;
       }
     }
@@ -7481,14 +7501,14 @@
           <span class="btn-icon sx-flip-x">
             __ICON_BACK__
           </span>
-          <span class="action-btn-label" id="modeLabel">AUTO</span>
+          <span class="action-btn-label" id="modeLabel">${__t('rp.btnAuto', 'AUTO')}</span>
         `;
       } else {
         modeBtn.innerHTML = `
           <span class="btn-icon">
             __ICON_MODE_LOOP__
           </span>
-          <span class="action-btn-label" id="modeLabel">LOOP</span>
+          <span class="action-btn-label" id="modeLabel">${__t('rp.btnLoop', 'LOOP')}</span>
         `;
       }
     }
@@ -7612,7 +7632,7 @@
     // Toggle Mode
     function toggleMode() {
       if (isPackMode) {
-        showFlash('AUTHORED ORDER');
+        showFlash(__t('rp.authoredOrder', 'AUTHORED ORDER'));
         return;
       }
       flashBtn(modeBtn);
@@ -7647,7 +7667,7 @@
       preloadController = typeof AbortController !== 'undefined' ? new AbortController() : null;
       isPreloading = true;
       if (preloadStatus) preloadStatus.style.display = 'inline-block';
-      if (preloadLabel) preloadLabel.textContent = 'LOADING...';
+      if (preloadLabel) preloadLabel.textContent = __t('rp.loading2', 'LOADING...');
       preloadedCount = 0;
       const total = Math.min(2, Math.max(0, videoData.length - idx - 1));
       updatePreloadStatus();
@@ -7688,7 +7708,7 @@
       if (generation === feedGeneration) {
         isPreloading = false;
         preloadController = null;
-        if (preloadLabel) preloadLabel.textContent = 'NEXT 2';
+        if (preloadLabel) preloadLabel.textContent = __t('rp.next2', 'NEXT 2');
       }
     }
 
@@ -7717,7 +7737,7 @@
       if (idx + 1 < videoData.length) {
         loadVideo(idx + 1);
       } else {
-        showFlash('END OF FEED');
+        showFlash(__t('rp.endOfFeed', 'END OF FEED'));
       }
     }
     function prevVideo() {
@@ -7729,7 +7749,7 @@
         packState.index = idx;
         const nextState = PackState.transition(packState, { type: 'PREV' });
         if (nextState.index === idx) {
-          showFlash('START OF PACK');
+          showFlash(__t('rp.startOfPack', 'START OF PACK'));
           return;
         }
         packState = nextState;
@@ -7739,7 +7759,7 @@
         return;
       }
       if (idx <= 0) {
-        showFlash('START OF FEED');
+        showFlash(__t('rp.startOfFeed', 'START OF FEED'));
         return;
       }
       finishViewTracking('manual_previous');
@@ -7802,7 +7822,7 @@
       const generation = feedGeneration;
       const params = locationFeedParams(locationRow);
       feedTransitionController = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      showFlash('LOADING ' + String(locationRow.name || locationRow.slug).toUpperCase());
+      showFlash(__t('rp.loadingPlace', 'LOADING {place}', { place: String(locationRow.name || locationRow.slug).toUpperCase() }));
       try {
         const page = await requestJson(feedRequestUrl(null, params), {
           signal: feedTransitionController ? feedTransitionController.signal : undefined,
@@ -7810,7 +7830,7 @@
         if (!FeedState.isCurrent(generation, feedGeneration)) return false;
         const nextState = FeedState.fromPage(page, params, locationRow);
         if (!nextState.videoData.length) {
-          showFlash('NO RECENT REELS');
+          showFlash(__t('rp.noRecentReels', 'NO RECENT REELS'));
           return false;
         }
         finishViewTracking('location_feed_switch');
@@ -7830,7 +7850,7 @@
       } catch (error) {
         if (error && error.name === 'AbortError') return false;
         console.error('[ReelsPlayer] Location feed failed:', error);
-        showFlash('LOCATION FEED ERROR');
+        showFlash(__t('rp.locationFeedError', 'LOCATION FEED ERROR'));
         throw error;
       } finally {
         if (FeedState.isCurrent(generation, feedGeneration)) feedTransitionController = null;
@@ -8005,7 +8025,7 @@
         if (error && error.name === 'AbortError') return false;
         if (!FeedState.isCurrent(generation, feedGeneration)) return false;
         console.error('[ReelsPlayer] VR pack failed:', error);
-        showFlash('PACK UNAVAILABLE');
+        showFlash(__t('rp.packUnavailable', 'PACK UNAVAILABLE'));
         return false;
       } finally {
         if (FeedState.isCurrent(generation, feedGeneration)) feedTransitionController = null;
@@ -8039,7 +8059,7 @@
         autoplay: snapshot.wasPlaying,
         seekTo: snapshot.currentTime,
       });
-      showFlash('ALL LOCATIONS');
+      showFlash(__t('rp.allLocations', 'ALL LOCATIONS'));
       return true;
     }
 
@@ -8352,7 +8372,26 @@
     }
     // ReelsPlayer.jsx re-injects this script on param change and calls this
     // hook on teardown — release the window-level listeners + observer.
+    // A new language from the site's switch: redraw the markup's words and the current reel's.
+    const languageObserver = new MutationObserver(() => {
+      applyMarkupLanguage(false);
+      const redraws = [
+        () => updatePlayBtnUI(!video.paused),
+        () => updateSoundBtnUI(isMuted),
+        () => updateModeBtnUI(isAutoNext),
+        () => refreshAccountUI(),
+        () => refreshEngagementUI(),
+        () => renderSidePanel(),
+        () => setSyncFilter(activeTab !== 'general'),
+        () => syncCommentComposer(videoData[idx]),
+        () => { if (isPackMode) syncPackChrome(); },
+        () => updatePreloadStatus(),
+      ];
+      redraws.forEach((redraw) => { try { redraw(); } catch (e) { /* a part not on this page */ } });
+    });
+    languageObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
     window.__sxReelsCleanup = function () {
+      languageObserver.disconnect();
       window.removeEventListener('keydown', onKeydown);
       window.removeEventListener('scroll', positionEdgeNav, { capture: true });
       window.removeEventListener('resize', positionEdgeNav);
@@ -8451,7 +8490,7 @@
         progressBar.setAttribute('aria-valuetext', formatTime(video.currentTime) + ' of ' + formatTime(video.duration));
         if (syncTimeDisplay) syncTimeDisplay.textContent = formatTime(video.currentTime);
         if (isSyncTimeActive && commentInput && !commentInput.value && !replyTarget) {
-          commentInput.placeholder = `Comment at ${formatTime(video.currentTime)}`;
+          commentInput.placeholder = __t('rp.commentAt', 'Comment at {time}', { time: formatTime(video.currentTime) });
         }
       }
       updateTwitchTicker();
@@ -8748,12 +8787,12 @@
       const t = Date.parse(iso);
       if (!isFinite(t)) return '';
       const seconds = Math.max(0, (Date.now() - t) / 1000);
-      if (seconds < 60) return 'JUST NOW';
-      if (seconds < 3600) return Math.floor(seconds / 60) + 'M AGO';
-      if (seconds < 86400) return Math.floor(seconds / 3600) + 'H AGO';
-      if (seconds < 86400 * 30) return Math.floor(seconds / 86400) + 'D AGO';
-      if (seconds < 86400 * 365) return Math.floor(seconds / (86400 * 30)) + 'MO AGO';
-      return Math.floor(seconds / (86400 * 365)) + 'Y AGO';
+      if (seconds < 60) return __t('rp.justNow', 'JUST NOW');
+      if (seconds < 3600) return __t('rp.minAgo', '{n}M AGO', { n: Math.floor(seconds / 60) });
+      if (seconds < 86400) return __t('rp.hourAgo', '{n}H AGO', { n: Math.floor(seconds / 3600) });
+      if (seconds < 86400 * 30) return __t('rp.dayAgo', '{n}D AGO', { n: Math.floor(seconds / 86400) });
+      if (seconds < 86400 * 365) return __t('rp.monthAgo', '{n}MO AGO', { n: Math.floor(seconds / (86400 * 30)) });
+      return __t('rp.yearAgo', '{n}Y AGO', { n: Math.floor(seconds / (86400 * 365)) });
     }
     // Mirrors locationKey() in web/src/components/explore/ExploreTile.jsx.
     function placeSlug(value) {
@@ -8795,7 +8834,7 @@
       const height = Number(item.height);
       const stereoLayout = entryStereoLayout(item);
       if (width > 0 && height > 0 && stereoLayout !== 'mono') {
-        sideSpecs.appendChild(specChip('3D', stereoLayout === 'sbs' ? 'SIDE-BY-SIDE' : 'TOP-BOTTOM'));
+        sideSpecs.appendChild(specChip('3D', stereoLayout === 'sbs' ? __t('rp.sideBySide', 'SIDE-BY-SIDE') : __t('rp.topBottom', 'TOP-BOTTOM')));
       }
       // A 180° / 360° reel plays wrapped around the viewer in VR; 2D shows the whole frame.
       const sphere = { equirect180: '180°', equirect360: '360°' }[item.projection];
@@ -8837,7 +8876,7 @@
         const handle = creator && creator.username ? '@' + creator.username : '';
         sideAge.textContent = [handle, age].filter(Boolean).join(' · ');
       }
-      sideTitle.textContent = unavailable ? 'Reel unavailable' : reelTitle(item);
+      sideTitle.textContent = unavailable ? __t('rp.reelUnavailable', 'Reel unavailable') : reelTitle(item);
       // The title is clamped to 3 lines so give the full text on hover.
       sideTitle.title = sideTitle.textContent;
 
@@ -8847,7 +8886,7 @@
       sideCaption.textContent = caption;
       sideCaption.classList.remove('expanded');
       sideCaptionToggle.hidden = true;
-      sideCaptionToggle.textContent = 'MORE';
+      sideCaptionToggle.textContent = __t('rp.more', 'MORE');
       sideCaptionToggle.setAttribute('aria-expanded', 'false');
       if (caption) {
         // Only offer MORE when the 3-line clamp actually hides something.
@@ -8868,7 +8907,7 @@
         if (place) {
           const key = placeKeyFor(location);
           if (key) {
-            sideTags.appendChild(sideLink('side-chip', place, '/explore/location/' + encodeURIComponent(key), 'Explore reels from ' + place));
+            sideTags.appendChild(sideLink('side-chip', place, '/explore/location/' + encodeURIComponent(key), __t('rp.exploreFrom', 'Explore reels from {place}', { place })));
           } else {
             const chip = document.createElement('span');
             chip.className = 'side-chip';
@@ -8894,8 +8933,8 @@
         sideFollow.hidden = followPill.hidden || unavailable;
         sideFollow.classList.toggle('active', following);
         sideFollow.setAttribute('aria-pressed', following ? 'true' : 'false');
-        sideFollow.title = following ? 'Unfollow creator' : 'Follow creator';
-        if (sideFollowLabel) sideFollowLabel.textContent = following ? 'FOLLOWING' : 'FOLLOW';
+        sideFollow.title = following ? __t('rp.unfollowCreator', 'Unfollow creator') : __t('rp.followCreator', 'Follow creator');
+        if (sideFollowLabel) sideFollowLabel.textContent = following ? __t('rp.following', 'FOLLOWING') : __t('rp.follow', 'FOLLOW');
       }
       renderSideSpecs(item);
     }
@@ -8904,7 +8943,7 @@
       sideCaptionToggle.addEventListener('click', () => {
         sideCaptionOpen = !sideCaptionOpen;
         sideCaption.classList.toggle('expanded', sideCaptionOpen);
-        sideCaptionToggle.textContent = sideCaptionOpen ? 'LESS' : 'MORE';
+        sideCaptionToggle.textContent = sideCaptionOpen ? __t('rp.less', 'LESS') : __t('rp.more', 'MORE');
         sideCaptionToggle.setAttribute('aria-expanded', sideCaptionOpen ? 'true' : 'false');
       });
     }
@@ -9130,14 +9169,14 @@
         onPostComment: function(text, timestamp, parentId) { return postComment(text, timestamp, parentId); },
         onVRError: function(reason, detail) {
           const messages = {
-            'webxr-unavailable': 'WEBXR NOT AVAILABLE — REQUIRES HTTPS OR LOCALHOST',
-            'three-missing': 'VR ENGINE FAILED TO LOAD — RELOAD THE PAGE',
-            'canvas-unavailable': 'VR CANVAS FAILED — RELOAD THE PAGE',
-            'webgl-unavailable': 'WEBGL FAILED — ENABLE GRAPHICS ACCELERATION',
-            'session-rejected': 'VR SESSION REJECTED — CHECK HEADSET/EMULATOR',
-            'bind-failed': 'VR BIND FAILED — CHECK CONSOLE',
+            'webxr-unavailable': __t('rp.webxrNotAvailableRequiresHttpsOr', 'WEBXR NOT AVAILABLE — REQUIRES HTTPS OR LOCALHOST'),
+            'three-missing': __t('rp.vrEngineFailedToLoadReload', 'VR ENGINE FAILED TO LOAD — RELOAD THE PAGE'),
+            'canvas-unavailable': __t('rp.vrCanvasFailedReloadThePage', 'VR CANVAS FAILED — RELOAD THE PAGE'),
+            'webgl-unavailable': __t('rp.webglFailedEnableGraphicsAcceleration', 'WEBGL FAILED — ENABLE GRAPHICS ACCELERATION'),
+            'session-rejected': __t('rp.vrSessionRejectedCheckHeadsetEmulator', 'VR SESSION REJECTED — CHECK HEADSET/EMULATOR'),
+            'bind-failed': __t('rp.vrBindFailedCheckConsole', 'VR BIND FAILED — CHECK CONSOLE'),
           };
-          showFlash(messages[reason] || ('VR ERROR: ' + (detail || reason || 'SESSION FAILED')));
+          showFlash(messages[reason] || __t('rp.vrError', 'VR ERROR: {detail}', { detail: detail || reason || __t('rp.sessionFailed', 'SESSION FAILED') }));
         },
       });
       // The VR button must not fire before this mount's init() completed;
@@ -9181,15 +9220,15 @@
         try {
           const session = await WebXRVR.enterVR();
           if (!session) {
-            showFlash('VR SESSION FAILED — CHECK CONSOLE');
+            showFlash(__t('rp.vrSessionFailedCheckConsole', 'VR SESSION FAILED — CHECK CONSOLE'));
           } else {
             // The onEnterVR callback already swapped 3D posts to stereo.
-            showFlash('ENTERING IMMERSIVE VR');
+            showFlash(__t('rp.enteringImmersiveVr', 'ENTERING IMMERSIVE VR'));
           }
         } catch (err) {
           console.error('[WebXRVR] enterVR error:', err);
           if (window.__echoReportError) window.__echoReportError(err);
-          showFlash('VR ERROR: ' + (err.message || 'SESSION FAILED'));
+          showFlash(__t('rp.vrError', 'VR ERROR: {detail}', { detail: err.message || __t('rp.sessionFailed', 'SESSION FAILED') }));
         }
       }
 
@@ -9226,11 +9265,11 @@
       if (vrBtn) {
         vrBtn.addEventListener('click', async function() {
           if (!window.__sxReelsReady) {
-            showFlash('PLAYER STILL LOADING — TRY AGAIN');
+            showFlash(__t('rp.playerStillLoadingTryAgain', 'PLAYER STILL LOADING — TRY AGAIN'));
             return;
           }
           if (!packImmersiveEnabled) {
-            showFlash('PACK VR DISABLED');
+            showFlash(__t('rp.packVrDisabled', 'PACK VR DISABLED'));
             return;
           }
           // Avoid background preload contending with the XR decoder/texture
@@ -9252,7 +9291,7 @@
 
           if (!hasXRApi) {
             // No WebXR API at all
-            showFlash('WEBXR NOT AVAILABLE — REQUIRES HTTPS OR LOCALHOST');
+            showFlash(__t('rp.webxrNotAvailableRequiresHttpsOr', 'WEBXR NOT AVAILABLE — REQUIRES HTTPS OR LOCALHOST'));
             console.warn('[WebXRVR] navigator.xr is absent — load over HTTPS or localhost');
             return;
           }
@@ -9263,7 +9302,7 @@
           // Immersive Web Emulator only materialize a session on request.
           let attemptXR = isSupported || forceXR || isLocalHost;
           if (!isSupported && isLocalHost && !forceXR) {
-            showFlash('TRYING EMULATED SESSION…');
+            showFlash(__t('rp.tryingEmulatedSession', 'TRYING EMULATED SESSION…'));
             console.info(
               '[WebXRVR] isSessionSupported=false on localhost — attempting requestSession anyway.\n' +
               'If this fails: 1. Install the "Immersive Web Emulator" Chrome extension, OR\n' +
@@ -9274,7 +9313,7 @@
           }
 
           if (!attemptXR) {
-            showFlash('VR HEADSET NOT DETECTED');
+            showFlash(__t('rp.vrHeadsetNotDetected', 'VR HEADSET NOT DETECTED'));
             return;
           }
 

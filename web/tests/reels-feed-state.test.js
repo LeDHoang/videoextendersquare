@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
+import { englishT } from './player-i18n.js';
 
 const source = readFileSync(new URL('../../ui/assets/reels_feed_state.js', import.meta.url), 'utf8');
 
@@ -157,6 +158,7 @@ test('a comments list that failed to load says so and offers another try', async
     requestJson: async () => { calls += 1; if (!up) throw new Error('down'); return { comments: [], next_cursor: null }; },
     renderCommentMarkers() {}, updateSideLive() {}, threadComments: (rows) => rows,
   };
+  context.__t = englishT;
   vm.createContext(context);
   vm.runInContext(['getCurrentComments', 'currentCommentCount', 'ensureComments', 'retryComments', 'renderDrawerComments'].map(cut).join('\n'), context);
   const settle = () => new Promise((resolve) => setImmediate(resolve));
@@ -290,6 +292,7 @@ function loadPostComment(item, request, user = { id: 'u' }) {
     renderDrawerComments: () => { seen.drawn += 1; }, renderCommentMarkers: () => {}, updateSideLive: () => {},
     cancelReply: () => { seen.replyCancelled += 1; }, showFlash: (text) => seen.flashes.push(text),
   };
+  context.__t = englishT;
   vm.runInNewContext(body, context);
   return { post: context.postComment, seen };
 }
@@ -321,7 +324,7 @@ test('a comment refused with COMMENTS_OFF closes the form instead of asking to s
 
 test('the drawer shows one line in place of the form while comments are off', () => {
   const html = readFileSync(new URL('../../ui/assets/reels.html', import.meta.url), 'utf8');
-  assert.match(html, /<p class="comments-off-note">Comments are off<\/p>/);
+  assert.match(html, /<p class="comments-off-note"(?: data-i18n="[^"]+")?>Comments are off<\/p>/);
   assert.match(html, /classList\.toggle\('comments-off', off\)/);
   assert.match(html, /\.comments-off \.comment-form,[^{]*\{ display: none !important; \}/);
   assert.match(html, /getCommentCount: currentCommentCount/);

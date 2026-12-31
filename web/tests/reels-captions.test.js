@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import vm from 'node:vm';
+import { englishT } from './player-i18n.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..', '..');
@@ -65,6 +66,7 @@ function loadCaptions({ stored = null, storageThrows = false } = {}) {
     drawerBlocksPlayer: () => state.drawerOpen,
     Array,
   };
+  context.__t = englishT;
   vm.runInNewContext(
     `${block('auto-captions')}\nthis.api = { setCaptionTrack, currentCaption };`,
     context,

@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import vm from 'node:vm';
+import { englishT } from './player-i18n.js';
 import { JSDOM } from 'jsdom';
 
 // Screen-reader fixes from the 2026-12-17 browser and accessibility pass
@@ -23,7 +24,7 @@ test('the hidden error overlay is out of the accessibility tree and the Tab orde
 });
 
 test('the focusable player frame has a role and a name', () => {
-  assert.match(html, /<div class="reels-phone-frame" id="reelsFrame" tabindex="0" role="region" aria-label="Reels player">/);
+  assert.match(html, /<div class="reels-phone-frame" id="reelsFrame" tabindex="0" role="region" aria-label="Reels player"(?: data-i18n-aria="rp\.reelsPlayer")?>/);
 });
 
 test('showFlash announces words but not bare icons', () => {
@@ -203,7 +204,7 @@ test('signed out, the comments footer shows one SIGN IN, not two', () => {
   const fn = html.match(/    function refreshAccountUI\(\) \{[\s\S]*?\n    \}\n/);
   assert.ok(fn, 'refreshAccountUI present');
   const el = () => ({ textContent: '', title: '', hidden: false, appendChild() {} });
-  const ctx = { accountBtn: el(), accountAvatar: el(), accountName: el(), commentSubmitBtn: el(), currentUser: null, document: { createElement: el } };
+  const ctx = { accountBtn: el(), accountAvatar: el(), accountName: el(), commentSubmitBtn: el(), currentUser: null, document: { createElement: el }, __t: englishT };
   vm.runInNewContext(`${fn[0]}\nrefreshAccountUI();`, ctx);
   assert.equal(ctx.accountBtn.hidden, true);
   assert.equal(ctx.commentSubmitBtn.textContent, 'SIGN IN');
@@ -370,7 +371,7 @@ test('the seek bar is a target of its own size, drawn 6px tall', () => {
 });
 
 test('the like button is named with the count it shows', () => {
-  assert.match(html, /likeBtn\.setAttribute\('aria-label', \(item\._liked \? 'Unlike reel' : 'Like reel'\) \+ ', ' \+ fmtCount\(item\.likes\) \+ ' likes'\);/);
+  assert.match(html, /likeBtn\.setAttribute\('aria-label', \(item\._liked \? __t\('rp\.unlikeReel', 'Unlike reel'\) : __t\('rp\.likeReel', 'Like reel'\)\) \+ ', ' \+ __t\('rp\.likesCount', '\{count\} likes', \{ count: fmtCount\(item\.likes\) \}\)\);/);
 });
 
 test('the comments panel text passes 4.5:1', () => {
@@ -388,11 +389,23 @@ test('reduced motion stops every animation in the standalone player too', () => 
 
 test('the comment placeholder fits a 320px phone and says the rest in its label', () => {
   // 16px mono is 9.6px a letter and the box has 148px: 15 letters.
-  const shown = [...html.matchAll(/commentInput\.placeholder = (['`])(.*?)\1;/g)].map((match) => match[2].replace(/\$\{.*\}$/, '0:00'));
-  const own = shown.filter((text) => !text.startsWith('Reply'));
-  assert.ok(own.includes('Comment at 0:00') && own.length >= 5);
-  for (const text of [...own, html.match(/id="commentInput"[^>]* placeholder="([^"]*)"/)[1]]) assert.ok(text.length <= 15, text);
-  assert.match(html, /commentInput\.setAttribute\('aria-label', 'Add a comment'\);/);
+  const shown = [...html.matchAll(/commentInput\.placeholder = __t\('([\w.]+)', '([^']*)'/g)].map((match) => [match[1], match[2].replace('{time}', '0:00')]);
+  const own = shown.filter(([, text]) => !text.startsWith('Reply'));
+  assert.ok(own.some(([, text]) => text === 'Comment at 0:00') && own.length >= 5);
+  const box = html.match(/id="commentInput"[^>]* placeholder="([^"]*)" data-i18n-ph="([\w.]+)"/);
+  for (const [, text] of [...own, [box[2], box[1]]]) assert.ok(text.length <= 15, text);
+  assert.match(html, /commentInput\.setAttribute\('aria-label', __t\('rp\.addAComment', 'Add a comment'\)\);/);
+  // Every language fits the same box: a CJK letter is as wide as two Latin ones.
+  const width = (text) => [...text].reduce((sum, ch) => sum + (/[\u3000-\u9fff\uac00-\ud7af\uff00-\uffef]/.test(ch) ? 2 : 1), 0);
+  const keys = new Set([...own.map(([key]) => key), box[2]]);
+  for (const code of ['vi', 'ja', 'ko', 'zh-Hans', 'zh-Hant', 'de', 'fr']) {
+    const table = readFileSync(join(here, '..', 'src', 'i18n', 'locales', `${code}.js`), 'utf-8');
+    for (const key of keys) {
+      const found = table.match(new RegExp(`"${key.replace(/\./g, '\\.')}": "([^"]*)"`));
+      assert.ok(found, `${code} has ${key}`);
+      assert.ok(width(found[1].replace('{time}', '0:00')) <= 15, `${code} ${key}: ${found[1]}`);
+    }
+  }
 });
 
 test('ENTER VR reads at 4.5:1 in every theme, hover included', () => {
@@ -427,5 +440,5 @@ test('a title the server cut at 100 letters ends in an ellipsis', () => {
   assert.equal(ctx.reelTitle({ filename: 'a.mp4' }), 'a.mp4');
   assert.equal(ctx.reelTitle({}), '');
   assert.match(html, /metaTitle\.textContent = reelTitle\(item\);/);
-  assert.match(html, /sideTitle\.textContent = unavailable \? 'Reel unavailable' : reelTitle\(item\);/);
+  assert.match(html, /sideTitle\.textContent = unavailable \? __t\('rp\.reelUnavailable', 'Reel unavailable'\) : reelTitle\(item\);/);
 });

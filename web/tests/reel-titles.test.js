@@ -34,5 +34,5 @@ test('a reel shows its post title; the file name is only the fallback when the p
 test("the player's title tooltip repeats the title, and a removed reel drops the old one", () => {
   const html = read('ui/assets/reels.html');
   assert.match(html, /metaTitle\.textContent = reelTitle\(item\);\s*try \{\s*metaTitle\.title = reelTitle\(item\);/);
-  assert.match(html, /metaTitle\.textContent = 'Reel unavailable';\s*metaTitle\.removeAttribute\('title'\);/);
+  assert.match(html, /metaTitle\.textContent = __t\('rp\.reelUnavailable', 'Reel unavailable'\);\s*metaTitle\.removeAttribute\('title'\);/);
 });
