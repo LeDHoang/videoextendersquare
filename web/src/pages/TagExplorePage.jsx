@@ -29,12 +29,13 @@ import useMasonry from '../hooks/useMasonry.js';
 import useMoreReels from '../hooks/useMoreReels.js';
 import { tileAspect } from '../utils/aspect.js';
 import { reelPath } from '../utils/profileLinks.js';
+import { useT } from '../i18n/index.jsx';
 
 const SORT_OPTIONS = [
-  { label: 'TOP', value: 'trending' },
-  { label: 'NEWEST', value: 'newest' },
-  { label: 'MOST VIEWED', value: 'views' },
-  { label: 'MOST LIKED', value: 'likes' },
+  { label: 'TOP', key: 'explore.sortTop', value: 'trending' },
+  { label: 'NEWEST', key: 'explore.sortNewest', value: 'newest' },
+  { label: 'MOST VIEWED', key: 'explore.sortViews', value: 'views' },
+  { label: 'MOST LIKED', key: 'explore.sortLikes', value: 'likes' },
 ];
 
 // The feed comes in pages of this many reels; LOAD MORE REELS fetches the next.
@@ -54,6 +55,7 @@ function readableTag(value) {
 }
 
 export default function TagExplorePage() {
+  const t = useT();
   const messaging = useMessaging();
   const { user } = useAuth();
   // Beta: RANK and SOURCE stay with admins.
@@ -175,22 +177,22 @@ export default function TagExplorePage() {
   const reelCount = data ? data.count ?? videos.length : null;
   const { loadingMore, loadMore, moreRef } = useMoreReels(data, setData, !loading && reelsVisible, (cursor) => fetchFeed({ cursor }));
   const tabs = [
-    { label: 'ALL', value: 'all', count: data ? reelCount + (packDiscoveryEnabled ? packData?.total ?? 0 : 0) : null },
-    { label: 'REELS', value: 'reels', count: reelCount },
-    ...(packDiscoveryEnabled ? [{ label: 'PACKS', value: 'packs', count: packData ? packData.total : null }] : []),
+    { label: t('explore.all'), value: 'all', count: data ? reelCount + (packDiscoveryEnabled ? packData?.total ?? 0 : 0) : null },
+    { label: t('explore.reels'), value: 'reels', count: reelCount },
+    ...(packDiscoveryEnabled ? [{ label: t('explore.packs'), value: 'packs', count: packData ? packData.total : null }] : []),
   ];
   const stats = [
-    { label: 'TOTAL REELS', value: reelCount ?? '—' },
-    ...(packDiscoveryEnabled ? [{ label: 'CURATED PACKS', value: packData ? packData.total : '—' }] : []),
-    { label: 'VIEWS', value: tag ? formatCompactCount(tag.views) : '—', accent: true, phone: true },
-    { label: 'LIKES', value: tag ? formatCompactCount(tag.likes) : '—', phone: true },
-    { label: 'RELATED TAGS', value: data ? relatedTags.length : '—' },
+    { label: t('explore.totalReels'), value: reelCount ?? '—' },
+    ...(packDiscoveryEnabled ? [{ label: t('explore.curatedPacks'), value: packData ? packData.total : '—' }] : []),
+    { label: t('explore.views'), value: tag ? formatCompactCount(tag.views) : '—', accent: true, phone: true },
+    { label: t('explore.likes'), value: tag ? formatCompactCount(tag.likes) : '—', phone: true },
+    { label: t('explore.relatedTags'), value: data ? relatedTags.length : '—' },
   ];
 
   return (
     <div className="sx-tag-page sx-wide-page">
-      <nav className="sx-tag-breadcrumb" aria-label="Explore breadcrumb">
-        <Link to="/explore">EXPLORE</Link>
+      <nav className="sx-tag-breadcrumb" aria-label={t('explore.breadcrumb')}>
+        <Link to="/explore">{t('explore.title')}</Link>
         <span aria-hidden="true">/</span>
         <span aria-current="page">#{displayTag}</span>
       </nav>
@@ -207,7 +209,7 @@ export default function TagExplorePage() {
               className="sx-xh-btn sx-xh-btn--icon-phone"
               icon={<ShuffleIcon className="sx-pf-icon" />}
               onClick={() => setRefreshKey((key) => key + 1)}
-              title="Rescan reel metadata and shuffle feed order"
+              title={t('explore.rescan')}
             >
               SHUFFLE
             </HeaderButton>
@@ -217,7 +219,7 @@ export default function TagExplorePage() {
       <div className="sx-explore-filters">
       <StatStrip stats={stats} />
       <ChipRow
-        label="CO-OCCURRING TAGS:"
+        label={t('explore.coTags')}
         chips={relatedTags.map((related) => ({
           key: related.slug,
           to: '/explore/tag/' + encodeURIComponent(related.slug),
@@ -228,12 +230,12 @@ export default function TagExplorePage() {
       />
 
       <Toolbar>
-        <TabGroup tabs={tabs} value={contentType} onChange={setContentType} ariaLabel="Content type" />
+        <TabGroup tabs={tabs} value={contentType} onChange={setContentType} ariaLabel={t('explore.contentType')} />
         <div className="sx-xh-ctl-group">
           {isAdmin ? (
             <>
-              <Segmented label="RANK:" options={SORT_OPTIONS} value={sort} onChange={setSort} />
-              <Segmented label="FORMAT:" options={CODEC_OPTIONS} value={codec} onChange={setCodec} />
+              <Segmented label={t('explore.rank')} options={SORT_OPTIONS.map((row) => ({ ...row, label: t(row.key) }))} value={sort} onChange={setSort} />
+              <Segmented label={t('explore.format')} options={CODEC_OPTIONS} value={codec} onChange={setCodec} />
             </>
           ) : null}
           <DensityToggle value={density} onChange={setDensity} />
@@ -245,27 +247,27 @@ export default function TagExplorePage() {
       {/* When the feed failed, its own RETRY below covers the packs too. */}
       {packError && !error ? (
         <div className="sx-error-box" role="alert">
-          <span>{'PACK DISCOVERY ERROR · ' + packError}</span>
-          <Button onClick={() => setRefreshKey((key) => key + 1)}>RETRY</Button>
+          <span>{t('explore.packError', { error: packError })}</span>
+          <Button onClick={() => setRefreshKey((key) => key + 1)}>{t('common.retryCaps')}</Button>
         </div>
       ) : null}
 
       {error ? (
-        <LoadFailed title="CAN’T LOAD THIS TAG" error={error} onRetry={() => setRetryKey((key) => key + 1)} />
+        <LoadFailed title={t('explore.tagLoadFailed')} error={error} onRetry={() => setRetryKey((key) => key + 1)} />
       ) : loading ? (
-        <ExploreGridSkeleton label={'Loading #' + displayTag + ' reels and packs'} />
+        <ExploreGridSkeleton label={t('explore.feedLoading', { name: '#' + displayTag })} />
       ) : !videos.length && !packs.length ? (
         <EmptyState
-          title={'NO CONTENT TAGGED #' + displayTag.toUpperCase()}
-          text="This tag exists as a valid destination, but no current reels or Reel Packs use it. Try a related search from the header."
-          hint="Tags match exactly, ignoring case and punctuation."
+          title={t('explore.tagEmptyTitle', { tag: '#' + displayTag.toUpperCase() })}
+          text={t('explore.tagEmptyText')}
+          hint={t('explore.tagEmptyHint')}
         />
       ) : (
         <>
           {packsVisible && packs.length ? (
             <section className="sx-pack-explore-section" aria-labelledby="sx-tag-pack-title">
               <div className="sx-pack-section-head">
-                <div><span>CURATED FOR #{displayTag.toUpperCase()}</span><h2 id="sx-tag-pack-title">REEL PACKS</h2></div>
+                <div><span>{t('explore.curatedFor', { tag: '#' + displayTag.toUpperCase() })}</span><h2 id="sx-tag-pack-title">{t('explore.reelPacks')}</h2></div>
                 {packData?.next_offset != null ? (
                   <Button onClick={() => navigate('/explore?type=packs&search=' + encodeURIComponent('#' + displayTag))}>VIEW ALL PACKS</Button>
                 ) : null}
@@ -287,7 +289,7 @@ export default function TagExplorePage() {
           {reelsVisible && videos.length ? (
             <>
               <div className="sx-tag-grid-heading">
-                <h2>{sort === 'trending' ? 'TOP REELS' : 'TAG REELS'}</h2>
+                <h2>{sort === 'trending' ? t('explore.topReels') : t('explore.tagReels')}</h2>
                 <span>{reelCount + ' RESULT' + (reelCount === 1 ? '' : 'S')}</span>
               </div>
               <div ref={masonryRef} className={gridClassName(density)}>
@@ -303,14 +305,14 @@ export default function TagExplorePage() {
               </div>
               {data?.next_cursor ? (
                 <div ref={moreRef} className="sx-profile-load-more">
-                  <Button loading={loadingMore} disabled={loadingMore} onClick={loadMore}>LOAD MORE REELS</Button>
+                  <Button loading={loadingMore} disabled={loadingMore} onClick={loadMore}>{t('explore.loadMore')}</Button>
                 </div>
               ) : null}
             </>
           ) : null}
           {(!reelsVisible || !videos.length) && (!packsVisible || !packs.length) ? (
             <p className="sx-mono" role="status">
-              {contentType === 'packs' ? 'No Reel Packs use this tag yet.' : 'No reels match this view.'}
+              {contentType === 'packs' ? t('explore.noPacksTag') : t('explore.noReelsView')}
             </p>
           ) : null}
         </>

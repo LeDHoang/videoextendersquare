@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Emoji from '../ui/Emoji.jsx';
 import { onRovingKeyDown, tabStop } from '../ui/roving.js';
+import { useT } from '../../i18n/index.jsx';
 
 /*
  * Shared "Explore chrome" — the header, telemetry strip, chip row and toolbar
@@ -62,8 +63,9 @@ export function HeaderButton({ primary = false, icon, children, ...props }) {
 /* stats: [{ label, value, accent?, phone? }] — phones show only the stats marked phone, in one
    short line; the rest repeat the tab counts or the chip row. */
 export function StatStrip({ stats }) {
+  const t = useT();
   return (
-    <div className="sx-xh-stats" role="group" aria-label="Summary statistics">
+    <div className="sx-xh-stats" role="group" aria-label={t('explore.stats')}>
       {stats.map(({ label, value, accent, phone }) => (
         <div className={'sx-xh-stat' + (phone ? ' sx-xh-stat--phone' : '')} key={label}>
           <div className="sx-xh-stat-label">{label}</div>
@@ -171,15 +173,16 @@ export function Segmented({ label, options, value, onChange, ariaLabel }) {
 }
 
 export function DensityToggle({ value, onChange }) {
+  const t = useT();
   return (
     <div className="sx-xh-ctl sx-xh-density">
-      <span className="sx-xh-ctl-label">GRID:</span>
+      <span className="sx-xh-ctl-label">{t('explore.grid')}</span>
       <button
         type="button"
         className={'sx-xh-icon-btn' + (value === 'grid' ? ' sx-xh-icon-btn--on' : '')}
         aria-pressed={value === 'grid'}
-        title="Compact grid"
-        aria-label="Compact grid"
+        title={t('explore.compact')}
+        aria-label={t('explore.compact')}
         onClick={() => onChange('grid')}
       >
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true">
@@ -193,8 +196,8 @@ export function DensityToggle({ value, onChange }) {
         type="button"
         className={'sx-xh-icon-btn' + (value === 'stack' ? ' sx-xh-icon-btn--on' : '')}
         aria-pressed={value === 'stack'}
-        title="Large tiles"
-        aria-label="Large tiles"
+        title={t('explore.large')}
+        aria-label={t('explore.large')}
         onClick={() => onChange('stack')}
       >
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true">

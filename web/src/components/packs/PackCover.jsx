@@ -1,3 +1,4 @@
+import { useT } from '../../i18n/index.jsx';
 function posterFor(item) {
   const post = item?.post || item;
   if (!post) return '';
@@ -8,6 +9,7 @@ function posterFor(item) {
 }
 
 export default function PackCover({ pack, className = '', decorative = false }) {
+  const t = useT();
   const seen = new Set();
   const candidates = [];
   for (const item of (pack?.cover_items || [])) {
@@ -23,7 +25,7 @@ export default function PackCover({ pack, className = '', decorative = false }) 
     <span
       className={`sx-pack-cover ${className}`}
       role={decorative ? undefined : 'img'}
-      aria-label={decorative ? undefined : `Cover for Reel Pack ${pack?.title || ''}`}
+      aria-label={decorative ? undefined : t('common.packCover', { title: pack?.title || '' })}
       aria-hidden={decorative || undefined}
     >
       <span className="sx-pack-cover-stack" aria-hidden="true" />
@@ -32,7 +34,7 @@ export default function PackCover({ pack, className = '', decorative = false }) 
           <img key={src + index} src={src} alt="" loading="lazy" draggable="false" />
         )) : <span className="sx-pack-cover-empty">▦</span>}
       </span>
-      <span className="sx-pack-cover-label">REEL PACK</span>
+      <span className="sx-pack-cover-label">{t('common.reelPackCaps')}</span>
     </span>
   );
 }

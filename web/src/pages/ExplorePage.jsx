@@ -28,6 +28,7 @@ import useAutoLoadMore from '../hooks/useAutoLoadMore.js';
 import useMasonry from '../hooks/useMasonry.js';
 import { tileAspect } from '../utils/aspect.js';
 import { reelPath } from '../utils/profileLinks.js';
+import { useT } from '../i18n/index.jsx';
 
 const CODEC_DEFAULT = 'HEVC 2K (Raw Master)';
 const CODEC_OPTS = [
@@ -36,9 +37,9 @@ const CODEC_OPTS = [
   { label: FORMAT_FILTER_LABELS.all, value: 'ALL CODECS' },
 ];
 const CONTENT_OPTS = [
-  { label: 'ALL', value: 'all' },
-  { label: 'REELS', value: 'reels' },
-  { label: 'PACKS', value: 'packs' },
+  { label: 'ALL', key: 'explore.all', value: 'all' },
+  { label: 'REELS', key: 'explore.reels', value: 'reels' },
+  { label: 'PACKS', key: 'explore.packs', value: 'packs' },
 ];
 const PACK_PAGE_SIZE = 24;
 // /api/reels comes in pages of this many reels; LOAD MORE REELS fetches the next.
@@ -56,6 +57,7 @@ function shuffled(items) {
 }
 
 export default function ExplorePage() {
+  const t = useT();
   const navigate = useNavigate();
   const messaging = useMessaging();
   const { user } = useAuth();
@@ -176,7 +178,7 @@ export default function ExplorePage() {
           to: '/explore/tag/' + encodeURIComponent(slug),
           label: slug,
           prefix: '#',
-          hint: 'Tag',
+          hint: t('explore.tagHint'),
         });
       }
       const key = locationKey(video.location?.city, video.location?.country);
@@ -185,7 +187,7 @@ export default function ExplorePage() {
           to: '/explore/location/' + encodeURIComponent(key),
           label: [video.location.city, video.location.country].filter(Boolean).join(', '),
           prefix: <LocationIcon className="sx-xh-chip-pin" />,
-          hint: 'Place',
+          hint: t('explore.placeHint'),
         });
       }
     }
@@ -203,7 +205,7 @@ export default function ExplorePage() {
       mixed.push(...tags.slice(i * 2, i * 2 + 2), ...places.slice(i, i + 1));
     }
     return mixed;
-  }, [data]);
+  }, [data, t]);
 
   const clearSearch = () => {
     const next = new URLSearchParams(searchParams);
@@ -334,18 +336,18 @@ export default function ExplorePage() {
   return (
     <div className="sx-wide-page">
       <ExploreHeader
-        title="EXPLORE"
+        title={t('explore.title')}
         actions={(
           <>
             {user && packCreationEnabled ? (
-              <HeaderButton primary icon="+" onClick={() => navigate('/packs/new')}>CREATE PACK</HeaderButton>
+              <HeaderButton primary icon="+" onClick={() => navigate('/packs/new')}>{t('explore.createPack')}</HeaderButton>
             ) : null}
             {contentType !== 'packs' ? (
               <HeaderButton
                 className="sx-xh-btn sx-xh-btn--icon-phone"
                 icon={<ShuffleIcon className="sx-pf-icon" />}
                 onClick={() => setOrder((current) => shuffled(current))}
-                title="Re-randomize gallery order"
+                title={t('explore.shuffle')}
               >
                 SHUFFLE
               </HeaderButton>
@@ -356,15 +358,15 @@ export default function ExplorePage() {
       <div className="sx-explore-filters">
       <StatStrip
         stats={[
-          { label: 'TOTAL REELS', value: data ? reelCount : '—' },
-          ...(packDiscoveryEnabled ? [{ label: 'CURATED PACKS', value: packData ? packData.total : '—' }] : []),
+          { label: t('explore.totalReels'), value: data ? reelCount : '—' },
+          ...(packDiscoveryEnabled ? [{ label: t('explore.curatedPacks'), value: packData ? packData.total : '—' }] : []),
           ...(isAdmin ? [{ label: 'FOLDERS', value: data ? (data.folders || []).length : '—' }] : []),
         ]}
       />
 
       {contentType !== 'packs' ? (
         <ChipRow
-          label="MOST TRENDING:"
+          label={t('explore.trending')}
           chips={trendingChips.map((chip) => ({
             ...chip,
             hint: chip.hint + ' · ' + chip.count + ' post' + (chip.count === 1 ? '' : 's'),
@@ -383,13 +385,13 @@ export default function ExplorePage() {
                 <Pills options={CODEC_OPTS} value={codec} onChange={setCodec} ariaLabel="Format" />
               </>
             ) : null}
-            <Button onClick={() => setRefreshKey((key) => key + 1)} title="Refresh discovery">↻</Button>
+            <Button onClick={() => setRefreshKey((key) => key + 1)} title={t('explore.refresh')}>↻</Button>
           </>
         ) : null}
       >
         <TabGroup
           tabs={contentOptions.map((row) => ({
-            label: row.label,
+            label: t(row.key),
             value: row.value,
             count: !data ? null
               : row.value === 'reels' ? reelCount
@@ -398,7 +400,7 @@ export default function ExplorePage() {
           }))}
           value={contentType}
           onChange={setType}
-          ariaLabel="Content type"
+          ariaLabel={t('explore.contentType')}
         />
         <div className="sx-xh-ctl-group">
           <DensityToggle value={density} onChange={setDensity} />
@@ -408,8 +410,8 @@ export default function ExplorePage() {
 
       {activeSearch ? (
         <div className="sx-explore-searching" role="status">
-          <Mono>{'RESULTS FOR “' + activeSearch + '”'}</Mono>
-          <button type="button" className="sx-explore-searching-clear" onClick={clearSearch} aria-label="Clear search">
+          <Mono>{t('explore.resultsFor', { query: activeSearch })}</Mono>
+          <button type="button" className="sx-explore-searching-clear" onClick={clearSearch} aria-label={t('explore.clearSearch')}>
             <CloseIcon className="sx-pf-icon" />
           </button>
         </div>
@@ -418,25 +420,25 @@ export default function ExplorePage() {
       {/* When the whole list failed, its own RETRY below covers the packs too. */}
       {packError && packsVisible && !(loadError && reelsVisible) ? (
         <div className="sx-error-box" role="alert">
-          <span>{'PACK DISCOVERY ERROR · ' + packError}</span>
-          <Button onClick={() => setRefreshKey((key) => key + 1)}>RETRY</Button>
+          <span>{t('explore.packError', { error: packError })}</span>
+          <Button onClick={() => setRefreshKey((key) => key + 1)}>{t('common.retryCaps')}</Button>
         </div>
       ) : null}
 
       {loading ? (
-        <ExploreGridSkeleton label="Loading explore gallery" />
+        <ExploreGridSkeleton label={t('explore.loading')} />
       ) : loadError && reelsVisible ? (
-        <LoadFailed title="CAN’T LOAD EXPLORE" error={loadError} onRetry={() => setRetryKey((key) => key + 1)} />
+        <LoadFailed title={t('explore.loadFailed')} error={loadError} onRetry={() => setRetryKey((key) => key + 1)} />
       ) : empty ? (
         <EmptyState
-          title="NO CONTENT MATCHES CURRENT FILTERS"
-          text="Try another title, creator, place, or tag, or publish new reels and packs."
-          hint={activeSearch ? 'Searched for “' + activeSearch + '”' : ''}
+          title={t('explore.emptyTitle')}
+          text={t('explore.emptyText')}
+          hint={activeSearch ? t('explore.searchedFor', { query: activeSearch }) : ''}
         />
       ) : (
         <>
           {packsVisible || reelsVisible ? (
-            <div ref={masonryRef} className={gridClassName(density)} aria-label="Explore results">
+            <div ref={masonryRef} className={gridClassName(density)} aria-label={t('explore.results')}>
               {tiles.map((tile) => (tile.path ? (
                 <ExploreTile key={tile.path} video={tile} onOpen={openReel} onShare={(item) => messaging.openShare({ ...item, kind: 'reel' })} />
               ) : (

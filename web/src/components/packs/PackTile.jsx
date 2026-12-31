@@ -6,6 +6,7 @@ import { formatCompactCount, locationKey } from '../explore/ExploreTile.jsx';
 import TileLink from '../explore/TileLink.jsx';
 import { LocationIcon, LikeIcon, ViewIcon, CommentIcon, ShareIcon, EditIcon, ReelPackIcon } from '../icons/index.jsx';
 import { stereoCropClass } from '../../utils/mediaFormat.js';
+import { useT } from '../../i18n/index.jsx';
 
 export function packCoverMembers(pack) {
   return (pack?.cover_items || []).map((entry) => entry?.post || entry).filter(Boolean);
@@ -23,6 +24,7 @@ function clipFor(post) {
 }
 
 export default function PackTile({ pack, onOpen, onShare, onChanged, ownerActions = false, source = 'pack_tile' }) {
+  const t = useT();
   const navigate = useNavigate();
   const tileRef = useRef(null);
   const videoRef = useRef(null);
@@ -125,7 +127,7 @@ export default function PackTile({ pack, onOpen, onShare, onChanged, ownerAction
       ref={tileRef}
       className={'sx-explore-tile sx-pack-tile--reel' + (ready || !activeClip ? '' : ' sx-skel')}
       aria-busy={ready || !activeClip ? undefined : true}
-      title={[pack?.title, place ? 'Location: ' + place : '', 'Reel Pack'].filter(Boolean).join(' — ')}
+      title={[pack?.title, place ? t('common.locationLabel', { place }) : '', t('common.reelPack')].filter(Boolean).join(' — ')}
     >
       <span className="sx-pack-cover-stack" aria-hidden="true" />
       {poster ? (
@@ -195,7 +197,7 @@ export default function PackTile({ pack, onOpen, onShare, onChanged, ownerAction
           <button
             type="button"
             onClick={() => navigate(`/packs/${encodeURIComponent(pack.id)}/edit`)}
-            aria-label={'Edit ' + (pack.title || 'collection')}
+            aria-label={t('common.editItem', { title: pack.title || t('common.collection') })}
           >
             <EditIcon className="sx-explore-action-icon" />
           </button>
@@ -207,7 +209,7 @@ export default function PackTile({ pack, onOpen, onShare, onChanged, ownerAction
           <button
             type="button"
             onClick={() => onShare({ kind: 'pack', id: pack.id, title: pack.title })}
-            aria-label={'Share ' + (pack.title || 'collection')}
+            aria-label={t('common.shareItem', { title: pack.title || t('common.collection') })}
           >
             <ShareIcon className="sx-explore-share-icon" />
           </button>
@@ -221,7 +223,7 @@ export default function PackTile({ pack, onOpen, onShare, onChanged, ownerAction
       ) : null}
       {!canEdit ? (
         <span className="sx-explore-kind">
-          <span className="sx-explore-kind-image" role="img" aria-label={pack?.reel_count ? `Reel Pack, ${pack.reel_count} reels` : 'Reel Pack'}>
+          <span className="sx-explore-kind-image" role="img" aria-label={pack?.reel_count ? t('common.reelPackCount', { count: pack.reel_count }) : t('common.reelPack')}>
             <ReelPackIcon className="sx-explore-kind-icon" />
             {pack?.reel_count || null}
           </span>
@@ -232,7 +234,7 @@ export default function PackTile({ pack, onOpen, onShare, onChanged, ownerAction
           <button
             type="button"
             className="sx-explore-loc sx-explore-loc-link"
-            title={place + ' — open location feed'}
+            title={t('common.openPlaceFeed', { place })}
             onClick={() => navigate('/explore/location/' + encodeURIComponent(placeKey))}
           >
             <LocationIcon />

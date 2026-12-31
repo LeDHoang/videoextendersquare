@@ -16,16 +16,18 @@ import { clientId, useMessaging } from '../hooks/MessagingContext.jsx';
 import { formatDuration, formatPostResolution, imageDwellMs, imagePostLabel, packRuntime } from '../utils/mediaFormat.js';
 import useMasonry from '../hooks/useMasonry.js';
 import { tileAspect } from '../utils/aspect.js';
+import { useT } from '../i18n/index.jsx';
+import { formatDate } from '../i18n/format.js';
 
 const VISIBILITY_OPTIONS = [
-  { label: 'PUBLIC · DISCOVERABLE', value: 'public' },
-  { label: 'UNLISTED · LINK ONLY', value: 'unlisted' },
+  { label: 'PUBLIC · DISCOVERABLE', key: 'pack.public', value: 'public' },
+  { label: 'UNLISTED · LINK ONLY', key: 'pack.unlisted', value: 'unlisted' },
 ];
 
 const VIEW_KEY = 'sx.pack.view';
 const VIEW_OPTIONS = [
-  { label: 'GALLERY', value: 'gallery' },
-  { label: 'LIST', value: 'list' },
+  { label: 'GALLERY', key: 'pack.gallery', value: 'gallery' },
+  { label: 'LIST', key: 'pack.list', value: 'list' },
 ];
 const MIN_PUBLISH = 3;
 
@@ -56,6 +58,7 @@ function ReelThumb({ post }) {
 }
 
 function ReelRow({ item, index, pack, onPlay }) {
+  const t = useT();
   const number = String(index + 1).padStart(2, '0');
   const post = item.post;
   if (!item.available || !post) {
@@ -65,10 +68,10 @@ function ReelRow({ item, index, pack, onPlay }) {
           <span className="sx-pk-row-num">{number}</span>
           <span className="sx-pk-thumb"><ReelThumb post={null} /></span>
           <span className="sx-pk-row-copy">
-            <strong>Reel unavailable</strong>
-            <small>REMOVED OR HIDDEN</small>
+            <strong>{t('pack.reelUnavailable')}</strong>
+            <small>{t('pack.removed')}</small>
           </span>
-          <span className="sx-pk-row-go">UNAVAILABLE</span>
+          <span className="sx-pk-row-go">{t('pack.unavailableCaps')}</span>
         </button>
       </li>
     );
@@ -81,19 +84,19 @@ function ReelRow({ item, index, pack, onPlay }) {
   const duration = formatDuration(imageLabel ? imageDwellMs(post) : post.duration_ms);
   return (
     <li>
-      <button type="button" className="sx-pk-row" onClick={() => onPlay(index)} aria-label={`Play ${post.title || 'untitled reel'}, reel ${index + 1}`}>
+      <button type="button" className="sx-pk-row" onClick={() => onPlay(index)} aria-label={t('pack.playRow', { title: post.title || t('common.untitledReelLower'), n: index + 1 })}>
         <span className="sx-pk-row-num">{number}</span>
         <span className="sx-pk-thumb">
           <ReelThumb post={post} />
           <span className="sx-pk-thumb-play" aria-hidden="true">▶</span>
         </span>
         <span className="sx-pk-row-copy">
-          <strong>{post.title || post.filename || 'Untitled reel'}</strong>
+          <strong>{post.title || post.filename || t('common.untitledReel')}</strong>
           <small>
             <span>@{owner}</span>
             {imageLabel ? <span className="sx-pk-chip">{imageLabel}</span> : null}
             {resolution ? <span className="sx-pk-chip">{resolution}</span> : null}
-            {duration ? <span className="sx-pk-chip" aria-label={'Runtime ' + duration}>{duration}</span> : null}
+            {duration ? <span className="sx-pk-chip" aria-label={t('pack.runtime', { duration })}>{duration}</span> : null}
             {place ? <span className="sx-pk-chip">{place}</span> : null}
           </small>
         </span>
@@ -102,13 +105,14 @@ function ReelRow({ item, index, pack, onPlay }) {
           <span aria-label={(post.views || 0) + ' views'}><ViewIcon />{formatCompactCount(post.views)}</span>
           <span aria-label={comments + ' comments'}><CommentIcon />{formatCompactCount(comments)}</span>
         </span>
-        <span className="sx-pk-row-go" aria-hidden="true">PLAY ▶</span>
+        <span className="sx-pk-row-go" aria-hidden="true">{t('pack.play')}</span>
       </button>
     </li>
   );
 }
 
 export default function PackPage() {
+  const t = useT();
   const { packId = '' } = useParams();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -147,7 +151,7 @@ export default function PackPage() {
     } catch (requestError) {
       if (seq !== loadSeq.current) return;
       setPack(null);
-      setError(requestError.message || 'This Reel Pack is unavailable.');
+      setError(requestError.message || t('pack.unavailable'));
     }
   }, [packId]);
 
@@ -200,7 +204,7 @@ export default function PackPage() {
         viewer_state: { ...current.viewer_state, liked: result.liked_by_me },
       }));
     } catch (requestError) {
-      setError(requestError.message || 'Could not update your like.');
+      setError(requestError.message || t('pack.likeFailed'));
     } finally {
       setBusy('');
     }
@@ -221,7 +225,7 @@ export default function PackPage() {
         viewer_state: { ...current.viewer_state, saved: result.saved },
       }));
     } catch (requestError) {
-      setError(requestError.message || 'Could not update this saved pack.');
+      setError(requestError.message || t('pack.saveFailed'));
     } finally {
       setBusy('');
     }
@@ -241,7 +245,7 @@ export default function PackPage() {
       details,
     });
     setError('');
-    toast('Report submitted. Thank you — our moderators will review it.');
+    toast(t('common.reportSubmitted'));
   };
 
   const patchPack = async (action, body, failure) => {
@@ -263,7 +267,7 @@ export default function PackPage() {
 
   const changeVisibility = (visibility) => {
     if (visibility === pack.visibility) return;
-    patchPack('visibility', { visibility }, 'Could not update this collection visibility.');
+    patchPack('visibility', { visibility }, t('pack.visibilityFailed'));
   };
 
   const postStatusChange = async (action, path, failure, success) => {
@@ -285,14 +289,14 @@ export default function PackPage() {
 
   const publishPack = () => {
     if ((pack.playable_count ?? 0) < MIN_PUBLISH) return;
-    postStatusChange('publish', 'publish', 'Could not publish this collection.', 'Collection published.');
+    postStatusChange('publish', 'publish', t('pack.publishFailed'), t('pack.published'));
   };
 
   const unpublishPack = () => postStatusChange(
     'unpublish',
     'unpublish',
-    'Could not move this collection back to draft.',
-    'Moved back to draft. It is hidden from everyone but you.',
+    t('pack.draftFailed'),
+    t('pack.movedToDraft'),
   );
 
   const deletePack = async () => {
@@ -303,19 +307,19 @@ export default function PackPage() {
       await api.delete('/api/packs/' + encodeURIComponent(pack.id) + query, { expected_revision: pack.revision });
       navigate('/profile/' + encodeURIComponent(pack.creator?.username || user?.username || '') + '?tab=packs');
     } catch (requestError) {
-      setDialogError(requestError.message || 'Could not delete this Reel Pack.');
+      setDialogError(requestError.message || t('pack.deleteFailed'));
       setBusy('');
     }
   };
 
   if (error && !pack) {
     return (
-      <EmptyState title="REEL PACK UNAVAILABLE" text={error} hint={packId}>
-        <Button as={Link} to="/explore">BACK TO EXPLORE</Button>
+      <EmptyState title={t('pack.unavailableTitle')} text={error} hint={packId}>
+        <Button as={Link} to="/explore">{t('pack.backToExplore')}</Button>
       </EmptyState>
     );
   }
-  if (!pack) return <ExploreGridSkeleton label="Loading Reel Pack" />;
+  if (!pack) return <ExploreGridSkeleton label={t('pack.loading')} />;
 
   if (playing) {
     const playableTotal = Math.max(0, Number(pack.playable_count ?? items.filter((item) => item.available).length ?? 0));
@@ -323,7 +327,7 @@ export default function PackPage() {
     return (
       <div className="sx-pack-player-page sx-wide-page">
         <div className="sx-pack-player-toolbar">
-          <Button onClick={closePlayer}>← PACK DETAILS</Button>
+          <Button onClick={closePlayer}>{t('pack.details')}</Button>
           <strong>▦ {pack.title}</strong>
           <span>{playableTotal} AVAILABLE</span>
         </div>
@@ -345,16 +349,16 @@ export default function PackPage() {
   const resumeIndex = resumeIndexById >= 0 ? resumeIndexById : (pack.progress?.item_index || 0);
   const hasResume = pack.progress?.phase === 'playing' && !!resumeItemId && resumeIndexById >= 0;
   const place = [pack.location?.city, pack.location?.country].filter(Boolean).join(', ');
-  const status = isDraft ? 'DRAFT' : (pack.visibility || 'public').toUpperCase();
+  const status = isDraft ? t('pack.draft') : (pack.visibility === 'unlisted' ? t('pack.statusUnlisted') : t('pack.statusPublic'));
   const updated = pack.updated_at ? new Date(pack.updated_at) : null;
   const playItem = (index) => openPlayer({ item: index, forceRestart: true });
   const liked = !!pack.liked_by_me;
   const runtime = packRuntime(items);
   // Likes and saves read on their buttons; availability reads in the gallery footer.
   const stats = [
-    ['REELS', ReelPackIcon, pack.reel_count ?? items.length],
-    ['VIEWS', ViewIcon, formatCompactCount(pack.views)],
-    ['COMMENTS', CommentIcon, formatCompactCount(pack.comments)],
+    [t('explore.reels'), ReelPackIcon, pack.reel_count ?? items.length],
+    [t('explore.views'), ViewIcon, formatCompactCount(pack.views)],
+    [t('pack.comments'), CommentIcon, formatCompactCount(pack.comments)],
   ];
 
   return (
@@ -367,13 +371,13 @@ export default function PackPage() {
       ) : null}
 
       <div className="sx-pk-grid">
-        <section className="sx-pk-side" aria-label="Pack details">
+        <section className="sx-pk-side" aria-label={t('pack.detailsLabel')}>
           <button
             type="button"
             className="sx-pk-cover"
             onClick={() => openPlayer({ item: hasResume ? resumeIndex : 0 })}
             disabled={playable <= 0}
-            aria-label={(hasResume ? 'Resume ' : 'Play ') + (pack.title || 'collection')}
+            aria-label={t(hasResume ? 'pack.resumeTitle' : 'pack.playTitle', { title: pack.title || t('common.collection') })}
           >
             <PackCover pack={pack} decorative />
             {playable > 0 ? <span className="sx-pk-play">{hasResume ? '▶ RESUME' : '▶ PLAY COLLECTION'}</span> : null}
@@ -381,15 +385,15 @@ export default function PackPage() {
 
           <div className="sx-pk-meta">
             <div className="sx-pk-kinds">
-              <span className="sx-pk-kind">▦ {isDraft ? 'COLLECTION' : 'REEL PACK'}</span>
+              <span className="sx-pk-kind">▦ {isDraft ? t('pack.collectionCaps') : t('common.reelPackCaps')}</span>
               <span className={'sx-pk-status' + (isDraft ? ' sx-pk-status--draft' : '')}>{status}</span>
             </div>
             <h1>{pack.title}</h1>
             <div className="sx-pk-creator">
-              <span>CURATED BY</span>{' '}
-              <Link to={'/profile/' + encodeURIComponent(pack.creator?.username || '')}>@{pack.creator?.username || 'creator'}</Link>
+              <span>{t('pack.curatedBy')}</span>{' '}
+              <Link to={'/profile/' + encodeURIComponent(pack.creator?.username || '')}>@{pack.creator?.username || t('pack.creator')}</Link>
             </div>
-            <p>{pack.description || 'An ordered collection of reels.'}</p>
+            <p>{pack.description || t('pack.defaultDescription')}</p>
             {place ? <span className="sx-pack-location">{place}</span> : null}
             {pack.tags?.length ? (
               <div className="sx-pk-tags">
@@ -397,12 +401,12 @@ export default function PackPage() {
               </div>
             ) : null}
             {pack.needs_repair ? (
-              <div className="sx-pack-repair" role="status">This pack is hidden from discovery until it has at least three available reels.</div>
+              <div className="sx-pack-repair" role="status">{t('pack.needsRepair')}</div>
             ) : null}
           </div>
 
           <div className="sx-pk-bar">
-            <dl className="sx-pk-stats" aria-label="Pack statistics">
+            <dl className="sx-pk-stats" aria-label={t('pack.stats')}>
               {stats.map(([label, Icon, value]) => (
                 <div key={label} title={value + ' ' + label.toLowerCase()}>
                   <dt>
@@ -419,8 +423,8 @@ export default function PackPage() {
                 type="button"
                 className={'sx-pk-act' + (liked ? ' sx-pk-act--on' : '')}
                 aria-pressed={liked}
-                aria-label={'LIKE, ' + formatCompactCount(pack.likes)}
-                title={liked ? 'Liked' : 'Like'}
+                aria-label={t('pack.likeCount', { count: formatCompactCount(pack.likes) })}
+                title={liked ? t('pack.liked') : t('pack.like')}
                 disabled={busy === 'like'}
                 onClick={toggleLike}
               >
@@ -431,8 +435,8 @@ export default function PackPage() {
                 type="button"
                 className={'sx-pk-act' + (pack.saved_by_me ? ' sx-pk-act--on' : '')}
                 aria-pressed={!!pack.saved_by_me}
-                aria-label={'SAVE PACK, ' + formatCompactCount(pack.saves)}
-                title={pack.saved_by_me ? 'Saved pack' : 'Save pack'}
+                aria-label={t('pack.saveCount', { count: formatCompactCount(pack.saves) })}
+                title={pack.saved_by_me ? t('pack.savedPack') : t('pack.savePack')}
                 disabled={busy === 'save'}
                 onClick={toggleSave}
               >
@@ -442,19 +446,19 @@ export default function PackPage() {
               <button
                 type="button"
                 className="sx-pk-act"
-                aria-label="SHARE PACK"
-                title="Share pack"
+                aria-label={t('pack.sharePackCaps')}
+                title={t('pack.sharePack')}
                 onClick={() => messaging.openShare({ kind: 'pack', id: pack.id, title: pack.title })}
               >
                 <ShareIcon className="sx-pk-icon" />
               </button>
               {hasResume ? (
-                <button type="button" className="sx-pk-act" aria-label="START OVER" title="Start over" onClick={() => openPlayer({ item: 0, forceRestart: true })}>
+                <button type="button" className="sx-pk-act" aria-label={t('pack.startOverCaps')} title={t('pack.startOver')} onClick={() => openPlayer({ item: 0, forceRestart: true })}>
                   <RedoIcon className="sx-pk-icon" />
                 </button>
               ) : null}
               {!isOwner ? (
-                <button type="button" className="sx-pk-act sx-pk-act--quiet" aria-label="REPORT" title="Report" onClick={openReport}>
+                <button type="button" className="sx-pk-act sx-pk-act--quiet" aria-label={t('common.reportCaps')} title={t('common.report')} onClick={openReport}>
                   <ReportIcon className="sx-pk-icon" />
                 </button>
               ) : null}
@@ -462,16 +466,16 @@ export default function PackPage() {
           </div>
 
           {isOwner ? (
-            <section className="sx-pk-owner" aria-label="Owner controls">
+            <section className="sx-pk-owner" aria-label={t('pack.ownerControls')}>
               <header>
-                <h2>OWNER CONTROLS</h2>
-                <span>REV {pack.revision}</span>
+                <h2>{t('pack.ownerControlsCaps')}</h2>
+                <span>{t('pack.revision', { n: pack.revision })}</span>
               </header>
               <div className="sx-pk-owner-row">
                 {isDraft ? (
                   <>
-                    <span className="sx-pk-owner-hint" title={playable < MIN_PUBLISH ? 'Publishing needs at least 3 available reels' : undefined}>
-                      {playable < MIN_PUBLISH ? `${playable}/${MIN_PUBLISH} AVAILABLE` : `${playable}/${pack.reel_count ?? 0} READY`}
+                    <span className="sx-pk-owner-hint" title={playable < MIN_PUBLISH ? t('pack.publishNeeds') : undefined}>
+                      {playable < MIN_PUBLISH ? t('pack.availableOf', { n: playable, total: MIN_PUBLISH }) : t('pack.readyOf', { n: playable, total: pack.reel_count ?? 0 })}
                     </span>
                     <Button
                       variant="primary"
@@ -479,29 +483,29 @@ export default function PackPage() {
                       disabled={busy !== '' || playable < MIN_PUBLISH}
                       onClick={publishPack}
                     >
-                      PUBLISH COLLECTION
+                      {t('pack.publish')}
                     </Button>
                   </>
                 ) : (
                   <Button loading={busy === 'unpublish'} disabled={busy !== ''} onClick={unpublishPack}>
-                    MOVE TO DRAFT
+                    {t('pack.moveToDraft')}
                   </Button>
                 )}
                 <Dropdown
-                  label="VISIBILITY"
+                  label={t('pack.visibility')}
                   value={pack.visibility || 'public'}
-                  options={VISIBILITY_OPTIONS}
+                  options={VISIBILITY_OPTIONS.map((row) => ({ ...row, label: t(row.key) }))}
                   onChange={changeVisibility}
                 />
               </div>
               <div className="sx-pk-owner-row">
-                <Button disabled={busy !== ''} onClick={() => navigate('/packs/' + encodeURIComponent(pack.id) + '/edit')}>EDIT PACK</Button>
+                <Button disabled={busy !== ''} onClick={() => navigate('/packs/' + encodeURIComponent(pack.id) + '/edit')}>{t('pack.edit')}</Button>
                 <Button
                   variant="danger"
                   disabled={busy !== ''}
                   onClick={() => { setDialogError(''); setDialog('delete'); }}
                 >
-                  DELETE
+                  {t('common.deleteCaps')}
                 </Button>
               </div>
             </section>
@@ -511,22 +515,22 @@ export default function PackPage() {
         <section className="sx-pk-main" aria-labelledby="sx-pk-list-title">
           <div className="sx-pk-list-head">
             <div>
-              <h2 id="sx-pk-list-title">PACK LIST</h2>
-              <span>{items.length} {items.length === 1 ? 'REEL' : 'REELS'} · SELECT ANY AVAILABLE REEL TO START THERE</span>
+              <h2 id="sx-pk-list-title">{t('pack.listTitle')}</h2>
+              <span>{t(items.length === 1 ? 'pack.countOne' : 'pack.countMany', { count: items.length })}</span>
             </div>
             <div className="sx-pk-view-ctl">
-              <Segmented options={VIEW_OPTIONS} value={view} onChange={setView} ariaLabel="Pack view" />
+              <Segmented options={VIEW_OPTIONS.map((row) => ({ ...row, label: t(row.key) }))} value={view} onChange={setView} ariaLabel={t('pack.view')} />
               {view === 'gallery' ? <DensityToggle value={density} onChange={setDensity} /> : null}
             </div>
           </div>
 
           {!items.length ? (
             <EmptyState
-              title="THIS PACK IS EMPTY"
-              text={'This pack has no reels yet.' + (isOwner ? ' Use EDIT PACK to add some.' : '')}
+              title={t('pack.emptyTitle')}
+              text={isOwner ? t('pack.emptyOwner') : t('pack.empty')}
             />
           ) : view === 'gallery' ? (
-            <div ref={masonryRef} className={gridClassName(density) + ' sx-pk-gallery'} aria-label="Reels in this pack">
+            <div ref={masonryRef} className={gridClassName(density) + ' sx-pk-gallery'} aria-label={t('pack.reelsIn')}>
               {items.map((item, index) => (
                 item.available && item.post ? (
                   <ExploreTile
@@ -536,9 +540,9 @@ export default function PackPage() {
                     onShare={(post) => messaging.openShare({ ...post, kind: 'reel' })}
                   />
                 ) : (
-                  <div key={item.id} className="sx-pk-gone" role="img" aria-label={`Reel ${index + 1} is unavailable`}>
+                  <div key={item.id} className="sx-pk-gone" role="img" aria-label={t('pack.reelGone', { n: index + 1 })}>
                     <span>▦</span>
-                    <small>REMOVED OR HIDDEN</small>
+                    <small>{t('pack.removed')}</small>
                   </div>
                 )
               ))}
@@ -552,26 +556,26 @@ export default function PackPage() {
           )}
 
           <footer className="sx-pk-foot">
-            <span>{playable} OF {pack.reel_count ?? items.length} REELS AVAILABLE</span>
+            <span>{t('pack.availableCount', { n: playable, total: pack.reel_count ?? items.length })}</span>
             {runtime.known ? (
-              <span>TOTAL RUNTIME: <strong>{formatDuration(runtime.ms)}{runtime.complete ? '' : '+'}</strong></span>
+              <span>{t('pack.totalRuntime')} <strong>{formatDuration(runtime.ms)}{runtime.complete ? '' : '+'}</strong></span>
             ) : null}
-            {updated && !Number.isNaN(updated.getTime()) ? <span>UPDATED {updated.toLocaleDateString()}</span> : null}
+            {updated && !Number.isNaN(updated.getTime()) ? <span>{t('pack.updated', { date: formatDate(updated) })}</span> : null}
           </footer>
         </section>
       </div>
 
       {dialog === 'report' ? (
-        <ReportDialog title="REPORT REEL PACK" onSubmit={submitReport} onClose={() => setDialog('')} />
+        <ReportDialog title={t('pack.reportTitle')} onSubmit={submitReport} onClose={() => setDialog('')} />
       ) : null}
 
       {dialog === 'delete' ? (
-        <Dialog title="DELETE THIS REEL PACK?" onClose={() => setDialog('')} busy={busy === 'delete'}>
-          <p>Existing links and messages will show it as unavailable. Your reels themselves are not deleted.</p>
+        <Dialog title={t('pack.deleteTitle')} onClose={() => setDialog('')} busy={busy === 'delete'}>
+          <p>{t('pack.deleteText')}</p>
           {dialogError ? <div className="sx-pk-dialog-error" role="alert">{dialogError}</div> : null}
           <div className="sx-pk-dialog-actions">
-            <Button onClick={() => setDialog('')} disabled={busy === 'delete'}>CANCEL</Button>
-            <Button variant="danger" loading={busy === 'delete'} onClick={deletePack}>DELETE PACK</Button>
+            <Button onClick={() => setDialog('')} disabled={busy === 'delete'}>{t('common.cancelCaps')}</Button>
+            <Button variant="danger" loading={busy === 'delete'} onClick={deletePack}>{t('pack.deletePack')}</Button>
           </div>
         </Dialog>
       ) : null}

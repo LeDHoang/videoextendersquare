@@ -7,10 +7,11 @@ import { ExploreGridSkeleton } from '../components/ui/Skeleton.jsx';
 import { useAuth } from '../hooks/AuthContext.jsx';
 import { useConfigContext } from '../hooks/ConfigContext.jsx';
 import { imagePostLabel } from '../utils/mediaFormat.js';
+import { useT } from '../i18n/index.jsx';
 
 const VISIBILITY_OPTIONS = [
-  { label: 'PUBLIC · DISCOVERABLE', value: 'public' },
-  { label: 'UNLISTED · LINK ONLY', value: 'unlisted' },
+  { label: 'PUBLIC · DISCOVERABLE', key: 'pack.public', value: 'public' },
+  { label: 'UNLISTED · LINK ONLY', key: 'pack.unlisted', value: 'unlisted' },
 ];
 
 const PACK_MIN_PUBLISHED_ITEMS = 3;
@@ -32,6 +33,7 @@ function move(items, from, to) {
 }
 
 export default function PackEditorPage() {
+  const t = useT();
   const { packId } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -80,7 +82,7 @@ export default function PackEditorPage() {
         coverPostId: members.some((post) => post.id === value.cover_post_id) ? value.cover_post_id : '',
       });
     }).catch((requestError) => {
-      if (alive) setError(requestError.message || 'Could not load the Reel Pack editor.');
+      if (alive) setError(requestError.message || t('packEdit.loadFailed'));
     });
     return () => { alive = false; };
   }, [packId, user]);
@@ -157,11 +159,11 @@ export default function PackEditorPage() {
 
   const save = async ({ manageBusy = true } = {}) => {
     if (!pack && !packCreationEnabled) {
-      setError('Creating Reel Packs is temporarily unavailable.');
+      setError(t('packEdit.creationOff'));
       return null;
     }
     if (!form.title.trim()) {
-      setError('Enter a pack title.');
+      setError(t('packEdit.needTitle'));
       return null;
     }
     if (manageBusy) setBusy('save');
@@ -176,7 +178,7 @@ export default function PackEditorPage() {
       setPack(result.pack);
       return result.pack;
     } catch (requestError) {
-      setError(requestError.message || 'Could not save this Reel Pack.');
+      setError(requestError.message || t('packEdit.saveFailed'));
       return null;
     } finally {
       if (manageBusy) setBusy('');
@@ -185,7 +187,7 @@ export default function PackEditorPage() {
 
   const publish = async () => {
     if (selected.length < PACK_MIN_PUBLISHED_ITEMS) {
-      setError(`Publishing requires at least ${PACK_MIN_PUBLISHED_ITEMS} available reels.`);
+      setError(t('packEdit.publishNeeds', { n: PACK_MIN_PUBLISHED_ITEMS }));
       return;
     }
     if (busy) return;
@@ -203,7 +205,7 @@ export default function PackEditorPage() {
       navigate('/packs/' + encodeURIComponent(result.pack.id));
     } catch (requestError) {
       setPack(saved);
-      setError(requestError.message || 'The draft was saved but could not be published.');
+      setError(requestError.message || t('packEdit.publishFailed'));
     } finally {
       setBusy('');
     }
@@ -218,62 +220,62 @@ export default function PackEditorPage() {
       });
       setPack(result.pack);
     } catch (requestError) {
-      setError(requestError.message || 'Could not unpublish this Reel Pack.');
+      setError(requestError.message || t('packEdit.unpublishFailed'));
     } finally {
       setBusy('');
     }
   };
 
   if (!packId && !packCreationEnabled) {
-    return <EmptyState title="PACK CREATION UNAVAILABLE" text="New Reel Packs are temporarily disabled." />;
+    return <EmptyState title={t('packEdit.creationOffTitle')} text={t('packEdit.creationOffText')} />;
   }
   if (error && available === null) {
-    return <EmptyState title="PACK EDITOR UNAVAILABLE" text={error} />;
+    return <EmptyState title={t('packEdit.unavailable')} text={error} />;
   }
-  if (available === null) return <ExploreGridSkeleton label="Loading Reel Pack editor" />;
+  if (available === null) return <ExploreGridSkeleton label={t('packEdit.loading')} />;
 
   return (
     <div className="sx-pack-editor">
-      <Hero title={pack ? 'EDIT REEL PACK' : 'CREATE REEL PACK'} kicker="3–30 PUBLIC REELS · AUTHORED ORDER · LIVE SHARED REFERENCE" />
+      <Hero title={pack ? t('packEdit.editTitle') : t('packEdit.createTitle')} kicker={t('packEdit.kicker')} />
       {error ? <div className="sx-error-box" role="alert">{error}</div> : null}
       <div className="sx-pack-editor-layout">
         <section className="sx-pack-editor-form">
-          <Field label="PACK TITLE">
+          <Field label={t('packEdit.title')}>
             <input className="sx-input" maxLength={80} value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} />
           </Field>
-          <Field label="DESCRIPTION">
+          <Field label={t('packEdit.description')}>
             <textarea className="sx-textarea" maxLength={500} value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} />
           </Field>
-          <Field label="VISIBILITY">
-            <Dropdown value={form.visibility} options={VISIBILITY_OPTIONS} onChange={(visibility) => setForm({ ...form, visibility })} />
+          <Field label={t('pack.visibility')}>
+            <Dropdown value={form.visibility} options={VISIBILITY_OPTIONS.map((row) => ({ ...row, label: t(row.key) }))} onChange={(visibility) => setForm({ ...form, visibility })} />
           </Field>
-          <Field label="TAGS · COMMA SEPARATED · MAX 5">
+          <Field label={t('packEdit.tags')}>
             <input className="sx-input" value={form.tags} onChange={(event) => setForm({ ...form, tags: event.target.value })} />
           </Field>
           <div className="sx-pack-location-fields">
-            <Field label="CITY">
+            <Field label={t('common.city')}>
               <input className="sx-input" value={form.city} onChange={(event) => setForm({ ...form, city: event.target.value })} />
             </Field>
-            <Field label="COUNTRY">
+            <Field label={t('common.country')}>
               <input className="sx-input" value={form.country} onChange={(event) => setForm({ ...form, country: event.target.value })} />
             </Field>
           </div>
           <div className="sx-pack-editor-actions">
-            <Button onClick={() => navigate(pack?.id ? '/packs/' + encodeURIComponent(pack.id) : '/profile/' + encodeURIComponent(user?.username || '') + '?tab=packs')}>CANCEL</Button>
-            <Button loading={busy === 'save'} disabled={!!busy} onClick={save}>SAVE DRAFT</Button>
+            <Button onClick={() => navigate(pack?.id ? '/packs/' + encodeURIComponent(pack.id) : '/profile/' + encodeURIComponent(user?.username || '') + '?tab=packs')}>{t('common.cancelCaps')}</Button>
+            <Button loading={busy === 'save'} disabled={!!busy} onClick={save}>{t('packEdit.saveDraft')}</Button>
             {pack?.status === 'published' ? (
-              <Button loading={busy === 'unpublish'} disabled={!!busy} onClick={unpublish}>UNPUBLISH</Button>
+              <Button loading={busy === 'unpublish'} disabled={!!busy} onClick={unpublish}>{t('packEdit.unpublish')}</Button>
             ) : null}
-            <Button variant="primary" loading={busy === 'publish'} disabled={!!busy || selected.length < PACK_MIN_PUBLISHED_ITEMS} onClick={publish}>PUBLISH PACK</Button>
+            <Button variant="primary" loading={busy === 'publish'} disabled={!!busy || selected.length < PACK_MIN_PUBLISHED_ITEMS} onClick={publish}>{t('packEdit.publish')}</Button>
           </div>
         </section>
 
         <section className="sx-pack-editor-order">
           <div className="sx-pack-editor-heading">
-            <h2>PACK ORDER</h2>
-            <span>{selected.length}/{PACK_MAX_ITEMS} · MINIMUM {PACK_MIN_PUBLISHED_ITEMS} TO PUBLISH</span>
+            <h2>{t('packEdit.order')}</h2>
+            <span>{t('packEdit.orderCount', { n: selected.length, max: PACK_MAX_ITEMS, min: PACK_MIN_PUBLISHED_ITEMS })}</span>
           </div>
-          {!selected.length ? <p className="sx-mono">Search public reels below and add them to this collection.</p> : null}
+          {!selected.length ? <p className="sx-mono">{t('packEdit.orderEmpty')}</p> : null}
           {selected.map((post, index) => (
             <article
               key={post.id}
@@ -293,8 +295,8 @@ export default function PackEditorPage() {
               {post.poster_url || (post.media_type === 'image' && (post.preview_url || post.url)) ? (
                 <img src={post.poster_url || post.preview_url || post.url} alt="" />
               ) : <span className="sx-pack-track-placeholder">▶</span>}
-              <strong>{post.title || post.path?.split('/').pop() || 'Untitled reel'}</strong>
-              <small className="sx-pack-editor-owner">@{post.creator?.username || post.author_name || 'creator'} · {imagePostLabel(post) || 'VIDEO'}</small>
+              <strong>{post.title || post.path?.split('/').pop() || t('common.untitledReel')}</strong>
+              <small className="sx-pack-editor-owner">@{post.creator?.username || post.author_name || t('pack.creator')} · {imagePostLabel(post) || t('common.videoCaps')}</small>
               <label>
                 <input
                   type="radio"
@@ -304,9 +306,9 @@ export default function PackEditorPage() {
                 />
                 COVER
               </label>
-              <button type="button" disabled={index === 0} onClick={() => setSelected((current) => move(current, index, index - 1))} aria-label={`Move ${post.title || 'reel'} up`}>↑</button>
-              <button type="button" disabled={index === selected.length - 1} onClick={() => setSelected((current) => move(current, index, index + 1))} aria-label={`Move ${post.title || 'reel'} down`}>↓</button>
-              <button type="button" onClick={() => removePost(post.id)} aria-label={`Remove ${post.title || 'reel'}`}>REMOVE</button>
+              <button type="button" disabled={index === 0} onClick={() => setSelected((current) => move(current, index, index - 1))} aria-label={t('packEdit.moveUp', { title: post.title || t('common.reel') })}>↑</button>
+              <button type="button" disabled={index === selected.length - 1} onClick={() => setSelected((current) => move(current, index, index + 1))} aria-label={t('packEdit.moveDown', { title: post.title || t('common.reel') })}>↓</button>
+              <button type="button" onClick={() => removePost(post.id)} aria-label={t('packEdit.removeItem', { title: post.title || t('common.reel') })}>{t('packEdit.remove')}</button>
             </article>
           ))}
         </section>
@@ -314,15 +316,15 @@ export default function PackEditorPage() {
 
       <section className="sx-pack-library">
         <div className="sx-pack-editor-heading">
-          <h2>FIND PUBLIC REELS</h2>
-          <span>Any creator's published reels can join the collection.</span>
+          <h2>{t('packEdit.find')}</h2>
+          <span>{t('packEdit.findHint')}</span>
         </div>
         <input
           className="sx-input"
           value={librarySearch}
           onChange={(event) => setLibrarySearch(event.target.value)}
-          placeholder="Search reels by title, creator, tag, or place…"
-          aria-label="Search public reels to add"
+          placeholder={t('packEdit.searchPlaceholder')}
+          aria-label={t('packEdit.searchLabel')}
         />
         <div className="sx-pack-library-grid">
           {available.map((post) => {
@@ -331,16 +333,16 @@ export default function PackEditorPage() {
             return (
               <button type="button" key={post.id} disabled={selectedAlready || selected.length >= PACK_MAX_ITEMS} onClick={() => addPost(post)}>
                 {image ? <img src={image} alt="" loading="lazy" /> : <span>▶</span>}
-                <strong>{post.title || post.path?.split('/').pop() || 'Untitled reel'}</strong>
+                <strong>{post.title || post.path?.split('/').pop() || t('common.untitledReel')}</strong>
                 <small>@{post.creator?.username || post.author_name || 'creator'}</small>
-                <small>{imagePostLabel(post) || 'VIDEO'} · {selectedAlready ? 'IN PACK' : 'ADD TO PACK'}</small>
+                <small>{imagePostLabel(post) || t('common.videoCaps')} · {selectedAlready ? t('packEdit.inPack') : t('packEdit.addToPack')}</small>
               </button>
             );
           })}
         </div>
         {libraryCursor ? (
           <div className="sx-profile-load-more">
-            <Button loading={libraryLoadingMore} disabled={libraryLoadingMore} onClick={loadMoreLibrary}>LOAD MORE</Button>
+            <Button loading={libraryLoadingMore} disabled={libraryLoadingMore} onClick={loadMoreLibrary}>{t('common.loadMore')}</Button>
           </div>
         ) : null}
       </section>

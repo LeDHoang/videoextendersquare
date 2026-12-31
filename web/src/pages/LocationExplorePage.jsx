@@ -30,12 +30,13 @@ import useMasonry from '../hooks/useMasonry.js';
 import useMoreReels from '../hooks/useMoreReels.js';
 import { tileAspect } from '../utils/aspect.js';
 import { reelPath } from '../utils/profileLinks.js';
+import { useT } from '../i18n/index.jsx';
 
 const SORT_OPTIONS = [
-  { label: 'TOP', value: 'trending' },
-  { label: 'NEWEST', value: 'newest' },
-  { label: 'MOST VIEWED', value: 'views' },
-  { label: 'MOST LIKED', value: 'likes' },
+  { label: 'TOP', key: 'explore.sortTop', value: 'trending' },
+  { label: 'NEWEST', key: 'explore.sortNewest', value: 'newest' },
+  { label: 'MOST VIEWED', key: 'explore.sortViews', value: 'views' },
+  { label: 'MOST LIKED', key: 'explore.sortLikes', value: 'likes' },
 ];
 
 // The feed comes in pages of this many reels; LOAD MORE REELS fetches the next.
@@ -52,6 +53,7 @@ function readableKey(value) {
 }
 
 export default function LocationExplorePage() {
+  const t = useT();
   const messaging = useMessaging();
   const { user } = useAuth();
   // Beta: RANK and SOURCE stay with admins.
@@ -131,7 +133,7 @@ export default function LocationExplorePage() {
 
   const location = data?.location;
   // The route only knows the slug ("tokyo--japan"); title the tab with the place name once it loads.
-  useDocumentTitle(location?.name || 'Location');
+  useDocumentTitle(location?.name || t('explore.location'));
   const displayName = (location?.name || requestedKey).toUpperCase();
   const locationSlug = location?.slug || requestedKey;
   const relatedLocations = data?.related_locations || [];
@@ -175,22 +177,22 @@ export default function LocationExplorePage() {
   const reelCount = data ? data.count ?? videos.length : null;
   const { loadingMore, loadMore, moreRef } = useMoreReels(data, setData, !loading && reelsVisible, (cursor) => fetchFeed({ cursor }));
   const tabs = [
-    { label: 'ALL', value: 'all', count: data ? reelCount + (packDiscoveryEnabled ? packData?.total ?? 0 : 0) : null },
-    { label: 'REELS', value: 'reels', count: reelCount },
-    ...(packDiscoveryEnabled ? [{ label: 'PACKS', value: 'packs', count: packData ? packData.total : null }] : []),
+    { label: t('explore.all'), value: 'all', count: data ? reelCount + (packDiscoveryEnabled ? packData?.total ?? 0 : 0) : null },
+    { label: t('explore.reels'), value: 'reels', count: reelCount },
+    ...(packDiscoveryEnabled ? [{ label: t('explore.packs'), value: 'packs', count: packData ? packData.total : null }] : []),
   ];
   const stats = [
-    { label: 'TOTAL REELS', value: reelCount ?? '—' },
-    ...(packDiscoveryEnabled ? [{ label: 'CURATED PACKS', value: packData ? packData.total : '—' }] : []),
-    { label: 'VIEWS', value: location ? formatCompactCount(location.views) : '—', accent: true, phone: true },
-    { label: 'LIKES', value: location ? formatCompactCount(location.likes) : '—', phone: true },
-    { label: 'RELATED PLACES', value: data ? relatedLocations.length : '—' },
+    { label: t('explore.totalReels'), value: reelCount ?? '—' },
+    ...(packDiscoveryEnabled ? [{ label: t('explore.curatedPacks'), value: packData ? packData.total : '—' }] : []),
+    { label: t('explore.views'), value: location ? formatCompactCount(location.views) : '—', accent: true, phone: true },
+    { label: t('explore.likes'), value: location ? formatCompactCount(location.likes) : '—', phone: true },
+    { label: t('explore.relatedPlaces'), value: data ? relatedLocations.length : '—' },
   ];
 
   return (
     <div className="sx-tag-page sx-wide-page">
-      <nav className="sx-tag-breadcrumb" aria-label="Explore breadcrumb">
-        <Link to="/explore">EXPLORE</Link>
+      <nav className="sx-tag-breadcrumb" aria-label={t('explore.breadcrumb')}>
+        <Link to="/explore">{t('explore.title')}</Link>
         <span aria-hidden="true">/</span>
         <span aria-current="page">{displayName}</span>
       </nav>
@@ -206,7 +208,7 @@ export default function LocationExplorePage() {
               className="sx-xh-btn sx-xh-btn--icon-phone"
               icon={<ShuffleIcon className="sx-pf-icon" />}
               onClick={() => setRefreshKey((key) => key + 1)}
-              title="Rescan reel metadata and shuffle feed order"
+              title={t('explore.rescan')}
             >
               SHUFFLE
             </HeaderButton>
@@ -216,11 +218,11 @@ export default function LocationExplorePage() {
       <div className="sx-explore-filters">
       <StatStrip stats={stats} />
       <ChipRow
-        label="RELATED PLACES:"
+        label={t('explore.relatedPlacesLabel')}
         prefix=""
         chips={relatedLocations.map((related) => {
           const hint = [
-            related.same_country ? 'SAME COUNTRY' : '',
+            related.same_country ? t('explore.sameCountry') : '',
             related.distance_km != null ? '≈' + related.distance_km + ' KM' : '',
           ].filter(Boolean).join(' · ');
           return {
@@ -234,12 +236,12 @@ export default function LocationExplorePage() {
       />
 
       <Toolbar>
-        <TabGroup tabs={tabs} value={contentType} onChange={setContentType} ariaLabel="Content type" />
+        <TabGroup tabs={tabs} value={contentType} onChange={setContentType} ariaLabel={t('explore.contentType')} />
         <div className="sx-xh-ctl-group">
           {isAdmin ? (
             <>
-              <Segmented label="RANK:" options={SORT_OPTIONS} value={sort} onChange={setSort} />
-              <Segmented label="FORMAT:" options={CODEC_OPTIONS} value={codec} onChange={setCodec} />
+              <Segmented label={t('explore.rank')} options={SORT_OPTIONS.map((row) => ({ ...row, label: t(row.key) }))} value={sort} onChange={setSort} />
+              <Segmented label={t('explore.format')} options={CODEC_OPTIONS} value={codec} onChange={setCodec} />
             </>
           ) : null}
           <DensityToggle value={density} onChange={setDensity} />
@@ -251,27 +253,27 @@ export default function LocationExplorePage() {
       {/* When the feed failed, its own RETRY below covers the packs too. */}
       {packError && !error ? (
         <div className="sx-error-box" role="alert">
-          <span>{'PACK DISCOVERY ERROR · ' + packError}</span>
-          <Button onClick={() => setRefreshKey((key) => key + 1)}>RETRY</Button>
+          <span>{t('explore.packError', { error: packError })}</span>
+          <Button onClick={() => setRefreshKey((key) => key + 1)}>{t('common.retryCaps')}</Button>
         </div>
       ) : null}
 
       {error ? (
-        <LoadFailed title="CAN’T LOAD THIS PLACE" error={error} onRetry={() => setRetryKey((key) => key + 1)} />
+        <LoadFailed title={t('explore.placeLoadFailed')} error={error} onRetry={() => setRetryKey((key) => key + 1)} />
       ) : loading ? (
-        <ExploreGridSkeleton label={'Loading ' + displayName + ' reels and packs'} />
+        <ExploreGridSkeleton label={t('explore.feedLoading', { name: displayName })} />
       ) : !videos.length && !packs.length ? (
         <EmptyState
-          title={'NO CONTENT FROM ' + displayName}
-          text="This place exists as a valid destination, but no current reels or Reel Packs use it. Try a related place from above."
-          hint="Places match on the exact city and country."
+          title={t('explore.placeEmptyTitle', { place: displayName })}
+          text={t('explore.placeEmptyText')}
+          hint={t('explore.placeEmptyHint')}
         />
       ) : (
         <>
           {packsVisible && packs.length ? (
             <section className="sx-pack-explore-section" aria-labelledby="sx-location-pack-title">
               <div className="sx-pack-section-head">
-                <div><span>CURATED IN {displayName}</span><h2 id="sx-location-pack-title">REEL PACKS</h2></div>
+                <div><span>{t('explore.curatedIn', { place: displayName })}</span><h2 id="sx-location-pack-title">{t('explore.reelPacks')}</h2></div>
                 {packData?.next_offset != null ? (
                   <Button onClick={() => navigate('/explore?type=packs&search=' + encodeURIComponent(displayName))}>VIEW ALL PACKS</Button>
                 ) : null}
@@ -293,7 +295,7 @@ export default function LocationExplorePage() {
           {reelsVisible && videos.length ? (
             <>
               <div className="sx-tag-grid-heading">
-                <h2>{sort === 'trending' ? 'TOP REELS' : 'LOCATION REELS'}</h2>
+                <h2>{sort === 'trending' ? t('explore.topReels') : t('explore.placeReels')}</h2>
                 <span>{reelCount + ' RESULT' + (reelCount === 1 ? '' : 'S')}</span>
               </div>
               <div ref={masonryRef} className={gridClassName(density)}>
@@ -308,14 +310,14 @@ export default function LocationExplorePage() {
               </div>
               {data?.next_cursor ? (
                 <div ref={moreRef} className="sx-profile-load-more">
-                  <Button loading={loadingMore} disabled={loadingMore} onClick={loadMore}>LOAD MORE REELS</Button>
+                  <Button loading={loadingMore} disabled={loadingMore} onClick={loadMore}>{t('explore.loadMore')}</Button>
                 </div>
               ) : null}
             </>
           ) : null}
           {(!reelsVisible || !videos.length) && (!packsVisible || !packs.length) ? (
             <p className="sx-mono" role="status">
-              {contentType === 'packs' ? 'No Reel Packs from this place yet.' : 'No reels match this view.'}
+              {contentType === 'packs' ? t('explore.noPacksPlace') : t('explore.noReelsView')}
             </p>
           ) : null}
         </>

@@ -5,6 +5,7 @@ import { stereoCropClass, stereoLayout } from '../../utils/mediaFormat.js';
 import { tileAspect } from '../../utils/aspect.js';
 import { reelPath } from '../../utils/profileLinks.js';
 import TileLink from './TileLink.jsx';
+import { useT } from '../../i18n/index.jsx';
 
 export function formatCompactCount(value) {
   const count = Number(value) || 0;
@@ -65,6 +66,7 @@ const prefersReducedMotion = () =>
   typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export default function ExploreTile({ video, onOpen, contextTag = '', onEdit, onDelete, onShare }) {
+  const t = useT();
   const navigate = useNavigate();
   const isImage = video.media_type === 'image';
   const wrapRef = useRef(null);
@@ -162,17 +164,17 @@ export default function ExploreTile({ video, onOpen, contextTag = '', onEdit, on
   const place = [video.location?.city, video.location?.country].filter(Boolean).join(', ');
   const placeKey = locationKey(video.location?.city, video.location?.country);
   const tagHint = (video.tags || []).map((tag) => '#' + tag).join(' ');
-  const label = video.title || video.filename || video.path?.split('/').pop() || 'Untitled reel';
+  const label = video.title || video.filename || video.path?.split('/').pop() || t('common.untitledReel');
   // 3D posts carry a "3D" tag next to the kind/context badge; private posts lead with "PRIVATE".
   // An image post shows the image glyph, plus its count for a slideshow.
   const imageCount = isImage ? video.images?.length || 1 : 0;
   const imageMark = imageCount ? (
-    <span className="sx-explore-kind-image" role="img" aria-label={imageCount > 1 ? `${imageCount} images` : 'Image'}>
+    <span className="sx-explore-kind-image" role="img" aria-label={imageCount > 1 ? t('common.imagesCount', { count: imageCount }) : t('common.image')}>
       <IndustrialImageIcon className="sx-explore-kind-icon" />
       {imageCount > 1 ? imageCount : null}
     </span>
   ) : null;
-  const badge = [video.visibility === 'private' ? 'PRIVATE' : '', contextTag ? '#' + contextTag : imageMark, stereoLayout(video) !== 'mono' ? '3D' : ''].filter(Boolean);
+  const badge = [video.visibility === 'private' ? t('common.private') : '', contextTag ? '#' + contextTag : imageMark, stereoLayout(video) !== 'mono' ? '3D' : ''].filter(Boolean);
   const crop = stereoCropClass(video);
   const withCrop = (name) => (crop ? `${name} ${crop}` : name);
 
@@ -182,7 +184,7 @@ export default function ExploreTile({ video, onOpen, contextTag = '', onEdit, on
       className={'sx-explore-tile' + (ready ? '' : ' sx-skel')}
       style={{ '--tile-aspect': tileAspect(video) }}
       aria-busy={ready ? undefined : true}
-      title={[label, place ? 'Location: ' + place : '', tagHint].filter(Boolean).join(' — ')}
+      title={[label, place ? t('common.locationLabel', { place }) : '', tagHint].filter(Boolean).join(' — ')}
     >
       {isImage ? (
         <img
@@ -243,7 +245,7 @@ export default function ExploreTile({ video, onOpen, contextTag = '', onEdit, on
       <TileLink
         // Profile posts carry their post id as `id`; a library file has no post, so no address of its own.
         href={video.post_id || video.id ? reelPath(video.post_id || video.id) : undefined}
-        label={'Open ' + label + (stereoLayout(video) !== 'mono' ? ' (3D)' : '') + ' in Reels player'}
+        label={t(stereoLayout(video) !== 'mono' ? 'common.openReel3d' : 'common.openReel', { title: label })}
         onOpen={() => onOpen(video)}
       />
       {video.creator ? (
@@ -251,9 +253,9 @@ export default function ExploreTile({ video, onOpen, contextTag = '', onEdit, on
           type="button"
           className="sx-explore-creator"
           onClick={() => navigate('/profile/' + video.creator.username)}
-          title={'Open @' + video.creator.username}
+          title={t('common.openHandle', { handle: '@' + video.creator.username })}
           // Phones hide the @handle, which left only the initial (or nothing, with a photo) as the name.
-          aria-label={'Open @' + video.creator.username}
+          aria-label={t('common.openHandle', { handle: '@' + video.creator.username })}
         >
           {video.creator.avatar_url ? <img src={video.creator.avatar_url} alt="" /> : <span style={{ backgroundColor: video.creator.avatar_color }}>{(video.creator.display_name || video.creator.username).slice(0, 1).toUpperCase()}</span>}
           <strong>@{video.creator.username}</strong>
@@ -265,7 +267,7 @@ export default function ExploreTile({ video, onOpen, contextTag = '', onEdit, on
             <button
               type="button"
               onClick={() => onEdit(video)}
-              aria-label={'Edit ' + label}
+              aria-label={t('common.editItem', { title: label })}
             >
               <EditIcon className="sx-explore-action-icon" />
             </button>
@@ -274,7 +276,7 @@ export default function ExploreTile({ video, onOpen, contextTag = '', onEdit, on
             <button
               type="button"
               onClick={() => onDelete(video)}
-              aria-label={'Delete ' + label}
+              aria-label={t('common.deleteItem', { title: label })}
             >
               <TrashIcon className="sx-explore-action-icon" />
             </button>
@@ -286,7 +288,7 @@ export default function ExploreTile({ video, onOpen, contextTag = '', onEdit, on
           <button
             type="button"
             onClick={() => onShare(video)}
-            aria-label={'Share ' + label}
+            aria-label={t('common.shareItem', { title: label })}
           >
             <ShareIcon className="sx-explore-share-icon" />
           </button>
@@ -303,7 +305,7 @@ export default function ExploreTile({ video, onOpen, contextTag = '', onEdit, on
           <button
             type="button"
             className="sx-explore-loc sx-explore-loc-link"
-            title={place + ' — open location feed'}
+            title={t('common.openPlaceFeed', { place })}
             onClick={() => navigate('/explore/location/' + encodeURIComponent(placeKey))}
           >
             <LocationIcon />
